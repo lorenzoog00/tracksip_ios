@@ -14,6 +14,7 @@
 		6A2E0000000000000000B001 /* NightThread.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6A2E0000000000000000A001 /* NightThread.swift */; };
 		6A2E0000000000000000B002 /* NightThreadStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6A2E0000000000000000A002 /* NightThreadStore.swift */; };
 		5A7C1E3D9B2F4A60C8D1E7B1 /* SharedNightSync.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A7C1E3D9B2F4A60C8D1E7B2 /* SharedNightSync.swift */; };
+		7A3F00000000000000000A01 /* PhotoStamp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A3F00000000000000000A02 /* PhotoStamp.swift */; };
 		5A7C1E3D9B2F4A60C8D1E7B3 /* SharedNightSyncTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A7C1E3D9B2F4A60C8D1E7B4 /* SharedNightSyncTests.swift */; };
 		5A7C1E3D9B2F4A60C8D1E703 /* FeedOrdering.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A7C1E3D9B2F4A60C8D1E704 /* FeedOrdering.swift */; };
 		2C30CB933200000000000002 /* PhoneNumbers.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2C30CB933200000000000001 /* PhoneNumbers.swift */; };
@@ -278,6 +279,7 @@
 		6A2E0000000000000000A001 /* NightThread.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NightThread.swift; sourceTree = "<group>"; };
 		6A2E0000000000000000A002 /* NightThreadStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NightThreadStore.swift; sourceTree = "<group>"; };
 		5A7C1E3D9B2F4A60C8D1E7B2 /* SharedNightSync.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SharedNightSync.swift; sourceTree = "<group>"; };
+		7A3F00000000000000000A02 /* PhotoStamp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhotoStamp.swift; sourceTree = "<group>"; };
 		5A7C1E3D9B2F4A60C8D1E7B4 /* SharedNightSyncTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SharedNightSyncTests.swift; sourceTree = "<group>"; };
 		5A7C1E3D9B2F4A60C8D1E704 /* FeedOrdering.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FeedOrdering.swift; sourceTree = "<group>"; };
 		2C30CB933200000000000001 /* PhoneNumbers.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneNumbers.swift; sourceTree = "<group>"; };
@@ -583,6 +585,7 @@
 				6A2E0000000000000000A001 /* NightThread.swift */,
 				6A2E0000000000000000A002 /* NightThreadStore.swift */,
 				5A7C1E3D9B2F4A60C8D1E7B2 /* SharedNightSync.swift */,
+				7A3F00000000000000000A02 /* PhotoStamp.swift */,
 				5A7C1E3D9B2F4A60C8D1E704 /* FeedOrdering.swift */,
 				2C30CB933200000000000001 /* PhoneNumbers.swift */,
 				2C30CB933200000000000003 /* ContactPhones.swift */,
@@ -1358,6 +1361,7 @@
 				6A2E0000000000000000B001 /* NightThread.swift in Sources */,
 				6A2E0000000000000000B002 /* NightThreadStore.swift in Sources */,
 				5A7C1E3D9B2F4A60C8D1E7B1 /* SharedNightSync.swift in Sources */,
+				7A3F00000000000000000A01 /* PhotoStamp.swift in Sources */,
 				5A7C1E3D9B2F4A60C8D1E703 /* FeedOrdering.swift in Sources */,
 				2C30CB933200000000000002 /* PhoneNumbers.swift in Sources */,
 				2C30CB933200000000000004 /* ContactPhones.swift in Sources */,
