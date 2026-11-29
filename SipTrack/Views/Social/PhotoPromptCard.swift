@@ -29,13 +29,17 @@ struct PhotoPromptRequest: Identifiable {
 
 // MARK: - Card
 
-/// The invitation after a drink added from the hub: the camera inside a ring that runs
-/// down over `PhotoPrompt.visibleSeconds`, what was added, then Not now and Take photo.
-/// Calls `onDismiss` when the ring runs out, except under VoiceOver, where it stays until
-/// a button is pressed.
+/// The invitation after a drink added from the hub, shown in the hub card in place of its
+/// camera button: the camera inside a ring that runs down over
+/// `PhotoPrompt.visibleSeconds`, what was added, then Not now and Take photo. Calls
+/// `onDismiss` when the ring runs out, except under VoiceOver, where it stays until a
+/// button is pressed.
 struct PhotoPromptCard: View {
     let title: String
     let message: String
+    /// Where the camera button's circle and outline morph into this card's; nil under
+    /// Reduce Motion.
+    var morphNamespace: Namespace.ID? = nil
     let onTakePhoto: () -> Void
     let onDismiss: () -> Void
 
@@ -46,45 +50,52 @@ struct PhotoPromptCard: View {
     @State private var answered = false
     @AccessibilityFocusState private var textFocused: Bool
 
+    /// The camera circles (the button's and this card's) morph into each other.
+    static let cameraMorphID = "photoPrompt.camera"
+    /// The camera button's outline grows into this card's background.
+    static let cardMorphID = "photoPrompt.card"
+
     private static let cameraSize: CGFloat = 46
     private static let ringSize: CGFloat = 56
     private static let ringWidth: CGFloat = 2.5
-    private static let radius: CGFloat = 20
-    /// About where the camera sits in the card: the card grows out of it and folds back
-    /// into it.
-    static let cameraAnchor = UnitPoint(x: 0.12, y: 0.3)
+    private static let radius: CGFloat = 16
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack(spacing: 14) {
-                camera
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(title)
-                        .font(.headline)
-                        .foregroundStyle(AppColors.text)
-                    Text(message)
-                        .font(.subheadline)
-                        .foregroundStyle(AppColors.textSecondary)
-                }
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .accessibilityElement(children: .combine)
-                .accessibilityFocused($textFocused)
+        VStack(spacing: 0) {
+            camera
+
+            VStack(spacing: 4) {
+                Text(title)
+                    .font(.headline)
+                    .foregroundStyle(AppColors.text)
+                Text(message)
+                    .font(.subheadline)
+                    .foregroundStyle(AppColors.textSecondary)
             }
+            .multilineTextAlignment(.center)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.top, 10)
+            .accessibilityElement(children: .combine)
+            .accessibilityFocused($textFocused)
+
             buttons
+                .padding(.top, 14)
         }
-        .padding(16)
-        .background(AppColors.surfaceElevated, in: RoundedRectangle(cornerRadius: Self.radius))
-        .overlay {
+        .padding(14)
+        .frame(maxWidth: .infinity)
+        .background {
             RoundedRectangle(cornerRadius: Self.radius)
-                .strokeBorder(AppColors.accent, lineWidth: 1)
-                .allowsHitTesting(false)
+                .fill(AppColors.surfaceElevated)
+                .overlay {
+                    RoundedRectangle(cornerRadius: Self.radius)
+                        .strokeBorder(AppColors.accent, lineWidth: 1)
+                }
+                .photoPromptMorph(Self.cardMorphID, in: morphNamespace)
         }
-        .shadow(color: .black.opacity(0.45), radius: 24, y: 10)
         // VoiceOver stays on the card until one of its buttons is pressed.
         .accessibilityAddTraits(.isModal)
         .onAppear { Haptics.shared.play(.light) }
-        // Cancelled with the card: a button, a newer drink, or the hub going away.
+        // Cancelled with the card: a button, a newer drink, a notice, or the hub going away.
         .task { await runCountdown() }
     }
 
@@ -102,6 +113,7 @@ struct PhotoPromptCard: View {
                 .foregroundStyle(.black)
                 .frame(width: Self.cameraSize, height: Self.cameraSize)
                 .background(AppColors.accent, in: Circle())
+                .photoPromptMorph(Self.cameraMorphID, in: morphNamespace)
         }
         .frame(width: Self.ringSize, height: Self.ringSize)
         .accessibilityHidden(true)
@@ -201,79 +213,15 @@ struct PhotoPromptCard: View {
     }
 }
 
-// MARK: - Overlay
-
-/// Where the invitation sits: near the bottom of the hub, over a slightly dimmed feed,
-/// above the feed and under RootView's notices. It waits while any notice is up (usually
-/// the "Heads up" for this very drink), so it never hides or races a safety warning, and
-/// the card, with its countdown, only starts once nothing is in front of it. The feed
-/// stays usable behind it.
-struct PhotoPromptOverlay: View {
-    /// The open invitation. Cleared by either button, the countdown, the night ending or
-    /// leaving Social.
-    @Binding var request: PhotoPromptRequest?
-    /// "Take photo": open the hub's camera for this night.
-    let onTakePhoto: (PhotoPromptRequest) -> Void
-
-    @EnvironmentObject var appState: AppState
-    @ObservedObject private var notices = NoticeCenter.shared
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    /// The invitation on screen: the open one, once no notice is up.
-    private var shown: PhotoPromptRequest? {
-        notices.current == nil ? request : nil
-    }
-
-    var body: some View {
-        ZStack(alignment: .bottom) {
-            if shown != nil {
-                Color.black.opacity(0.3)
-                    .ignoresSafeArea(edges: .bottom)
-                    .allowsHitTesting(false)
-                    .transition(.opacity)
-            }
-            if let shown {
-                let copy = PhotoPrompt.copy(drinkName: shown.drinkName, incognito: shown.incognito)
-                PhotoPromptCard(
-                    title: copy.title,
-                    message: copy.message,
-                    onTakePhoto: {
-                        request = nil
-                        onTakePhoto(shown)
-                    },
-                    // Only this card's own invitation: never one for a newer drink.
-                    onDismiss: {
-                        if request?.id == shown.id { request = nil }
-                    }
-                )
-                // A newer drink is a new card, so its countdown starts over.
-                .id(shown.id)
-                .padding(.horizontal, 16)
-                .padding(.bottom, 12)
-                .transition(cardTransition)
-            }
+extension View {
+    /// `matchedGeometryEffect` in the given namespace, or nothing without one (Reduce
+    /// Motion), where the camera button and the invitation cross-fade instead.
+    @ViewBuilder
+    func photoPromptMorph(_ id: String, in namespace: Namespace.ID?) -> some View {
+        if let namespace {
+            matchedGeometryEffect(id: id, in: namespace)
+        } else {
+            self
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
-        .animation(cardAnimation, value: shown?.id)
-        // A photo can only go to a running night.
-        .onChange(of: appState.activeEvent?.id) { _, id in
-            if let open = request, open.eventId != id { request = nil }
-        }
-        // Social stays alive behind Nights; don't leave an old invitation waiting there.
-        .onChange(of: appState.selectedTab) { _, tab in
-            if tab != .social, request != nil { request = nil }
-        }
-    }
-
-    /// Grows out of the camera with a spring and folds back into it; a fade under
-    /// Reduce Motion.
-    private var cardTransition: AnyTransition {
-        reduceMotion
-            ? .opacity
-            : .scale(scale: 0.2, anchor: PhotoPromptCard.cameraAnchor).combined(with: .opacity)
-    }
-
-    private var cardAnimation: Animation {
-        reduceMotion ? .easeInOut(duration: 0.2) : .spring(response: 0.42, dampingFraction: 0.8)
     }
 }

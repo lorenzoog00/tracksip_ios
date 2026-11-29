@@ -5,29 +5,53 @@ import SwiftUI
 /// and + Drink. An incognito night says its photos stay on the phone.
 struct HubNightCard: View {
     /// Called once this card's + Drink sheet has closed after adding a drink (straight
-    /// away or with "Drink anyway"), with the night it went to. Drinks added anywhere
+    /// away or with "Drink anyway"), as the photo invitation opens. Drinks added anywhere
     /// else never call it.
-    let onDrinkLogged: (DrinkType, NightEvent) -> Void
-    /// Which night the open camera saves to. Held by the hub, so the photo invitation's
-    /// "Take photo" opens this same camera.
-    @Binding var cameraRequest: CameraRequest?
+    let onDrinkLogged: (DrinkType) -> Void
     /// True while one of this card's sheets or the camera is up, so the hub knows a
     /// pushed thread can't present over it directly.
     var onCoveredChange: (Bool) -> Void = { _ in }
 
     @EnvironmentObject var appState: AppState
+    @ObservedObject private var notices = NoticeCenter.shared
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// The camera button and the invitation morph into each other in this namespace.
+    @Namespace private var morph
 
     @State private var showCreateEvent = false
     /// The night the + Drink sheet adds to.
     @State private var drinkSheetEvent: NightEvent?
+    /// Which night the open camera saves to.
+    @State private var cameraRequest: CameraRequest?
     /// The drink that sheet just added, handed on once the sheet has gone.
     @State private var loggedDrink: (drink: DrinkType, eventId: String)? = nil
+    /// The open photo invitation. Cleared by its buttons or countdown, by any of this
+    /// card's sheets or the camera, by leaving Social, by the night ending, or by the card
+    /// leaving the screen.
+    @State private var photoPrompt: PhotoPromptRequest?
+    /// The invitation on screen in place of the camera button: `photoPrompt`, but only
+    /// while no notice is up, so it never hides or races a safety warning (usually the
+    /// "Heads up" for this very drink) and its countdown starts only once nothing is in
+    /// front of it. Changed only by `syncInvitation`, inside one animation, so the feed
+    /// below moves with the card.
+    @State private var shownPrompt: PhotoPromptRequest?
 
     private static let radius: CGFloat = 16
     private static let cameraSize: CGFloat = 62
 
     private var isCovering: Bool {
         showCreateEvent || drinkSheetEvent != nil || cameraRequest != nil
+    }
+
+    /// No morph under Reduce Motion: the button and the invitation cross-fade.
+    private var morphNamespace: Namespace.ID? {
+        reduceMotion ? nil : morph
+    }
+
+    /// One spring for growing out of the camera button and folding back into it; a
+    /// short fade under Reduce Motion.
+    private var invitationAnimation: Animation {
+        reduceMotion ? .easeInOut(duration: 0.2) : .spring(response: 0.42, dampingFraction: 0.8)
     }
 
     var body: some View {
@@ -63,16 +87,73 @@ struct HubNightCard: View {
             }
             .ignoresSafeArea()
         }
-        .onChange(of: isCovering) { _, covering in onCoveredChange(covering) }
+        .onChange(of: isCovering) { _, covering in
+            // The camera or another + Drink replaces the invitation; a new drink brings
+            // a new one.
+            if covering { closeInvitation() }
+            onCoveredChange(covering)
+        }
+        .onChange(of: photoPrompt?.id) { _, _ in syncInvitation() }
+        .onChange(of: notices.current?.id) { _, _ in syncInvitation() }
+        // A photo can only go to a running night.
+        .onChange(of: appState.activeEvent?.id) { _, id in
+            if let open = photoPrompt, open.eventId != id { photoPrompt = nil }
+        }
+        // Social stays alive behind Nights; don't leave an old invitation waiting there.
+        .onChange(of: appState.selectedTab) { _, tab in
+            if tab != .social { closeInvitation() }
+        }
+        // Scrolled away, or a pushed screen took over: the moment has passed.
+        .onDisappear { closeInvitation() }
     }
 
-    /// Runs once the + Drink sheet is fully closed, so whatever follows the drink (the
-    /// photo invitation) never lands on a closing sheet. Skipped if the night has ended.
+    /// Runs once the + Drink sheet is fully closed, so the invitation never lands on a
+    /// closing sheet. Skipped if the night has ended.
     private func handOnLoggedDrink() {
         guard let logged = loggedDrink else { return }
         loggedDrink = nil
         guard let night = appState.activeEvent, night.id == logged.eventId else { return }
-        onDrinkLogged(logged.drink, night)
+        photoPrompt = PhotoPromptRequest(
+            drinkName: logged.drink.name,
+            eventId: night.id,
+            incognito: night.isIncognito
+        )
+        onDrinkLogged(logged.drink)
+    }
+
+    // MARK: - Photo invitation
+
+    /// Puts `photoPrompt` on screen, or takes it off, once no notice is up.
+    private func syncInvitation() {
+        let next = notices.current == nil ? photoPrompt : nil
+        guard next?.id != shownPrompt?.id else { return }
+        withAnimation(invitationAnimation) { shownPrompt = next }
+    }
+
+    private func closeInvitation() {
+        if photoPrompt != nil { photoPrompt = nil }
+    }
+
+    /// The camera button grown into the invitation: its circle becomes the card's,
+    /// its outline the card's, and both fold back on Not now, Take photo or the timeout.
+    private func invitation(_ prompt: PhotoPromptRequest) -> some View {
+        let copy = PhotoPrompt.copy(drinkName: prompt.drinkName, incognito: prompt.incognito)
+        return PhotoPromptCard(
+            title: copy.title,
+            message: copy.message,
+            morphNamespace: morphNamespace,
+            onTakePhoto: {
+                photoPrompt = nil
+                cameraRequest = CameraRequest(eventId: prompt.eventId)
+            },
+            // Only this card's own invitation: never one for a newer drink.
+            onDismiss: {
+                if photoPrompt?.id == prompt.id { photoPrompt = nil }
+            }
+        )
+        // A newer drink is a new card, so its countdown starts over.
+        .id(prompt.id)
+        .transition(.opacity)
     }
 
     private func stateKey(_ event: NightEvent?) -> String {
@@ -129,23 +210,14 @@ struct HubNightCard: View {
 
     private func live(_ event: NightEvent) -> some View {
         VStack(spacing: 0) {
-            Button { cameraRequest = CameraRequest(eventId: event.id) } label: {
-                VStack(spacing: 10) {
-                    Image(systemName: "camera.fill")
-                        .font(.system(size: 24, weight: .semibold))
-                        .foregroundStyle(.black)
-                        .frame(width: Self.cameraSize, height: Self.cameraSize)
-                        .background(AppColors.accent, in: Circle())
-                    Text(event.isIncognito ? "Incognito · photos stay on your phone" : "Post a photo")
-                        .font(.headline)
-                        .foregroundStyle(AppColors.text)
-                        .multilineTextAlignment(.center)
-                }
-                .contentShape(Rectangle())
+            // After a drink from + Drink, the camera button grows into the photo
+            // invitation right here.
+            if let prompt = shownPrompt, prompt.eventId == event.id {
+                invitation(prompt)
+            } else {
+                cameraButton(event)
+                    .transition(.opacity)
             }
-            .buttonStyle(HubCardPressStyle())
-            .accessibilityLabel(event.isIncognito ? "Take photo" : "Post a photo")
-            .accessibilityHint(event.isIncognito ? "Incognito. Photos stay on your phone." : "")
 
             statusLine(event)
                 .padding(.top, 6)
@@ -166,6 +238,29 @@ struct HubNightCard: View {
             .accessibilityLabel("Add a drink")
             .padding(.top, 8)
         }
+    }
+
+    /// The big camera. Its circle and outline are what grow into the photo invitation.
+    private func cameraButton(_ event: NightEvent) -> some View {
+        Button { cameraRequest = CameraRequest(eventId: event.id) } label: {
+            VStack(spacing: 10) {
+                Image(systemName: "camera.fill")
+                    .font(.system(size: 24, weight: .semibold))
+                    .foregroundStyle(.black)
+                    .frame(width: Self.cameraSize, height: Self.cameraSize)
+                    .background(AppColors.accent, in: Circle())
+                    .photoPromptMorph(PhotoPromptCard.cameraMorphID, in: morphNamespace)
+                Text(event.isIncognito ? "Incognito · photos stay on your phone" : "Post a photo")
+                    .font(.headline)
+                    .foregroundStyle(AppColors.text)
+                    .multilineTextAlignment(.center)
+            }
+            .contentShape(Rectangle())
+            .photoPromptMorph(PhotoPromptCard.cardMorphID, in: morphNamespace)
+        }
+        .buttonStyle(HubCardPressStyle())
+        .accessibilityLabel(event.isIncognito ? "Take photo" : "Post a photo")
+        .accessibilityHint(event.isIncognito ? "Incognito. Photos stay on your phone." : "")
     }
 
     /// "Beer · drink 3 · 0.045%" with the BAC in its stage colour, then the live dot

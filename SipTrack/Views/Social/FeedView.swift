@@ -93,13 +93,12 @@ struct FeedView: View {
     @State private var openedProfile: FriendProfile?
     /// The night card has its new-night sheet, + Drink sheet or camera up.
     @State private var hubCardCovered = false
-    /// The night card's camera, opened by its own button or the invitation's "Take photo".
-    @State private var hubCamera: CameraRequest?
-    /// The photo invitation after a drink added from the night card.
-    @State private var photoPrompt: PhotoPromptRequest?
     /// Any open reaction picker; closed by a scroll or a tap elsewhere in the feed.
     @ObservedObject private var pickerFocus = ReactionPickerFocus.shared
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    /// The night card's scroll id.
+    private static let hubCardID = "hubNightCard"
 
     init(isCovered: Binding<Bool>, onAddFriend: @escaping () -> Void) {
         self._isCovered = isCovered
@@ -113,23 +112,21 @@ struct FeedView: View {
             // My nights on top: live first, then ended, newest end first.
             let mySections = FeedOrdering.sections(friends.myNights, now: now)
             let mine = mySections.live + mySections.recent
-            ScrollView {
-                VStack(alignment: .leading, spacing: 14) {
-                    // Start a night, or once one is on: the camera and + Drink. Outside the
-                    // lazy stack so it is never unloaded while scrolled away: the
-                    // invitation opens its camera from anywhere in the feed.
-                    HubNightCard(
-                        onDrinkLogged: { drink, night in
-                            photoPrompt = PhotoPromptRequest(
-                                drinkName: drink.name,
-                                eventId: night.id,
-                                incognito: night.isIncognito
-                            )
-                        },
-                        cameraRequest: $hubCamera,
-                        onCoveredChange: { hubCardCovered = $0 }
-                    )
+            ScrollViewReader { proxy in
+                ScrollView {
                     LazyVStack(alignment: .leading, spacing: 14) {
+                        // Start a night, or once one is on: the camera and + Drink.
+                        HubNightCard(
+                            // Its photo invitation grows in the card's top half: bring the
+                            // card fully into view if the feed was scrolled past it.
+                            onDrinkLogged: { _ in
+                                withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.3)) {
+                                    proxy.scrollTo(Self.hubCardID)
+                                }
+                            },
+                            onCoveredChange: { hubCardCovered = $0 }
+                        )
+                        .id(Self.hubCardID)
                         ForEach(mine) { item in
                             card(item, now: now, isMine: true)
                         }
@@ -157,26 +154,20 @@ struct FeedView: View {
                             }
                         }
                     }
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 12)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
+                    // Only while a picker is open, so normal taps are untouched. Buttons and the
+                    // reaction gestures inside the cards take precedence over this one.
+                    .gesture(
+                        TapGesture().onEnded { ReactionPickerFocus.dismiss(reduceMotion: reduceMotion) },
+                        including: pickerFocus.isOpen ? .all : .subviews
+                    )
                 }
-                .padding(.horizontal, 16)
-                .padding(.vertical, 12)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .contentShape(Rectangle())
-                // Only while a picker is open, so normal taps are untouched. Buttons and the
-                // reaction gestures inside the cards take precedence over this one.
-                .gesture(
-                    TapGesture().onEnded { ReactionPickerFocus.dismiss(reduceMotion: reduceMotion) },
-                    including: pickerFocus.isOpen ? .all : .subviews
-                )
-            }
-            .onScrollPhaseChange { _, phase in
-                if phase.isScrolling { ReactionPickerFocus.dismiss(reduceMotion: reduceMotion) }
-            }
-        }
-        // Over the feed and under RootView's notices, which it waits for.
-        .overlay {
-            PhotoPromptOverlay(request: $photoPrompt) { request in
-                hubCamera = CameraRequest(eventId: request.eventId)
+                .onScrollPhaseChange { _, phase in
+                    if phase.isScrolling { ReactionPickerFocus.dismiss(reduceMotion: reduceMotion) }
+                }
             }
         }
         .navigationDestination(isPresented: openedNightBinding) {
@@ -196,12 +187,7 @@ struct FeedView: View {
         .onChange(of: thread) { _, _ in reportCovered() }
         .onChange(of: openedNight?.id) { _, _ in reportCovered() }
         .onChange(of: openedProfile?.uid) { _, _ in reportCovered() }
-        .onChange(of: hubCardCovered) { _, covered in
-            // The night card's camera or another + Drink replaces the invitation; a new
-            // drink brings a new one.
-            if covered, photoPrompt != nil { photoPrompt = nil }
-            reportCovered()
-        }
+        .onChange(of: hubCardCovered) { _, _ in reportCovered() }
     }
 
     private func reportCovered() {
