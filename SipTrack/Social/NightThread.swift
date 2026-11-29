@@ -23,12 +23,18 @@ nonisolated struct NightKey: Hashable, Identifiable {
     let owner: String
     /// The shared night's start in ms.
     let startedAt: Int64
+    /// Set when the thread is one photo's, not the night's.
+    let photoId: String?
 
-    var id: String { "\(owner)_\(startedAt)" }
+    var id: String {
+        if let photoId { return "\(owner)_\(startedAt)_\(photoId)" }
+        return "\(owner)_\(startedAt)"
+    }
 
-    init(owner: String, startedAt: Int64) {
+    init(owner: String, startedAt: Int64, photoId: String? = nil) {
         self.owner = owner
         self.startedAt = startedAt
+        self.photoId = photoId
     }
 
     /// Rounded exactly like `SharedNight` writes `started_at`.

@@ -1380,7 +1380,7 @@ extension FirebaseManager {
     /// night reaction/comment pushes and has the switches for them. "nights": it has
     /// the switch for pushes about friends starting a night. The server sends each
     /// kind only to tokens that registered it, so older builds get none.
-    static let pushFeatures = ["threads", "nights"]
+    static let pushFeatures = ["threads", "nights", "photos"]
 
     /// This phone's APNs token, once iOS has handed it over this launch. Sent with
     /// `unregisterPushToken` so sign-out removes only this phone's token.
@@ -1464,10 +1464,9 @@ extension FirebaseManager {
 
     /// Reports one comment on a night; the server stores a copy of its text.
     func reportComment(_ key: NightKey, commentId: String, authorUid: String) async throws {
-        _ = try await callFunction("reportUser", data: [
-            "targetUid": authorUid, "kind": "comment",
-            "owner": key.owner, "startedAt": key.startedAt, "commentId": commentId
-        ])
+        _ = try await callFunction("reportUser", data: key.threadData([
+            "targetUid": authorUid, "kind": "comment", "commentId": commentId
+        ]))
     }
 
     /// `jpegBase64` is a base64 String, or NSNull to remove the photo.
@@ -1478,24 +1477,31 @@ extension FirebaseManager {
 
 // MARK: - Night thread callables
 
+private extension NightKey {
+    /// Callable payload for this thread: owner and startedAt, plus `photoId` only
+    /// when the thread is one photo's.
+    nonisolated func threadData(_ extra: [String: Any]) -> [String: Any] {
+        var data: [String: Any] = ["owner": owner, "startedAt": startedAt]
+        if let photoId { data["photoId"] = photoId }
+        for (k, v) in extra { data[k] = v }
+        return data
+    }
+}
+
 extension FirebaseManager {
     /// nil removes my reaction. Returns my reaction as the server now has it.
     @discardableResult
     func reactToNight(_ key: NightKey, reaction: Reaction?) async throws -> Reaction? {
         let emoji: Any
         if let reaction { emoji = reaction.rawValue } else { emoji = NSNull() }
-        let r = try await callFunction("reactToNight", data: [
-            "owner": key.owner, "startedAt": key.startedAt, "emoji": emoji
-        ])
+        let r = try await callFunction("reactToNight", data: key.threadData(["emoji": emoji]))
         return (r["emoji"] as? String).flatMap { Reaction(rawValue: $0) }
     }
 
     /// The returned comment is mine; the server does not echo uid or username,
     /// so uid is filled in here and username is left empty for the caller.
     func addComment(_ key: NightKey, text: String) async throws -> ThreadComment {
-        let r = try await callFunction("addComment", data: [
-            "owner": key.owner, "startedAt": key.startedAt, "text": text
-        ])
+        let r = try await callFunction("addComment", data: key.threadData(["text": text]))
         guard let comment = ThreadComment.parse(r, uid: currentUserId() ?? "") else {
             throw NSError(domain: "FirebaseManager", code: 500,
                           userInfo: [NSLocalizedDescriptionKey: "Please try again."])
@@ -1504,17 +1510,13 @@ extension FirebaseManager {
     }
 
     func deleteComment(_ key: NightKey, id: String) async throws {
-        _ = try await callFunction("deleteComment", data: [
-            "owner": key.owner, "startedAt": key.startedAt, "commentId": id
-        ])
+        _ = try await callFunction("deleteComment", data: key.threadData(["commentId": id]))
     }
 
     /// Reactions and comments, oldest first, block-filtered by the server.
     func nightThread(_ key: NightKey) async throws
         -> (reactions: [(uid: String, username: String, reaction: Reaction)], comments: [ThreadComment]) {
-        let r = try await callFunction("getNightThread", data: [
-            "owner": key.owner, "startedAt": key.startedAt
-        ])
+        let r = try await callFunction("getNightThread", data: key.threadData([:]))
         let reactions = (r["reactions"] as? [[String: Any]] ?? []).compactMap {
             row -> (uid: String, username: String, reaction: Reaction)? in
             guard let uid = row["uid"] as? String,
