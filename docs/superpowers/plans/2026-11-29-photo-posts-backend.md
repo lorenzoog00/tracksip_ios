@@ -225,3 +225,18 @@ test("a post report needs a visible photo the reporter may see", ...)
 - [ ] **Step 4: Run** `npm run lint && npm test`; CI emulator — Expected: PASS.
 
 - [ ] **Step 5: Commit** `git commit -m "Report a photo post with a 30-day copy for review, and document photo posts for App Review"`
+
+### Task 6: Profile keys for the photo settings
+
+**Files:**
+- Modify: `firestore.rules` (`match /profiles/{id}` under `users/{uid}`: `validProfile` and both `hasOnly` lists)
+- Test: `functions/integration/emulator.test.js` (the "every shape the iOS client pushes is accepted" and "wrong types and unknown fields are rejected" tests)
+
+**Interfaces:**
+- Produces: profile keys `show_bac_on_photos` (bool, default true) and `photo_posts_notice_seen` (bool, default false), accepted on create and update. The app (photos PR) writes each only when it differs from its default.
+
+- [ ] **Step 1: Write failing emulator assertions**: a profile with `show_bac_on_photos: false, photo_posts_notice_seen: true` is accepted on create and update; `show_bac_on_photos: "no"` is rejected.
+- [ ] **Step 2: Run** in CI — Expected: FAIL.
+- [ ] **Step 3: Implement**: `d.get('show_bac_on_photos', true) is bool && d.get('photo_posts_notice_seen', false) is bool`, and add both keys to both `hasOnly` lists.
+- [ ] **Step 4: Run** lint + unit locally; CI emulator — Expected: PASS.
+- [ ] **Step 5: Commit** `git commit -m "Accept the photo settings in the synced profile"`
