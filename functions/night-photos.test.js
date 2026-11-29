@@ -247,6 +247,14 @@ test("validates sizes, numbers and times", async () => {
     [{takenAt: NOW + 5 * 60000 + 1}],
     [{takenAt: "now"}],
     [{startedAt: "x"}],
+    [{startedAt: 0}],
+    [{startedAt: -S}],
+    [{startedAt: S + 0.5}],
+    [{startedAt: 2 ** 53}],
+    [{mainJpegBase64: b64(Buffer.from("not a jpeg at all"))},
+      "That photo can't be posted."],
+    [{insetJpegBase64: b64(Buffer.from("not a jpeg at all"))},
+      "That photo can't be posted."],
   ];
   for (const [data, message] of cases) {
     const {bucket, promise} = run({data});
@@ -322,6 +330,10 @@ test("delete rejects a bad photo id or start time", async () => {
     {startedAt: S, photoId: "../x"},
     {startedAt: S, photoId: 5},
     {startedAt: "x", photoId: "AbCdEfGhIjKlMnOpQrSt"},
+    {startedAt: 0, photoId: "AbCdEfGhIjKlMnOpQrSt"},
+    {startedAt: -S, photoId: "AbCdEfGhIjKlMnOpQrSt"},
+    {startedAt: S + 0.5, photoId: "AbCdEfGhIjKlMnOpQrSt"},
+    {startedAt: 2 ** 53, photoId: "AbCdEfGhIjKlMnOpQrSt"},
   ]) {
     await assert.rejects(
         deleteNightPhoto({db, bucket: fakeBucket(), uid: "u", data}),
@@ -625,10 +637,18 @@ test("a post report needs a visible photo the reporter may see", async () => {
         "This photo is no longer available.");
     await fails(reportDb({friend: false}), "permission-denied");
     await fails(reportDb({blocked: true}), "permission-denied");
-    await assert.rejects(reportedPost({
-      db: reportDb(), bucket: reportBucket(), uid: "r", targetUid: "o",
-      reportId: "rep1", data: {startedAt: S, photoId: "a/b"},
-    }), (e) => e.code === "invalid-argument");
+    for (const data of [
+      {startedAt: S, photoId: "a/b"},
+      {startedAt: 0, photoId: PID},
+      {startedAt: -S, photoId: PID},
+      {startedAt: S + 0.5, photoId: PID},
+      {startedAt: 2 ** 53, photoId: PID},
+    ]) {
+      await assert.rejects(reportedPost({
+        db: reportDb(), bucket: reportBucket(), uid: "r", targetUid: "o",
+        reportId: "rep1", data,
+      }), (e) => e.code === "invalid-argument");
+    }
   } finally {
     Date.now = realNow;
   }

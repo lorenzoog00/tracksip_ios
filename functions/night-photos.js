@@ -31,6 +31,16 @@ function invalid(message) {
 }
 
 /**
+ * Whether a value can be a night's started_at in a path: a positive safe
+ * integer, so it prints as plain digits.
+ * @param {*} value
+ * @return {boolean}
+ */
+function isNightStart(value) {
+  return Number.isSafeInteger(value) && value > 0;
+}
+
+/**
  * Optional short string: absent stays null, anything else must fit.
  * @param {*} value
  * @param {number} max
@@ -53,7 +63,7 @@ function optionalText(value, max, label) {
  */
 function validateScalars(data, now) {
   const {startedAt, takenAt, drinkNumber, bac} = data;
-  if (!Number.isFinite(startedAt)) throw invalid("Invalid night.");
+  if (!isNightStart(startedAt)) throw invalid("Invalid night.");
   if (!Number.isFinite(takenAt) ||
       takenAt < startedAt - TAKEN_BEFORE_START_MS ||
       takenAt > now + TAKEN_AHEAD_MS) {
@@ -151,11 +161,11 @@ async function postNightPhoto({db, bucket, uid, data, safeSearch,
   const expiresAt = Timestamp.fromMillis(
       night_.expires_at.toMillis() + TTL_GRACE_MS);
 
-  const main = decodeJpeg(data.mainJpegBase64, MAIN_MAX_BYTES);
+  const main = decodeJpeg(data.mainJpegBase64, MAIN_MAX_BYTES, NOT_POSTABLE);
   const hasInset = data.insetJpegBase64 !== undefined &&
     data.insetJpegBase64 !== null;
   const inset = hasInset ?
-    decodeJpeg(data.insetJpegBase64, INSET_MAX_BYTES) : null;
+    decodeJpeg(data.insetJpegBase64, INSET_MAX_BYTES, NOT_POSTABLE) : null;
   await assertClean(safeSearch, main);
   if (inset) await assertClean(safeSearch, inset);
 
@@ -220,7 +230,7 @@ async function postNightPhoto({db, bucket, uid, data, safeSearch,
  */
 async function deleteNightPhoto({db, bucket, uid, data}) {
   const {startedAt, photoId} = data || {};
-  if (!Number.isFinite(startedAt)) throw invalid("Invalid night.");
+  if (!isNightStart(startedAt)) throw invalid("Invalid night.");
   if (!isValidId(photoId)) throw invalid("Invalid photo.");
 
   await db.doc(`night_photos/${uid}/nights/${startedAt}/photos/${photoId}`)
@@ -353,7 +363,7 @@ async function sweepNightPhotos({db, bucket, now = Date.now()}) {
  */
 async function reportedPost({db, bucket, uid, targetUid, data, reportId}) {
   const {startedAt, photoId} = data;
-  if (!Number.isFinite(startedAt) || !isValidId(photoId)) {
+  if (!isNightStart(startedAt) || !isValidId(photoId)) {
     throw new HttpsError("invalid-argument", "That photo isn't valid.");
   }
   await loadNight({db, owner: targetUid, startedAt, uid, now: Date.now()});

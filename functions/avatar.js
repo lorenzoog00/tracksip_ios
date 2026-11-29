@@ -19,9 +19,10 @@ function avatarUrl({bucket, path, token, nowMs}) {
  * Decodes and sanity-checks the uploaded JPEG.
  * @param {*} value the base64 payload
  * @param {number} [maxBytes] the largest decoded size allowed
+ * @param {string} [rejected] the copy when the bytes aren't a JPEG
  * @return {Buffer}
  */
-function decodeJpeg(value, maxBytes = MAX_BYTES) {
+function decodeJpeg(value, maxBytes = MAX_BYTES, rejected = REJECTED) {
   if (typeof value !== "string" || value === "") {
     throw new HttpsError("invalid-argument", "Missing photo.");
   }
@@ -34,7 +35,7 @@ function decodeJpeg(value, maxBytes = MAX_BYTES) {
   }
   const isJpeg = buffer.length > 3 &&
     buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff;
-  if (!isJpeg) throw new HttpsError("invalid-argument", REJECTED);
+  if (!isJpeg) throw new HttpsError("invalid-argument", rejected);
   return buffer;
 }
 
