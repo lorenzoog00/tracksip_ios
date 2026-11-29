@@ -24,19 +24,36 @@ struct SocialRootView: View {
     /// Changing this rebuilds the navigation stack: every pushed screen pops and
     /// every sheet presented inside it closes.
     @State private var stackID = UUID()
+    /// The screen kept while the night card on the connecting or choose-username screen
+    /// has its new-night sheet, + Drink sheet or camera up, so the profile landing never
+    /// tears them down mid-use. Cleared as soon as they close.
+    @State private var heldStage: RootStage?
+
+    /// Which of Social's root screens shows.
+    private enum RootStage {
+        /// Before the first profile snapshot (offline at a cold start, say): a missing
+        /// profile is not "no username" yet.
+        case connecting
+        case chooseUsername
+        case feed
+    }
+
+    private var liveStage: RootStage {
+        guard friends.profileLoaded else { return .connecting }
+        return friends.myProfile == nil ? .chooseUsername : .feed
+    }
+
+    private var stage: RootStage { heldStage ?? liveStage }
 
     var body: some View {
         NavigationStack {
             Group {
-            if !friends.profileLoaded {
-                // Before the first snapshot a missing profile is not "no username" yet.
-                ZStack {
-                    AppColors.background.ignoresSafeArea()
-                    ProgressView().tint(AppColors.accent)
-                }
-            } else if friends.myProfile == nil {
-                ChooseUsernameView(mode: .create)
-            } else {
+            switch stage {
+            case .connecting:
+                connecting
+            case .chooseUsername:
+                ChooseUsernameView(mode: .create, header: usernameHeader)
+            case .feed:
                 feed
                     .sheet(isPresented: friendLinkBinding) {
                         if let name = appState.pendingFriendLink {
@@ -84,13 +101,52 @@ struct SocialRootView: View {
             }
             }
             // On every Social root state, choosing a username included, so there is
-            // always a way back to Home.
+            // always a way back to Nights.
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .principal) { AppTabSwitcher() }
             }
         }
         .id(stackID)
+    }
+
+    /// Before the profile has loaded: the night card (tracking needs no social profile)
+    /// above a quiet line, never a bare spinner, so a night can be started, a drink added
+    /// and a photo taken offline.
+    private var connecting: some View {
+        ZStack {
+            AppColors.background.ignoresSafeArea()
+            ScrollView {
+                VStack(spacing: 14) {
+                    interimNightCard
+                    Text("Waiting for connection…")
+                        .font(.footnote)
+                        .foregroundStyle(AppColors.textSecondary)
+                        .multilineTextAlignment(.center)
+                        .frame(maxWidth: .infinity)
+                        .padding(.top, 8)
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 12)
+            }
+        }
+    }
+
+    /// The night card above the username form while a night is running, so + Drink and
+    /// the camera are reachable from the launch screen. Kept while its own sheet or the
+    /// camera is still up, even if the night ends meanwhile.
+    private var usernameHeader: AnyView? {
+        guard appState.activeEvent != nil || heldStage != nil else { return nil }
+        return AnyView(interimNightCard)
+    }
+
+    /// The hub's night card on the connecting and choose-username screens. The feed has
+    /// its own; while this one is covered, the screen it is on stays (`heldStage`).
+    private var interimNightCard: some View {
+        HubNightCard(
+            onDrinkLogged: { _ in },
+            onCoveredChange: { covered in heldStage = covered ? stage : nil }
+        )
     }
 
     /// Attached to the feed only, so a user still choosing a username sees the sheet after.
