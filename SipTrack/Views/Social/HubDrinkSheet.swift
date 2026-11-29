@@ -116,9 +116,11 @@ struct HubDrinkSheet: View {
         return true
     }
 
+    /// Reports the drink before closing, so whoever presented this sheet already knows it
+    /// by the time its onDismiss runs.
     private func finish(_ dt: DrinkType) {
-        dismiss()
         onLogged(dt)
+        dismiss()
     }
 
     /// Runs once the warning sheet is fully gone.

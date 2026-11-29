@@ -4,8 +4,13 @@ import SwiftUI
 /// on: the camera, a line on how the night is going (tap it for the night screen),
 /// and + Drink. An incognito night says its photos stay on the phone.
 struct HubNightCard: View {
-    /// Called after a drink is added from this card's + Drink sheet.
-    let onDrinkLogged: (DrinkType) -> Void
+    /// Called once this card's + Drink sheet has closed after adding a drink (straight
+    /// away or with "Drink anyway"), with the night it went to. Drinks added anywhere
+    /// else never call it.
+    let onDrinkLogged: (DrinkType, NightEvent) -> Void
+    /// Which night the open camera saves to. Held by the hub, so the photo invitation's
+    /// "Take photo" opens this same camera.
+    @Binding var cameraRequest: CameraRequest?
     /// True while one of this card's sheets or the camera is up, so the hub knows a
     /// pushed thread can't present over it directly.
     var onCoveredChange: (Bool) -> Void = { _ in }
@@ -15,8 +20,8 @@ struct HubNightCard: View {
     @State private var showCreateEvent = false
     /// The night the + Drink sheet adds to.
     @State private var drinkSheetEvent: NightEvent?
-    /// Which night the open camera saves to.
-    @State private var cameraRequest: CameraRequest?
+    /// The drink that sheet just added, handed on once the sheet has gone.
+    @State private var loggedDrink: (drink: DrinkType, eventId: String)? = nil
 
     private static let radius: CGFloat = 16
     private static let cameraSize: CGFloat = 62
@@ -47,8 +52,10 @@ struct HubNightCard: View {
         .sheet(isPresented: $showCreateEvent) {
             CreateEventView(staysOnHub: true)
         }
-        .sheet(item: $drinkSheetEvent) { event in
-            HubDrinkSheet(event: event, onLogged: onDrinkLogged)
+        .sheet(item: $drinkSheetEvent, onDismiss: { handOnLoggedDrink() }) { event in
+            HubDrinkSheet(event: event) { drink in
+                loggedDrink = (drink: drink, eventId: event.id)
+            }
         }
         .fullScreenCover(item: $cameraRequest) { request in
             NightCameraPicker { image in
@@ -57,6 +64,15 @@ struct HubNightCard: View {
             .ignoresSafeArea()
         }
         .onChange(of: isCovering) { _, covering in onCoveredChange(covering) }
+    }
+
+    /// Runs once the + Drink sheet is fully closed, so whatever follows the drink (the
+    /// photo invitation) never lands on a closing sheet. Skipped if the night has ended.
+    private func handOnLoggedDrink() {
+        guard let logged = loggedDrink else { return }
+        loggedDrink = nil
+        guard let night = appState.activeEvent, night.id == logged.eventId else { return }
+        onDrinkLogged(logged.drink, night)
     }
 
     private func stateKey(_ event: NightEvent?) -> String {
@@ -242,7 +258,8 @@ struct HubNightCard: View {
 }
 
 /// A light press: dims and shrinks a touch, without the shrink under Reduce Motion.
-private struct HubCardPressStyle: ButtonStyle {
+/// Shared by the hub card and the photo invitation.
+struct HubCardPressStyle: ButtonStyle {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func makeBody(configuration: Configuration) -> some View {

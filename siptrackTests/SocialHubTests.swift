@@ -55,4 +55,20 @@ struct SocialHubTests {
         let hidden = PhotoStamp.make(eventId: "e1", entries: entries, drinkTypes: [beer, margarita], bac: 0.05, showBAC: false)
         #expect(hidden.bac == nil)
     }
+
+    @Test func promptCopyPostsToFriends() {
+        let copy = PhotoPrompt.copy(drinkName: "Margarita", incognito: false)
+        #expect(copy.title == "Margarita added")
+        #expect(copy.message == "Snap the moment? It posts to your friends.")
+    }
+
+    @Test func promptCopyInIncognito() {
+        let copy = PhotoPrompt.copy(drinkName: "IPA", incognito: true)
+        #expect(copy.title == "IPA added")
+        #expect(copy.message == "Snap the moment? It stays on your phone.")
+    }
+
+    @Test func promptStaysUpTenSeconds() {
+        #expect(PhotoPrompt.visibleSeconds == 10)
+    }
 }

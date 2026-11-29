@@ -93,6 +93,10 @@ struct FeedView: View {
     @State private var openedProfile: FriendProfile?
     /// The night card has its new-night sheet, + Drink sheet or camera up.
     @State private var hubCardCovered = false
+    /// The night card's camera, opened by its own button or the invitation's "Take photo".
+    @State private var hubCamera: CameraRequest?
+    /// The photo invitation after a drink added from the night card.
+    @State private var photoPrompt: PhotoPromptRequest?
     /// Any open reaction picker; closed by a scroll or a tap elsewhere in the feed.
     @ObservedObject private var pickerFocus = ReactionPickerFocus.shared
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -110,35 +114,46 @@ struct FeedView: View {
             let mySections = FeedOrdering.sections(friends.myNights, now: now)
             let mine = mySections.live + mySections.recent
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 14) {
-                    // Start a night, or once one is on: the camera and + Drink.
+                VStack(alignment: .leading, spacing: 14) {
+                    // Start a night, or once one is on: the camera and + Drink. Outside the
+                    // lazy stack so it is never unloaded while scrolled away: the
+                    // invitation opens its camera from anywhere in the feed.
                     HubNightCard(
-                        onDrinkLogged: { _ in },
+                        onDrinkLogged: { drink, night in
+                            photoPrompt = PhotoPromptRequest(
+                                drinkName: drink.name,
+                                eventId: night.id,
+                                incognito: night.isIncognito
+                            )
+                        },
+                        cameraRequest: $hubCamera,
                         onCoveredChange: { hubCardCovered = $0 }
                     )
-                    ForEach(mine) { item in
-                        card(item, now: now, isMine: true)
-                    }
-                    if friends.friends.isEmpty {
-                        emptyFriends
-                    } else if sections.live.isEmpty && sections.recent.isEmpty {
-                        Text("No nights from your friends in the last 24 hours.")
-                            .font(.subheadline)
-                            .foregroundStyle(AppColors.textSecondary)
-                            .multilineTextAlignment(.center)
-                            .frame(maxWidth: .infinity)
-                            .padding(.top, 60)
-                    } else {
-                        if !sections.live.isEmpty {
-                            header("Live now")
-                            ForEach(sections.live) { item in
-                                card(item, now: now, isMine: false)
-                            }
+                    LazyVStack(alignment: .leading, spacing: 14) {
+                        ForEach(mine) { item in
+                            card(item, now: now, isMine: true)
                         }
-                        if !sections.recent.isEmpty {
-                            header("Last 24 hours")
-                            ForEach(sections.recent) { item in
-                                card(item, now: now, isMine: false)
+                        if friends.friends.isEmpty {
+                            emptyFriends
+                        } else if sections.live.isEmpty && sections.recent.isEmpty {
+                            Text("No nights from your friends in the last 24 hours.")
+                                .font(.subheadline)
+                                .foregroundStyle(AppColors.textSecondary)
+                                .multilineTextAlignment(.center)
+                                .frame(maxWidth: .infinity)
+                                .padding(.top, 60)
+                        } else {
+                            if !sections.live.isEmpty {
+                                header("Live now")
+                                ForEach(sections.live) { item in
+                                    card(item, now: now, isMine: false)
+                                }
+                            }
+                            if !sections.recent.isEmpty {
+                                header("Last 24 hours")
+                                ForEach(sections.recent) { item in
+                                    card(item, now: now, isMine: false)
+                                }
                             }
                         }
                     }
@@ -158,6 +173,12 @@ struct FeedView: View {
                 if phase.isScrolling { ReactionPickerFocus.dismiss(reduceMotion: reduceMotion) }
             }
         }
+        // Over the feed and under RootView's notices, which it waits for.
+        .overlay {
+            PhotoPromptOverlay(request: $photoPrompt) { request in
+                hubCamera = CameraRequest(eventId: request.eventId)
+            }
+        }
         .navigationDestination(isPresented: openedNightBinding) {
             if let openedNight {
                 FriendNightView(item: openedNight)
@@ -175,7 +196,12 @@ struct FeedView: View {
         .onChange(of: thread) { _, _ in reportCovered() }
         .onChange(of: openedNight?.id) { _, _ in reportCovered() }
         .onChange(of: openedProfile?.uid) { _, _ in reportCovered() }
-        .onChange(of: hubCardCovered) { _, _ in reportCovered() }
+        .onChange(of: hubCardCovered) { _, covered in
+            // The night card's camera or another + Drink replaces the invitation; a new
+            // drink brings a new one.
+            if covered, photoPrompt != nil { photoPrompt = nil }
+            reportCovered()
+        }
     }
 
     private func reportCovered() {
