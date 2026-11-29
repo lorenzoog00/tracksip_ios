@@ -140,8 +140,10 @@ User-generated content safeguards (Guideline 1.2):
   user-generated content.
 - Block: any user can be blocked from the same places. Blocking removes the
   friendship and hides both users from each other in search and the feed.
-- Photo filtering: profile photos are screened with SafeSearch on upload and
-  rejected if adult, violent or racy.
+- Photo filtering: profile photos and night photo posts are screened with
+  SafeSearch on upload and rejected if adult, violent or racy. For a photo
+  post, both images (the photo and the small inset) must pass before anyone
+  sees it.
 - Friends can be removed at any time, and deleting the account removes all of
   the user's social data.
 - Contacts (optional): in Find friends, "Find friends from your contacts"
