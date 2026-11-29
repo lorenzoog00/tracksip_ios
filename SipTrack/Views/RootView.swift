@@ -302,9 +302,10 @@ struct RootView: View {
                         guard let route else { return }
                         appState.selectedTab = .home
                         switch route {
-                        case .event, .guidedEvent:
+                        case .event:
                             // Just the night, never on top of an earlier copy of it:
                             // the hub's status line can open the same night again and again.
+                            // A guided night still appends, so Back returns to Getting Started.
                             var nightOnly = NavigationPath()
                             nightOnly.append(route)
                             if path != nightOnly { path = nightOnly }
