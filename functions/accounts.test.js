@@ -214,7 +214,8 @@ test("a fresh delete writes the tombstone before erasing the user", async () => 
   assert.deepEqual(calls.avatarDeletes, [
     {name: "avatars/u1.jpg", options: {ignoreNotFound: true}},
   ]);
-  assert.deepEqual(calls.fileDeletes, [{prefix: "night_photos/u1/"}]);
+  assert.deepEqual(calls.fileDeletes,
+      [{prefix: "night_photos/u1/", force: true}]);
   assert.deepEqual(deleted, ["u1"]);
 });
 

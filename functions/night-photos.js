@@ -333,6 +333,26 @@ async function deleteNightPhoto({db, bucket, uid, data}) {
 }
 
 /**
+ * Deletes every file under a prefix. Another cleanup (the night trigger, the
+ * ended-copy trigger, account deletion, the sweep) may delete the same files
+ * meanwhile, so files already gone (404) are fine. With force, deleteFiles
+ * tries every file and then rejects with the list of per-file errors; a
+ * failed listing rejects with one error.
+ * @param {object} bucket Cloud Storage bucket
+ * @param {string} prefix
+ * @return {Promise<void>}
+ */
+async function deletePrefix(bucket, prefix) {
+  try {
+    await bucket.deleteFiles({prefix, force: true});
+  } catch (error) {
+    const errors = Array.isArray(error) ? error : [error];
+    if (errors.every((e) => e && e.code === 404)) return;
+    throw error;
+  }
+}
+
+/**
  * Deletes everything one night's photos left: post docs and counter, both
  * files of each post, and the photos' comment threads (not the night's own
  * thread, which interactions deletes).
@@ -345,7 +365,7 @@ async function deleteNightPhoto({db, bucket, uid, data}) {
  */
 async function deletePhotosOfNight({db, bucket, uid, startedAt}) {
   await db.recursiveDelete(db.doc(`night_photos/${uid}/nights/${startedAt}`));
-  await bucket.deleteFiles({prefix: `night_photos/${uid}/${startedAt}/`});
+  await deletePrefix(bucket, `night_photos/${uid}/${startedAt}/`);
   const threads = await db
       .collection("night_threads")
       .where("owner", "==", uid)
@@ -402,7 +422,7 @@ async function deletePhotosOfDeletedEndedCopy({db, bucket, uid, started}) {
  */
 async function deleteAllPhotos({db, bucket, uid}) {
   await db.recursiveDelete(db.doc(`night_photos/${uid}`));
-  await bucket.deleteFiles({prefix: `night_photos/${uid}/`});
+  await deletePrefix(bucket, `night_photos/${uid}/`);
 }
 
 /**

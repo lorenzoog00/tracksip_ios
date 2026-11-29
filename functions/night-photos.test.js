@@ -3,8 +3,8 @@ const assert = require("node:assert/strict");
 const {Timestamp} = require("firebase-admin/firestore");
 const {
   postNightPhoto, deleteNightPhoto, deletePhotosOfDeletedNight,
-  deletePhotosOfDeletedEndedCopy, deleteAllPhotos, sweepNightPhotos,
-  reportedPost,
+  deletePhotosOfDeletedEndedCopy, deletePhotosOfNight, deleteAllPhotos,
+  sweepNightPhotos, reportedPost,
 } = require("./night-photos");
 
 const JPEG = Buffer.concat([
@@ -640,7 +640,7 @@ test("a deleted live night takes its photos, files and photo threads",
         `night_threads/u_${S}_AbCdEfGhIjKlMnOpQrSt`,
       ]);
       assert.deepEqual(bucket.calls, [
-        {op: "deleteFiles", prefix: `night_photos/u/${S}/`},
+        {op: "deleteFiles", prefix: `night_photos/u/${S}/`, force: true},
       ]);
       assert.deepEqual(db.queries[0].filters, [
         ["owner", "==", "u"], ["started_at", "==", S],
@@ -706,9 +706,48 @@ test("account deletion removes every photo of the account", async () => {
     {op: "recursiveDelete", path: "night_photos/u"},
   ]);
   assert.deepEqual(bucket.calls, [
-    {op: "deleteFiles", prefix: "night_photos/u/"},
+    {op: "deleteFiles", prefix: "night_photos/u/", force: true},
   ]);
 });
+
+test("prefix deletes tolerate files another cleanup already deleted",
+    async () => {
+      // deleteFiles with force collects per-file errors and rejects with
+      // the list once every file was tried.
+      const failing = (errors) => {
+        const bucket = withDeleteFiles();
+        bucket.deleteFiles = async (options) => {
+          bucket.calls.push({op: "deleteFiles", ...options});
+          throw errors;
+        };
+        return bucket;
+      };
+      await deleteAllPhotos({
+        db: cleanupDb({}), bucket: failing([{code: 404}, {code: 404}]),
+        uid: "u",
+      });
+      // The night's photo threads still go.
+      const db = cleanupDb({
+        threads: [["u_" + S + "_" + PID, PID]],
+      });
+      await deletePhotosOfNight({
+        db, bucket: failing([{code: 404}]), uid: "u", startedAt: S,
+      });
+      assert.deepEqual(db.calls.map((c) => c.path), [
+        `night_photos/u/nights/${S}`, `night_threads/u_${S}_${PID}`,
+      ]);
+
+      for (const errors of [
+        [{code: 500}], [{code: 404}, {code: 503}], {code: 403},
+      ]) {
+        await assert.rejects(deleteAllPhotos({
+          db: cleanupDb({}), bucket: failing(errors), uid: "u",
+        }), (e) => e === errors);
+        await assert.rejects(deletePhotosOfNight({
+          db: cleanupDb({}), bucket: failing(errors), uid: "u", startedAt: S,
+        }), (e) => e === errors);
+      }
+    });
 
 test("sweep deletes orphaned files after a day and report copies after 30 days",
     async () => {
