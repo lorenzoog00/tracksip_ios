@@ -197,6 +197,26 @@ struct RootView: View {
         ))
     }
 
+    /// The nudge is still owed (neither of its buttons pressed) but nothing is on screen:
+    /// a warning held it back, or another notice replaced it and has gone. Never over a
+    /// pending "Heads up" or any other notice.
+    private func representWaterNudgeIfNeeded() {
+        guard WarningQueue.shouldRepresentWaterNudge(
+            showWaterNudge: appState.showWaterNudge,
+            activeWarnings: appState.activeWarnings,
+            noticeShowing: NoticeCenter.shared.current != nil
+        ) else { return }
+        presentWaterNudge(true)
+    }
+
+    /// The notice on screen has gone. A "Heads up" only leaves through "Got it", which
+    /// clears the warnings, so warnings still pending here mean another notice pushed it
+    /// off: it comes back first. Otherwise a nudge still owed.
+    private func noticeCleared() {
+        presentDrinkWarnings(count: appState.activeWarnings.count)
+        representWaterNudgeIfNeeded()
+    }
+
     /// Read live from UIKit, unlike `scenePhase` inside a running task.
     private static var appIsActive: Bool {
         UIApplication.shared.applicationState == .active
@@ -352,8 +372,9 @@ struct RootView: View {
         }
         .preferredColorScheme(.dark)
         // Hosted here, outside the navigation stack, so a notice covers the
-        // navigation bar rather than leaving it stranded above the backdrop.
-        .noticeHost()
+        // navigation bar rather than leaving it stranded above the backdrop. The
+        // fallback host: it draws whenever no sheet with a host of its own is up.
+        .rootNoticeHost()
         // Above the notice host so nothing can sit on top of it. Re-checked
         // on every return to the foreground, so raising the minimum in
         // Firestore reaches people who leave the app open in the background.
@@ -372,6 +393,10 @@ struct RootView: View {
             handleCameraRequest()
             handleFriendLink()
             handlePendingThread()
+            // A warning or nudge raised before this view existed (a watch or lock-screen
+            // drink during launch) would otherwise wait for the next drink.
+            presentDrinkWarnings(count: appState.activeWarnings.count)
+            representWaterNudgeIfNeeded()
         }
         .onChange(of: appState.pendingFriendLink) { _, _ in handleFriendLink() }
         .onChange(of: appState.pendingThread) { _, _ in handlePendingThread() }
@@ -395,6 +420,12 @@ struct RootView: View {
         }
         .onChange(of: appState.activeWarnings.count) { _, count in presentDrinkWarnings(count: count) }
         .onChange(of: appState.showWaterNudge) { _, nudging in presentWaterNudge(nudging) }
+        // A nudge held back by a warning, or pushed off screen by another notice, comes
+        // back once nothing is in front of it.
+        .onChange(of: appState.activeWarnings.isEmpty) { _, empty in
+            if empty { representWaterNudgeIfNeeded() }
+        }
+        .modifier(OnNoticeCleared { noticeCleared() })
         .onChange(of: firebase.isSignedIn) { _, signedIn in
             // Re-check the country on every fresh login. Sign-out → sign-in
             // re-arms the one-shot detector; the next HomeView.task fires it.
@@ -467,6 +498,21 @@ struct RootView: View {
             )
             .presentationDetents([.medium, .large])
             .presentationDragIndicator(.visible)
+        }
+    }
+}
+
+/// Calls `action` each time the notice on screen goes away, in the view update after
+/// it, so the dismissed notice's own handler has already run. A modifier of its own so
+/// RootView's body isn't rebuilt for every notice.
+private struct OnNoticeCleared: ViewModifier {
+    let action: () -> Void
+
+    @ObservedObject private var notices = NoticeCenter.shared
+
+    func body(content: Content) -> some View {
+        content.onChange(of: notices.current?.id) { _, id in
+            if id == nil { action() }
         }
     }
 }

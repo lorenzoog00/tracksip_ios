@@ -10,6 +10,7 @@ struct HubDrinkSheet: View {
     let onLogged: (DrinkType, String) -> Void
 
     @EnvironmentObject var appState: AppState
+    @ObservedObject private var notices = NoticeCenter.shared
     @Environment(\.dismiss) private var dismiss
 
     @State private var pendingDrink: PendingDrinkWarning?
@@ -21,7 +22,6 @@ struct HubDrinkSheet: View {
     @State private var closing = false
     /// The warning's "Grab a snack": the food choice opens once the warning has gone.
     @State private var snackAfterWarning = false
-    @State private var showFoodChoice = false
 
     /// The stored night, so a limit or ceiling changed while the sheet is up is used.
     private var currentEvent: NightEvent {
@@ -79,16 +79,11 @@ struct HubDrinkSheet: View {
             .presentationDetents([.medium, .large])
             .presentationDragIndicator(.visible)
         }
-        .confirmationDialog("What did you eat?", isPresented: $showFoodChoice, titleVisibility: .visible) {
-            ForEach([StomachState.snack, .fullMeal], id: \.self) { type in
-                Button(type.displayName) {
-                    appState.addFoodEntry(eventId: event.id, type: type)
-                }
-            }
-            Button("Cancel", role: .cancel) {}
-        }
-        // The app's notices are hosted under the sheet (the custom-size prompt is one);
-        // show them on it instead, until it starts closing.
+        // No swipe-down while a notice is up on this sheet: a size typed into "How many
+        // milliliters?" must never log against a sheet that has already gone.
+        .interactiveDismissDisabled(notices.current != nil)
+        // The app's notices are hosted under the sheet (the custom-size prompt and the
+        // food choice are two); show them on it instead, until it starts closing.
         .noticeHost(isActive: !closing)
     }
 
@@ -142,7 +137,25 @@ struct HubDrinkSheet: View {
             finish(logged.drink, entryId: logged.entryId)
         } else if snackAfterWarning {
             snackAfterWarning = false
-            showFoodChoice = true
+            showFoodChoice()
         }
+    }
+
+    /// "What did you eat?", on this sheet's own notice host.
+    private func showFoodChoice() {
+        let eventId = event.id
+        NoticeCenter.shared.show(Notice(
+            icon: "fork.knife",
+            title: "What did you eat?",
+            actions: [
+                NoticeAction("Snack") {
+                    appState.addFoodEntry(eventId: eventId, type: .snack)
+                },
+                NoticeAction("Full meal") {
+                    appState.addFoodEntry(eventId: eventId, type: .fullMeal)
+                },
+                NoticeAction("Not now", kind: .quiet)
+            ]
+        ))
     }
 }

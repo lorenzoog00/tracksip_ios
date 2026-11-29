@@ -11,11 +11,29 @@ nonisolated struct PhotoStamp: Equatable {
         PhotoStamp.text(drinkName: drinkName, drinkNumber: drinkNumber, bac: bac)
     }
 
+    /// `text` as VoiceOver should say it.
+    var spokenText: String {
+        PhotoStamp.spokenText(drinkName: drinkName, drinkNumber: drinkNumber, bac: bac)
+    }
+
+    /// The last drink's name is nil when its drink type has been deleted; it reads
+    /// "Drink" then. "Night just started" only before the first drink.
     nonisolated static func text(drinkName: String?, drinkNumber: Int, bac: Double?) -> String {
-        guard drinkNumber > 0, let name = drinkName else { return "Night just started" }
-        var line = "\(name) · drink \(drinkNumber)"
+        guard drinkNumber > 0 else { return "Night just started" }
+        var line = "\(drinkName ?? "Drink") · drink \(drinkNumber)"
         if let bac {
             line += " · " + String(format: "%.3f%%", bac)
+        }
+        return line
+    }
+
+    /// "Margarita, drink 3, BAC 0.061 percent": commas for VoiceOver's pauses, and the
+    /// BAC named and said as a percentage rather than "0.061%" read symbol by symbol.
+    nonisolated static func spokenText(drinkName: String?, drinkNumber: Int, bac: Double?) -> String {
+        guard drinkNumber > 0 else { return "Night just started" }
+        var line = "\(drinkName ?? "Drink"), drink \(drinkNumber)"
+        if let bac {
+            line += ", BAC " + String(format: "%.3f", bac) + " percent"
         }
         return line
     }

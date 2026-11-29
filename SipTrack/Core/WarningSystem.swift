@@ -96,4 +96,13 @@ enum WarningQueue {
     static func shouldShowWaterNudge(activeWarnings: [DrinkWarning]) -> Bool {
         activeWarnings.isEmpty
     }
+
+    /// The nudge is still owed but off screen (a warning went first, or another notice
+    /// took its place and has gone): bring it back only once no warning is pending and
+    /// nothing else is showing, so it never covers a notice someone is reading.
+    static func shouldRepresentWaterNudge(
+        showWaterNudge: Bool, activeWarnings: [DrinkWarning], noticeShowing: Bool
+    ) -> Bool {
+        showWaterNudge && !noticeShowing && shouldShowWaterNudge(activeWarnings: activeWarnings)
+    }
 }

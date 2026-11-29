@@ -86,9 +86,12 @@ struct PhotoPromptCard: View {
             buttons
                 .padding(.top, 14)
         }
-        // In the corner, level with the camera, so the card is no taller for it.
+        // In the corner, level with the camera, so the card is no taller for it. At
+        // accessibility text sizes it would run into the ring, so it joins the buttons.
         .overlay(alignment: .topTrailing) {
-            if onUndo != nil { undoButton }
+            if onUndo != nil, !dynamicTypeSize.isAccessibilitySize {
+                undoButton(inRow: false)
+            }
         }
         .padding(14)
         .frame(maxWidth: .infinity)
@@ -101,29 +104,33 @@ struct PhotoPromptCard: View {
                 }
                 .photoPromptMorph(Self.cardMorphID, in: morphNamespace)
         }
-        // VoiceOver stays on the card until one of its buttons is pressed. One container
-        // first, or the trait would go onto each element inside it.
+        // One group for VoiceOver. Not modal: the rest of the hub stays reachable, and
+        // VoiceOver is moved onto the card's text when it lands (`focusForVoiceOver`).
         .accessibilityElement(children: .contain)
-        .accessibilityAddTraits(.isModal)
         // Cancelled with the card (a button, a newer drink, a notice, the hub going away)
         // and started again when VoiceOver is turned on or off.
         .task(id: voiceOverOn) { await runCountdown(voiceOver: voiceOverOn) }
     }
 
-    /// Takes back the drink just added, and folds the card away.
-    private var undoButton: some View {
+    /// Takes back the drink just added, and folds the card away. In the corner as tall
+    /// as the ring, or full width under the stacked buttons (`inRow`).
+    private func undoButton(inRow: Bool) -> some View {
         Button {
             if let onUndo { answer(onUndo) }
         } label: {
             Text("Undo")
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(AppColors.accent)
-                .frame(minWidth: 44, minHeight: Self.ringSize)
+                .frame(
+                    minWidth: 44,
+                    maxWidth: inRow ? CGFloat.infinity : nil,
+                    minHeight: inRow ? 44 : Self.ringSize
+                )
                 .contentShape(Rectangle())
         }
         .buttonStyle(HubCardPressStyle())
         .accessibilityHint("Removes the drink you just added")
-        // Read after Not now and Take photo, though it sits above them.
+        // Read after Not now and Take photo, though in the corner it sits above them.
         .accessibilitySortPriority(-1)
     }
 
@@ -148,13 +155,14 @@ struct PhotoPromptCard: View {
     }
 
     /// Side by side, Take photo on the right; stacked at accessibility text sizes, Take
-    /// photo on top.
+    /// photo on top and Undo (when there is one) last.
     @ViewBuilder
     private var buttons: some View {
         if dynamicTypeSize.isAccessibilitySize {
             VStack(spacing: 10) {
                 takePhotoButton
                 notNowButton
+                if onUndo != nil { undoButton(inRow: true) }
             }
         } else {
             HStack(spacing: 10) {

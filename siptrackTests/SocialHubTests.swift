@@ -38,6 +38,17 @@ struct SocialHubTests {
         #expect(PhotoStamp.text(drinkName: nil, drinkNumber: 0, bac: 0) == "Night just started")
     }
 
+    @Test func stampFallsBackToDrinkWhenTypeIsGone() {
+        #expect(PhotoStamp.text(drinkName: nil, drinkNumber: 3, bac: 0.0614) == "Drink · drink 3 · 0.061%")
+        #expect(PhotoStamp.text(drinkName: nil, drinkNumber: 1, bac: nil) == "Drink · drink 1")
+    }
+
+    @Test func stampSpokenForVoiceOver() {
+        #expect(PhotoStamp.spokenText(drinkName: "Margarita", drinkNumber: 3, bac: 0.0614) == "Margarita, drink 3, BAC 0.061 percent")
+        #expect(PhotoStamp.spokenText(drinkName: nil, drinkNumber: 2, bac: nil) == "Drink, drink 2")
+        #expect(PhotoStamp.spokenText(drinkName: nil, drinkNumber: 0, bac: 0) == "Night just started")
+    }
+
     @Test func doubleEntryCountsTwice() {
         let beer = DrinkType(id: "beer", name: "Beer", defaultVolumeMl: 355, defaultAbv: 5, caloriesPerServing: 150, isPreset: true, icon: "beer-outline", colorHex: nil)
         let margarita = DrinkType(id: "margarita", name: "Margarita", defaultVolumeMl: 120, defaultAbv: 13, caloriesPerServing: 200, isPreset: true, icon: "restaurant", colorHex: nil)
@@ -74,70 +85,151 @@ struct SocialHubTests {
 
     // MARK: - Notice hosts
 
-    @Test func newestNoticeHostRenders() {
-        let root = UUID()
-        let sheet = UUID()
-        var hosts = NoticeHostStack()
-        hosts.push(root)
-        hosts.push(sheet)
-        #expect(hosts.renders(sheet))
-        #expect(!hosts.renders(root))
+    @Test func rootRendersWhenNoSheetHostIsOnScreen() {
+        let hosts = NoticeHostStack()
+        #expect(hosts.rendersOnRoot)
     }
 
-    @Test func closingTheTopHostHandsBackToTheOneUnder() {
-        let root = UUID()
+    @Test func aSheetHostOnTopSuppressesTheRoot() {
         let sheet = UUID()
         var hosts = NoticeHostStack()
-        hosts.push(root)
+        hosts.push(sheet)
+        #expect(hosts.renders(sheet))
+        #expect(!hosts.rendersOnRoot)
+    }
+
+    @Test func poppingTheLastSheetHostReturnsToTheRoot() {
+        let sheet = UUID()
+        var hosts = NoticeHostStack()
         hosts.push(sheet)
         hosts.pop(sheet)
-        #expect(hosts.renders(root))
+        #expect(hosts.rendersOnRoot)
         #expect(!hosts.renders(sheet))
     }
 
-    @Test func closingAHostUnderTheTopKeepsTheTop() {
-        let root = UUID()
+    @Test func closingTheTopSheetHostHandsBackToTheOneUnder() {
+        let under = UUID()
+        let top = UUID()
+        var hosts = NoticeHostStack()
+        hosts.push(under)
+        hosts.push(top)
+        hosts.pop(top)
+        #expect(hosts.renders(under))
+        #expect(!hosts.renders(top))
+        #expect(!hosts.rendersOnRoot)
+    }
+
+    @Test func closingASheetHostUnderTheTopKeepsTheTop() {
         let closing = UUID()
         let opening = UUID()
         var hosts = NoticeHostStack()
-        hosts.push(root)
         hosts.push(closing)
         hosts.push(opening)
         hosts.pop(closing)
         #expect(hosts.renders(opening))
+        #expect(!hosts.rendersOnRoot)
         hosts.pop(opening)
-        #expect(hosts.renders(root))
+        #expect(hosts.rendersOnRoot)
     }
 
-    @Test func aHostThatAppearsAgainMovesToTheTop() {
-        let root = UUID()
+    @Test func aSheetHostThatAppearsAgainMovesToTheTop() {
+        let first = UUID()
+        let second = UUID()
+        var hosts = NoticeHostStack()
+        hosts.push(first)
+        hosts.push(second)
+        hosts.push(first)
+        #expect(hosts.renders(first))
+        hosts.pop(first)
+        #expect(hosts.renders(second))
+    }
+
+    @Test func aSheetHostOffScreenNeverRenders() {
         let sheet = UUID()
         var hosts = NoticeHostStack()
-        hosts.push(root)
+        #expect(!hosts.renders(sheet))
         hosts.push(sheet)
-        hosts.push(root)
-        #expect(hosts.renders(root))
-        hosts.pop(root)
-        #expect(hosts.renders(sheet))
-    }
-
-    @Test func noHostRendersWhenNoneIsOnScreen() {
-        let root = UUID()
-        var hosts = NoticeHostStack()
-        #expect(!hosts.renders(root))
-        hosts.push(root)
-        hosts.pop(root)
-        #expect(!hosts.renders(root))
+        hosts.pop(sheet)
+        hosts.pop(sheet)
+        #expect(!hosts.renders(sheet))
+        #expect(hosts.rendersOnRoot)
     }
 
     // MARK: - Safety warnings before the water nudge
 
+    private var pendingWarning: DrinkWarning {
+        DrinkWarning(kind: .bacExceeded, title: "Do Not Drive", message: "Arrange a sober ride.", severity: .danger)
+    }
+
     @Test func waterNudgeWaitsWhileAWarningIsPending() {
-        let warning = DrinkWarning(kind: .bacExceeded, title: "Do Not Drive", message: "Arrange a sober ride.", severity: .danger)
-        #expect(!WarningQueue.shouldShowWaterNudge(activeWarnings: [warning]))
+        #expect(!WarningQueue.shouldShowWaterNudge(activeWarnings: [pendingWarning]))
     }
 
     @Test func waterNudgeShowsOnceWarningsAreDismissed() {
         #expect(WarningQueue.shouldShowWaterNudge(activeWarnings: []))
+    }
+
+    @Test func heldWaterNudgeComesBackOnceNothingIsShowing() {
+        #expect(WarningQueue.shouldRepresentWaterNudge(showWaterNudge: true, activeWarnings: [], noticeShowing: false))
+    }
+
+    @Test func heldWaterNudgeNeverCoversANotice() {
+        #expect(!WarningQueue.shouldRepresentWaterNudge(showWaterNudge: true, activeWarnings: [], noticeShowing: true))
+    }
+
+    @Test func heldWaterNudgeWaitsForAPendingWarning() {
+        #expect(!WarningQueue.shouldRepresentWaterNudge(showWaterNudge: true, activeWarnings: [pendingWarning], noticeShowing: false))
+    }
+
+    @Test func answeredWaterNudgeStaysGone() {
+        #expect(!WarningQueue.shouldRepresentWaterNudge(showWaterNudge: false, activeWarnings: [], noticeShowing: false))
+    }
+
+    // MARK: - Hub safety rows
+
+    @Test func driverAtTheWarningLineIsToldNotToDrive() {
+        let line = BACCalculator.drivingWarningThreshold(limit: 0.08)
+        #expect(HubSafetyRows.showsDriveWarning(drivingMode: true, bac: line, limit: 0.08))
+        #expect(HubSafetyRows.showsDriveWarning(drivingMode: true, bac: 0.12, limit: 0.08))
+    }
+
+    @Test func noDriveRowBelowTheLineOrWhenNotDriving() {
+        let line = BACCalculator.drivingWarningThreshold(limit: 0.08)
+        #expect(!HubSafetyRows.showsDriveWarning(drivingMode: true, bac: line - 0.001, limit: 0.08))
+        #expect(!HubSafetyRows.showsDriveWarning(drivingMode: false, bac: 0.12, limit: 0.08))
+    }
+
+    @Test func zeroToleranceDriverIsWarnedFromTheFirstTrace() {
+        #expect(HubSafetyRows.showsDriveWarning(drivingMode: true, bac: BACCalculator.bacFloor, limit: 0))
+    }
+
+    @Test func driveCountdownMatchesTheNightScreen() {
+        let beta = BACCalculator.eliminationRate(sex: .preferNotToSay)
+        let countdown = HubSafetyRows.driveCountdown(bac: 0.12, limit: 0.08, beta: beta)
+        #expect(countdown != nil)
+        #expect(countdown == DriveCountdown(bac: 0.12, bacLimit: BACCalculator.drivingThreshold(limit: 0.08), beta: beta))
+    }
+
+    @Test func noCountdownBetweenTheWarningLineAndTheLimit() {
+        let beta = BACCalculator.eliminationRate(sex: .preferNotToSay)
+        #expect(HubSafetyRows.driveCountdown(bac: 0.077, limit: 0.08, beta: beta) == nil)
+        #expect(HubSafetyRows.driveSpokenLabel(nil) == "Don't drive")
+    }
+
+    @Test func driveCountdownText() {
+        let countdown = DriveCountdown(hoursRemaining: 1.5)
+        #expect(countdown.compactText == "~1h 30m")
+        #expect(countdown.spokenText == "1 hour 30 minutes")
+        #expect(HubSafetyRows.driveSpokenLabel(countdown) == "Don't drive, about 1 hour 30 minutes until below your limit")
+        #expect(DriveCountdown(hoursRemaining: 0.25).compactText == "~15m")
+        #expect(DriveCountdown(hoursRemaining: 0.25).spokenText == "15 minutes")
+        #expect(DriveCountdown(hoursRemaining: 2).spokenText == "2 hours")
+        #expect(DriveCountdown(hoursRemaining: 0).isZero)
+    }
+
+    @Test func ceilingRowOnceTheCeilingIsReached() {
+        #expect(HubSafetyRows.showsCeiling(target: 0.08, bac: 0.08))
+        #expect(!HubSafetyRows.showsCeiling(target: 0.08, bac: 0.079))
+        #expect(!HubSafetyRows.showsCeiling(target: nil, bac: 0.2))
     }
 }
