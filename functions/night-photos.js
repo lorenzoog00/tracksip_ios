@@ -521,9 +521,9 @@ async function reportedPost({db, bucket, uid, targetUid, data, reportId}) {
   return {
     started_at: startedAt,
     photo_id: photoId,
-    taken_at: post.taken_at,
+    taken_at: post.taken_at ?? null,
     drink_name: post.drink_name || null,
-    drink_number: post.drink_number,
+    drink_number: post.drink_number ?? null,
     bac: post.bac === undefined ? null : post.bac,
     main_copy: `${copyTo}/main.jpg`,
     inset_copy: insetCopy,
