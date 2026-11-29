@@ -4,6 +4,7 @@ const {Timestamp} = require("firebase-admin/firestore");
 const {
   postNightPhoto, deleteNightPhoto, deletePhotosOfDeletedNight,
   deletePhotosOfDeletedEndedCopy, deleteAllPhotos, sweepNightPhotos,
+  reportedPost,
 } = require("./night-photos");
 
 const JPEG = Buffer.concat([
@@ -536,3 +537,99 @@ test("sweep deletes orphaned files after a day and report copies after 30 days",
       // One lookup per photo, however many files it has.
       assert.equal(lookups.filter((p) => p.endsWith(`/${A}`)).length, 1);
     });
+
+// --- reporting a post ---------------------------------------------------
+
+const PID = "AbCdEfGhIjKlMnOpQrSt";
+
+/**
+ * @param {object} opts
+ * @param {boolean} opts.friend the reporter "r" is a friend of owner "o"
+ * @param {boolean} opts.post the post doc exists
+ * @param {boolean} opts.inset the post has an inset
+ * @param {boolean} opts.blocked the owner blocked the reporter
+ * @return {object} a fake Firestore for reportedPost
+ */
+function reportDb({friend = true, post = true, inset = true,
+  blocked = false} = {}) {
+  const docs = {
+    "shared_nights/o": liveNight(),
+    "public_profiles/r": {username: "rita"},
+    "public_profiles/o": {username: "olga"},
+    [`night_photos/o/nights/${S}/photos/${PID}`]: post ? {
+      taken_at: NOW - 5000, main_url: "m", drink_number: 2, bac: 0.05,
+      drink_name: "Beer", ...(inset ? {inset_url: "i"} : {}),
+    } : null,
+    "friendships/o/friends/r": friend ? {} : null,
+    "blocks/o/blocked/r": blocked ? {} : null,
+  };
+  return {
+    doc: (path) => ({
+      get: async () => ({exists: docs[path] != null, data: () => docs[path]}),
+    }),
+  };
+}
+
+const reportBucket = () => {
+  const copies = [];
+  return {
+    copies,
+    file: (name) => ({
+      name,
+      copy: async (dest) => copies.push([name, dest.name]),
+    }),
+  };
+};
+
+const report = (db, bucket) => reportedPost({
+  db, bucket, uid: "r", targetUid: "o", reportId: "rep1",
+  data: {startedAt: S, photoId: PID},
+});
+
+test("reporting a post stores a copy of its files and fields", async () => {
+  const bucket = reportBucket();
+  const realNow = Date.now;
+  Date.now = () => NOW;
+  try {
+    const result = await report(reportDb(), bucket);
+    assert.deepEqual(bucket.copies, [
+      [`night_photos/o/${S}/${PID}_main.jpg`, "reports/photos/rep1/main.jpg"],
+      [`night_photos/o/${S}/${PID}_inset.jpg`, "reports/photos/rep1/inset.jpg"],
+    ]);
+    assert.deepEqual(result, {
+      started_at: S, photo_id: PID, taken_at: NOW - 5000,
+      drink_name: "Beer", drink_number: 2, bac: 0.05,
+      main_copy: "reports/photos/rep1/main.jpg",
+      inset_copy: "reports/photos/rep1/inset.jpg",
+    });
+    const plain = reportBucket();
+    const noInset = await report(reportDb({inset: false}), plain);
+    assert.equal(noInset.inset_copy, null);
+    assert.equal(plain.copies.length, 1);
+  } finally {
+    Date.now = realNow;
+  }
+});
+
+test("a post report needs a visible photo the reporter may see", async () => {
+  const realNow = Date.now;
+  Date.now = () => NOW;
+  try {
+    const fails = async (db, code, message) => {
+      const bucket = reportBucket();
+      await assert.rejects(report(db, bucket), (e) =>
+        e.code === code && (!message || e.message === message));
+      assert.equal(bucket.copies.length, 0);
+    };
+    await fails(reportDb({post: false}), "not-found",
+        "This photo is no longer available.");
+    await fails(reportDb({friend: false}), "permission-denied");
+    await fails(reportDb({blocked: true}), "permission-denied");
+    await assert.rejects(reportedPost({
+      db: reportDb(), bucket: reportBucket(), uid: "r", targetUid: "o",
+      reportId: "rep1", data: {startedAt: S, photoId: "a/b"},
+    }), (e) => e.code === "invalid-argument");
+  } finally {
+    Date.now = realNow;
+  }
+});

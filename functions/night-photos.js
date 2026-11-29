@@ -3,7 +3,9 @@ const {HttpsError} = require("firebase-functions/v2/https");
 const {Timestamp} = require("firebase-admin/firestore");
 const {decodeJpeg, isRejected, avatarUrl} = require("./avatar");
 const {assertNotDeleting, isValidId} = require("./social");
-const {goneNightOfMainDoc, goneNightOfEndedCopy} = require("./interactions");
+const {
+  goneNightOfMainDoc, goneNightOfEndedCopy, loadNight,
+} = require("./interactions");
 
 const MAIN_MAX_BYTES = 1500000;
 const INSET_MAX_BYTES = 512 * 1024;
@@ -334,7 +336,55 @@ async function sweepNightPhotos({db, bucket, now = Date.now()}) {
   }
 }
 
+/**
+ * Finds the photo post a report is about and copies its files for review.
+ * The reporter must still be able to see the night (friend, not blocked,
+ * night visible) and the post must exist; the reported person is the night's
+ * owner. Copies go to reports/photos/{reportId}/, which the daily sweep
+ * deletes after 30 days. A post without an inset has no inset copy.
+ * @param {object} params
+ * @param {object} params.db Firestore
+ * @param {object} params.bucket Cloud Storage bucket
+ * @param {string} params.uid the reporter
+ * @param {string} params.targetUid the reported person, the post's owner
+ * @param {{startedAt: number, photoId: string}} params.data the payload
+ * @param {string} params.reportId the id the report doc will get
+ * @return {Promise<object>} the fields stored on the report's post
+ */
+async function reportedPost({db, bucket, uid, targetUid, data, reportId}) {
+  const {startedAt, photoId} = data;
+  if (!Number.isFinite(startedAt) || !isValidId(photoId)) {
+    throw new HttpsError("invalid-argument", "That photo isn't valid.");
+  }
+  await loadNight({db, owner: targetUid, startedAt, uid, now: Date.now()});
+  const snap = await db.doc(
+      `night_photos/${targetUid}/nights/${startedAt}/photos/${photoId}`).get();
+  if (!snap.exists) {
+    throw new HttpsError("not-found", "This photo is no longer available.");
+  }
+  const post = snap.data();
+  const base = `night_photos/${targetUid}/${startedAt}/${photoId}`;
+  const copyTo = `reports/photos/${reportId}`;
+  await bucket.file(`${base}_main.jpg`)
+      .copy(bucket.file(`${copyTo}/main.jpg`));
+  const insetCopy = post.inset_url ? `${copyTo}/inset.jpg` : null;
+  if (insetCopy) {
+    await bucket.file(`${base}_inset.jpg`).copy(bucket.file(insetCopy));
+  }
+  return {
+    started_at: startedAt,
+    photo_id: photoId,
+    taken_at: post.taken_at,
+    drink_name: post.drink_name || null,
+    drink_number: post.drink_number,
+    bac: post.bac === undefined ? null : post.bac,
+    main_copy: `${copyTo}/main.jpg`,
+    inset_copy: insetCopy,
+  };
+}
+
 module.exports = {
+  reportedPost,
   postNightPhoto, deleteNightPhoto, deletePhotosOfNight,
   deletePhotosOfDeletedNight, deletePhotosOfDeletedEndedCopy,
   deleteAllPhotos, sweepNightPhotos,

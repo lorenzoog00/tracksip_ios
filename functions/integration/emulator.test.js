@@ -2764,6 +2764,49 @@ test("interactions: a comment report must match a visible comment", async () => 
   assert.equal(await countDocs("reports"), 0);
 });
 
+test("interactions: reporting a comment on a photo thread", async () => {
+  await commentsSetup();
+  await seedPostedPhoto();
+  const said = await interactions.addComment({db, uid: "C",
+    data: {owner: "A", startedAt: T, photoId: P1, text: "rude on a photo"},
+    notify: makeNotify().notify, now: 1000000});
+  assert.deepEqual(
+      await reportComment("B",
+          {targetUid: "C", commentId: said.id, photoId: P1}),
+      {status: "reported"});
+  const reports = await db.collection("reports").get();
+  assert.equal(reports.docs[0].data().comment.night, `A_${T}_${P1}`);
+  assert.equal(reports.docs[0].data().comment.text, "rude on a photo");
+  const fails = (data, code, message) => assert.rejects(
+      reportComment("B", {targetUid: "C", commentId: said.id, ...data}),
+      (e) => e.code === code && (!message || e.message === message));
+  // The comment isn't in the night's own thread.
+  await fails({}, "not-found", "That comment is already gone.");
+  await fails({photoId: "a/b"}, "invalid-argument");
+  await fails({photoId: "photoTwo2"}, "not-found",
+      "This photo is no longer available.");
+  assert.equal(await countDocs("reports"), 1);
+});
+
+test("reportUser: a post report keeps a copy of the photo files", async () => {
+  await commentsSetup();
+  await seedPostedPhoto();
+  const copies = [];
+  const bucket = {file: (name) => ({
+    name, copy: async (dest) => copies.push([name, dest.name]),
+  })};
+  assert.deepEqual(await reportUser({db, bucket, uid: "B",
+    data: {kind: "post", targetUid: "A", startedAt: T, photoId: P1}}),
+  {status: "reported"});
+  const reports = await db.collection("reports").get();
+  const stored = reports.docs[0].data();
+  assert.equal(stored.kind, "post");
+  assert.equal(stored.post.photo_id, P1);
+  assert.equal(stored.post.main_copy, `reports/photos/${reports.docs[0].id}/main.jpg`);
+  assert.deepEqual(copies.map((c) => c[1]),
+      [`reports/photos/${reports.docs[0].id}/main.jpg`]);
+});
+
 // interactions: thread pushes and notification prefs
 const threadPushes = (result = {status: 200, reason: ""}) => {
   const sent = [];

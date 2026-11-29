@@ -907,5 +907,5 @@ module.exports = {
   reactToNight, addComment, deleteComment, getNightThread,
   notifyThread, deleteThreadsFor, deleteThreadOfNight,
   deleteThreadOfEndedCopy, goneNightOfMainDoc, goneNightOfEndedCopy,
-  removeFromThread,
+  removeFromThread, photoIdOf, requirePhoto,
 };

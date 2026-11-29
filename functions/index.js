@@ -412,7 +412,20 @@ exports.cancelFriendRequest = socialCallable("cancelFriendRequest");
 exports.removeFriend = socialCallable("removeFriend");
 exports.blockUser = socialCallable("blockUser");
 exports.unblockUser = socialCallable("unblockUser");
-exports.reportUser = socialCallable("reportUser");
+exports.reportUser = onCall(
+    {timeoutSeconds: 30, enforceAppCheck: true},
+    async (request) => {
+      if (!request.auth) {
+        throw new HttpsError("unauthenticated", "Please sign in.");
+      }
+      return social.reportUser({
+        db: getFirestore(),
+        bucket: getStorage().bucket(),
+        uid: request.auth.uid,
+        data: request.data,
+      });
+    },
+);
 exports.registerPushToken = socialCallable("registerPushToken");
 exports.unregisterPushToken = socialCallable("unregisterPushToken");
 exports.sendFriendRequest = pushingCallable("sendFriendRequest");
