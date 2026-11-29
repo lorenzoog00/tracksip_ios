@@ -1530,6 +1530,34 @@ extension FirebaseManager {
     }
 }
 
+// MARK: - Night photo callables
+
+extension FirebaseManager {
+    /// Posts one photo to my shared night. Idempotent by `photoId`: a retry with the same
+    /// id returns the post already stored.
+    func postNightPhoto(_ payload: PostPayload) async throws -> PhotoPost {
+        let r = try await callFunction("postNightPhoto", data: payload.callableData)
+        guard let post = PhotoPost.parse(r, id: payload.photoId, owner: currentUserId() ?? "",
+                                         startedAt: payload.startedAt) else {
+            throw NSError(domain: "FirebaseManager", code: 500,
+                          userInfo: [NSLocalizedDescriptionKey: "Please try again."])
+        }
+        return post
+    }
+
+    /// Deletes one of my posts. Deleting one that is already gone is fine.
+    func deleteNightPhoto(startedAt: Int64, photoId: String) async throws {
+        _ = try await callFunction("deleteNightPhoto", data: ["startedAt": startedAt, "photoId": photoId])
+    }
+
+    /// Reports a friend's photo; the server keeps a copy for review.
+    func reportPost(_ post: PhotoPost) async throws {
+        _ = try await callFunction("reportUser", data: [
+            "targetUid": post.owner, "kind": "post", "startedAt": post.startedAt, "photoId": post.id
+        ])
+    }
+}
+
 /// Resumes a continuation exactly once, from whichever caller gets there first.
 /// `resume()` before `set` is remembered and resumes as soon as it is set.
 nonisolated final class ResumeOnce: @unchecked Sendable {

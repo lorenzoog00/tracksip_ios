@@ -36,6 +36,8 @@ struct SipTrackApp: App {
                 .preferredColorScheme(.dark)
                 .task {
                     firebase.startListening()
+                    // Photos still queued from the last run.
+                    PhotoPostCenter.shared.resume()
                     Task {
                         await store.refreshStatus()
                         appState.syncSubscriptionFromStore()
@@ -49,6 +51,7 @@ struct SipTrackApp: App {
                     appState.refreshWaterReminder()
                     appState.refreshLiveState()
                     appState.refreshOnForeground()
+                    PhotoPostCenter.shared.resume()
                     Task {
                         await store.refreshStatus()
                         appState.syncSubscriptionFromStore()

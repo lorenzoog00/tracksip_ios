@@ -5,6 +5,7 @@
 
 import Testing
 import Foundation
+import UIKit
 @testable import siptrack
 
 @MainActor
@@ -50,5 +51,510 @@ struct PhotoPostsTests {
 
     @Test func photosPushFeatureIsRegistered() {
         #expect(FirebaseManager.pushFeatures.contains("photos"))
+    }
+
+    // MARK: - Posts
+
+    private let postStart: Int64 = 1_799_990_000_000
+    private let takenAt = Date(timeIntervalSince1970: 1_800_000_000)
+
+    @Test func parsesFirestorePost() {
+        // Firestore hands integers back as Int64.
+        let doc: [String: Any] = [
+            "taken_at": Int64(1_800_000_123_000),
+            "main_url": "https://storage.example.com/main.jpg",
+            "inset_url": "https://storage.example.com/inset.jpg",
+            "drink_name": "IPA",
+            "drink_icon": "beer-outline",
+            "drink_number": Int64(3),
+            "bac": 0.052
+        ]
+        #expect(PhotoPost.parse(doc, id: "p1", owner: "u1", startedAt: postStart) == PhotoPost(
+            id: "p1",
+            owner: "u1",
+            startedAt: postStart,
+            takenAt: Date(timeIntervalSince1970: 1_800_000_123),
+            mainURL: URL(string: "https://storage.example.com/main.jpg")!,
+            insetURL: URL(string: "https://storage.example.com/inset.jpg")!,
+            drinkName: "IPA",
+            drinkIcon: "beer-outline",
+            drinkNumber: 3,
+            bac: 0.052
+        ))
+    }
+
+    @Test func parsesCallableDTO() throws {
+        // JSONSerialization hands back NSNumber, and NSNull for what the server left empty.
+        let dto: [String: Any] = [
+            "id": "p2",
+            "started_at": NSNumber(value: postStart),
+            "taken_at": NSNumber(value: Int64(1_800_000_123_000)),
+            "main_url": "https://storage.example.com/main.jpg",
+            "inset_url": NSNull(),
+            "drink_name": NSNull(),
+            "drink_icon": NSNull(),
+            "drink_number": NSNumber(value: 0),
+            "bac": NSNull()
+        ]
+        let post = try #require(PhotoPost.parse(dto, id: "p2", owner: "me", startedAt: postStart))
+        #expect(post.id == "p2")
+        #expect(post.owner == "me")
+        #expect(post.startedAt == postStart)
+        #expect(post.takenAt == Date(timeIntervalSince1970: 1_800_000_123))
+        #expect(post.mainURL == URL(string: "https://storage.example.com/main.jpg"))
+        #expect(post.insetURL == nil)
+        #expect(post.drinkName == nil)
+        #expect(post.drinkIcon == nil)
+        #expect(post.drinkNumber == 0)
+        #expect(post.bac == nil)
+    }
+
+    @Test func rejectsPostWithoutMainURL() {
+        let base: [String: Any] = ["taken_at": Int64(1_800_000_123_000), "drink_number": 1]
+        #expect(PhotoPost.parse(base, id: "p", owner: "u", startedAt: postStart) == nil)
+        for bad in [NSNull(), "", "not a url", "http://storage.example.com/main.jpg", 42] as [Any] {
+            var doc = base
+            doc["main_url"] = bad
+            #expect(PhotoPost.parse(doc, id: "p", owner: "u", startedAt: postStart) == nil)
+        }
+        // A photo without a time is no post either.
+        #expect(PhotoPost.parse(["main_url": "https://storage.example.com/m.jpg"],
+                                id: "p", owner: "u", startedAt: postStart) == nil)
+        // A bad inset only drops the inset.
+        var good = base
+        good["main_url"] = "https://storage.example.com/m.jpg"
+        good["inset_url"] = "javascript:alert(1)"
+        let post = PhotoPost.parse(good, id: "p", owner: "u", startedAt: postStart)
+        #expect(post != nil)
+        #expect(post?.insetURL == nil)
+    }
+
+    @Test func payloadLeavesOutWhatIsMissing() {
+        let bare = PostPayload(
+            photoId: "AbCdEfGhIjKlMnOpQrSt", startedAt: postStart, takenAt: Date(timeIntervalSince1970: 1_800_000_123),
+            mainJpeg: Data([1, 2, 3]), insetJpeg: nil, drinkName: nil, drinkIcon: nil, drinkNumber: 0, bac: nil
+        ).callableData
+        #expect(Set(bare.keys) == ["photoId", "startedAt", "takenAt", "mainJpegBase64", "drinkNumber"])
+        #expect(bare["photoId"] as? String == "AbCdEfGhIjKlMnOpQrSt")
+        #expect(bare["startedAt"] as? Int64 == postStart)
+        #expect(bare["takenAt"] as? Int64 == 1_800_000_123_000)
+        #expect(bare["mainJpegBase64"] as? String == "AQID")
+
+        let full = PostPayload(
+            photoId: "AbCdEfGhIjKlMnOpQrSt", startedAt: postStart, takenAt: Date(timeIntervalSince1970: 1_800_000_123),
+            mainJpeg: Data([1, 2, 3]), insetJpeg: Data([4]), drinkName: "IPA", drinkIcon: "beer-outline",
+            drinkNumber: 2, bac: 0.041
+        ).callableData
+        #expect(full["insetJpegBase64"] as? String == "BA==")
+        #expect(full["drinkName"] as? String == "IPA")
+        #expect(full["drinkIcon"] as? String == "beer-outline")
+        #expect(full["drinkNumber"] as? Int == 2)
+        #expect(full["bac"] as? Double == 0.041)
+    }
+
+    @Test func photoIdsAreTwentyLettersAndDigits() {
+        let ids = (0..<50).map { _ in PhotoPostId.make() }
+        #expect(ids.allSatisfy { PhotoPostId.isValid($0) })
+        #expect(Set(ids).count == ids.count)
+        #expect(!PhotoPostId.isValid("AbCdEfGhIjKlMnOpQrS"))
+        #expect(!PhotoPostId.isValid("AbCdEfGhIjKlMnOpQr_t"))
+    }
+
+    @Test func uploadJPEGsAreSizedForTheirSlot() throws {
+        let photo = PostHarness.image(width: 3000, height: 2000)
+        let main = try #require(PostJPEG.mainJPEG(photo))
+        let inset = try #require(PostJPEG.insetJPEG(photo))
+        #expect(main.count <= 1_500_000)
+        #expect(inset.count <= 512 * 1024)
+        let mainImage = try #require(UIImage(data: main))
+        let insetImage = try #require(UIImage(data: inset))
+        #expect(mainImage.size == CGSize(width: 1440, height: 960))
+        #expect(insetImage.size == CGSize(width: 720, height: 480))
+        // Never scaled up.
+        let small = try #require(PostJPEG.mainJPEG(PostHarness.image(width: 400, height: 300)))
+        #expect(UIImage(data: small)?.size == CGSize(width: 400, height: 300))
+    }
+
+    // MARK: - Retry policy
+
+    private func callableError(_ status: String?) -> NSError {
+        var info: [String: Any] = [NSLocalizedDescriptionKey: "x"]
+        if let status { info[FirebaseManager.callableStatusKey] = status }
+        return NSError(domain: "FirebaseManager", code: 400, userInfo: info)
+    }
+
+    @Test func notLiveYetRetriesOnlyTenMinutes() {
+        #expect(PostRetryPolicy.classify(callableError("FAILED_PRECONDITION")) == .notLiveYet)
+        #expect(PostRetryPolicy.next(after: .notLiveYet, attempts: 1, takenAt: takenAt, now: takenAt)
+                == takenAt.addingTimeInterval(15))
+        let nearlyOver = takenAt.addingTimeInterval(599)
+        #expect(PostRetryPolicy.next(after: .notLiveYet, attempts: 9, takenAt: takenAt, now: nearlyOver)
+                == nearlyOver.addingTimeInterval(60))
+        #expect(PostRetryPolicy.next(after: .notLiveYet, attempts: 9, takenAt: takenAt,
+                                     now: takenAt.addingTimeInterval(600)) == nil)
+        #expect(PostRetryPolicy.next(after: .notLiveYet, attempts: 1, takenAt: takenAt,
+                                     now: takenAt.addingTimeInterval(3600)) == nil)
+    }
+
+    @Test func transientBacksOffThenGivesUp() {
+        for status in ["RESOURCE_EXHAUSTED", "UNAVAILABLE", "INTERNAL", nil] as [String?] {
+            #expect(PostRetryPolicy.classify(callableError(status)) == .transient)
+        }
+        #expect(PostRetryPolicy.classify(URLError(.notConnectedToInternet)) == .transient)
+        let delays = (1...6).compactMap { attempts in
+            PostRetryPolicy.next(after: .transient, attempts: attempts, takenAt: takenAt, now: takenAt)?
+                .timeIntervalSince(takenAt)
+        }
+        #expect(delays == [15, 60, 300, 900, 900, 900])
+        #expect(PostRetryPolicy.next(after: .transient, attempts: 40, takenAt: takenAt,
+                                     now: takenAt.addingTimeInterval(86_399)) != nil)
+        #expect(PostRetryPolicy.next(after: .transient, attempts: 40, takenAt: takenAt,
+                                     now: takenAt.addingTimeInterval(86_400)) == nil)
+    }
+
+    @Test func rejectedGivesUpAtOnce() {
+        for status in ["OUT_OF_RANGE", "INVALID_ARGUMENT", "PERMISSION_DENIED"] {
+            #expect(PostRetryPolicy.classify(callableError(status)) == .rejected)
+        }
+        #expect(PostRetryPolicy.next(after: .rejected, attempts: 1, takenAt: takenAt, now: takenAt) == nil)
+        // Deletes: NOT_FOUND means already gone; only hiccups are tried again.
+        #expect(!PostRetryPolicy.retriesDelete(after: callableError("NOT_FOUND")))
+        #expect(!PostRetryPolicy.retriesDelete(after: callableError("PERMISSION_DENIED")))
+        #expect(PostRetryPolicy.retriesDelete(after: callableError("UNAVAILABLE")))
+        #expect(PostRetryPolicy.retriesDelete(after: URLError(.timedOut)))
+    }
+
+    // MARK: - Queue
+
+    @Test func queueRoundTripsThroughJSON() async throws {
+        let stored = PhotoPostQueue(
+            queue: [
+                QueuedPost(
+                    photoId: "AbCdEfGhIjKlMnOpQrSt", localAssetId: "f00d/1800000000250-ab12cd34.jpg",
+                    eventId: "night-1", startedAt: postStart, takenAt: Date(timeIntervalSince1970: 1_800_000_000.25),
+                    drinkName: "IPA", drinkIcon: "beer-outline", drinkNumber: 3, bac: 0.052,
+                    attempts: 2, nextAttemptAt: Date(timeIntervalSince1970: 1_800_000_060), state: .failed
+                ),
+                QueuedPost(
+                    photoId: "ZyXwVuTsRqPoNmLkJiHg", localAssetId: "f00d/1800000005000-ef56ab78.jpg",
+                    eventId: "night-1", startedAt: postStart, takenAt: Date(timeIntervalSince1970: 1_800_000_005),
+                    drinkName: nil, drinkIcon: nil, drinkNumber: 0, bac: nil,
+                    attempts: 0, nextAttemptAt: Date(timeIntervalSince1970: 1_800_000_005), state: .waiting
+                )
+            ],
+            links: [PostLink(localAssetId: "f00d/1799999000000-00000000.jpg", startedAt: postStart,
+                             photoId: "QwErTyUiOpAsDfGhJkLz")],
+            pendingDeletes: [PendingDelete(startedAt: postStart, photoId: "MnBvCxZlKjHgFdSaPoIu")]
+        )
+        let data = try JSONEncoder().encode(stored)
+        #expect(try JSONDecoder().decode(PhotoPostQueue.self, from: data) == stored)
+
+        // Through the center's own file: a relaunch finds the queue, and a call the app
+        // died during is due again.
+        let harness = PostHarness()
+        harness.uploader.holdPosts = true
+        let asset = try #require(harness.post())
+        await harness.waitForPostCalls(1)
+        let relaunched = harness.makeCenter()
+        let entry = try #require(relaunched.pending.first)
+        #expect(relaunched.pending.count == 1)
+        #expect(entry.localAssetId == asset.id)
+        #expect(entry.photoId == harness.uploader.posted.first?.photoId)
+        #expect(entry.state == .waiting)
+        #expect(entry.attempts == 1)
+        harness.uploader.releasePosts()
+        await harness.center.waitUntilIdle()
+    }
+
+    @Test func deletingAQueuedPhotoCancelsItsUpload() async throws {
+        let harness = PostHarness()
+        let asset = try #require(harness.post())
+        #expect(harness.center.pending.count == 1)
+        #expect(harness.queuedJPEGs().count == 2)
+        // Before the queue has had a turn to send it.
+        await harness.center.delete(localAssetId: asset.id)
+        harness.center.resume()
+        await harness.center.waitUntilIdle()
+        #expect(harness.uploader.posted.isEmpty)
+        // It never went, so there is no post to delete.
+        #expect(harness.uploader.deleted.isEmpty)
+        #expect(harness.center.pending.isEmpty)
+        #expect(harness.deletedLocal == [asset.id])
+        #expect(harness.queuedJPEGs().isEmpty)
+        // And it stays cancelled after a relaunch.
+        #expect(harness.makeCenter().pending.isEmpty)
+    }
+
+    @Test func deletingDuringAnUploadWaitsThenDeletesThePost() async throws {
+        let harness = PostHarness()
+        harness.uploader.holdPosts = true
+        let asset = try #require(harness.post())
+        await harness.waitForPostCalls(1)
+        let deletion = Task { await harness.center.delete(localAssetId: asset.id) }
+        try await Task.sleep(for: .milliseconds(50))
+        // The phone copy goes at once; the post waits for the call that is out.
+        #expect(harness.deletedLocal == [asset.id])
+        #expect(harness.uploader.deleted.isEmpty)
+        harness.uploader.releasePosts()
+        await deletion.value
+        let sent = try #require(harness.uploader.posted.first)
+        #expect(harness.uploader.deleted == [PendingDelete(startedAt: sent.startedAt, photoId: sent.photoId)])
+        #expect(harness.uploader.posted.count == 1)
+        #expect(harness.center.pending.isEmpty)
+        #expect(harness.queuedJPEGs().isEmpty)
+    }
+
+    @Test func anUploadedPhotoIsDeletedOnBothSides() async throws {
+        let harness = PostHarness()
+        let stamp = PhotoStamp(drinkName: "IPA", drinkIcon: "beer-outline", drinkNumber: 2, bac: 0.041)
+        let asset = try #require(harness.post(stamp: stamp))
+        await harness.center.waitUntilIdle()
+        let sent = try #require(harness.uploader.posted.first)
+        #expect(harness.uploader.posted.count == 1)
+        #expect(PhotoPostId.isValid(sent.photoId))
+        // The shared night's own `started_at`, so the server finds the night.
+        let night = SharedNight.build(event: harness.event, entries: [], drinkTypes: [], points: [])
+        #expect(sent.startedAt == night.startedAtMs)
+        #expect(sent.takenAt == harness.now)
+        #expect(sent.drinkName == "IPA")
+        #expect(sent.drinkIcon == "beer-outline")
+        #expect(sent.drinkNumber == 2)
+        #expect(sent.bac == 0.041)
+        #expect(sent.insetJpeg != nil)
+        #expect(harness.center.pending.isEmpty)
+        #expect(harness.queuedJPEGs().isEmpty)
+
+        await harness.center.delete(localAssetId: asset.id)
+        #expect(harness.deletedLocal == [asset.id])
+        #expect(harness.uploader.deleted == [PendingDelete(startedAt: sent.startedAt, photoId: sent.photoId)])
+    }
+
+    @Test func incognitoNightDropsQueuedPosts() async throws {
+        let harness = PostHarness()
+        let asset = try #require(harness.post())
+        #expect(harness.center.pending.count == 1)
+        // The night turns incognito before the queue has had a turn.
+        harness.event.incognito = true
+        harness.center.resume()
+        await harness.center.waitUntilIdle()
+        #expect(harness.uploader.posted.isEmpty)
+        #expect(harness.center.pending.isEmpty)
+        #expect(harness.queuedJPEGs().isEmpty)
+        // Never sent, so nothing to delete; the photo stays on the phone.
+        #expect(harness.uploader.deleted.isEmpty)
+        #expect(harness.savedLocal == [asset.id])
+        #expect(harness.deletedLocal.isEmpty)
+        #expect(harness.makeCenter().pending.isEmpty)
+    }
+
+    @Test func incognitoNightSavesThePhotoButNeverQueuesIt() async {
+        let harness = PostHarness()
+        harness.event.incognito = true
+        #expect(harness.post() == nil)
+        #expect(harness.savedLocal.count == 1)
+        #expect(harness.center.pending.isEmpty)
+        #expect(harness.queuedJPEGs().isEmpty)
+        harness.center.resume()
+        await harness.center.waitUntilIdle()
+        #expect(harness.uploader.posted.isEmpty)
+    }
+
+    @Test func aRejectedPostIsAnnouncedOnceAndNeverRetried() async throws {
+        let harness = PostHarness()
+        harness.uploader.postError = callableError("OUT_OF_RANGE")
+        let asset = try #require(harness.post())
+        await harness.center.waitUntilIdle()
+        #expect(harness.uploader.posted.count == 1)
+        #expect(harness.center.lastRejection?.localAssetId == asset.id)
+        #expect(harness.center.pending.isEmpty)
+        #expect(harness.queuedJPEGs().isEmpty)
+        // The photo stays on the phone.
+        #expect(harness.deletedLocal.isEmpty)
+
+        harness.center.lastRejection = nil   // the UI showed it
+        harness.now = harness.now.addingTimeInterval(3600)
+        harness.center.resume()
+        await harness.center.waitUntilIdle()
+        #expect(harness.uploader.posted.count == 1)
+        #expect(harness.center.lastRejection == nil)
+    }
+
+    @Test func aTransientFailureWaitsItsTurnThenSendsTheSamePhotoId() async throws {
+        let harness = PostHarness()
+        harness.uploader.postError = callableError("UNAVAILABLE")
+        try #require(harness.post() != nil)
+        await harness.center.waitUntilIdle()
+        let entry = try #require(harness.center.pending.first)
+        #expect(entry.state == .waiting)
+        #expect(entry.attempts == 1)
+        #expect(entry.nextAttemptAt == harness.now.addingTimeInterval(15))
+        #expect(harness.center.lastRejection == nil)
+
+        harness.now = harness.now.addingTimeInterval(10)   // not due yet
+        harness.center.resume()
+        await harness.center.waitUntilIdle()
+        #expect(harness.uploader.posted.count == 1)
+
+        harness.uploader.postError = nil
+        harness.now = harness.now.addingTimeInterval(10)   // due
+        harness.center.resume()
+        await harness.center.waitUntilIdle()
+        #expect(harness.uploader.posted.map(\.photoId) == [entry.photoId, entry.photoId])
+        #expect(harness.center.pending.isEmpty)
+        #expect(harness.queuedJPEGs().isEmpty)
+    }
+
+    @Test func aPostThatCouldntGoIsSentAgainOnRetry() async throws {
+        let harness = PostHarness()
+        harness.uploader.postError = callableError("FAILED_PRECONDITION")
+        let asset = try #require(harness.post())
+        harness.now = harness.now.addingTimeInterval(601)   // the night never synced in time
+        await harness.center.waitUntilIdle()
+        #expect(harness.center.pending.first?.state == .failed)
+        // "Couldn't post" with Retry, not "That photo can't be posted."
+        #expect(harness.center.lastRejection == nil)
+        #expect(harness.queuedJPEGs().count == 2)
+
+        harness.uploader.postError = nil
+        harness.now = harness.now.addingTimeInterval(6)
+        harness.center.retry(asset.id)
+        await harness.center.waitUntilIdle()
+        #expect(harness.uploader.posted.count == 2)
+        #expect(harness.center.pending.isEmpty)
+        #expect(harness.queuedJPEGs().isEmpty)
+    }
+
+    @Test func aPostSeenOnMyNightLeavesTheQueue() async throws {
+        let harness = PostHarness()
+        harness.uploader.postError = callableError("UNAVAILABLE")
+        let asset = try #require(harness.post())
+        await harness.center.waitUntilIdle()
+        let entry = try #require(harness.center.pending.first)
+        harness.center.reconcile(with: [PhotoPost(
+            id: entry.photoId, owner: "me", startedAt: entry.startedAt, takenAt: entry.takenAt,
+            mainURL: URL(string: "https://storage.example.com/m.jpg")!, insetURL: nil,
+            drinkName: nil, drinkIcon: nil, drinkNumber: 0, bac: nil
+        )])
+        #expect(harness.center.pending.isEmpty)
+        #expect(harness.queuedJPEGs().isEmpty)
+        // Still linked: deleting the photo deletes the post.
+        await harness.center.delete(localAssetId: asset.id)
+        #expect(harness.uploader.deleted == [PendingDelete(startedAt: entry.startedAt, photoId: entry.photoId)])
+    }
+}
+
+// MARK: - Posting harness
+
+/// Records calls instead of reaching Firebase. `holdPosts` keeps each post call out until
+/// `releasePosts()`.
+@MainActor
+private final class FakeUploader: PhotoUploading {
+    private(set) var posted: [PostPayload] = []
+    private(set) var deleted: [PendingDelete] = []
+    var postError: Error?
+    var holdPosts = false
+    private var held: [CheckedContinuation<Void, Never>] = []
+
+    func post(_ payload: PostPayload) async throws -> PhotoPost {
+        posted.append(payload)
+        if holdPosts {
+            await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+                held.append(continuation)
+            }
+        }
+        if let postError { throw postError }
+        return PhotoPost(
+            id: payload.photoId, owner: "me", startedAt: payload.startedAt, takenAt: payload.takenAt,
+            mainURL: URL(string: "https://storage.example.com/\(payload.photoId).jpg")!, insetURL: nil,
+            drinkName: payload.drinkName, drinkIcon: payload.drinkIcon,
+            drinkNumber: payload.drinkNumber, bac: payload.bac
+        )
+    }
+
+    func delete(startedAt: Int64, photoId: String) async throws {
+        deleted.append(PendingDelete(startedAt: startedAt, photoId: photoId))
+    }
+
+    func releasePosts() {
+        holdPosts = false
+        let waiting = held
+        held = []
+        waiting.forEach { $0.resume() }
+    }
+}
+
+/// A center on a temp folder with a fake uploader and a clock that moves only when told.
+/// The composite "save" only records ids, so no test touches the real Night Photos folder.
+@MainActor
+private final class PostHarness {
+    let folder = FileManager.default.temporaryDirectory
+        .appendingPathComponent("PhotoPostsTests-\(UUID().uuidString)", isDirectory: true)
+    let uploader = FakeUploader()
+    var event: NightEvent
+    var now = Date(timeIntervalSince1970: 1_800_000_000)
+    private(set) var savedLocal: [String] = []
+    private(set) var deletedLocal: [String] = []
+    private(set) var center: PhotoPostCenter!
+
+    init() {
+        let start = Date(timeIntervalSince1970: 1_799_990_000.4567)
+        event = NightEvent(
+            id: "night-1", userId: "me", name: nil, startTime: start, endTime: nil,
+            drivingMode: false, bacLimit: nil, notes: nil, aiReport: nil, createdAt: start
+        )
+        center = makeCenter()
+    }
+
+    deinit {
+        try? FileManager.default.removeItem(at: folder)
+    }
+
+    /// A new center on the same folder, as after a relaunch.
+    func makeCenter() -> PhotoPostCenter {
+        PhotoPostCenter(
+            uploader: uploader,
+            folder: folder,
+            eventLookup: { [weak self] id in
+                guard let self, self.event.id == id else { return nil }
+                return self.event
+            },
+            now: { [weak self] in self?.now ?? Date() },
+            saveLocal: { [weak self] _, _, date in
+                guard let self else { return nil }
+                let asset = StoryAsset(id: "f00d/\(SharedNight.ms(date))-\(self.savedLocal.count).jpg",
+                                       timestamp: date, isVideo: false)
+                self.savedLocal.append(asset.id)
+                return asset
+            },
+            deleteLocal: { [weak self] id in self?.deletedLocal.append(id) }
+        )
+    }
+
+    @discardableResult
+    func post(withFront: Bool = true,
+              stamp: PhotoStamp = PhotoStamp(drinkName: "Beer", drinkIcon: "beer-outline", drinkNumber: 1, bac: 0.02)
+    ) -> StoryAsset? {
+        let photo = Self.image(width: 60, height: 80)
+        return center.post(image: photo, back: photo, front: withFront ? photo : nil, event: event, stamp: stamp)
+    }
+
+    func queuedJPEGs() -> [String] {
+        ((try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []).filter { $0.hasSuffix(".jpg") }
+    }
+
+    /// Lets the queue run until it has made `count` post calls (about a second at most).
+    func waitForPostCalls(_ count: Int) async {
+        for _ in 0..<200 where uploader.posted.count < count {
+            try? await Task.sleep(for: .milliseconds(5))
+        }
+    }
+
+    static func image(width: CGFloat, height: CGFloat) -> UIImage {
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        return UIGraphicsImageRenderer(size: CGSize(width: width, height: height), format: format).image { context in
+            UIColor.orange.setFill()
+            context.fill(CGRect(x: 0, y: 0, width: width, height: height))
+        }
     }
 }

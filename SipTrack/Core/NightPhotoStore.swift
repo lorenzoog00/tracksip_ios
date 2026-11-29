@@ -51,7 +51,11 @@ nonisolated enum NightPhotoStore {
     }
 
     static func delete(_ asset: StoryAsset) {
-        guard let url = fileURL(for: asset.id) else { return }
+        delete(id: asset.id)
+    }
+
+    static func delete(id: String) {
+        guard let url = fileURL(for: id) else { return }
         try? FileManager.default.removeItem(at: url)
     }
 

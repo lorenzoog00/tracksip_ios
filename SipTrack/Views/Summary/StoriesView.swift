@@ -92,8 +92,13 @@ struct StoriesView: View {
                 }
                 DataStore.shared.saveNightStoryState(state, eventId: eventId)
             } delete: { asset in
-                NightPhotoStore.delete(asset)
-                reloadAssets()
+                // The phone copy and, if it posted, the post. The grid drops it now; the
+                // server delete can take a while.
+                assets.removeAll { $0.id == asset.id }
+                Task {
+                    await PhotoPostCenter.shared.delete(localAssetId: asset.id)
+                    reloadAssets()
+                }
             }
         }
         .fullScreenCover(isPresented: $previewing) {

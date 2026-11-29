@@ -1,0 +1,617 @@
+import Foundation
+import UIKit
+import Combine
+
+// MARK: - Queue
+
+/// A photo waiting to post. Kept on disk with its two JPEGs until it uploads, is
+/// deleted, or can never post.
+nonisolated struct QueuedPost: Codable, Equatable, Identifiable {
+    nonisolated enum State: String, Codable {
+        /// Sent once `nextAttemptAt` comes.
+        case waiting
+        /// The call is out. Read back from disk as `waiting`: the app died during it.
+        case uploading
+        /// Given up after its retries ("Couldn't post"); only `retry` sends it again.
+        case failed
+    }
+
+    var id: String { photoId }
+    /// Made once, when the photo is taken (`PhotoPostId`), and reused by every retry.
+    var photoId: String
+    var localAssetId: String
+    var eventId: String
+    /// The shared night's `started_at`.
+    var startedAt: Int64
+    var takenAt: Date
+    var drinkName: String?
+    var drinkIcon: String?
+    var drinkNumber: Int
+    var bac: Double?
+    /// Calls started, counting one the app died during. Above zero the post may be on
+    /// the server even though no answer came back.
+    var attempts: Int
+    var nextAttemptAt: Date
+    var state: State
+}
+
+/// A photo on this phone and the post made from it.
+nonisolated struct PostLink: Codable, Equatable {
+    var localAssetId: String
+    var startedAt: Int64
+    var photoId: String
+}
+
+/// A post to delete on the server, kept until the call goes through.
+nonisolated struct PendingDelete: Codable, Equatable {
+    var startedAt: Int64
+    var photoId: String
+}
+
+/// Everything `PhotoPostCenter` keeps, as one JSON file.
+nonisolated struct PhotoPostQueue: Codable, Equatable {
+    var queue: [QueuedPost] = []
+    var links: [PostLink] = []
+    var pendingDeletes: [PendingDelete] = []
+}
+
+// MARK: - Retries
+
+nonisolated enum PostError: Equatable {
+    /// failed-precondition: my shared night isn't on the server yet ("Start a night to post.").
+    case notLiveYet
+    /// No answer (network), unavailable, resource-exhausted ("Slow down a little."), or
+    /// anything else that may pass.
+    case transient
+    /// invalid-argument, permission-denied, out-of-range (the photo limit, or "This night
+    /// is over."): sending it again changes nothing.
+    case rejected
+}
+
+nonisolated enum PostRetryPolicy {
+    /// failed-precondition is retried only this long after the photo was taken.
+    static let notLiveYetWindow: TimeInterval = 600
+    static let notLiveYetDelays: [TimeInterval] = [15, 30, 60]
+    static let transientDelays: [TimeInterval] = [15, 60, 300, 900]
+    /// Transient failures stop being retried this long after the photo was taken.
+    static let transientGiveUp: TimeInterval = 86_400
+    /// A post that never went is dropped (its JPEGs deleted) this long after it was
+    /// taken: by then the night is over and the server would refuse it.
+    static let forgetAfter: TimeInterval = 172_800
+
+    /// When to send again after `error`, or nil to give up. `attempts` counts the calls
+    /// made, the one that just failed included (1 after the first failure).
+    static func next(after error: PostError, attempts: Int, takenAt: Date, now: Date) -> Date? {
+        switch error {
+        case .rejected:
+            return nil
+        case .notLiveYet:
+            guard now < takenAt.addingTimeInterval(notLiveYetWindow) else { return nil }
+            return now.addingTimeInterval(delay(notLiveYetDelays, attempts: attempts))
+        case .transient:
+            guard now < takenAt.addingTimeInterval(transientGiveUp) else { return nil }
+            return now.addingTimeInterval(delay(transientDelays, attempts: attempts))
+        }
+    }
+
+    static func classify(_ error: Error) -> PostError {
+        switch status(error) {
+        case "FAILED_PRECONDITION":
+            return .notLiveYet
+        case "OUT_OF_RANGE", "INVALID_ARGUMENT", "PERMISSION_DENIED":
+            return .rejected
+        default:
+            // RESOURCE_EXHAUSTED, UNAVAILABLE, no status at all (network, an undeployed
+            // function), and anything else.
+            return .transient
+        }
+    }
+
+    /// A failed delete is kept for another try only after a hiccup. NOT_FOUND means the
+    /// post is already gone, and a final error won't change.
+    static func retriesDelete(after error: Error) -> Bool {
+        status(error) != "NOT_FOUND" && classify(error) == .transient
+    }
+
+    private static func status(_ error: Error) -> String {
+        (error as NSError).userInfo[FirebaseManager.callableStatusKey] as? String ?? ""
+    }
+
+    private static func delay(_ delays: [TimeInterval], attempts: Int) -> TimeInterval {
+        delays[min(max(attempts, 1), delays.count) - 1]
+    }
+}
+
+// MARK: - Upload
+
+/// Sends posts and deletes them. Tests use a fake, so they never reach Firebase.
+@MainActor
+protocol PhotoUploading {
+    func post(_ payload: PostPayload) async throws -> PhotoPost
+    func delete(startedAt: Int64, photoId: String) async throws
+}
+
+/// The callables (`postNightPhoto`, `deleteNightPhoto`).
+struct FirebasePhotoUploader: PhotoUploading {
+    func post(_ payload: PostPayload) async throws -> PhotoPost {
+        try await FirebaseManager.shared.postNightPhoto(payload)
+    }
+
+    func delete(startedAt: Int64, photoId: String) async throws {
+        try await FirebaseManager.shared.deleteNightPhoto(startedAt: startedAt, photoId: photoId)
+    }
+}
+
+/// The upload JPEGs: the back photo is the post, the front one its inset.
+nonisolated enum PostJPEG {
+    static let mainMaxSide: CGFloat = 1440
+    static let mainMaxBytes = 1_500_000
+    static let insetMaxSide: CGFloat = 720
+    static let insetMaxBytes = 512 * 1024
+    private static let qualities: [CGFloat] = [0.8, 0.7, 0.6]
+
+    static func mainJPEG(_ image: UIImage) -> Data? {
+        encode(image, maxSide: mainMaxSide, maxBytes: mainMaxBytes)
+    }
+
+    static func insetJPEG(_ image: UIImage) -> Data? {
+        encode(image, maxSide: insetMaxSide, maxBytes: insetMaxBytes)
+    }
+
+    /// Long edge at most `maxSide` pixels, quality 0.8 stepping down to 0.6 to fit
+    /// `maxBytes`. nil if it still doesn't fit.
+    static func encode(_ image: UIImage, maxSide: CGFloat, maxBytes: Int) -> Data? {
+        let sized = resized(image, maxSide: maxSide)
+        for quality in qualities {
+            if let data = sized.jpegData(compressionQuality: quality), data.count <= maxBytes {
+                return data
+            }
+        }
+        return nil
+    }
+
+    /// Scaled down (never up) so the long edge is at most `maxSide` pixels.
+    private static func resized(_ image: UIImage, maxSide: CGFloat) -> UIImage {
+        let pixels = CGSize(width: image.size.width * image.scale, height: image.size.height * image.scale)
+        let longest = max(pixels.width, pixels.height)
+        guard longest > maxSide else { return image }
+        let factor = maxSide / longest
+        let size = CGSize(width: (pixels.width * factor).rounded(), height: (pixels.height * factor).rounded())
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        return UIGraphicsImageRenderer(size: size, format: format).image { _ in
+            image.draw(in: CGRect(origin: .zero, size: size))
+        }
+    }
+}
+
+// MARK: - Center
+
+/// Posting for my nights. `post` saves the photo on the phone and queues the upload;
+/// the queue sends one post at a time, at least 5 s apart (the server's limit), and
+/// retries by `PostRetryPolicy`. The queue, the JPEGs it will send, and the link from
+/// each phone photo to its post live in one folder in Application Support, so a post
+/// survives the app being killed and a delete reaches both copies.
+///
+/// Incognito nights never upload anything; the photo is still saved on the phone.
+@MainActor
+final class PhotoPostCenter: ObservableObject {
+    static let shared = PhotoPostCenter(
+        uploader: FirebasePhotoUploader(),
+        folder: FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("Photo Posts", isDirectory: true),
+        eventLookup: { id in AppServices.shared.appState.events.first { $0.id == id } }
+    )
+
+    /// The server refuses a post less than 5 s after my previous one.
+    static let spacing: TimeInterval = 5
+
+    /// Waiting, uploading and failed posts, oldest first.
+    @Published private(set) var pending: [QueuedPost] = []
+    /// The last post given up as `.rejected`. The UI says "That photo can't be posted."
+    /// once and sets it back to nil.
+    @Published var lastRejection: QueuedPost?
+
+    private let uploader: any PhotoUploading
+    private let folder: URL
+    /// The night a queued photo belongs to. nil: deleted on this phone, or signed out
+    /// (which clears the nights).
+    private let eventLookup: @MainActor (String) -> NightEvent?
+    private let now: @MainActor () -> Date
+    private let saveLocal: @MainActor (UIImage, String, Date) -> StoryAsset?
+    private let deleteLocal: @MainActor (String) -> Void
+
+    private var links: [PostLink] = []
+    private var pendingDeletes: [PendingDelete] = []
+
+    private var drainTask: Task<Void, Never>?
+    private var wakeTask: Task<Void, Never>?
+    /// When my last post call ended, for `spacing`.
+    private var lastCallAt: Date?
+    /// The post whose call is out, and deletes waiting for it to come back.
+    private var inFlightPhotoId: String?
+    private var inFlightWaiters: [CheckedContinuation<Void, Never>] = []
+    private var deletesInFlight: Set<String> = []
+    private var folderReady = false
+
+    /// Readable once the phone has been unlocked after a restart, so a drain that runs on
+    /// after the screen locks can still read and write. The JPEGs only wait here until
+    /// they upload; the photo itself stays in `NightPhotoStore` (complete protection).
+    private static let writeOptions: Data.WritingOptions = [.atomic, .completeFileProtectionUntilFirstUserAuthentication]
+
+    init(
+        uploader: any PhotoUploading,
+        folder: URL,
+        eventLookup: @escaping @MainActor (String) -> NightEvent?,
+        now: @escaping @MainActor () -> Date = { Date() },
+        saveLocal: @escaping @MainActor (UIImage, String, Date) -> StoryAsset? = { image, eventId, date in
+            NightPhotoStore.save(image, eventId: eventId, takenAt: date)
+        },
+        deleteLocal: @escaping @MainActor (String) -> Void = { NightPhotoStore.delete(id: $0) }
+    ) {
+        self.uploader = uploader
+        self.folder = folder
+        self.eventLookup = eventLookup
+        self.now = now
+        self.saveLocal = saveLocal
+        self.deleteLocal = deleteLocal
+        load()
+    }
+
+    // MARK: Posting
+
+    /// Saves `composite` to the night on this phone and queues `back` (the post) and
+    /// `front` (its inset) to post with `stamp`. Returns the saved photo, which `delete`
+    /// (and Undo) take. nil when nothing was queued: an incognito night (the photo is
+    /// still saved on the phone, and never uploaded), or the photo couldn't be saved.
+    @discardableResult
+    func post(image composite: UIImage, back: UIImage, front: UIImage?, event: NightEvent, stamp: PhotoStamp) -> StoryAsset? {
+        let takenAt = now()
+        guard let asset = saveLocal(composite, event.id, takenAt),
+              !event.isIncognito,
+              let main = PostJPEG.mainJPEG(back)
+        else { return nil }
+
+        let photoId = PhotoPostId.make()
+        do {
+            try prepareFolder()
+            try main.write(to: mainFile(photoId), options: Self.writeOptions)
+            if let front, let inset = PostJPEG.insetJPEG(front) {
+                try inset.write(to: insetFile(photoId), options: Self.writeOptions)
+            }
+        } catch {
+            NSLog("Could not queue night photo: %@", error.localizedDescription)
+            removeFiles(photoId: photoId)
+            return nil
+        }
+
+        // Exactly the shared night's `started_at`: SharedNight.build starts the night at
+        // event.startTime and writes it through SharedNight.ms.
+        let startedAt = SharedNight.ms(event.startTime)
+        pending.append(QueuedPost(
+            photoId: photoId,
+            localAssetId: asset.id,
+            eventId: event.id,
+            startedAt: startedAt,
+            takenAt: takenAt,
+            drinkName: stamp.drinkName,
+            drinkIcon: stamp.drinkIcon,
+            drinkNumber: stamp.drinkNumber,
+            bac: stamp.bac,
+            attempts: 0,
+            nextAttemptAt: takenAt,
+            state: .waiting
+        ))
+        links.append(PostLink(localAssetId: asset.id, startedAt: startedAt, photoId: photoId))
+        save()
+        resume()
+        return asset
+    }
+
+    /// "Retry" on a post that couldn't post: due again now.
+    func retry(_ localAssetId: String) {
+        guard let i = pending.firstIndex(where: { $0.localAssetId == localAssetId && $0.state == .failed })
+        else { return }
+        pending[i].state = .waiting
+        pending[i].nextAttemptAt = now()
+        save()
+        resume()
+    }
+
+    /// My own night's posts as Firestore delivers them. A queued or failed entry already
+    /// among them did post (its answer was lost, then a retry was refused), so it goes.
+    func reconcile(with posts: [PhotoPost]) {
+        let posted = Set(posts.map(\.id))
+        let done = pending.filter { posted.contains($0.photoId) }
+        guard !done.isEmpty else { return }
+        done.forEach { removeEntry(photoId: $0.photoId) }
+        save()
+    }
+
+    // MARK: Deleting
+
+    /// Deletes the photo on this phone and, if it posted or may have, the post. A post
+    /// still uploading is waited for, then deleted by the same photoId (the server's
+    /// delete is idempotent). A photo that was never sent just leaves the queue.
+    func delete(localAssetId: String) async {
+        deleteLocal(localAssetId)
+        let link = links.first { $0.localAssetId == localAssetId }
+        var target = link.map { PendingDelete(startedAt: $0.startedAt, photoId: $0.photoId) }
+        var mayBeOnServer = link != nil
+        if let entry = pending.first(where: { $0.localAssetId == localAssetId }) {
+            target = PendingDelete(startedAt: entry.startedAt, photoId: entry.photoId)
+            removeEntry(photoId: entry.photoId)
+            save()
+            if inFlightPhotoId == entry.photoId {
+                await waitForUpload(of: entry.photoId)
+                mayBeOnServer = true
+            } else {
+                mayBeOnServer = entry.attempts > 0
+            }
+        }
+        links.removeAll { $0.localAssetId == localAssetId }
+        guard let deletion = target, mayBeOnServer else {
+            save()
+            return
+        }
+        queueDelete(deletion)
+        save()
+        await sendDelete(deletion)
+    }
+
+    /// Deletes one of my posts from the feed, and its photo on this phone when it is here.
+    func deletePost(_ post: PhotoPost) async {
+        if let link = links.first(where: { $0.photoId == post.id && $0.startedAt == post.startedAt }) {
+            await delete(localAssetId: link.localAssetId)
+            return
+        }
+        // Taken on another phone, or its photo here is already gone: only the post.
+        let target = PendingDelete(startedAt: post.startedAt, photoId: post.id)
+        queueDelete(target)
+        save()
+        await sendDelete(target)
+    }
+
+    // MARK: Draining
+
+    /// Sends what is due, then sleeps until the next entry is. Safe to call any time
+    /// (launch, foreground, after each photo): only one drain runs, and a running drain
+    /// picks up new entries itself.
+    func resume() {
+        guard drainTask == nil else { return }
+        drainTask = Task { [weak self] in
+            await self?.drain()
+        }
+    }
+
+    /// Returns once no drain is running. For tests.
+    func waitUntilIdle() async {
+        while let task = drainTask {
+            await task.value
+        }
+    }
+
+    private func drain() async {
+        defer { drainTask = nil }
+        var triedDeletes: Set<String> = []
+        sweep()
+        triedDeletes = await sendPendingDeletes(except: triedDeletes)
+        while true {
+            sweep()
+            guard let entry = nextDue() else { break }
+            await upload(entry)
+        }
+        // Deletes the sweeps queued while posts were going out.
+        _ = await sendPendingDeletes(except: triedDeletes)
+        scheduleWake()
+    }
+
+    /// Drops entries that must never post: their night is gone from this phone (deleted,
+    /// or signed out) or turned incognito. Entries that never went are forgotten after
+    /// `forgetAfter`.
+    private func sweep() {
+        let t = now()
+        var changed = false
+        for entry in pending where entry.state != .uploading {
+            if let event = eventLookup(entry.eventId), !event.isIncognito {
+                guard t >= entry.takenAt.addingTimeInterval(PostRetryPolicy.forgetAfter) else { continue }
+                // The link stays: if an earlier call did land, deleting the photo deletes it.
+                removeEntry(photoId: entry.photoId)
+            } else {
+                removeEntry(photoId: entry.photoId)
+                links.removeAll { $0.photoId == entry.photoId }
+                // An earlier call may have landed with its answer lost.
+                if entry.attempts > 0 {
+                    queueDelete(PendingDelete(startedAt: entry.startedAt, photoId: entry.photoId))
+                }
+            }
+            changed = true
+        }
+        if changed { save() }
+    }
+
+    /// The first waiting entry that is due, in queue order, once `spacing` has passed.
+    private func nextDue() -> QueuedPost? {
+        let t = now()
+        if let lastCallAt, t < lastCallAt.addingTimeInterval(Self.spacing) { return nil }
+        return pending.first { $0.state == .waiting && $0.nextAttemptAt <= t }
+    }
+
+    private func upload(_ entry: QueuedPost) async {
+        let mainURL = mainFile(entry.photoId)
+        guard let main = try? Data(contentsOf: mainURL) else {
+            if FileManager.default.fileExists(atPath: mainURL.path), let i = index(of: entry.photoId) {
+                // There but unreadable for now (before the first unlock): later.
+                pending[i].nextAttemptAt = now().addingTimeInterval(60)
+            } else {
+                // Its JPEG is gone, so it can never post.
+                removeEntry(photoId: entry.photoId)
+            }
+            save()
+            return
+        }
+        let payload = PostPayload(
+            photoId: entry.photoId,
+            startedAt: entry.startedAt,
+            takenAt: entry.takenAt,
+            mainJpeg: main,
+            insetJpeg: try? Data(contentsOf: insetFile(entry.photoId)),
+            drinkName: entry.drinkName,
+            drinkIcon: entry.drinkIcon,
+            drinkNumber: entry.drinkNumber,
+            bac: entry.bac
+        )
+        guard let start = index(of: entry.photoId) else { return }
+        pending[start].state = .uploading
+        pending[start].attempts += 1
+        save()
+
+        inFlightPhotoId = entry.photoId
+        var callError: Error?
+        do {
+            _ = try await uploader.post(payload)
+        } catch {
+            callError = error
+        }
+        inFlightPhotoId = nil
+        lastCallAt = now()
+        let waiters = inFlightWaiters
+        inFlightWaiters = []
+        waiters.forEach { $0.resume() }
+
+        // Deleted, or seen posted, while the call was out: nothing left to do here.
+        guard let i = index(of: entry.photoId) else { return }
+        guard let failure = callError else {
+            removeEntry(photoId: entry.photoId)
+            save()
+            return
+        }
+        let kind = PostRetryPolicy.classify(failure)
+        let current = pending[i]
+        if let next = PostRetryPolicy.next(after: kind, attempts: current.attempts,
+                                          takenAt: current.takenAt, now: now()) {
+            pending[i].state = .waiting
+            pending[i].nextAttemptAt = next
+        } else if kind == .rejected {
+            removeEntry(photoId: entry.photoId)
+            lastRejection = current
+        } else {
+            pending[i].state = .failed
+        }
+        save()
+    }
+
+    /// Wakes the queue when its next waiting entry is due.
+    private func scheduleWake() {
+        wakeTask?.cancel()
+        wakeTask = nil
+        guard var due = pending.filter({ $0.state == .waiting }).map(\.nextAttemptAt).min() else { return }
+        if let lastCallAt { due = max(due, lastCallAt.addingTimeInterval(Self.spacing)) }
+        let delay = max(due.timeIntervalSince(now()), 0.5)
+        wakeTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(delay))
+            guard !Task.isCancelled else { return }
+            self?.resume()
+        }
+    }
+
+    private func waitForUpload(of photoId: String) async {
+        guard inFlightPhotoId == photoId else { return }
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            inFlightWaiters.append(continuation)
+        }
+    }
+
+    /// Sends each pending delete not in `tried`; returns `tried` with them added.
+    private func sendPendingDeletes(except tried: Set<String>) async -> Set<String> {
+        var tried = tried
+        for target in pendingDeletes where !tried.contains(target.photoId) {
+            tried.insert(target.photoId)
+            await sendDelete(target)
+        }
+        return tried
+    }
+
+    private func sendDelete(_ target: PendingDelete) async {
+        guard deletesInFlight.insert(target.photoId).inserted else { return }
+        defer { deletesInFlight.remove(target.photoId) }
+        do {
+            try await uploader.delete(startedAt: target.startedAt, photoId: target.photoId)
+            pendingDeletes.removeAll { $0 == target }
+        } catch {
+            // A hiccup keeps it for the next drain; anything else will never succeed.
+            if !PostRetryPolicy.retriesDelete(after: error) {
+                pendingDeletes.removeAll { $0 == target }
+            }
+        }
+        save()
+    }
+
+    private func queueDelete(_ target: PendingDelete) {
+        if !pendingDeletes.contains(target) { pendingDeletes.append(target) }
+    }
+
+    private func index(of photoId: String) -> Int? {
+        pending.firstIndex { $0.photoId == photoId }
+    }
+
+    /// Takes the entry out of the queue and deletes its JPEGs.
+    private func removeEntry(photoId: String) {
+        pending.removeAll { $0.photoId == photoId }
+        removeFiles(photoId: photoId)
+    }
+
+    // MARK: Files
+
+    private var queueFile: URL { folder.appendingPathComponent("queue.json") }
+
+    private func mainFile(_ photoId: String) -> URL {
+        folder.appendingPathComponent("\(photoId)-main.jpg")
+    }
+
+    private func insetFile(_ photoId: String) -> URL {
+        folder.appendingPathComponent("\(photoId)-inset.jpg")
+    }
+
+    private func removeFiles(photoId: String) {
+        try? FileManager.default.removeItem(at: mainFile(photoId))
+        try? FileManager.default.removeItem(at: insetFile(photoId))
+    }
+
+    private func prepareFolder() throws {
+        guard !folderReady else { return }
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        var url = folder
+        try? url.setResourceValues(values)
+        folderReady = true
+    }
+
+    private func load() {
+        guard let data = try? Data(contentsOf: queueFile) else { return }
+        do {
+            let stored = try JSONDecoder().decode(PhotoPostQueue.self, from: data)
+            // A call that was out when the app died is due again.
+            pending = stored.queue.map { entry in
+                var entry = entry
+                if entry.state == .uploading { entry.state = .waiting }
+                return entry
+            }
+            links = stored.links
+            pendingDeletes = stored.pendingDeletes
+        } catch {
+            NSLog("Could not read the photo post queue: %@", error.localizedDescription)
+        }
+    }
+
+    private func save() {
+        let stored = PhotoPostQueue(queue: pending, links: links, pendingDeletes: pendingDeletes)
+        do {
+            try prepareFolder()
+            try JSONEncoder().encode(stored).write(to: queueFile, options: Self.writeOptions)
+        } catch {
+            NSLog("Could not save the photo post queue: %@", error.localizedDescription)
+        }
+    }
+}
