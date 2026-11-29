@@ -257,11 +257,14 @@ test("an ended night still visible takes photos taken before it ended",
       assert.equal(late.db.calls.length, 0);
     });
 
-test("a live night takes photos up to a minute ahead of now", async () => {
-  const ahead = run({data: {takenAt: NOW + MIN}});
-  assert.ok((await ahead.promise).id);
-  const beyond = run({data: {takenAt: NOW + MIN + 1}});
-  await rejectsWith(beyond.promise, "out-of-range", "This night is over.");
+test("a live night takes photos up to 5 min ahead of server time", async () => {
+  // A phone clock running fast is not a night that is over.
+  const ahead = run({data: {takenAt: NOW + 3 * MIN}});
+  assert.equal((await ahead.promise).taken_at, NOW + 3 * MIN);
+  const edge = run({data: {takenAt: NOW + 5 * MIN}});
+  assert.equal((await edge.promise).taken_at, NOW + 5 * MIN);
+  const beyond = run({data: {takenAt: NOW + 5 * MIN + 1}});
+  await rejectsWith(beyond.promise, "invalid-argument", "Invalid photo time.");
 });
 
 test("posts to the unexpired ended copy once the main doc moved on",

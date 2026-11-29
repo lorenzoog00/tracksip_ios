@@ -13,8 +13,8 @@ const MAX_POSTS_PER_NIGHT = 50;
 const MIN_GAP_MS = 5000;
 const TAKEN_BEFORE_START_MS = 60 * 1000;
 const TAKEN_AHEAD_MS = 5 * 60 * 1000;
-// A photo may be taken this long after its night ended (or after now, while
-// the night goes on).
+// A photo may be taken this long after its night ended. While the night goes
+// on only TAKEN_AHEAD_MS bounds it, for phone clocks running fast.
 const TAKEN_AFTER_END_MS = 60 * 1000;
 const TTL_GRACE_MS = 48 * 60 * 60 * 1000;
 const MAX_DRINK_NAME = 60;
@@ -180,9 +180,10 @@ function postOf(id, startedAt, doc) {
 
 /**
  * The caller's night a photo may go to: still visible (the main doc holds it
- * unexpired, or its unexpired ended copy exists) and not over when the photo
- * was taken (a minute's grace after ended_at, or after now while the night
- * goes on), so a photo taken offline can follow once the night has ended.
+ * unexpired, or its unexpired ended copy exists) and, once it has ended, not
+ * over when the photo was taken (a minute's grace after ended_at), so a
+ * photo taken offline can follow once the night has ended. A live night
+ * keeps validateScalars' bound of now + 5 min, for clock skew.
  * A night the main doc holds but that has expired is over, which is final.
  * With no unexpired trace of the night it may not be synced yet, or it is
  * incognito or deleted (nothing tells which): the app retries, bounded.
@@ -211,7 +212,8 @@ async function postableNight({db, read, uid, startedAt, takenAt, now}) {
     }
     throw new HttpsError("failed-precondition", "Start a night to post.");
   }
-  if (takenAt > (night.ended_at ?? now) + TAKEN_AFTER_END_MS) {
+  const ended = night.ended_at !== undefined && night.ended_at !== null;
+  if (ended && takenAt > night.ended_at + TAKEN_AFTER_END_MS) {
     throw new HttpsError("out-of-range", NIGHT_OVER);
   }
   return night;
