@@ -1,7 +1,10 @@
 const {test} = require("node:test");
 const assert = require("node:assert/strict");
 const {Timestamp} = require("firebase-admin/firestore");
-const {postNightPhoto, deleteNightPhoto} = require("./night-photos");
+const {
+  postNightPhoto, deleteNightPhoto, deletePhotosOfDeletedNight,
+  deletePhotosOfDeletedEndedCopy, deleteAllPhotos, sweepNightPhotos,
+} = require("./night-photos");
 
 const JPEG = Buffer.concat([
   Buffer.from([0xff, 0xd8, 0xff, 0xe0]),
@@ -324,3 +327,212 @@ test("delete rejects a bad photo id or start time", async () => {
         (e) => e.code === "invalid-argument");
   }
 });
+
+/**
+ * Fake Firestore for the cleanup paths.
+ * @param {object} opts
+ * @param {?object} opts.main shared_nights/u data, or null
+ * @param {?object} opts.copy the ended copy's data for S, or null
+ * @param {string[]} opts.threads night_threads doc ids matching the owner
+ * and night, each with the given photo_id (null for the night's own thread)
+ * @param {string[]} opts.photoDocs photo post ids that still exist
+ * @return {object} a recording fake Firestore
+ */
+function cleanupDb({main = null, copy = null, threads = [], photoDocs = []}) {
+  const calls = [];
+  const queries = [];
+  const data = {
+    "shared_nights/u": main,
+    [`shared_nights/u/ended/${S}`]: copy,
+  };
+  for (const id of photoDocs) {
+    data[`night_photos/u/nights/${S}/photos/${id}`] = {photo_id: id};
+  }
+  const ref = (path) => ({
+    path,
+    get: async () => ({
+      exists: data[path] != null,
+      data: () => data[path],
+    }),
+  });
+  return {
+    calls,
+    queries,
+    doc: ref,
+    collection: (name) => {
+      const filters = [];
+      const query = {
+        where: (field, op, value) => {
+          filters.push([field, op, value]);
+          return query;
+        },
+        get: async () => {
+          queries.push({name, filters});
+          return {
+            docs: threads.map(([id, photoId]) => ({
+              ref: {path: `night_threads/${id}`},
+              data: () => ({owner: "u", started_at: S, photo_id: photoId}),
+            })),
+          };
+        },
+      };
+      return query;
+    },
+    recursiveDelete: async (r) =>
+      calls.push({op: "recursiveDelete", path: r.path}),
+  };
+}
+
+const withDeleteFiles = () => {
+  const bucket = fakeBucket();
+  bucket.deleteFiles = async (options) =>
+    bucket.calls.push({op: "deleteFiles", ...options});
+  return bucket;
+};
+
+const gone = {
+  copy: {expires_at: Timestamp.fromMillis(NOW - HOUR)},
+};
+
+test("a deleted live night takes its photos, files and photo threads",
+    async () => {
+      const db = cleanupDb({
+        threads: [
+          ["u_" + S + "_AbCdEfGhIjKlMnOpQrSt", "AbCdEfGhIjKlMnOpQrSt"],
+          ["u_" + S, undefined],
+        ],
+      });
+      const bucket = withDeleteFiles();
+      await deletePhotosOfDeletedNight({
+        db, bucket, uid: "u", night: {started_at: S}, now: NOW,
+      });
+      assert.deepEqual(db.calls.map((c) => c.path), [
+        `night_photos/u/nights/${S}`,
+        `night_threads/u_${S}_AbCdEfGhIjKlMnOpQrSt`,
+      ]);
+      assert.deepEqual(bucket.calls, [
+        {op: "deleteFiles", prefix: `night_photos/u/${S}/`},
+      ]);
+      assert.deepEqual(db.queries[0].filters, [
+        ["owner", "==", "u"], ["started_at", "==", S],
+      ]);
+    });
+
+test("a deleted main doc keeps photos while the ended copy is alive",
+    async () => {
+      const db = cleanupDb({
+        copy: {expires_at: Timestamp.fromMillis(NOW + HOUR)},
+      });
+      const bucket = withDeleteFiles();
+      await deletePhotosOfDeletedNight({
+        db, bucket, uid: "u", night: {started_at: S}, now: NOW,
+      });
+      assert.deepEqual(db.calls, []);
+      assert.deepEqual(bucket.calls, []);
+      // An expired copy, a missing one or a doc with no night do not keep it.
+      for (const [copy, night, expected] of [
+        [gone.copy, {started_at: S}, true],
+        [null, {started_at: S}, true],
+        [null, undefined, false],
+      ]) {
+        const d = cleanupDb({copy});
+        await deletePhotosOfDeletedNight({
+          db: d, bucket: withDeleteFiles(), uid: "u", night, now: NOW,
+        });
+        assert.equal(d.calls.length > 0, expected);
+      }
+    });
+
+test("a deleted ended copy keeps photos while the main doc holds that night",
+    async () => {
+      const kept = cleanupDb({main: {started_at: S}});
+      const keptBucket = withDeleteFiles();
+      await deletePhotosOfDeletedEndedCopy({
+        db: kept, bucket: keptBucket, uid: "u", started: String(S),
+      });
+      assert.deepEqual(kept.calls, []);
+      assert.deepEqual(keptBucket.calls, []);
+
+      for (const main of [null, {started_at: S + 1}]) {
+        const db = cleanupDb({main});
+        const bucket = withDeleteFiles();
+        await deletePhotosOfDeletedEndedCopy({
+          db, bucket, uid: "u", started: String(S),
+        });
+        assert.equal(db.calls[0].path, `night_photos/u/nights/${S}`);
+        assert.equal(bucket.calls[0].prefix, `night_photos/u/${S}/`);
+      }
+      const bad = cleanupDb({});
+      await deletePhotosOfDeletedEndedCopy({
+        db: bad, bucket: withDeleteFiles(), uid: "u", started: "x",
+      });
+      assert.deepEqual(bad.calls, []);
+    });
+
+test("account deletion removes every photo of the account", async () => {
+  const db = cleanupDb({});
+  const bucket = withDeleteFiles();
+  await deleteAllPhotos({db, bucket, uid: "u"});
+  assert.deepEqual(db.calls, [
+    {op: "recursiveDelete", path: "night_photos/u"},
+  ]);
+  assert.deepEqual(bucket.calls, [
+    {op: "deleteFiles", prefix: "night_photos/u/"},
+  ]);
+});
+
+test("sweep deletes orphaned files after a day and report copies after 30 days",
+    async () => {
+      const A = "AbCdEfGhIjKlMnOpQrSt";
+      const B = "ZyXwVuTsRqPoNmLkJiHg";
+      const C = "QqQqQqQqQqQqQqQqQqQq";
+      const iso = (ms) => new Date(ms).toISOString();
+      const file = (name, age) => {
+        const f = {
+          name,
+          metadata: {timeCreated: iso(NOW - age)},
+          deleted: false,
+        };
+        f.delete = async () => {
+          f.deleted = true;
+        };
+        return f;
+      };
+      const DAY = 24 * HOUR;
+      const files = {
+        "night_photos/": [
+          file(`night_photos/u/${S}/${A}_main.jpg`, 2 * DAY),
+          file(`night_photos/u/${S}/${A}_inset.jpg`, 2 * DAY),
+          file(`night_photos/u/${S}/${B}_main.jpg`, 2 * DAY),
+          file(`night_photos/u/${S}/${B}_inset.jpg`, 2 * DAY),
+          file(`night_photos/u/${S}/${C}_main.jpg`, HOUR),
+          file(`night_photos/u/${S}/not-a-photo.txt`, 2 * DAY),
+          file(`night_photos/u/${S}/${A}_big.jpg`, 2 * DAY),
+        ],
+        "reports/photos/": [
+          file("reports/photos/old.jpg", 31 * DAY),
+          file("reports/photos/new.jpg", 29 * DAY),
+        ],
+      };
+      const bucket = {
+        getFiles: async ({prefix}) => [files[prefix]],
+      };
+      const db = cleanupDb({photoDocs: [A]});
+      const lookups = [];
+      const realDoc = db.doc;
+      db.doc = (path) => {
+        lookups.push(path);
+        return realDoc(path);
+      };
+      await sweepNightPhotos({db, bucket, now: NOW});
+      const deleted = (list) => list.filter((f) => f.deleted)
+          .map((f) => f.name);
+      assert.deepEqual(deleted(files["night_photos/"]), [
+        `night_photos/u/${S}/${B}_main.jpg`,
+        `night_photos/u/${S}/${B}_inset.jpg`,
+      ]);
+      assert.deepEqual(deleted(files["reports/photos/"]),
+          ["reports/photos/old.jpg"]);
+      // One lookup per photo, however many files it has.
+      assert.equal(lookups.filter((p) => p.endsWith(`/${A}`)).length, 1);
+    });

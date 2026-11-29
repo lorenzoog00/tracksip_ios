@@ -830,6 +830,43 @@ async function deleteThreadsFor({db, uid}) {
 }
 
 /**
+ * The night a deleted shared_nights doc held, if it is really gone: not
+ * while that night's unexpired ended copy still keeps it on friends' feeds.
+ * Shared by the thread and photo cleanups so they agree.
+ * @param {object} params
+ * @param {object} params.db Firestore
+ * @param {string} params.uid the night owner
+ * @param {object|undefined} params.night the deleted doc's data, if any
+ * @param {number} [params.now] current time in ms
+ * @return {Promise<?number>} the night's started_at, or null if it stays
+ */
+async function goneNightOfMainDoc({db, uid, night, now = Date.now()}) {
+  const startedAt = night && night.started_at;
+  if (!Number.isFinite(startedAt)) return null;
+  const copy = await db.doc(`shared_nights/${uid}/ended/${startedAt}`).get();
+  const expiresAt = copy.exists && copy.data().expires_at &&
+    copy.data().expires_at.toMillis();
+  if (expiresAt > now) return null;
+  return startedAt;
+}
+
+/**
+ * The night whose ended copy was deleted, if it is really gone: not while
+ * the main shared_nights doc still holds that same night.
+ * @param {object} params
+ * @param {object} params.db Firestore
+ * @param {string} params.uid the night owner
+ * @param {string} params.started the copy's id: the night's started_at
+ * @return {Promise<?number>} the night's started_at, or null if it stays
+ */
+async function goneNightOfEndedCopy({db, uid, started}) {
+  if (!/^\d+$/.test(started)) return null;
+  const main = await db.doc(`shared_nights/${uid}`).get();
+  if (main.exists && String(main.data().started_at) === started) return null;
+  return Number(started);
+}
+
+/**
  * Deletes the thread of the one night a deleted shared_nights doc held,
  * reactions, comments and rate limits included. Runs when that doc is
  * deleted (going incognito, deleting the night, TTL). Earlier nights'
@@ -844,12 +881,8 @@ async function deleteThreadsFor({db, uid}) {
  * @param {number} [params.now] current time in ms
  */
 async function deleteThreadOfNight({db, uid, night, now = Date.now()}) {
-  const startedAt = night && night.started_at;
-  if (!Number.isFinite(startedAt)) return;
-  const copy = await db.doc(`shared_nights/${uid}/ended/${startedAt}`).get();
-  const expiresAt = copy.exists && copy.data().expires_at &&
-    copy.data().expires_at.toMillis();
-  if (expiresAt > now) return;
+  const startedAt = await goneNightOfMainDoc({db, uid, night, now});
+  if (startedAt === null) return;
   await db.recursiveDelete(
       db.doc(`night_threads/${nightKey(uid, startedAt)}`));
 }
@@ -864,9 +897,8 @@ async function deleteThreadOfNight({db, uid, night, now = Date.now()}) {
  * @param {string} params.started the copy's id: the night's started_at
  */
 async function deleteThreadOfEndedCopy({db, uid, started}) {
-  if (!/^\d+$/.test(started)) return;
-  const main = await db.doc(`shared_nights/${uid}`).get();
-  if (main.exists && String(main.data().started_at) === started) return;
+  const startedAt = await goneNightOfEndedCopy({db, uid, started});
+  if (startedAt === null) return;
   await db.recursiveDelete(db.doc(`night_threads/${uid}_${started}`));
 }
 
@@ -874,5 +906,6 @@ module.exports = {
   REACTIONS, THREAD_GRACE_MS, nightKey, threadKey, loadNight, visibleNight,
   reactToNight, addComment, deleteComment, getNightThread,
   notifyThread, deleteThreadsFor, deleteThreadOfNight,
-  deleteThreadOfEndedCopy, removeFromThread,
+  deleteThreadOfEndedCopy, goneNightOfMainDoc, goneNightOfEndedCopy,
+  removeFromThread,
 };

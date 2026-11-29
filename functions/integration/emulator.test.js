@@ -283,7 +283,10 @@ test("deletion during generation never recreates user report or job", async () =
               authDeleted = true;
             },
           },
-          bucket: {file: () => ({delete: async () => {}})},
+          bucket: {
+            file: () => ({delete: async () => {}}),
+            deleteFiles: async () => {},
+          },
           uid: "alice",
           authTime: Date.now() / 1000,
         });
@@ -308,12 +311,19 @@ test("deletion during generation never recreates user report or job", async () =
 test("deleting an account removes every social trace of it", async () => {
   await seed();
   const deletedFiles = [];
+  const deletedPrefixes = [];
   const bucket = {
     file: (name) => ({
       delete: async (options) => deletedFiles.push({name, options}),
     }),
+    deleteFiles: async (options) => deletedPrefixes.push(options.prefix),
   };
   const writes = {
+    "night_photos/A/nights/1": {count: 1},
+    "night_photos/A/nights/1/photos/P1": {photo_id: "P1"},
+    "night_photos/B/nights/1": {count: 1},
+    "night_photos/B/nights/1/photos/P2": {photo_id: "P2"},
+    "night_threads/A_1_P1": {owner: "A", started_at: 1, photo_id: "P1"},
     "public_profiles/A": {username: "a"},
     "public_profiles/B": {username: "b"},
     "usernames/a": {uid: "A"},
@@ -382,6 +392,8 @@ test("deleting an account removes every social trace of it", async () => {
     "push_tokens/A", "notification_prefs/A", "night_start_pushes/A",
     "night_threads/A_1",
     "night_threads/A_1/comments/c1", "night_threads/A_1/reactions/B",
+    "night_photos/A/nights/1", "night_photos/A/nights/1/photos/P1",
+    "night_threads/A_1_P1",
     "night_threads/B_1/comments/c2", "night_threads/B_1/comments/c4",
     "night_threads/B_1/reactions/A", "night_threads/B_1/limits/A",
   ]) {
@@ -410,12 +422,14 @@ test("deleting an account removes every social trace of it", async () => {
     "notification_prefs/B", "night_threads/B_1",
     "night_threads/B_1/comments/c3", "night_threads/B_1/reactions/D",
     "shared_nights/B/ended/1", "profile_stats/B",
+    "night_photos/B/nights/1", "night_photos/B/nights/1/photos/P2",
   ]) {
     assert.equal(await exists(kept), true, kept);
   }
   assert.deepEqual(deletedFiles, [
     {name: "avatars/A.jpg", options: {ignoreNotFound: true}},
   ]);
+  assert.deepEqual(deletedPrefixes, ["night_photos/A/"]);
 });
 
 test("a retried deletion still releases a handle whose profile is gone", async () => {
@@ -425,7 +439,10 @@ test("a retried deletion still releases a handle whose profile is gone", async (
   await deleteAccount({
     db,
     auth: {deleteUser: async () => {}},
-    bucket: {file: () => ({delete: async () => {}})},
+    bucket: {
+      file: () => ({delete: async () => {}}),
+      deleteFiles: async () => {},
+    },
     uid: "A",
     authTime: Date.now() / 1000,
   });

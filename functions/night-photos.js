@@ -3,6 +3,7 @@ const {HttpsError} = require("firebase-functions/v2/https");
 const {Timestamp} = require("firebase-admin/firestore");
 const {decodeJpeg, isRejected, avatarUrl} = require("./avatar");
 const {assertNotDeleting, isValidId} = require("./social");
+const {goneNightOfMainDoc, goneNightOfEndedCopy} = require("./interactions");
 
 const MAIN_MAX_BYTES = 1500000;
 const INSET_MAX_BYTES = 512 * 1024;
@@ -13,6 +14,10 @@ const TAKEN_AHEAD_MS = 5 * 60 * 1000;
 const TTL_GRACE_MS = 48 * 60 * 60 * 1000;
 const MAX_DRINK_NAME = 60;
 const MAX_DRINK_ICON = 40;
+const ORPHAN_AFTER_MS = 24 * 60 * 60 * 1000;
+const REPORT_COPY_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+const FILE_NAME = new RegExp(
+    "^night_photos/([^/]+)/([0-9]+)/([A-Za-z0-9]{20})_(main|inset)[.]jpg$");
 const NOT_POSTABLE = "That photo can't be posted.";
 
 /**
@@ -225,4 +230,112 @@ async function deleteNightPhoto({db, bucket, uid, data}) {
   return {status: "deleted"};
 }
 
-module.exports = {postNightPhoto, deleteNightPhoto};
+/**
+ * Deletes everything one night's photos left: post docs and counter, both
+ * files of each post, and the photos' comment threads (not the night's own
+ * thread, which interactions deletes).
+ * @param {object} params
+ * @param {object} params.db Firestore
+ * @param {object} params.bucket Cloud Storage bucket
+ * @param {string} params.uid the night owner
+ * @param {number} params.startedAt the night's started_at
+ * @return {Promise<void>}
+ */
+async function deletePhotosOfNight({db, bucket, uid, startedAt}) {
+  await db.recursiveDelete(db.doc(`night_photos/${uid}/nights/${startedAt}`));
+  await bucket.deleteFiles({prefix: `night_photos/${uid}/${startedAt}/`});
+  const threads = await db
+      .collection("night_threads")
+      .where("owner", "==", uid)
+      .where("started_at", "==", startedAt)
+      .get();
+  for (const thread of threads.docs) {
+    if (thread.data().photo_id === undefined) continue;
+    await db.recursiveDelete(thread.ref);
+  }
+}
+
+/**
+ * Photo counterpart of interactions.deleteThreadOfNight: runs when
+ * shared_nights/{uid} is deleted, with the same "really gone" condition.
+ * @param {object} params
+ * @param {object} params.db Firestore
+ * @param {object} params.bucket Cloud Storage bucket
+ * @param {string} params.uid the night owner
+ * @param {object|undefined} params.night the deleted doc's data, if any
+ * @param {number} [params.now] current time in ms
+ * @return {Promise<void>}
+ */
+async function deletePhotosOfDeletedNight(
+    {db, bucket, uid, night, now = Date.now()}) {
+  const startedAt = await goneNightOfMainDoc({db, uid, night, now});
+  if (startedAt === null) return;
+  await deletePhotosOfNight({db, bucket, uid, startedAt});
+}
+
+/**
+ * Photo counterpart of interactions.deleteThreadOfEndedCopy: runs when
+ * shared_nights/{uid}/ended/{started} is deleted, with the same condition.
+ * @param {object} params
+ * @param {object} params.db Firestore
+ * @param {object} params.bucket Cloud Storage bucket
+ * @param {string} params.uid the night owner
+ * @param {string} params.started the copy's id: the night's started_at
+ * @return {Promise<void>}
+ */
+async function deletePhotosOfDeletedEndedCopy({db, bucket, uid, started}) {
+  const startedAt = await goneNightOfEndedCopy({db, uid, started});
+  if (startedAt === null) return;
+  await deletePhotosOfNight({db, bucket, uid, startedAt});
+}
+
+/**
+ * Account deletion: every photo post, counter and file of the account. The
+ * photo threads go with deleteThreadsFor (they are owner-keyed too).
+ * @param {object} params
+ * @param {object} params.db Firestore
+ * @param {object} params.bucket Cloud Storage bucket
+ * @param {string} params.uid the account
+ * @return {Promise<void>}
+ */
+async function deleteAllPhotos({db, bucket, uid}) {
+  await db.recursiveDelete(db.doc(`night_photos/${uid}`));
+  await bucket.deleteFiles({prefix: `night_photos/${uid}/`});
+}
+
+/**
+ * Deletes night photo files older than a day whose post doc is gone (an
+ * upload that failed after the file was written, a deletion that missed),
+ * and report copies older than 30 days. Names that do not parse are left.
+ * @param {object} params
+ * @param {object} params.db Firestore
+ * @param {object} params.bucket Cloud Storage bucket
+ * @param {number} [params.now] current time in ms
+ * @return {Promise<void>}
+ */
+async function sweepNightPhotos({db, bucket, now = Date.now()}) {
+  const age = (file) => now - Date.parse(file.metadata.timeCreated);
+  const exists = new Map();
+  const [photos] = await bucket.getFiles({prefix: "night_photos/"});
+  for (const file of photos) {
+    if (!(age(file) > ORPHAN_AFTER_MS)) continue;
+    const match = FILE_NAME.exec(file.name);
+    if (!match) continue;
+    const [, uid, startedAt, photoId] = match;
+    const path = `night_photos/${uid}/nights/${startedAt}/photos/${photoId}`;
+    if (!exists.has(path)) exists.set(path, (await db.doc(path).get()).exists);
+    if (!exists.get(path)) await file.delete({ignoreNotFound: true});
+  }
+  const [reports] = await bucket.getFiles({prefix: "reports/photos/"});
+  for (const file of reports) {
+    if (age(file) > REPORT_COPY_TTL_MS) {
+      await file.delete({ignoreNotFound: true});
+    }
+  }
+}
+
+module.exports = {
+  postNightPhoto, deleteNightPhoto, deletePhotosOfNight,
+  deletePhotosOfDeletedNight, deletePhotosOfDeletedEndedCopy,
+  deleteAllPhotos, sweepNightPhotos,
+};

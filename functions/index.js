@@ -465,21 +465,47 @@ exports.notifyFriendsOfNight = onDocumentWritten(
 // expired, and its own docs would be collected by TTL two days later.
 exports.cleanupThreads = onDocumentDeleted(
     {document: "shared_nights/{uid}", timeoutSeconds: 120},
-    (event) => interactions.deleteThreadOfNight({
-      db: getFirestore(),
-      uid: event.params.uid,
-      night: event.data && event.data.data(),
-    }),
+    (event) => {
+      const args = {
+        db: getFirestore(),
+        uid: event.params.uid,
+        night: event.data && event.data.data(),
+      };
+      return Promise.all([
+        interactions.deleteThreadOfNight(args),
+        nightPhotos.deletePhotosOfDeletedNight({
+          ...args, bucket: getStorage().bucket(),
+        }),
+      ]);
+    },
 );
 
 // Deleting an ended copy (that night deleted or made incognito, TTL, account
 // deletion) takes its thread, unless the main doc still holds that night.
 exports.cleanupEndedThread = onDocumentDeleted(
     {document: "shared_nights/{uid}/ended/{started}", timeoutSeconds: 120},
-    (event) => interactions.deleteThreadOfEndedCopy({
+    (event) => {
+      const args = {
+        db: getFirestore(),
+        uid: event.params.uid,
+        started: event.params.started,
+      };
+      return Promise.all([
+        interactions.deleteThreadOfEndedCopy(args),
+        nightPhotos.deletePhotosOfDeletedEndedCopy({
+          ...args, bucket: getStorage().bucket(),
+        }),
+      ]);
+    },
+);
+
+// Daily: delete night photo files whose post is gone (older than a day, so
+// an upload in flight is safe) and report copies older than 30 days.
+exports.sweepNightPhotos = onSchedule(
+    {schedule: "every 24 hours", timeoutSeconds: 540},
+    () => nightPhotos.sweepNightPhotos({
       db: getFirestore(),
-      uid: event.params.uid,
-      started: event.params.started,
+      bucket: getStorage().bucket(),
     }),
 );
 

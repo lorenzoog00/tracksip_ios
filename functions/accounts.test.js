@@ -14,6 +14,7 @@ function fakeDb({owners = [], threads = [], groups = {}} = {}) {
     ownerDeletes: [],
     docDeletes: [],
     avatarDeletes: [],
+    fileDeletes: [],
     groupQueries: [],
     threadQueries: [],
     threadSets: [],
@@ -112,6 +113,10 @@ function fakeDb({owners = [], threads = [], groups = {}} = {}) {
     }),
   };
   db.bucket = {
+    deleteFiles: (options) => {
+      calls.fileDeletes.push(options);
+      return Promise.resolve();
+    },
     file: (name) => ({
       delete: (options) => {
         calls.avatarDeletes.push({name, options});
@@ -193,6 +198,7 @@ test("a fresh delete writes the tombstone before erasing the user", async () => 
   // The shared night goes with its ended copies, so recursively.
   assert.deepEqual(calls.recursiveDeleted, [
     "users/u1", "friendships/u1", "blocks/u1", "shared_nights/u1",
+    "night_photos/u1",
   ]);
   assert.deepEqual(calls.ownerDeletes, ["o1", "o2"]);
   // The lock-screen push curve sits outside users/ and holds a device token.
@@ -208,6 +214,7 @@ test("a fresh delete writes the tombstone before erasing the user", async () => 
   assert.deepEqual(calls.avatarDeletes, [
     {name: "avatars/u1.jpg", options: {ignoreNotFound: true}},
   ]);
+  assert.deepEqual(calls.fileDeletes, [{prefix: "night_photos/u1/"}]);
   assert.deepEqual(deleted, ["u1"]);
 });
 
@@ -232,7 +239,7 @@ test("a delete removes the user's threads, reactions, comments and prefs", async
   assert.deepEqual(calls.threadQueries, [["owner", "==", "u1"]]);
   assert.deepEqual(calls.recursiveDeleted, [
     "users/u1", "friendships/u1", "blocks/u1", "shared_nights/u1",
-    "night_threads/u1_5", "night_threads/u1_9",
+    "night_threads/u1_5", "night_threads/u1_9", "night_photos/u1",
   ]);
   // What they left on friends' nights is found by collection-group uid.
   assert.deepEqual(
