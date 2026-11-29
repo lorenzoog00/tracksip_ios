@@ -2819,6 +2819,79 @@ test("reportUser: a post report keeps a copy of the photo files", async () => {
       [`reports/photos/${reports.docs[0].id}/main.jpg`]);
 });
 
+// night photos: posting, with a fake bucket and SafeSearch
+const nightPhotos = require("../night-photos");
+const POST_ID = "AbCdEfGhIjKlMnOpQrSt";
+const POST_JPEG = Buffer.concat([
+  Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(64, 7),
+]).toString("base64");
+const postBucket = () => {
+  const saved = [];
+  return {
+    saved,
+    name: "demo-siptrack.appspot.com",
+    file: (name) => ({save: async () => saved.push(name)}),
+  };
+};
+const postPhoto = (data, {bucket = postBucket(), now = Date.now()} = {}) =>
+  nightPhotos.postNightPhoto({
+    db, bucket, uid: "A", now,
+    data: {
+      photoId: POST_ID, startedAt: T, takenAt: now - 1000,
+      mainJpegBase64: POST_JPEG, drinkNumber: 1, ...data,
+    },
+    safeSearch: async () => ({
+      adult: "VERY_UNLIKELY", violence: "VERY_UNLIKELY", racy: "UNLIKELY",
+    }),
+  });
+const POST_PATH = `night_photos/A/nights/${T}/photos/${POST_ID}`;
+
+test("night photos: a post is stored once, however often it is sent", async () => {
+  await claim("A", "alice");
+  await seedSharedNight("A");
+  const now = Date.now();
+  const bucket = postBucket();
+  const post = await postPhoto({}, {bucket, now});
+  assert.equal(post.id, POST_ID);
+  assert.deepEqual(bucket.saved, [`night_photos/A/${T}/${POST_ID}_main.jpg`]);
+  assert.equal(await exists(POST_PATH), true);
+  const again = postBucket();
+  assert.deepEqual(await postPhoto({}, {bucket: again, now: now + 1000}), post);
+  assert.deepEqual(again.saved, []);
+  const counter = (await db.doc(`night_photos/A/nights/${T}`).get()).data();
+  assert.equal(counter.count, 1);
+});
+
+test("night photos: an offline photo follows its night to the ended copy", async () => {
+  await claim("A", "alice");
+  const now = Date.now();
+  const MIN = 60 * 1000;
+  // The main doc moved on to a newer night; the ended copy keeps this one.
+  await seedSharedNight("A", {started_at: T + 1000});
+  const copyExpires = inMs(2 * 3600 * 1000);
+  await db.doc(`shared_nights/A/ended/${T}`).set({
+    started_at: T, ended_at: now - 5 * MIN, last_drink_at: T,
+    samples: [], drinks: [], expires_at: copyExpires,
+  });
+  await postPhoto({takenAt: now - 6 * MIN}, {now});
+  const stored = (await db.doc(POST_PATH).get()).data();
+  assert.equal(stored.expires_at.toMillis(),
+      copyExpires.toMillis() + 48 * 3600 * 1000);
+  const fails = (data, code, message) => assert.rejects(
+      postPhoto({photoId: "ZyXwVuTsRqPoNmLkJiHg", ...data},
+          {now: now + 10 * 1000}),
+      (e) => e.code === code && e.message === message);
+  // Taken more than a minute after the night ended.
+  await fails({takenAt: now - 3 * MIN}, "out-of-range", "This night is over.");
+  // The main doc holds the night but it expired.
+  await db.doc(`shared_nights/A/ended/${T}`).delete();
+  await seedSharedNight("A", {expires_at: inMs(-MIN)});
+  await fails({}, "out-of-range", "This night is over.");
+  // No trace of the night at all.
+  await db.doc("shared_nights/A").delete();
+  await fails({}, "failed-precondition", "Start a night to post.");
+});
+
 // interactions: thread pushes and notification prefs
 const threadPushes = (result = {status: 200, reason: ""}) => {
   const sent = [];

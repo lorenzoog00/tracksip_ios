@@ -23,11 +23,14 @@ const HOUR = 3600000;
 const PID = "AbCdEfGhIjKlMnOpQrSt";
 const COUNTER = `night_photos/u/nights/${S}`;
 const PHOTO = `${COUNTER}/photos/${PID}`;
+const ENDED = `shared_nights/u/ended/${S}`;
+const MIN = 60000;
 
 /**
  * A fake Firestore that keeps what is written, so a repeated call sees it.
  * @param {object} opts
  * @param {?object} opts.night shared_nights/u data, or null for none
+ * @param {?object} opts.ended the ended copy of night S, or null for none
  * @param {?object} opts.counter the counter doc data, or null for none
  * @param {?object} opts.photo the post doc data, or null for none
  * @param {boolean} opts.deleting account_deletions/u exists
@@ -36,11 +39,12 @@ const PHOTO = `${COUNTER}/photos/${PID}`;
  *     differently inside the transaction, as if written meanwhile
  * @return {object} a recording fake Firestore
  */
-function fakeDb({night, counter = null, photo = null, deleting = false,
-  profile = true, inTx = {}}) {
+function fakeDb({night, ended = null, counter = null, photo = null,
+  deleting = false, profile = true, inTx = {}}) {
   const calls = [];
   const data = {
     "shared_nights/u": night,
+    [ENDED]: ended,
     [COUNTER]: counter,
     [PHOTO]: photo,
     "account_deletions/u": deleting ? {started_at: 1} : null,
@@ -197,20 +201,113 @@ test("no inset and no bac are stored as absent and returned as null",
       }
     });
 
-test("refuses when the night isn't the caller's live shared night",
+test("refuses, for now, a night that isn't shared (yet)", async () => {
+  const later = {...liveNight(), started_at: S + HOUR};
+  const cases = [
+    {night: null},
+    {night: later},
+    // Not synced as ended yet, or made incognito, or deleted: an expired
+    // copy left by TTL lag tells nothing more.
+    {night: later, ended: {...liveNight(), ended_at: NOW - MIN,
+      expires_at: Timestamp.fromMillis(NOW - 1)}},
+  ];
+  for (const opts of cases) {
+    const {bucket, checked, promise} = run({db: fakeDb(opts)});
+    await rejectsWith(
+        promise, "failed-precondition", "Start a night to post.");
+    assert.equal(checked.length, 0);
+    assert.equal(bucket.calls.length, 0);
+  }
+});
+
+test("an expired night is over", async () => {
+  const {db, bucket, checked, promise} = run({
+    db: fakeDb({
+      night: {...liveNight(), expires_at: Timestamp.fromMillis(NOW - 1)},
+    }),
+  });
+  await rejectsWith(promise, "out-of-range", "This night is over.");
+  assert.equal(checked.length, 0);
+  assert.equal(bucket.calls.length, 0);
+  assert.equal(db.calls.length, 0);
+});
+
+test("an ended night still visible takes photos taken before it ended",
     async () => {
-      const cases = [
-        null,
-        {...liveNight(), started_at: S + 1},
-        {...liveNight(), ended_at: NOW - 10},
-        {...liveNight(), expires_at: Timestamp.fromMillis(NOW - 1)},
-      ];
-      for (const night of cases) {
-        const {bucket, promise} = run({db: fakeDb({night})});
-        await rejectsWith(
-            promise, "failed-precondition", "Start a night to post.");
+      const night = {...liveNight(), ended_at: NOW - 10 * MIN};
+      const ok = run({
+        db: fakeDb({night}),
+        data: {takenAt: NOW - 11 * MIN},
+      });
+      assert.equal((await ok.promise).taken_at, NOW - 11 * MIN);
+      // Up to a minute after the end.
+      const edge = run({
+        db: fakeDb({night}),
+        data: {takenAt: NOW - 9 * MIN},
+      });
+      assert.equal((await edge.promise).taken_at, NOW - 9 * MIN);
+
+      const late = run({
+        db: fakeDb({night}),
+        data: {takenAt: NOW - 8 * MIN},
+      });
+      await rejectsWith(late.promise, "out-of-range", "This night is over.");
+      assert.equal(late.checked.length, 0);
+      assert.equal(late.bucket.calls.length, 0);
+      assert.equal(late.db.calls.length, 0);
+    });
+
+test("a live night takes photos up to a minute ahead of now", async () => {
+  const ahead = run({data: {takenAt: NOW + MIN}});
+  assert.ok((await ahead.promise).id);
+  const beyond = run({data: {takenAt: NOW + MIN + 1}});
+  await rejectsWith(beyond.promise, "out-of-range", "This night is over.");
+});
+
+test("posts to the unexpired ended copy once the main doc moved on",
+    async () => {
+      const ended = {
+        started_at: S, ended_at: NOW - 5 * MIN,
+        expires_at: Timestamp.fromMillis(NOW + 2 * HOUR),
+      };
+      const {db, promise} = run({
+        db: fakeDb({night: {...liveNight(), started_at: S + HOUR}, ended}),
+        data: {takenAt: NOW - 6 * MIN},
+      });
+      const post = await promise;
+      assert.equal(post.started_at, S);
+      // The post outlives the copy it is shown with.
+      assert.equal(db.data[PHOTO].expires_at.toMillis(),
+          NOW + 2 * HOUR + 48 * HOUR);
+      const late = run({
+        db: fakeDb({night: {...liveNight(), started_at: S + HOUR}, ended}),
+        data: {takenAt: NOW - 3 * MIN},
+      });
+      await rejectsWith(late.promise, "out-of-range", "This night is over.");
+    });
+
+test("a post racing account deletion or going incognito writes nothing",
+    async () => {
+      for (const [inTx, message] of [
+        [{"account_deletions/u": {started_at: NOW}},
+          "This account is being deleted."],
+        [{"shared_nights/u": null}, "Start a night to post."],
+      ]) {
+        const {db, bucket, checked, promise} = run({
+          db: fakeDb({night: liveNight(), inTx}),
+        });
+        await rejectsWith(promise, "failed-precondition", message);
+        assert.equal(checked.length, 2);
         assert.equal(bucket.calls.length, 0);
+        assert.deepEqual(db.calls, []);
       }
+      // A night that expired meanwhile is over.
+      const {db, promise} = run({
+        db: fakeDb({night: liveNight(), inTx: {"shared_nights/u": {
+          ...liveNight(), expires_at: Timestamp.fromMillis(NOW - 1)}}}),
+      });
+      await rejectsWith(promise, "out-of-range", "This night is over.");
+      assert.deepEqual(db.calls, []);
     });
 
 test("a null ended_at still counts as live", async () => {

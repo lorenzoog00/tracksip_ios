@@ -113,19 +113,22 @@ function threadIdentity(owner, startedAt, photoId) {
  * @param {string} params.owner the night owner's uid
  * @param {number} params.startedAt the night's start in ms
  * @param {number} params.now current time in ms
+ * @param {Function} [params.read] (ref) => snapshot; a transaction's get to
+ *     read inside it, plain reads by default
  * @return {Promise<object|null>} the night data, or null if not visible
  */
-async function visibleNight({db, owner, startedAt, now}) {
+async function visibleNight({db, owner, startedAt, now,
+  read = (ref) => ref.get()}) {
   const unexpired = (data) => {
     const expiresAt = data && data.expires_at && data.expires_at.toMillis();
     return expiresAt > now;
   };
-  const main = await db.doc(`shared_nights/${owner}`).get();
+  const main = await read(db.doc(`shared_nights/${owner}`));
   const night = main.exists ? main.data() : null;
   if (night && night.started_at === startedAt && unexpired(night)) {
     return night;
   }
-  const ended = await db.doc(`shared_nights/${owner}/ended/${startedAt}`).get();
+  const ended = await read(db.doc(`shared_nights/${owner}/ended/${startedAt}`));
   const copy = ended.exists ? ended.data() : null;
   return copy && unexpired(copy) ? copy : null;
 }

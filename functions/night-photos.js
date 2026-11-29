@@ -4,7 +4,7 @@ const {Timestamp} = require("firebase-admin/firestore");
 const {decodeJpeg, isRejected, avatarUrl} = require("./avatar");
 const {assertNotDeleting, isValidId} = require("./social");
 const {
-  goneNightOfMainDoc, goneNightOfEndedCopy, loadNight,
+  goneNightOfMainDoc, goneNightOfEndedCopy, loadNight, visibleNight,
 } = require("./interactions");
 
 const MAIN_MAX_BYTES = 1500000;
@@ -13,6 +13,9 @@ const MAX_POSTS_PER_NIGHT = 50;
 const MIN_GAP_MS = 5000;
 const TAKEN_BEFORE_START_MS = 60 * 1000;
 const TAKEN_AHEAD_MS = 5 * 60 * 1000;
+// A photo may be taken this long after its night ended (or after now, while
+// the night goes on).
+const TAKEN_AFTER_END_MS = 60 * 1000;
 const TTL_GRACE_MS = 48 * 60 * 60 * 1000;
 const MAX_DRINK_NAME = 60;
 const MAX_DRINK_ICON = 40;
@@ -24,6 +27,7 @@ const PHOTO_ID_LENGTH = 20;
 const FILE_NAME = new RegExp(
     "^night_photos/([^/]+)/([0-9]+)/([A-Za-z0-9]{20})_(main|inset)[.]jpg$");
 const NOT_POSTABLE = "That photo can't be posted.";
+const NIGHT_OVER = "This night is over.";
 
 /**
  * @param {string} message
@@ -175,10 +179,51 @@ function postOf(id, startedAt, doc) {
 }
 
 /**
- * Posts a photo to the caller's live shared night. Nothing is stored unless
- * SafeSearch passes for every image; an outage fails closed. The app makes
- * the photo id, so a retried post returns the stored one: no second check,
- * slot or upload.
+ * The caller's night a photo may go to: still visible (the main doc holds it
+ * unexpired, or its unexpired ended copy exists) and not over when the photo
+ * was taken (a minute's grace after ended_at, or after now while the night
+ * goes on), so a photo taken offline can follow once the night has ended.
+ * A night the main doc holds but that has expired is over, which is final.
+ * With no unexpired trace of the night it may not be synced yet, or it is
+ * incognito or deleted (nothing tells which): the app retries, bounded.
+ * @param {object} params
+ * @param {object} params.db Firestore
+ * @param {Function} params.read (ref) => snapshot, plain or transactional
+ * @param {string} params.uid the caller, the night's owner
+ * @param {number} params.startedAt the night's started_at
+ * @param {number} params.takenAt when the photo was taken, ms
+ * @param {number} params.now ms
+ * @return {Promise<object>} the night data (main doc or ended copy)
+ */
+async function postableNight({db, read, uid, startedAt, takenAt, now}) {
+  const reads = new Map();
+  const once = (ref) => {
+    if (!reads.has(ref.path)) reads.set(ref.path, read(ref));
+    return reads.get(ref.path);
+  };
+  const night = await visibleNight({
+    db, owner: uid, startedAt, now, read: once,
+  });
+  if (!night) {
+    const main = await once(db.doc(`shared_nights/${uid}`));
+    if (main.exists && main.data().started_at === startedAt) {
+      throw new HttpsError("out-of-range", NIGHT_OVER);
+    }
+    throw new HttpsError("failed-precondition", "Start a night to post.");
+  }
+  if (takenAt > (night.ended_at ?? now) + TAKEN_AFTER_END_MS) {
+    throw new HttpsError("out-of-range", NIGHT_OVER);
+  }
+  return night;
+}
+
+/**
+ * Posts a photo to the caller's shared night while friends can see it.
+ * Nothing is stored unless SafeSearch passes for every image; an outage
+ * fails closed. The app makes the photo id, so a retried post returns the
+ * stored one: no second check, slot or upload. The counter transaction
+ * re-reads the deletion marker and the night, so a post racing account
+ * deletion or going incognito writes nothing.
  * @param {object} params
  * @param {object} params.db Firestore
  * @param {object} params.bucket Cloud Storage bucket
@@ -191,14 +236,15 @@ function postOf(id, startedAt, doc) {
 async function postNightPhoto({db, bucket, uid, data, safeSearch,
   now = Date.now()}) {
   const v = validateScalars(data || {}, now);
+  const deletingRef = db.doc(`account_deletions/${uid}`);
   const counterRef = db.doc(`night_photos/${uid}/nights/${v.startedAt}`);
   const photoRef = db.doc(
       `night_photos/${uid}/nights/${v.startedAt}/photos/${v.photoId}`);
+  const night = {db, uid, startedAt: v.startedAt, takenAt: v.takenAt, now};
 
-  const [deleting, profile, night, existing, counterSnap] = await Promise.all([
-    db.doc(`account_deletions/${uid}`).get(),
+  const [deleting, profile, existing, counterSnap] = await Promise.all([
+    deletingRef.get(),
     db.doc(`public_profiles/${uid}`).get(),
-    db.doc(`shared_nights/${uid}`).get(),
     photoRef.get(),
     counterRef.get(),
   ]);
@@ -206,15 +252,7 @@ async function postNightPhoto({db, bucket, uid, data, safeSearch,
   if (!profile.exists) {
     throw new HttpsError("failed-precondition", "Pick a username first.");
   }
-  const night_ = night.exists ? night.data() : null;
-  const live = night_ && night_.started_at === v.startedAt &&
-    (night_.ended_at === undefined || night_.ended_at === null) &&
-    night_.expires_at && night_.expires_at.toMillis() > now;
-  if (!live) {
-    throw new HttpsError("failed-precondition", "Start a night to post.");
-  }
-  const expiresAt = Timestamp.fromMillis(
-      night_.expires_at.toMillis() + TTL_GRACE_MS);
+  await postableNight({...night, read: (ref) => ref.get()});
   if (existing.exists) {
     return postOf(v.photoId, v.startedAt, existing.data());
   }
@@ -230,13 +268,20 @@ async function postNightPhoto({db, bucket, uid, data, safeSearch,
   await Promise.all([main, inset].filter(Boolean)
       .map((image) => assertClean(safeSearch, image)));
 
+  let expiresAt;
   const stored = await db.runTransaction(async (tx) => {
-    const [photo, counter] = await Promise.all([
-      tx.get(photoRef),
-      tx.get(counterRef),
+    const read = (ref) => tx.get(ref);
+    const [deletingNow, photo, counter] = await Promise.all([
+      read(deletingRef),
+      read(photoRef),
+      read(counterRef),
     ]);
+    assertNotDeleting(deletingNow);
+    const shown = await postableNight({...night, read});
     if (photo.exists) return photo.data();
     const count = countBeforePost(counter, now);
+    expiresAt = Timestamp.fromMillis(
+        shown.expires_at.toMillis() + TTL_GRACE_MS);
     tx.set(counterRef, {
       count: count + 1, last_at: now, expires_at: expiresAt,
     });
