@@ -18,6 +18,9 @@ const MAX_DRINK_NAME = 60;
 const MAX_DRINK_ICON = 40;
 const ORPHAN_AFTER_MS = 24 * 60 * 60 * 1000;
 const REPORT_COPY_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+// The app makes each photo's id like a Firestore auto id; it names the post
+// doc and the files, so a retried post finds the first one.
+const PHOTO_ID_LENGTH = 20;
 const FILE_NAME = new RegExp(
     "^night_photos/([^/]+)/([0-9]+)/([A-Za-z0-9]{20})_(main|inset)[.]jpg$");
 const NOT_POSTABLE = "That photo can't be posted.";
@@ -62,7 +65,10 @@ function optionalText(value, max, label) {
  * @return {object} the cleaned values
  */
 function validateScalars(data, now) {
-  const {startedAt, takenAt, drinkNumber, bac} = data;
+  const {photoId, startedAt, takenAt, drinkNumber, bac} = data;
+  if (!isValidId(photoId) || photoId.length !== PHOTO_ID_LENGTH) {
+    throw invalid("Invalid photo.");
+  }
   if (!isNightStart(startedAt)) throw invalid("Invalid night.");
   if (!Number.isFinite(takenAt) ||
       takenAt < startedAt - TAKEN_BEFORE_START_MS ||
@@ -80,6 +86,7 @@ function validateScalars(data, now) {
     bacValue = bac;
   }
   return {
+    photoId,
     startedAt,
     takenAt,
     drinkNumber,
@@ -127,8 +134,51 @@ async function saveJpeg(bucket, path, buffer, now) {
 }
 
 /**
+ * Throws unless the night's post counter allows a post now. The cap is final
+ * (out-of-range), the gap is worth a retry (resource-exhausted).
+ * @param {{exists: boolean, data: Function}} snap the counter doc
+ * @param {number} now ms
+ * @return {number} the posts counted so far
+ */
+function countBeforePost(snap, now) {
+  const counter = snap.exists ? snap.data() : {};
+  const count = counter.count || 0;
+  if (count >= MAX_POSTS_PER_NIGHT) {
+    throw new HttpsError(
+        "out-of-range", "That's the photo limit for this night.");
+  }
+  if (counter.last_at && now - counter.last_at < MIN_GAP_MS) {
+    throw new HttpsError("resource-exhausted", "Slow down a little.");
+  }
+  return count;
+}
+
+/**
+ * What the app gets back for a stored post doc.
+ * @param {string} id the photo id
+ * @param {number} startedAt the night's started_at
+ * @param {object} doc the post doc's data
+ * @return {object} the post
+ */
+function postOf(id, startedAt, doc) {
+  return {
+    id,
+    started_at: startedAt,
+    taken_at: doc.taken_at,
+    main_url: doc.main_url,
+    inset_url: doc.inset_url ?? null,
+    drink_name: doc.drink_name ?? null,
+    drink_icon: doc.drink_icon ?? null,
+    drink_number: doc.drink_number,
+    bac: doc.bac ?? null,
+  };
+}
+
+/**
  * Posts a photo to the caller's live shared night. Nothing is stored unless
- * SafeSearch passes for every image; an outage fails closed.
+ * SafeSearch passes for every image; an outage fails closed. The app makes
+ * the photo id, so a retried post returns the stored one: no second check,
+ * slot or upload.
  * @param {object} params
  * @param {object} params.db Firestore
  * @param {object} params.bucket Cloud Storage bucket
@@ -141,11 +191,16 @@ async function saveJpeg(bucket, path, buffer, now) {
 async function postNightPhoto({db, bucket, uid, data, safeSearch,
   now = Date.now()}) {
   const v = validateScalars(data || {}, now);
+  const counterRef = db.doc(`night_photos/${uid}/nights/${v.startedAt}`);
+  const photoRef = db.doc(
+      `night_photos/${uid}/nights/${v.startedAt}/photos/${v.photoId}`);
 
-  const [deleting, profile, night] = await Promise.all([
+  const [deleting, profile, night, existing, counterSnap] = await Promise.all([
     db.doc(`account_deletions/${uid}`).get(),
     db.doc(`public_profiles/${uid}`).get(),
     db.doc(`shared_nights/${uid}`).get(),
+    photoRef.get(),
+    counterRef.get(),
   ]);
   assertNotDeleting(deleting);
   if (!profile.exists) {
@@ -160,35 +215,36 @@ async function postNightPhoto({db, bucket, uid, data, safeSearch,
   }
   const expiresAt = Timestamp.fromMillis(
       night_.expires_at.toMillis() + TTL_GRACE_MS);
+  if (existing.exists) {
+    return postOf(v.photoId, v.startedAt, existing.data());
+  }
+  // Refused early so a full or hurried night costs no SafeSearch call; the
+  // transaction below decides.
+  countBeforePost(counterSnap, now);
 
   const main = decodeJpeg(data.mainJpegBase64, MAIN_MAX_BYTES, NOT_POSTABLE);
   const hasInset = data.insetJpegBase64 !== undefined &&
     data.insetJpegBase64 !== null;
   const inset = hasInset ?
     decodeJpeg(data.insetJpegBase64, INSET_MAX_BYTES, NOT_POSTABLE) : null;
-  await assertClean(safeSearch, main);
-  if (inset) await assertClean(safeSearch, inset);
+  await Promise.all([main, inset].filter(Boolean)
+      .map((image) => assertClean(safeSearch, image)));
 
-  const counterRef = db.doc(`night_photos/${uid}/nights/${v.startedAt}`);
-  await db.runTransaction(async (tx) => {
-    const snap = await tx.get(counterRef);
-    const counter = snap.exists ? snap.data() : {};
-    const count = counter.count || 0;
-    if (count >= MAX_POSTS_PER_NIGHT) {
-      throw new HttpsError(
-          "resource-exhausted", "That's the photo limit for this night.");
-    }
-    if (counter.last_at && now - counter.last_at < MIN_GAP_MS) {
-      throw new HttpsError("resource-exhausted", "Slow down a little.");
-    }
+  const stored = await db.runTransaction(async (tx) => {
+    const [photo, counter] = await Promise.all([
+      tx.get(photoRef),
+      tx.get(counterRef),
+    ]);
+    if (photo.exists) return photo.data();
+    const count = countBeforePost(counter, now);
     tx.set(counterRef, {
       count: count + 1, last_at: now, expires_at: expiresAt,
     });
+    return null;
   });
+  if (stored) return postOf(v.photoId, v.startedAt, stored);
 
-  const photoRef = db.collection(
-      `night_photos/${uid}/nights/${v.startedAt}/photos`).doc();
-  const base = `night_photos/${uid}/${v.startedAt}/${photoRef.id}`;
+  const base = `night_photos/${uid}/${v.startedAt}/${v.photoId}`;
   const mainUrl = await saveJpeg(bucket, `${base}_main.jpg`, main, now);
   const insetUrl = inset ?
     await saveJpeg(bucket, `${base}_inset.jpg`, inset, now) : null;
@@ -204,18 +260,7 @@ async function postNightPhoto({db, bucket, uid, data, safeSearch,
   if (v.drinkIcon !== null) doc.drink_icon = v.drinkIcon;
   if (v.bac !== null) doc.bac = v.bac;
   await photoRef.set(doc);
-
-  return {
-    id: photoRef.id,
-    started_at: v.startedAt,
-    taken_at: v.takenAt,
-    main_url: mainUrl,
-    inset_url: insetUrl,
-    drink_name: v.drinkName,
-    drink_icon: v.drinkIcon,
-    drink_number: v.drinkNumber,
-    bac: v.bac,
-  };
+  return postOf(v.photoId, v.startedAt, doc);
 }
 
 /**

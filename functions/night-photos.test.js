@@ -20,46 +20,56 @@ const CLEAN = {adult: "UNLIKELY", violence: "VERY_UNLIKELY", racy: "POSSIBLE"};
 const NOW = 1800000000000;
 const S = NOW - 3600000;
 const HOUR = 3600000;
+const PID = "AbCdEfGhIjKlMnOpQrSt";
+const COUNTER = `night_photos/u/nights/${S}`;
+const PHOTO = `${COUNTER}/photos/${PID}`;
 
 /**
+ * A fake Firestore that keeps what is written, so a repeated call sees it.
  * @param {object} opts
  * @param {?object} opts.night shared_nights/u data, or null for none
  * @param {?object} opts.counter the counter doc data, or null for none
+ * @param {?object} opts.photo the post doc data, or null for none
  * @param {boolean} opts.deleting account_deletions/u exists
  * @param {boolean} opts.profile public_profiles/u exists
+ * @param {object} opts.inTx docs (path to data, null for none) that read
+ *     differently inside the transaction, as if written meanwhile
  * @return {object} a recording fake Firestore
  */
-function fakeDb({night, counter = null, deleting = false, profile = true}) {
+function fakeDb({night, counter = null, photo = null, deleting = false,
+  profile = true, inTx = {}}) {
   const calls = [];
   const data = {
     "shared_nights/u": night,
-    [`night_photos/u/nights/${S}`]: counter,
+    [COUNTER]: counter,
+    [PHOTO]: photo,
+    "account_deletions/u": deleting ? {started_at: 1} : null,
+    "public_profiles/u": profile ? {username: "uma"} : null,
   };
-  const exists = (path) => {
-    if (path === "account_deletions/u") return deleting;
-    if (path === "public_profiles/u") return profile;
-    return data[path] != null;
+  const snap = (path, over = {}) => {
+    const value = Object.hasOwn(over, path) ? over[path] : data[path];
+    return {exists: value != null, data: () => value};
   };
-  const snap = (path) => ({
-    exists: exists(path),
-    data: () => data[path],
-  });
   const ref = (path) => ({
     path,
     id: path.split("/").pop(),
     get: async () => snap(path),
-    set: async (value) => calls.push({op: "set", path, value}),
+    set: async (value) => {
+      calls.push({op: "set", path, value});
+      data[path] = value;
+    },
     delete: async () => calls.push({op: "delete", path}),
   });
   return {
     calls,
+    data,
     doc: (path) => ref(path),
-    collection: (path) => ({
-      doc: () => ref(`${path}/AbCdEfGhIjKlMnOpQrSt`),
-    }),
     runTransaction: async (fn) => fn({
-      get: async (r) => snap(r.path),
-      set: (r, value, options) => calls.push({op: "tx.set", path: r.path, value, options}),
+      get: async (r) => snap(r.path, inTx),
+      set: (r, value, options) => {
+        calls.push({op: "tx.set", path: r.path, value, options});
+        data[r.path] = value;
+      },
     }),
     recursiveDelete: async (r) => calls.push({op: "recursiveDelete", path: r.path}),
   };
@@ -86,6 +96,7 @@ const liveNight = () => ({
 });
 
 const baseData = () => ({
+  photoId: PID,
   startedAt: S,
   takenAt: NOW - 1000,
   mainJpegBase64: b64(JPEG),
@@ -99,17 +110,23 @@ const baseData = () => ({
 const run = (over = {}) => {
   const db = over.db || fakeDb({night: liveNight()});
   const bucket = over.bucket || fakeBucket();
-  const safeSearch = over.safeSearch || (async () => CLEAN);
+  const checked = [];
+  const verdict = over.safeSearch || (async () => CLEAN);
+  const safeSearch = (buffer) => {
+    checked.push(buffer);
+    return verdict(buffer);
+  };
   return {
     db,
     bucket,
+    checked,
     promise: postNightPhoto({
       db,
       bucket,
       uid: "u",
       data: {...baseData(), ...over.data},
       safeSearch,
-      now: NOW,
+      now: over.now || NOW,
     }),
   };
 };
@@ -265,30 +282,132 @@ test("validates sizes, numbers and times", async () => {
   assert.ok((await edge.promise).id);
 });
 
-test("enforces 50 posts per night and 5 s between posts", async () => {
-  const full = run({
-    db: fakeDb({night: liveNight(), counter: {count: 50, last_at: 0}}),
-  });
-  await rejectsWith(
-      full.promise, "resource-exhausted", "That's the photo limit for this night.");
-  assert.equal(full.bucket.calls.length, 0);
+test("enforces 50 posts per night and 5 s between posts before SafeSearch",
+    async () => {
+      const full = run({
+        db: fakeDb({night: liveNight(), counter: {count: 50, last_at: 0}}),
+      });
+      await rejectsWith(
+          full.promise, "out-of-range", "That's the photo limit for this night.");
+      assert.equal(full.checked.length, 0);
+      assert.equal(full.bucket.calls.length, 0);
+      assert.equal(full.db.calls.length, 0);
 
-  const fast = run({
-    db: fakeDb({
-      night: liveNight(), counter: {count: 3, last_at: NOW - 4000},
-    }),
-  });
-  await rejectsWith(fast.promise, "resource-exhausted", "Slow down a little.");
-  assert.equal(fast.bucket.calls.length, 0);
+      const fast = run({
+        db: fakeDb({
+          night: liveNight(), counter: {count: 3, last_at: NOW - 4000},
+        }),
+      });
+      await rejectsWith(fast.promise, "resource-exhausted", "Slow down a little.");
+      assert.equal(fast.checked.length, 0);
+      assert.equal(fast.bucket.calls.length, 0);
+      assert.equal(fast.db.calls.length, 0);
 
-  const ok = run({
-    db: fakeDb({
-      night: liveNight(), counter: {count: 49, last_at: NOW - 5000},
-    }),
+      const ok = run({
+        db: fakeDb({
+          night: liveNight(), counter: {count: 49, last_at: NOW - 5000},
+        }),
+      });
+      await ok.promise;
+      const counter = ok.db.calls.find((c) => c.path === COUNTER);
+      assert.equal(counter.value.count, 50);
+    });
+
+test("the counter transaction stays the authority on the limits", async () => {
+  for (const [counter, code, message] of [
+    [{count: 50, last_at: 0}, "out-of-range",
+      "That's the photo limit for this night."],
+    [{count: 3, last_at: NOW - 1000}, "resource-exhausted",
+      "Slow down a little."],
+  ]) {
+    const {db, bucket, checked, promise} = run({
+      db: fakeDb({night: liveNight(), inTx: {[COUNTER]: counter}}),
+    });
+    await rejectsWith(promise, code, message);
+    assert.equal(checked.length, 2);
+    assert.equal(bucket.calls.length, 0);
+    assert.equal(db.calls.length, 0);
+  }
+});
+
+test("needs a 20-character client photo id", async () => {
+  for (const photoId of [
+    undefined, null, 7, "", "short", PID + "x", PID.slice(1) + "_",
+    PID.slice(1) + "/", "../" + PID.slice(3),
+  ]) {
+    const {bucket, checked, promise} = run({data: {photoId}});
+    await rejectsWith(promise, "invalid-argument", "Invalid photo.");
+    assert.equal(checked.length, 0);
+    assert.equal(bucket.calls.length, 0);
+  }
+});
+
+test("a repeated post returns the stored post with no second check or slot",
+    async () => {
+      const db = fakeDb({night: liveNight()});
+      const first = run({db});
+      const post = await first.promise;
+      const writes = db.calls.length;
+      // Same request again, inside the 5 s gap: the stored post comes back.
+      const again = run({db, now: NOW + 1000});
+      assert.deepEqual(await again.promise, post);
+      assert.equal(again.checked.length, 0);
+      assert.equal(again.bucket.calls.length, 0);
+      assert.equal(db.calls.length, writes);
+      assert.equal(db.data[COUNTER].count, 1);
+      // At the limit too.
+      db.data[COUNTER] = {...db.data[COUNTER], count: 50};
+      assert.deepEqual(await run({db, now: NOW + HOUR / 2}).promise, post);
+    });
+
+test("a post stored meanwhile is returned from the transaction without a slot",
+    async () => {
+      const stored = {
+        taken_at: NOW - 2000, main_url: "m", inset_url: "i", drink_number: 2,
+        drink_name: "Beer", expires_at: Timestamp.fromMillis(NOW + HOUR),
+      };
+      const {db, bucket, checked, promise} = run({
+        db: fakeDb({
+          night: liveNight(), counter: {count: 1, last_at: NOW - HOUR},
+          inTx: {[PHOTO]: stored},
+        }),
+      });
+      assert.deepEqual(await promise, {
+        id: PID, started_at: S, taken_at: NOW - 2000, main_url: "m",
+        inset_url: "i", drink_name: "Beer", drink_icon: null,
+        drink_number: 2, bac: null,
+      });
+      assert.equal(checked.length, 2);
+      assert.equal(bucket.calls.length, 0);
+      assert.deepEqual(db.calls, []);
+    });
+
+test("checks both images at once and fails closed on either", async () => {
+  let inFlight = 0;
+  let most = 0;
+  const {promise} = run({
+    safeSearch: async () => {
+      inFlight += 1;
+      most = Math.max(most, inFlight);
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      inFlight -= 1;
+      return CLEAN;
+    },
   });
-  await ok.promise;
-  const counter = ok.db.calls.find((c) => c.path === `night_photos/u/nights/${S}`);
-  assert.equal(counter.value.count, 50);
+  await promise;
+  assert.equal(most, 2);
+
+  for (const bad of [JPEG, INSET]) {
+    const {bucket, db, promise} = run({
+      safeSearch: async (buf) => {
+        if (buf.equals(bad)) throw new Error("down");
+        return CLEAN;
+      },
+    });
+    await rejectsWith(promise, "unavailable");
+    assert.equal(bucket.calls.length, 0);
+    assert.equal(db.calls.length, 0);
+  }
 });
 
 test("refuses a deleting account and a caller with no username", async () => {
@@ -551,8 +670,6 @@ test("sweep deletes orphaned files after a day and report copies after 30 days",
     });
 
 // --- reporting a post ---------------------------------------------------
-
-const PID = "AbCdEfGhIjKlMnOpQrSt";
 
 /**
  * @param {object} opts
