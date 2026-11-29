@@ -51,6 +51,7 @@ const social = require("./social");
 const interactions = require("./interactions");
 const nightStart = require("./night-start");
 const {setAvatar} = require("./avatar");
+const nightPhotos = require("./night-photos");
 const {
   requireAdmin,
   listPendingPhotos,
@@ -560,6 +561,37 @@ exports.setAvatar = onCall(
         uid: request.auth.uid,
         data: request.data,
         safeSearch,
+      });
+    },
+);
+
+exports.postNightPhoto = onCall(
+    {timeoutSeconds: 60, memory: "512MiB", enforceAppCheck: true},
+    async (request) => {
+      if (!request.auth) {
+        throw new HttpsError("unauthenticated", "Please sign in.");
+      }
+      return nightPhotos.postNightPhoto({
+        db: getFirestore(),
+        bucket: getStorage().bucket(),
+        uid: request.auth.uid,
+        data: request.data,
+        safeSearch,
+      });
+    },
+);
+
+exports.deleteNightPhoto = onCall(
+    {timeoutSeconds: 30, enforceAppCheck: true},
+    async (request) => {
+      if (!request.auth) {
+        throw new HttpsError("unauthenticated", "Please sign in.");
+      }
+      return nightPhotos.deleteNightPhoto({
+        db: getFirestore(),
+        bucket: getStorage().bucket(),
+        uid: request.auth.uid,
+        data: request.data,
       });
     },
 );

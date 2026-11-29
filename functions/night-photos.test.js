@@ -1,0 +1,326 @@
+const {test} = require("node:test");
+const assert = require("node:assert/strict");
+const {Timestamp} = require("firebase-admin/firestore");
+const {postNightPhoto, deleteNightPhoto} = require("./night-photos");
+
+const JPEG = Buffer.concat([
+  Buffer.from([0xff, 0xd8, 0xff, 0xe0]),
+  Buffer.alloc(2000, 7),
+]);
+const INSET = Buffer.concat([
+  Buffer.from([0xff, 0xd8, 0xff, 0xe0]),
+  Buffer.alloc(500, 9),
+]);
+const b64 = (buf) => buf.toString("base64");
+const CLEAN = {adult: "UNLIKELY", violence: "VERY_UNLIKELY", racy: "POSSIBLE"};
+const NOW = 1800000000000;
+const S = NOW - 3600000;
+const HOUR = 3600000;
+
+/**
+ * @param {object} opts
+ * @param {?object} opts.night shared_nights/u data, or null for none
+ * @param {?object} opts.counter the counter doc data, or null for none
+ * @param {boolean} opts.deleting account_deletions/u exists
+ * @param {boolean} opts.profile public_profiles/u exists
+ * @return {object} a recording fake Firestore
+ */
+function fakeDb({night, counter = null, deleting = false, profile = true}) {
+  const calls = [];
+  const data = {
+    "shared_nights/u": night,
+    [`night_photos/u/nights/${S}`]: counter,
+  };
+  const exists = (path) => {
+    if (path === "account_deletions/u") return deleting;
+    if (path === "public_profiles/u") return profile;
+    return data[path] != null;
+  };
+  const snap = (path) => ({
+    exists: exists(path),
+    data: () => data[path],
+  });
+  const ref = (path) => ({
+    path,
+    id: path.split("/").pop(),
+    get: async () => snap(path),
+    set: async (value) => calls.push({op: "set", path, value}),
+    delete: async () => calls.push({op: "delete", path}),
+  });
+  return {
+    calls,
+    doc: (path) => ref(path),
+    collection: (path) => ({
+      doc: () => ref(`${path}/AbCdEfGhIjKlMnOpQrSt`),
+    }),
+    runTransaction: async (fn) => fn({
+      get: async (r) => snap(r.path),
+      set: (r, value, options) => calls.push({op: "tx.set", path: r.path, value, options}),
+    }),
+    recursiveDelete: async (r) => calls.push({op: "recursiveDelete", path: r.path}),
+  };
+}
+
+/**
+ * @return {object} a recording fake bucket
+ */
+function fakeBucket() {
+  const calls = [];
+  return {
+    name: "demo.appspot.com",
+    calls,
+    file: (name) => ({
+      save: async (buf, options) => calls.push({op: "save", name, buf, options}),
+      delete: async (options) => calls.push({op: "delete", name, options}),
+    }),
+  };
+}
+
+const liveNight = () => ({
+  started_at: S,
+  expires_at: Timestamp.fromMillis(NOW + HOUR),
+});
+
+const baseData = () => ({
+  startedAt: S,
+  takenAt: NOW - 1000,
+  mainJpegBase64: b64(JPEG),
+  insetJpegBase64: b64(INSET),
+  drinkName: "Margarita",
+  drinkIcon: "cocktail",
+  drinkNumber: 3,
+  bac: 0.061,
+});
+
+const run = (over = {}) => {
+  const db = over.db || fakeDb({night: liveNight()});
+  const bucket = over.bucket || fakeBucket();
+  const safeSearch = over.safeSearch || (async () => CLEAN);
+  return {
+    db,
+    bucket,
+    promise: postNightPhoto({
+      db,
+      bucket,
+      uid: "u",
+      data: {...baseData(), ...over.data},
+      safeSearch,
+      now: NOW,
+    }),
+  };
+};
+
+const rejectsWith = (promise, code, message) => assert.rejects(
+    promise,
+    (e) => e.code === code && (message === undefined || e.message === message),
+);
+
+test("posts both photos with token URLs and returns the post", async () => {
+  const {db, bucket, promise} = run();
+  const post = await promise;
+  const id = "AbCdEfGhIjKlMnOpQrSt";
+  assert.deepEqual(bucket.calls.map((c) => c.name), [
+    `night_photos/u/${S}/${id}_main.jpg`,
+    `night_photos/u/${S}/${id}_inset.jpg`,
+  ]);
+  assert.deepEqual(bucket.calls[0].buf, JPEG);
+  assert.deepEqual(bucket.calls[1].buf, INSET);
+  for (const c of bucket.calls) {
+    assert.equal(c.options.metadata.contentType, "image/jpeg");
+    assert.match(
+        c.options.metadata.metadata.firebaseStorageDownloadTokens,
+        /^[0-9a-f-]{36}$/);
+  }
+  assert.equal(post.id, id);
+  assert.equal(post.started_at, S);
+  assert.equal(post.taken_at, NOW - 1000);
+  assert.ok(post.main_url.includes("token="));
+  assert.ok(post.inset_url.includes("token="));
+  assert.equal(post.drink_name, "Margarita");
+  assert.equal(post.drink_icon, "cocktail");
+  assert.equal(post.drink_number, 3);
+  assert.equal(post.bac, 0.061);
+
+  const photoSet = db.calls.find((c) => c.path.endsWith(`/photos/${id}`));
+  assert.equal(photoSet.path, `night_photos/u/nights/${S}/photos/${id}`);
+  assert.equal(photoSet.value.drink_number, 3);
+  assert.equal(photoSet.value.bac, 0.061);
+  assert.equal(photoSet.value.drink_name, "Margarita");
+  assert.equal(photoSet.value.main_url, post.main_url);
+  assert.equal(
+      photoSet.value.expires_at.toMillis(), NOW + HOUR + 48 * HOUR);
+  const counter = db.calls.find((c) => c.path === `night_photos/u/nights/${S}`);
+  assert.equal(counter.value.count, 1);
+  assert.equal(counter.value.last_at, NOW);
+});
+
+test("no inset and no bac are stored as absent and returned as null",
+    async () => {
+      const {db, bucket, promise} = run({
+        data: {
+          insetJpegBase64: undefined,
+          bac: undefined,
+          drinkName: undefined,
+          drinkIcon: undefined,
+        },
+      });
+      const post = await promise;
+      assert.equal(bucket.calls.length, 1);
+      assert.equal(post.inset_url, null);
+      assert.equal(post.bac, null);
+      assert.equal(post.drink_name, null);
+      assert.equal(post.drink_icon, null);
+      const photoSet = db.calls.find((c) => c.path.includes("/photos/"));
+      for (const key of ["inset_url", "bac", "drink_name", "drink_icon"]) {
+        assert.ok(!(key in photoSet.value), key);
+      }
+    });
+
+test("refuses when the night isn't the caller's live shared night",
+    async () => {
+      const cases = [
+        null,
+        {...liveNight(), started_at: S + 1},
+        {...liveNight(), ended_at: NOW - 10},
+        {...liveNight(), expires_at: Timestamp.fromMillis(NOW - 1)},
+      ];
+      for (const night of cases) {
+        const {bucket, promise} = run({db: fakeDb({night})});
+        await rejectsWith(
+            promise, "failed-precondition", "Start a night to post.");
+        assert.equal(bucket.calls.length, 0);
+      }
+    });
+
+test("a null ended_at still counts as live", async () => {
+  const {promise} = run({
+    db: fakeDb({night: {...liveNight(), ended_at: null}}),
+  });
+  assert.ok((await promise).id);
+});
+
+test("a rejected main or inset stores nothing", async () => {
+  for (const bad of [JPEG, INSET]) {
+    const {db, bucket, promise} = run({
+      safeSearch: async (buf) =>
+        buf.equals(bad) ? {...CLEAN, adult: "VERY_LIKELY"} : CLEAN,
+    });
+    await rejectsWith(
+        promise, "invalid-argument", "That photo can't be posted.");
+    assert.equal(bucket.calls.length, 0);
+    assert.equal(db.calls.length, 0);
+  }
+});
+
+test("a SafeSearch outage fails closed", async () => {
+  const {bucket, promise} = run({
+    safeSearch: async () => {
+      throw new Error("down");
+    },
+  });
+  await rejectsWith(promise, "unavailable");
+  assert.equal(bucket.calls.length, 0);
+});
+
+test("validates sizes, numbers and times", async () => {
+  const big = b64(Buffer.concat([
+    Buffer.from([0xff, 0xd8, 0xff]),
+    Buffer.alloc(1500001),
+  ]));
+  const cases = [
+    [{mainJpegBase64: big}, "That photo is too large."],
+    [{insetJpegBase64: b64(Buffer.concat([
+      Buffer.from([0xff, 0xd8, 0xff]), Buffer.alloc(600 * 1024)]))},
+    "That photo is too large."],
+    [{drinkNumber: 1000}],
+    [{drinkNumber: -1}],
+    [{drinkNumber: 2.5}],
+    [{bac: 0.7}],
+    [{bac: -0.1}],
+    [{drinkName: "x".repeat(61)}],
+    [{drinkIcon: "x".repeat(41)}],
+    [{takenAt: S - 60001}],
+    [{takenAt: NOW + 5 * 60000 + 1}],
+    [{takenAt: "now"}],
+    [{startedAt: "x"}],
+  ];
+  for (const [data, message] of cases) {
+    const {bucket, promise} = run({data});
+    await rejectsWith(promise, "invalid-argument", message);
+    assert.equal(bucket.calls.length, 0);
+  }
+  const edge = run({data: {takenAt: S - 60000, bac: 0.6, drinkNumber: 0}});
+  assert.ok((await edge.promise).id);
+});
+
+test("enforces 50 posts per night and 5 s between posts", async () => {
+  const full = run({
+    db: fakeDb({night: liveNight(), counter: {count: 50, last_at: 0}}),
+  });
+  await rejectsWith(
+      full.promise, "resource-exhausted", "That's the photo limit for this night.");
+  assert.equal(full.bucket.calls.length, 0);
+
+  const fast = run({
+    db: fakeDb({
+      night: liveNight(), counter: {count: 3, last_at: NOW - 4000},
+    }),
+  });
+  await rejectsWith(fast.promise, "resource-exhausted", "Slow down a little.");
+  assert.equal(fast.bucket.calls.length, 0);
+
+  const ok = run({
+    db: fakeDb({
+      night: liveNight(), counter: {count: 49, last_at: NOW - 5000},
+    }),
+  });
+  await ok.promise;
+  const counter = ok.db.calls.find((c) => c.path === `night_photos/u/nights/${S}`);
+  assert.equal(counter.value.count, 50);
+});
+
+test("refuses a deleting account and a caller with no username", async () => {
+  const a = run({db: fakeDb({night: liveNight(), deleting: true})});
+  await rejectsWith(a.promise, "failed-precondition");
+  assert.equal(a.bucket.calls.length, 0);
+  const b = run({db: fakeDb({night: liveNight(), profile: false})});
+  await rejectsWith(b.promise, "failed-precondition", "Pick a username first.");
+  assert.equal(b.bucket.calls.length, 0);
+});
+
+test("delete removes the doc, both files and the photo thread, and is idempotent",
+    async () => {
+      const id = "AbCdEfGhIjKlMnOpQrSt";
+      const db = fakeDb({night: liveNight()});
+      const bucket = fakeBucket();
+      for (let i = 0; i < 2; i++) {
+        const result = await deleteNightPhoto({
+          db, bucket, uid: "u", data: {startedAt: S, photoId: id},
+        });
+        assert.deepEqual(result, {status: "deleted"});
+      }
+      const paths = db.calls.map((c) => c.path);
+      assert.deepEqual(paths.slice(0, 2), [
+        `night_photos/u/nights/${S}/photos/${id}`,
+        `night_threads/u_${S}_${id}`,
+      ]);
+      assert.deepEqual(bucket.calls.slice(0, 2).map((c) => c.name), [
+        `night_photos/u/${S}/${id}_main.jpg`,
+        `night_photos/u/${S}/${id}_inset.jpg`,
+      ]);
+      assert.ok(bucket.calls.every((c) => c.options.ignoreNotFound === true));
+      assert.equal(db.calls.length, 4);
+    });
+
+test("delete rejects a bad photo id or start time", async () => {
+  const db = fakeDb({night: liveNight()});
+  for (const data of [
+    {startedAt: S, photoId: "../x"},
+    {startedAt: S, photoId: 5},
+    {startedAt: "x", photoId: "AbCdEfGhIjKlMnOpQrSt"},
+  ]) {
+    await assert.rejects(
+        deleteNightPhoto({db, bucket: fakeBucket(), uid: "u", data}),
+        (e) => e.code === "invalid-argument");
+  }
+});

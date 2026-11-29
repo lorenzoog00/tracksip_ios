@@ -3,7 +3,6 @@ const {HttpsError} = require("firebase-functions/v2/https");
 const {FieldValue} = require("firebase-admin/firestore");
 
 const MAX_BYTES = 512 * 1024;
-const MAX_BASE64_LENGTH = Math.ceil(MAX_BYTES / 3) * 4;
 const REJECTED = "That photo can't be used.";
 
 /**
@@ -19,17 +18,18 @@ function avatarUrl({bucket, path, token, nowMs}) {
 /**
  * Decodes and sanity-checks the uploaded JPEG.
  * @param {*} value the base64 payload
+ * @param {number} [maxBytes] the largest decoded size allowed
  * @return {Buffer}
  */
-function decodeJpeg(value) {
+function decodeJpeg(value, maxBytes = MAX_BYTES) {
   if (typeof value !== "string" || value === "") {
     throw new HttpsError("invalid-argument", "Missing photo.");
   }
-  if (value.length > MAX_BASE64_LENGTH) {
+  if (value.length > Math.ceil(maxBytes / 3) * 4) {
     throw new HttpsError("invalid-argument", "That photo is too large.");
   }
   const buffer = Buffer.from(value, "base64");
-  if (buffer.length > MAX_BYTES) {
+  if (buffer.length > maxBytes) {
     throw new HttpsError("invalid-argument", "That photo is too large.");
   }
   const isJpeg = buffer.length > 3 &&
@@ -116,4 +116,4 @@ async function setAvatar({db, bucket, uid, data, safeSearch}) {
   return {photo_url: photoUrl};
 }
 
-module.exports = {setAvatar, avatarUrl, isRejected};
+module.exports = {setAvatar, avatarUrl, isRejected, decodeJpeg};
