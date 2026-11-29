@@ -15,7 +15,8 @@ import UIKit
 // Everything is centred in `NoticeCenter` and hosted in `RootView`, above the
 // navigation stack, so a notice covers the navigation bar instead of leaving it
 // floating over the dimmed backdrop. A sheet that raises notices hosts them
-// too; only the newest host on screen draws (`NoticeHostStack`).
+// too; the newest sheet host on screen draws, and RootView's draws whenever no
+// sheet host is on screen (`NoticeHostStack`).
 
 // MARK: - Model
 
@@ -106,29 +107,39 @@ struct Notice: Identifiable {
 
 // MARK: - Hosts
 
-/// The notice hosts on screen, oldest first. Only the newest draws the current notice:
-/// RootView's host sits under every sheet, and a sheet with a host of its own appears
-/// after it, so a notice raised in the sheet (the + Drink sheet's "How many
-/// milliliters?") is drawn, and its field focused, once, in the sheet. Two copies would
-/// each focus their field, and typing could go to the one hidden under the sheet.
+/// The sheet notice hosts on screen, oldest first. Only the newest draws the current
+/// notice, so a notice raised in a sheet (the + Drink sheet's "How many milliliters?")
+/// is drawn, and its field focused, once, in the sheet. Two copies would each focus
+/// their field, and typing could go to the one hidden under the sheet.
+///
+/// RootView's host never joins: it is the permanent fallback and draws whenever no
+/// sheet host is on screen (`rendersOnRoot`), so nothing can push it off the stack and
+/// leave a notice, a safety warning included, with nowhere to draw.
 nonisolated struct NoticeHostStack {
     private(set) var hosts: [UUID] = []
 
-    /// A host came on screen: it draws notices from now on. One already listed moves to
-    /// the top.
+    /// A sheet host came on screen: it draws notices from now on, over RootView's. One
+    /// already listed moves to the top.
     mutating func push(_ host: UUID) {
         hosts.removeAll { $0 == host }
         hosts.append(host)
     }
 
-    /// A host left the screen. Whichever host is newest after it draws: the one under it
-    /// when it was on top, the same one when it wasn't.
+    /// A sheet host left the screen. Whichever sheet host is newest after it draws (the
+    /// one under it when it was on top, the same one when it wasn't), or RootView's once
+    /// none is left.
     mutating func pop(_ host: UUID) {
         hosts.removeAll { $0 == host }
     }
 
+    /// This sheet host draws: it is the newest on screen.
     func renders(_ host: UUID) -> Bool {
         hosts.last == host
+    }
+
+    /// RootView's host draws: no sheet host is on screen.
+    var rendersOnRoot: Bool {
+        hosts.isEmpty
     }
 }
 
@@ -140,7 +151,7 @@ final class NoticeCenter: ObservableObject {
     private init() {}
 
     @Published private(set) var current: Notice?
-    /// Which host draws `current`.
+    /// Which sheet host draws `current`; RootView's when none is on screen.
     @Published private(set) var hosts = NoticeHostStack()
 
     func show(_ notice: Notice) {
@@ -163,16 +174,24 @@ final class NoticeCenter: ObservableObject {
 // MARK: - Host
 
 extension View {
-    /// Hosts notices above everything: once in `RootView`, and again in a sheet that
-    /// raises notices of its own. Only the newest host on screen draws them.
-    /// `isActive` false hands notices back early, to a sheet that is closing itself, so
-    /// a notice raised as it closes is drawn underneath rather than going down with it.
+    /// RootView's host, under every sheet. It never joins `NoticeHostStack`: it draws
+    /// whenever no sheet host is on screen, so notices always have somewhere to draw.
+    func rootNoticeHost() -> some View {
+        modifier(NoticeHost(isRoot: true, isActive: true))
+    }
+
+    /// Hosts notices again in a sheet that raises notices of its own. The newest sheet
+    /// host on screen draws them, in place of RootView's. `isActive` false hands notices
+    /// back early, from a sheet that is closing itself, so a notice raised as it closes
+    /// is drawn underneath rather than going down with it.
     func noticeHost(isActive: Bool = true) -> some View {
-        modifier(NoticeHost(isActive: isActive))
+        modifier(NoticeHost(isRoot: false, isActive: isActive))
     }
 }
 
 private struct NoticeHost: ViewModifier {
+    /// RootView's host: never in the stack, it draws while the stack is empty.
+    let isRoot: Bool
     let isActive: Bool
 
     @ObservedObject private var center = NoticeCenter.shared
@@ -180,11 +199,15 @@ private struct NoticeHost: ViewModifier {
 
     private var hostID: UUID { registration.id }
 
+    private var draws: Bool {
+        isRoot ? center.hosts.rendersOnRoot : center.hosts.renders(hostID)
+    }
+
     func body(content: Content) -> some View {
         content
             .overlay {
                 ZStack {
-                    if let notice = center.current, center.hosts.renders(hostID) {
+                    if let notice = center.current, draws {
                         NoticeOverlay(notice: notice)
                             // A new id per notice restarts the field and the
                             // entrance animation when one replaces another.
@@ -192,15 +215,18 @@ private struct NoticeHost: ViewModifier {
                             .transition(.opacity)
                     }
                 }
-                // A notice handed from a closing sheet's host to this one fades in too.
-                .animation(.easeOut(duration: 0.18), value: center.hosts.renders(hostID))
+                // A notice handed from a closing sheet's host to another fades in too.
+                .animation(.easeOut(duration: 0.18), value: draws)
             }
             .animation(.easeOut(duration: 0.18), value: center.current?.id)
             .onAppear {
-                if isActive { center.hostAppeared(hostID) }
+                if isActive && !isRoot { center.hostAppeared(hostID) }
             }
-            .onDisappear { center.hostDisappeared(hostID) }
+            .onDisappear {
+                if !isRoot { center.hostDisappeared(hostID) }
+            }
             .onChange(of: isActive) { _, active in
+                guard !isRoot else { return }
                 if active {
                     center.hostAppeared(hostID)
                 } else {
