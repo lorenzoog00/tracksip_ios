@@ -153,3 +153,18 @@
 - [ ] **Step 2: Implement the card**: rounded `AppColors.surfaceElevated` card with a 1 pt accent border, 46 pt accent camera circle wrapped in a ring that runs down over `PhotoPrompt.visibleSeconds`, title, message, "Not now" (outlined) and "Take photo" (accent). Appears with a spring scale-up from the camera button (opacity fade under Reduce Motion) and `Haptics.shared.play(.light)`. Auto-dismisses after `visibleSeconds`, cancelled if either button is tapped.
 - [ ] **Step 3: Wire** into `HubNightCard`: the `onLogged` from `HubDrinkSheet` sets the prompt's drink; "Take photo" opens the same camera cover; "Not now" or timeout clears it. Only the hub's own drinks trigger it.
 - [ ] **Step 4: Commit** `git commit -m "Invite a photo after every drink added from the hub"`
+
+### Task 6: Notice and undo polish (from Task 4's review)
+
+**Files:**
+- Modify: `SipTrack/Constants/AppNotice.swift` (`NoticeCenter` / notice hosts)
+- Modify: `SipTrack/Views/RootView.swift` (the moved "Heads up" / "Water break" presenters)
+- Modify: `SipTrack/Views/Social/PhotoPromptCard.swift`, `SipTrack/Views/Social/HubNightCard.swift`
+- Test: `siptrackTests/SocialHubTests.swift`
+
+**Interfaces:**
+- Produces: only the most recently appeared notice host renders the current notice (a host stack in `NoticeCenter`), so a notice raised inside a sheet (the custom-size "How many milliliters?" field in the hub's + Drink sheet) is shown and focused once, in the sheet. The water nudge never replaces a pending "Heads up": RootView shows it only when `activeWarnings` is empty, or right after "Got it". The invitation card carries a small "Undo" that removes the drink just added from the hub (the app's existing undo for that entry) and closes the card. Voice Control input labels: "+ Drink" → `["Drink", "Add a drink"]`; incognito camera → `["Take photo", "Camera"]`.
+
+- [ ] **Step 1: Write failing tests** for the pure parts: `NoticeHostStack` (push A, push B → B renders; pop B → A renders) and `WarningQueue.shouldShowWaterNudge(activeWarnings:)` (false while warnings are pending).
+- [ ] **Step 2: Implement.**
+- [ ] **Step 3: Commit** `git commit -m "Show each notice once on the top host, let safety warnings win over the water nudge, and undo a hub drink from the invitation"`
