@@ -72,14 +72,15 @@ struct LiveDot: View {
     }
 }
 
-/// My own night on top ("You"), then friends' live nights and the last 24 hours of
-/// finished ones, each as a post card.
+/// The night card (start a night, or the camera and + Drink), my own nights ("You"),
+/// then friends' live nights and the last 24 hours of finished ones, each as a post card.
 struct FeedView: View {
     @EnvironmentObject var friends: FriendsStore
     /// Opens the same search destination as the toolbar magnifier.
     let onAddFriend: () -> Void
-    /// True while this feed has its own thread sheet up or a night or profile pushed,
-    /// so SocialRootView knows a pushed thread can't present over it directly.
+    /// True while this feed has its own thread sheet up, a night or profile pushed, or
+    /// the night card's sheet or camera up, so SocialRootView knows a pushed thread
+    /// can't present over it directly.
     @Binding var isCovered: Bool
 
     /// The night whose comment sheet is up.
@@ -90,6 +91,8 @@ struct FeedView: View {
     @State private var openedNight: FeedItem?
     /// The friend whose profile was pushed by tapping a card's avatar or name.
     @State private var openedProfile: FriendProfile?
+    /// The night card has its new-night sheet, + Drink sheet or camera up.
+    @State private var hubCardCovered = false
     /// Any open reaction picker; closed by a scroll or a tap elsewhere in the feed.
     @ObservedObject private var pickerFocus = ReactionPickerFocus.shared
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -108,6 +111,11 @@ struct FeedView: View {
             let mine = mySections.live + mySections.recent
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 14) {
+                    // Start a night, or once one is on: the camera and + Drink.
+                    HubNightCard(
+                        onDrinkLogged: { _ in },
+                        onCoveredChange: { hubCardCovered = $0 }
+                    )
                     ForEach(mine) { item in
                         card(item, now: now, isMine: true)
                     }
@@ -167,10 +175,11 @@ struct FeedView: View {
         .onChange(of: thread) { _, _ in reportCovered() }
         .onChange(of: openedNight?.id) { _, _ in reportCovered() }
         .onChange(of: openedProfile?.uid) { _, _ in reportCovered() }
+        .onChange(of: hubCardCovered) { _, _ in reportCovered() }
     }
 
     private func reportCovered() {
-        let covered = thread != nil || openedNight != nil || openedProfile != nil
+        let covered = thread != nil || openedNight != nil || openedProfile != nil || hubCardCovered
         if isCovered != covered { isCovered = covered }
     }
 

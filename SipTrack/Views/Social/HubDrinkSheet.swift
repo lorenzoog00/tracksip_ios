@@ -1,0 +1,134 @@
+import SwiftUI
+
+/// "+ Drink" from the Social hub: the night screen's drink picker in a sheet. A pick
+/// runs the same driving-limit and ceiling check as the night screen before anything
+/// is logged, with the same warning and choices.
+struct HubDrinkSheet: View {
+    let event: NightEvent
+    /// Called once a drink is logged, straight away or with "Drink anyway".
+    let onLogged: (DrinkType) -> Void
+
+    @EnvironmentObject var appState: AppState
+    @Environment(\.dismiss) private var dismiss
+
+    @State private var pendingDrink: PendingDrinkWarning?
+    /// Logged with "Drink anyway": this sheet closes once the warning has gone, so the
+    /// two never dismiss at the same time.
+    @State private var loggedFromWarning: DrinkType?
+    /// The warning's "Grab a snack": the food choice opens once the warning has gone.
+    @State private var snackAfterWarning = false
+    @State private var showFoodChoice = false
+
+    /// The stored night, so a limit or ceiling changed while the sheet is up is used.
+    private var currentEvent: NightEvent {
+        appState.events.first { $0.id == event.id } ?? event
+    }
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                DrinkPickerList(
+                    event: currentEvent,
+                    drinkTypes: appState.allDrinkTypes,
+                    onPick: { dt in pick(dt, size: nil) },
+                    onPickSized: { dt, size in pick(dt, size: size) }
+                )
+                .padding(.vertical)
+            }
+            .scrollDismissesKeyboard(.interactively)
+            .background(AppColors.background.ignoresSafeArea())
+            .navigationTitle(currentEvent.displayName)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }
+                        .foregroundStyle(AppColors.textSecondary)
+                }
+            }
+        }
+        // The night ended somewhere else (the night screen, the watch): nothing to add to.
+        .onChange(of: appState.activeEvent?.id) { _, id in
+            if id != event.id { dismiss() }
+        }
+        .sheet(item: $pendingDrink, onDismiss: { afterWarning() }) { warning in
+            OverLimitWarningSheet(
+                warning: warning,
+                onDrinkAnyway: {
+                    if addToNight(warning.drinkType, size: warning.size) {
+                        loggedFromWarning = warning.drinkType
+                    }
+                    pendingDrink = nil
+                },
+                onAddWater: {
+                    appState.addWater(eventId: event.id)
+                    pendingDrink = nil
+                },
+                onAddSnack: {
+                    snackAfterWarning = true
+                    pendingDrink = nil
+                },
+                onWait: { pendingDrink = nil },
+                onCancel: { pendingDrink = nil }
+            )
+            .presentationDetents([.medium, .large])
+            .presentationDragIndicator(.visible)
+        }
+        .confirmationDialog("What did you eat?", isPresented: $showFoodChoice, titleVisibility: .visible) {
+            ForEach([StomachState.snack, .fullMeal], id: \.self) { type in
+                Button(type.displayName) {
+                    appState.addFoodEntry(eventId: event.id, type: type)
+                }
+            }
+            Button("Cancel", role: .cancel) {}
+        }
+        // The app's notices are hosted under the sheet (the custom-size prompt is one);
+        // show them on it too.
+        .noticeHost()
+    }
+
+    // MARK: - Logging
+
+    /// Same as the night screen's drink tap: warn first when the drink would cross the
+    /// driving limit or the night's ceiling, otherwise log it.
+    private func pick(_ dt: DrinkType, size: ServingSizeOption?) {
+        guard appState.activeEvent?.id == event.id else {
+            dismiss()
+            return
+        }
+        let sizeOverride: ServingSizeOption? = size.flatMap { $0.volumeMl == dt.defaultVolumeMl ? nil : $0 }
+        guard let warning = appState.drinkWarning(for: dt, size: sizeOverride, event: currentEvent) else {
+            if addToNight(dt, size: sizeOverride) { finish(dt) }
+            return
+        }
+        pendingDrink = warning
+        Haptics.shared.play(.warning)
+    }
+
+    /// Same as the night screen's `logDrink`. False when the night is no longer on.
+    private func addToNight(_ dt: DrinkType, size: ServingSizeOption?) -> Bool {
+        guard appState.activeEvent?.id == event.id else { return false }
+        appState.addDrink(
+            eventId: event.id,
+            drinkTypeId: dt.id,
+            volumeOverride: size?.volumeMl,
+            servingSizeLabel: size?.label
+        )
+        return true
+    }
+
+    private func finish(_ dt: DrinkType) {
+        dismiss()
+        onLogged(dt)
+    }
+
+    /// Runs once the warning sheet is fully gone.
+    private func afterWarning() {
+        if let dt = loggedFromWarning {
+            loggedFromWarning = nil
+            finish(dt)
+        } else if snackAfterWarning {
+            snackAfterWarning = false
+            showFoodChoice = true
+        }
+    }
+}
