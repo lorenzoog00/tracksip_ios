@@ -157,6 +157,40 @@ struct RootView: View {
         }
     }
 
+    /// The "Heads up" after a drink (stage change, pace, driving limit). Shown here, the
+    /// one view that is always alive, so it appears once wherever the drink was added:
+    /// the night screen, the Social hub, the lock screen or the watch.
+    private func presentDrinkWarnings(count: Int) {
+        guard count > 0 else { return }
+        NoticeCenter.shared.show(Notice(
+            icon: "exclamationmark.triangle.fill",
+            tone: .danger,
+            title: "Heads up",
+            message: appState.activeWarnings.map(\.message).joined(separator: "\n\n"),
+            actions: [NoticeAction("Got it") { appState.dismissWarnings() }]
+        ))
+    }
+
+    /// The water nudge after a drink, from here for the same reason.
+    private func presentWaterNudge(_ nudging: Bool) {
+        guard nudging else { return }
+        NoticeCenter.shared.show(Notice(
+            icon: "drop.fill",
+            tone: .water,
+            title: "Water break",
+            message: "You're falling behind on water. A glass now paces the rest of the night.",
+            actions: [
+                NoticeAction("Add a glass") {
+                    if let eventId = appState.activeEvent?.id {
+                        appState.addWater(eventId: eventId)
+                    }
+                    appState.dismissWaterNudge()
+                },
+                NoticeAction("Not now", kind: .quiet) { appState.dismissWaterNudge() }
+            ]
+        ))
+    }
+
     /// Read live from UIKit, unlike `scenePhase` inside a running task.
     private static var appIsActive: Bool {
         UIApplication.shared.applicationState == .active
@@ -267,7 +301,16 @@ struct RootView: View {
                     .onChange(of: appState.pendingEventRoute) { _, route in
                         guard let route else { return }
                         appState.selectedTab = .home
-                        path.append(route)
+                        switch route {
+                        case .event, .guidedEvent:
+                            // Just the night, never on top of an earlier copy of it:
+                            // the hub's status line can open the same night again and again.
+                            var nightOnly = NavigationPath()
+                            nightOnly.append(route)
+                            if path != nightOnly { path = nightOnly }
+                        default:
+                            path.append(route)
+                        }
                         appState.pendingEventRoute = nil
                     }
                     .opacity(appState.selectedTab == .home ? 1 : 0)
@@ -343,6 +386,8 @@ struct RootView: View {
                 actions: [NoticeAction("OK") { appState.reportErrorMessage = nil }]
             ))
         }
+        .onChange(of: appState.activeWarnings.count) { _, count in presentDrinkWarnings(count: count) }
+        .onChange(of: appState.showWaterNudge) { _, nudging in presentWaterNudge(nudging) }
         .onChange(of: firebase.isSignedIn) { _, signedIn in
             // Re-check the country on every fresh login. Sign-out → sign-in
             // re-arms the one-shot detector; the next HomeView.task fires it.

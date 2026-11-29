@@ -217,32 +217,8 @@ struct ActiveEventView: View {
                 ]
             ))
         }
-        .onChange(of: appState.activeWarnings.count) { _, count in
-            guard count > 0 else { return }
-            NoticeCenter.shared.show(Notice(
-                icon: "exclamationmark.triangle.fill",
-                tone: .danger,
-                title: "Heads up",
-                message: appState.activeWarnings.map(\.message).joined(separator: "\n\n"),
-                actions: [NoticeAction("Got it") { appState.dismissWarnings() }]
-            ))
-        }
-        .onChange(of: appState.showWaterNudge) { _, nudging in
-            guard nudging else { return }
-            NoticeCenter.shared.show(Notice(
-                icon: "drop.fill",
-                tone: .water,
-                title: "Water break",
-                message: "You're falling behind on water. A glass now paces the rest of the night.",
-                actions: [
-                    NoticeAction("Add a glass") {
-                        appState.addWater(eventId: eventId)
-                        appState.dismissWaterNudge()
-                    },
-                    NoticeAction("Not now", kind: .quiet) { appState.dismissWaterNudge() }
-                ]
-            ))
-        }
+        // The "Heads up" and "Water break" notices after a drink are shown by RootView,
+        // so they appear wherever the drink was added, not only on this screen.
         .sheet(item: $pendingDrink) { warning in
             OverLimitWarningSheet(
                 warning: warning,
