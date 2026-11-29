@@ -1992,6 +1992,8 @@ final class AppState: ObservableObject {
 
     // MARK: - Entries
 
+    /// Returns the new entry's id, for an undo offered somewhere other than the toast.
+    @discardableResult
     func addDrink(
         eventId: String,
         drinkTypeId: String,
@@ -2000,7 +2002,7 @@ final class AppState: ObservableObject {
         volumeOverride: Double? = nil,
         abvOverride: Double? = nil,
         servingSizeLabel: String? = nil
-    ) {
+    ) -> String {
         let entry = DrinkEntry(
             id: generateId(),
             eventId: eventId,
@@ -2024,6 +2026,7 @@ final class AppState: ObservableObject {
         push { try await FirebaseManager.shared.pushEntry(entry) }
         WatchBridge.shared.pushState()
         syncSharedNight()
+        return entry.id
     }
 
     func updateEntry(_ entry: DrinkEntry) {
@@ -2108,6 +2111,19 @@ final class AppState: ObservableObject {
             undoEntry = nil
             Haptics.shared.play(.light)
         }
+    }
+
+    /// Takes back one particular drink just added: the toast's undo while that drink's
+    /// toast is up, otherwise the same removal. The hub's photo invitation offers it for
+    /// longer than the toast's five seconds. Does nothing once the drink is gone.
+    func undoDrink(_ id: String) {
+        if undoEntry?.id == id {
+            undoLastEntry()
+            return
+        }
+        guard entries.contains(where: { $0.id == id }) else { return }
+        deleteEntry(id)
+        Haptics.shared.play(.light)
     }
 
     private func scheduleUndo(_ entry: DrinkEntry) {

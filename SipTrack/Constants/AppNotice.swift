@@ -12,9 +12,10 @@ import UIKit
 // re-authentication sheet had nowhere to go. A notice drawn inside SwiftUI
 // presents nothing, so that whole class of bug disappears with it.
 //
-// Everything is centred in `NoticeCenter` and hosted once in `RootView`, above
-// the navigation stack, so a notice covers the navigation bar instead of
-// leaving it floating over the dimmed backdrop.
+// Everything is centred in `NoticeCenter` and hosted in `RootView`, above the
+// navigation stack, so a notice covers the navigation bar instead of leaving it
+// floating over the dimmed backdrop. A sheet that raises notices hosts them
+// too; only the newest host on screen draws (`NoticeHostStack`).
 
 // MARK: - Model
 
@@ -103,6 +104,34 @@ struct Notice: Identifiable {
     }
 }
 
+// MARK: - Hosts
+
+/// The notice hosts on screen, oldest first. Only the newest draws the current notice:
+/// RootView's host sits under every sheet, and a sheet with a host of its own appears
+/// after it, so a notice raised in the sheet (the + Drink sheet's "How many
+/// milliliters?") is drawn, and its field focused, once, in the sheet. Two copies would
+/// each focus their field, and typing could go to the one hidden under the sheet.
+nonisolated struct NoticeHostStack {
+    private(set) var hosts: [UUID] = []
+
+    /// A host came on screen: it draws notices from now on. One already listed moves to
+    /// the top.
+    mutating func push(_ host: UUID) {
+        hosts.removeAll { $0 == host }
+        hosts.append(host)
+    }
+
+    /// A host left the screen. Whichever host is newest after it draws: the one under it
+    /// when it was on top, the same one when it wasn't.
+    mutating func pop(_ host: UUID) {
+        hosts.removeAll { $0 == host }
+    }
+
+    func renders(_ host: UUID) -> Bool {
+        hosts.last == host
+    }
+}
+
 // MARK: - Centre
 
 @MainActor
@@ -111,6 +140,8 @@ final class NoticeCenter: ObservableObject {
     private init() {}
 
     @Published private(set) var current: Notice?
+    /// Which host draws `current`.
+    @Published private(set) var hosts = NoticeHostStack()
 
     func show(_ notice: Notice) {
         current = notice
@@ -119,32 +150,75 @@ final class NoticeCenter: ObservableObject {
     func dismiss() {
         current = nil
     }
+
+    func hostAppeared(_ host: UUID) {
+        hosts.push(host)
+    }
+
+    func hostDisappeared(_ host: UUID) {
+        hosts.pop(host)
+    }
 }
 
 // MARK: - Host
 
 extension View {
-    /// Hosts notices above everything. Applied once, in `RootView`.
-    func noticeHost() -> some View {
-        modifier(NoticeHost())
+    /// Hosts notices above everything: once in `RootView`, and again in a sheet that
+    /// raises notices of its own. Only the newest host on screen draws them.
+    /// `isActive` false hands notices back early, to a sheet that is closing itself, so
+    /// a notice raised as it closes is drawn underneath rather than going down with it.
+    func noticeHost(isActive: Bool = true) -> some View {
+        modifier(NoticeHost(isActive: isActive))
     }
 }
 
 private struct NoticeHost: ViewModifier {
+    let isActive: Bool
+
     @ObservedObject private var center = NoticeCenter.shared
+    @StateObject private var registration = NoticeHostRegistration()
+
+    private var hostID: UUID { registration.id }
 
     func body(content: Content) -> some View {
         content
             .overlay {
-                if let notice = center.current {
-                    NoticeOverlay(notice: notice)
-                        // A new id per notice restarts the field and the
-                        // entrance animation when one replaces another.
-                        .id(notice.id)
-                        .transition(.opacity)
+                ZStack {
+                    if let notice = center.current, center.hosts.renders(hostID) {
+                        NoticeOverlay(notice: notice)
+                            // A new id per notice restarts the field and the
+                            // entrance animation when one replaces another.
+                            .id(notice.id)
+                            .transition(.opacity)
+                    }
                 }
+                // A notice handed from a closing sheet's host to this one fades in too.
+                .animation(.easeOut(duration: 0.18), value: center.hosts.renders(hostID))
             }
             .animation(.easeOut(duration: 0.18), value: center.current?.id)
+            .onAppear {
+                if isActive { center.hostAppeared(hostID) }
+            }
+            .onDisappear { center.hostDisappeared(hostID) }
+            .onChange(of: isActive) { _, active in
+                if active {
+                    center.hostAppeared(hostID)
+                } else {
+                    center.hostDisappeared(hostID)
+                }
+            }
+    }
+}
+
+/// A host's id, for as long as its view lives. Also takes the host out of the stack when
+/// that view's state goes, in case `onDisappear` is ever skipped: a host stuck on top
+/// would hide every notice, safety warnings included.
+private final class NoticeHostRegistration: ObservableObject {
+    let id = UUID()
+
+    deinit {
+        let hostID = id
+        Task { @MainActor in NoticeCenter.shared.hostDisappeared(hostID) }
     }
 }
 

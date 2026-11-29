@@ -24,7 +24,7 @@ struct HubNightCard: View {
     /// Which night the open camera saves to.
     @State private var cameraRequest: CameraRequest?
     /// The drink that sheet just added, handed on once the sheet has gone.
-    @State private var loggedDrink: (drink: DrinkType, eventId: String)? = nil
+    @State private var loggedDrink: (drink: DrinkType, eventId: String, entryId: String)? = nil
     /// The open photo invitation. Cleared by its buttons or countdown, by any of this
     /// card's sheets or the camera, by leaving Social, by the night ending, or by the card
     /// leaving the screen.
@@ -35,6 +35,9 @@ struct HubNightCard: View {
     /// front of it. Changed only by `syncInvitation`, inside one animation, so the feed
     /// below moves with the card.
     @State private var shownPrompt: PhotoPromptRequest?
+    /// The last invitation that buzzed, so one coming back after a notice doesn't buzz
+    /// again.
+    @State private var buzzedPromptID: UUID?
 
     private static let radius: CGFloat = 16
     private static let cameraSize: CGFloat = 62
@@ -77,8 +80,8 @@ struct HubNightCard: View {
             CreateEventView(staysOnHub: true)
         }
         .sheet(item: $drinkSheetEvent, onDismiss: { handOnLoggedDrink() }) { event in
-            HubDrinkSheet(event: event) { drink in
-                loggedDrink = (drink: drink, eventId: event.id)
+            HubDrinkSheet(event: event) { drink, entryId in
+                loggedDrink = (drink: drink, eventId: event.id, entryId: entryId)
             }
         }
         .fullScreenCover(item: $cameraRequest) { request in
@@ -116,6 +119,7 @@ struct HubNightCard: View {
         photoPrompt = PhotoPromptRequest(
             drinkName: logged.drink.name,
             eventId: night.id,
+            entryId: logged.entryId,
             incognito: night.isIncognito
         )
         onDrinkLogged(logged.drink)
@@ -128,6 +132,11 @@ struct HubNightCard: View {
         let next = notices.current == nil ? photoPrompt : nil
         guard next?.id != shownPrompt?.id else { return }
         withAnimation(invitationAnimation) { shownPrompt = next }
+        // Once per invitation, not each time it comes back after a notice.
+        if let next, next.id != buzzedPromptID {
+            buzzedPromptID = next.id
+            Haptics.shared.play(.light)
+        }
     }
 
     private func closeInvitation() {
@@ -135,9 +144,20 @@ struct HubNightCard: View {
     }
 
     /// The camera button grown into the invitation: its circle becomes the card's,
-    /// its outline the card's, and both fold back on Not now, Take photo or the timeout.
+    /// its outline the card's, and both fold back on Not now, Take photo, Undo or the
+    /// timeout.
     private func invitation(_ prompt: PhotoPromptRequest) -> some View {
         let copy = PhotoPrompt.copy(drinkName: prompt.drinkName, incognito: prompt.incognito)
+        // The hub has no undo toast (that is the night screen's), so the invitation
+        // carries it: the same undo, then the card folds back. None once the drink is
+        // gone (taken back on the night screen or the watch).
+        var undo: (() -> Void)? = nil
+        if appState.entries.contains(where: { $0.id == prompt.entryId }) {
+            undo = {
+                appState.undoDrink(prompt.entryId)
+                if photoPrompt?.id == prompt.id { photoPrompt = nil }
+            }
+        }
         return PhotoPromptCard(
             title: copy.title,
             message: copy.message,
@@ -149,7 +169,8 @@ struct HubNightCard: View {
             // Only this card's own invitation: never one for a newer drink.
             onDismiss: {
                 if photoPrompt?.id == prompt.id { photoPrompt = nil }
-            }
+            },
+            onUndo: undo
         )
         // A newer drink is a new card, so its countdown starts over.
         .id(prompt.id)
@@ -236,6 +257,8 @@ struct HubNightCard: View {
             }
             .buttonStyle(HubCardPressStyle())
             .accessibilityLabel("Add a drink")
+            // Voice Control: "Tap Drink" as well as the full label.
+            .accessibilityInputLabels(["Drink", "Add a drink"])
             .padding(.top, 8)
         }
     }
@@ -261,7 +284,13 @@ struct HubNightCard: View {
         .buttonStyle(HubCardPressStyle())
         .accessibilityLabel(event.isIncognito ? "Take photo" : "Post a photo")
         .accessibilityHint(event.isIncognito ? "Incognito. Photos stay on your phone." : "")
+        // Voice Control: the incognito camera's visible text isn't its name, so give it
+        // short ones to say.
+        .accessibilityInputLabels(event.isIncognito ? Self.incognitoCameraInputLabels : Self.cameraInputLabels)
     }
+
+    private static let incognitoCameraInputLabels: [String] = ["Take photo", "Camera"]
+    private static let cameraInputLabels: [String] = ["Post a photo", "Camera"]
 
     /// "Beer · drink 3 · 0.045%" with the BAC in its stage colour, then the live dot
     /// and how long the night has run. Opens the night screen.

@@ -5,8 +5,9 @@ import SwiftUI
 /// is logged, with the same warning and choices.
 struct HubDrinkSheet: View {
     let event: NightEvent
-    /// Called once a drink is logged, straight away or with "Drink anyway".
-    let onLogged: (DrinkType) -> Void
+    /// Called once a drink is logged, straight away or with "Drink anyway", with the new
+    /// entry's id (for the invitation's Undo).
+    let onLogged: (DrinkType, String) -> Void
 
     @EnvironmentObject var appState: AppState
     @Environment(\.dismiss) private var dismiss
@@ -14,7 +15,10 @@ struct HubDrinkSheet: View {
     @State private var pendingDrink: PendingDrinkWarning?
     /// Logged with "Drink anyway": this sheet closes once the warning has gone, so the
     /// two never dismiss at the same time.
-    @State private var loggedFromWarning: DrinkType?
+    @State private var loggedFromWarning: (drink: DrinkType, entryId: String)?
+    /// This sheet is closing itself: notices go back to the host underneath, so the
+    /// "Heads up" for the drink just added doesn't slide down with the sheet.
+    @State private var closing = false
     /// The warning's "Grab a snack": the food choice opens once the warning has gone.
     @State private var snackAfterWarning = false
     @State private var showFoodChoice = false
@@ -41,21 +45,23 @@ struct HubDrinkSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
+                    Button("Cancel") { close() }
                         .foregroundStyle(AppColors.textSecondary)
                 }
             }
         }
         // The night ended somewhere else (the night screen, the watch): nothing to add to.
         .onChange(of: appState.activeEvent?.id) { _, id in
-            if id != event.id { dismiss() }
+            if id != event.id { close() }
         }
         .sheet(item: $pendingDrink, onDismiss: { afterWarning() }) { warning in
             OverLimitWarningSheet(
                 warning: warning,
                 onDrinkAnyway: {
-                    if addToNight(warning.drinkType, size: warning.size) {
-                        loggedFromWarning = warning.drinkType
+                    if let entryId = addToNight(warning.drinkType, size: warning.size) {
+                        loggedFromWarning = (drink: warning.drinkType, entryId: entryId)
+                        // This sheet closes next, once the warning has gone.
+                        closing = true
                     }
                     pendingDrink = nil
                 },
@@ -82,8 +88,8 @@ struct HubDrinkSheet: View {
             Button("Cancel", role: .cancel) {}
         }
         // The app's notices are hosted under the sheet (the custom-size prompt is one);
-        // show them on it too.
-        .noticeHost()
+        // show them on it instead, until it starts closing.
+        .noticeHost(isActive: !closing)
     }
 
     // MARK: - Logging
@@ -92,42 +98,48 @@ struct HubDrinkSheet: View {
     /// driving limit or the night's ceiling, otherwise log it.
     private func pick(_ dt: DrinkType, size: ServingSizeOption?) {
         guard appState.activeEvent?.id == event.id else {
-            dismiss()
+            close()
             return
         }
         let sizeOverride: ServingSizeOption? = size.flatMap { $0.volumeMl == dt.defaultVolumeMl ? nil : $0 }
         guard let warning = appState.drinkWarning(for: dt, size: sizeOverride, event: currentEvent) else {
-            if addToNight(dt, size: sizeOverride) { finish(dt) }
+            if let entryId = addToNight(dt, size: sizeOverride) { finish(dt, entryId: entryId) }
             return
         }
         pendingDrink = warning
         Haptics.shared.play(.warning)
     }
 
-    /// Same as the night screen's `logDrink`. False when the night is no longer on.
-    private func addToNight(_ dt: DrinkType, size: ServingSizeOption?) -> Bool {
-        guard appState.activeEvent?.id == event.id else { return false }
-        appState.addDrink(
+    /// Same as the night screen's `logDrink`. The new entry's id, or nil when the night
+    /// is no longer on.
+    private func addToNight(_ dt: DrinkType, size: ServingSizeOption?) -> String? {
+        guard appState.activeEvent?.id == event.id else { return nil }
+        return appState.addDrink(
             eventId: event.id,
             drinkTypeId: dt.id,
             volumeOverride: size?.volumeMl,
             servingSizeLabel: size?.label
         )
-        return true
     }
 
     /// Reports the drink before closing, so whoever presented this sheet already knows it
     /// by the time its onDismiss runs.
-    private func finish(_ dt: DrinkType) {
-        onLogged(dt)
+    private func finish(_ dt: DrinkType, entryId: String) {
+        onLogged(dt, entryId)
+        close()
+    }
+
+    /// Hands notices back to the host underneath in the same update as the dismissal.
+    private func close() {
+        closing = true
         dismiss()
     }
 
     /// Runs once the warning sheet is fully gone.
     private func afterWarning() {
-        if let dt = loggedFromWarning {
+        if let logged = loggedFromWarning {
             loggedFromWarning = nil
-            finish(dt)
+            finish(logged.drink, entryId: logged.entryId)
         } else if snackAfterWarning {
             snackAfterWarning = false
             showFoodChoice = true

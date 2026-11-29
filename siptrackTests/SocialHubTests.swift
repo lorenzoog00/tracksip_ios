@@ -71,4 +71,73 @@ struct SocialHubTests {
     @Test func promptStaysUpTenSeconds() {
         #expect(PhotoPrompt.visibleSeconds == 10)
     }
+
+    // MARK: - Notice hosts
+
+    @Test func newestNoticeHostRenders() {
+        let root = UUID()
+        let sheet = UUID()
+        var hosts = NoticeHostStack()
+        hosts.push(root)
+        hosts.push(sheet)
+        #expect(hosts.renders(sheet))
+        #expect(!hosts.renders(root))
+    }
+
+    @Test func closingTheTopHostHandsBackToTheOneUnder() {
+        let root = UUID()
+        let sheet = UUID()
+        var hosts = NoticeHostStack()
+        hosts.push(root)
+        hosts.push(sheet)
+        hosts.pop(sheet)
+        #expect(hosts.renders(root))
+        #expect(!hosts.renders(sheet))
+    }
+
+    @Test func closingAHostUnderTheTopKeepsTheTop() {
+        let root = UUID()
+        let closing = UUID()
+        let opening = UUID()
+        var hosts = NoticeHostStack()
+        hosts.push(root)
+        hosts.push(closing)
+        hosts.push(opening)
+        hosts.pop(closing)
+        #expect(hosts.renders(opening))
+        hosts.pop(opening)
+        #expect(hosts.renders(root))
+    }
+
+    @Test func aHostThatAppearsAgainMovesToTheTop() {
+        let root = UUID()
+        let sheet = UUID()
+        var hosts = NoticeHostStack()
+        hosts.push(root)
+        hosts.push(sheet)
+        hosts.push(root)
+        #expect(hosts.renders(root))
+        hosts.pop(root)
+        #expect(hosts.renders(sheet))
+    }
+
+    @Test func noHostRendersWhenNoneIsOnScreen() {
+        let root = UUID()
+        var hosts = NoticeHostStack()
+        #expect(!hosts.renders(root))
+        hosts.push(root)
+        hosts.pop(root)
+        #expect(!hosts.renders(root))
+    }
+
+    // MARK: - Safety warnings before the water nudge
+
+    @Test func waterNudgeWaitsWhileAWarningIsPending() {
+        let warning = DrinkWarning(kind: .bacExceeded, title: "Do Not Drive", message: "Arrange a sober ride.", severity: .danger)
+        #expect(!WarningQueue.shouldShowWaterNudge(activeWarnings: [warning]))
+    }
+
+    @Test func waterNudgeShowsOnceWarningsAreDismissed() {
+        #expect(WarningQueue.shouldShowWaterNudge(activeWarnings: []))
+    }
 }

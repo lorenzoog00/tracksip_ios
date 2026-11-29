@@ -167,13 +167,19 @@ struct RootView: View {
             tone: .danger,
             title: "Heads up",
             message: appState.activeWarnings.map(\.message).joined(separator: "\n\n"),
-            actions: [NoticeAction("Got it") { appState.dismissWarnings() }]
+            actions: [NoticeAction("Got it") {
+                appState.dismissWarnings()
+                // The same drink's water nudge waited behind this.
+                presentWaterNudge(appState.showWaterNudge)
+            }]
         ))
     }
 
-    /// The water nudge after a drink, from here for the same reason.
+    /// The water nudge after a drink, from here for the same reason. Never over a pending
+    /// "Heads up": one notice shows at a time, and the nudge would replace the warning,
+    /// which then stays undismissed. "Got it" brings the nudge instead.
     private func presentWaterNudge(_ nudging: Bool) {
-        guard nudging else { return }
+        guard nudging, WarningQueue.shouldShowWaterNudge(activeWarnings: appState.activeWarnings) else { return }
         NoticeCenter.shared.show(Notice(
             icon: "drop.fill",
             tone: .water,

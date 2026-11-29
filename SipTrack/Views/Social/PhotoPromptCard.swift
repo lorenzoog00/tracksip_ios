@@ -24,6 +24,8 @@ struct PhotoPromptRequest: Identifiable {
     let id = UUID()
     let drinkName: String
     let eventId: String
+    /// The drink's entry, which the invitation's Undo removes.
+    let entryId: String
     let incognito: Bool
 }
 
@@ -31,9 +33,9 @@ struct PhotoPromptRequest: Identifiable {
 
 /// The invitation after a drink added from the hub, shown in the hub card in place of its
 /// camera button: the camera inside a ring that runs down over
-/// `PhotoPrompt.visibleSeconds`, what was added, then Not now and Take photo. Calls
-/// `onDismiss` when the ring runs out, except under VoiceOver, where it stays until a
-/// button is pressed.
+/// `PhotoPrompt.visibleSeconds`, what was added with a small Undo, then Not now and Take
+/// photo. Calls `onDismiss` when the ring runs out, except under VoiceOver, where it
+/// stays until a button is pressed.
 struct PhotoPromptCard: View {
     let title: String
     let message: String
@@ -42,8 +44,11 @@ struct PhotoPromptCard: View {
     var morphNamespace: Namespace.ID? = nil
     let onTakePhoto: () -> Void
     let onDismiss: () -> Void
+    /// Takes the drink back; no Undo without it.
+    var onUndo: (() -> Void)? = nil
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverOn
     /// What is left of the countdown, from 1 down to 0.
     @State private var ringLeft: CGFloat = 1
     /// A button was pressed, so the countdown must not dismiss as well.
@@ -81,6 +86,10 @@ struct PhotoPromptCard: View {
             buttons
                 .padding(.top, 14)
         }
+        // In the corner, level with the camera, so the card is no taller for it.
+        .overlay(alignment: .topTrailing) {
+            if onUndo != nil { undoButton }
+        }
         .padding(14)
         .frame(maxWidth: .infinity)
         .background {
@@ -92,11 +101,30 @@ struct PhotoPromptCard: View {
                 }
                 .photoPromptMorph(Self.cardMorphID, in: morphNamespace)
         }
-        // VoiceOver stays on the card until one of its buttons is pressed.
+        // VoiceOver stays on the card until one of its buttons is pressed. One container
+        // first, or the trait would go onto each element inside it.
+        .accessibilityElement(children: .contain)
         .accessibilityAddTraits(.isModal)
-        .onAppear { Haptics.shared.play(.light) }
-        // Cancelled with the card: a button, a newer drink, a notice, or the hub going away.
-        .task { await runCountdown() }
+        // Cancelled with the card (a button, a newer drink, a notice, the hub going away)
+        // and started again when VoiceOver is turned on or off.
+        .task(id: voiceOverOn) { await runCountdown(voiceOver: voiceOverOn) }
+    }
+
+    /// Takes back the drink just added, and folds the card away.
+    private var undoButton: some View {
+        Button {
+            if let onUndo { answer(onUndo) }
+        } label: {
+            Text("Undo")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(AppColors.accent)
+                .frame(minWidth: 44, minHeight: Self.ringSize)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(HubCardPressStyle())
+        .accessibilityHint("Removes the drink you just added")
+        // Read after Not now and Take photo, though it sits above them.
+        .accessibilitySortPriority(-1)
     }
 
     /// The accent camera inside the countdown ring.
@@ -145,7 +173,9 @@ struct PhotoPromptCard: View {
                 .padding(.vertical, 10)
                 .frame(maxWidth: .infinity, minHeight: 44)
                 .overlay {
-                    Capsule().strokeBorder(AppColors.textTertiary, lineWidth: 1.5)
+                    // textSecondary: textTertiary on this card is about 2.5:1, too faint
+                    // for the button's only edge.
+                    Capsule().strokeBorder(AppColors.textSecondary, lineWidth: 1.5)
                 }
                 .contentShape(Capsule())
         }
@@ -179,10 +209,23 @@ struct PhotoPromptCard: View {
         action()
     }
 
-    /// Runs the ring down, then dismisses. Under VoiceOver the ring stays full, VoiceOver
-    /// moves onto the card and reads it, and nothing is dismissed for the person.
-    private func runCountdown() async {
-        if UIAccessibility.isVoiceOverRunning {
+    /// Runs the ring down from full, then dismisses. Under VoiceOver the ring stays full,
+    /// VoiceOver moves onto the card and reads it, and nothing is dismissed for the person.
+    private func runCountdown(voiceOver: Bool) async {
+        // Full first, without animating: a run cut short (the card off screen and back,
+        // VoiceOver turned on or off) leaves the ring part way down or empty.
+        if ringLeft < 1 {
+            var full = Transaction()
+            full.disablesAnimations = true
+            withTransaction(full) { ringLeft = 1 }
+            // A frame for the full ring to draw, or the run down would start from empty.
+            do {
+                try await Task.sleep(for: .milliseconds(50))
+            } catch {
+                return
+            }
+        }
+        if voiceOver {
             await focusForVoiceOver()
             return
         }
@@ -193,12 +236,6 @@ struct PhotoPromptCard: View {
             return
         }
         guard !answered else { return }
-        // VoiceOver came on during the countdown: wait for a button after all.
-        if UIAccessibility.isVoiceOverRunning {
-            ringLeft = 1
-            await focusForVoiceOver()
-            return
-        }
         answer(onDismiss)
     }
 
