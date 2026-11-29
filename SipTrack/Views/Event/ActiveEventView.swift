@@ -340,53 +340,11 @@ struct ActiveEventView: View {
     ) {
         guard appState.activeEvent?.id == event.id else { return }
         let sizeOverride: ServingSizeOption? = size.flatMap { $0.volumeMl == dt.defaultVolumeMl ? nil : $0 }
-        // Compare where the curve is heading, not where it is: a drink logged now
-        // shows up in the BAC over the next 30-90 minutes, so the BAC at this
-        // instant would let the user drink straight past the line.
-        let pBAC = appState.projectedPeakBAC(
-            forEventId: event.id, addingDrinkTypeId: dt.id, volumeOverrideMl: sizeOverride?.volumeMl
-        )
-        let nowBAC = appState.currentBAC(for: eventId)
-        let peakWithout = appState.projectedPeakBAC(forEventId: event.id)
-        let beta = BACCalculator.eliminationRate(profile: appState.userProfile)
-        let driveWarnAt = BACCalculator.drivingWarningThreshold(
-            limit: event.bacLimit ?? appState.userProfile.resolvedBACLimit
-        )
-
-        var threshold: Double? = nil
-        var thresholdLabel: String = ""
-        if event.drivingMode, pBAC >= driveWarnAt {
-            // Every drink that keeps a driver at or over the warning line gets the
-            // sheet, not only the one that first crosses it.
-            threshold = driveWarnAt
-            thresholdLabel = "driving limit"
-        } else if let ceiling = event.targetBAC, pBAC >= ceiling, peakWithout < ceiling {
-            threshold = ceiling
-            thresholdLabel = "your ceiling"
-        }
-
-        guard let t = threshold else {
+        guard let warning = appState.drinkWarning(for: dt, size: sizeOverride, event: event) else {
             logDrink(dt, size: sizeOverride, eventId: event.id)
             return
         }
-
-        // Minutes until current BAC has fallen far enough that adding this drink
-        // wouldn't cross `t`. Floored because a zero-tolerance threshold has no
-        // finite solution under Michaelis-Menten elimination.
-        let hours = BACCalculator.hoursToReduceBAC(
-            from: pBAC, to: max(t, BACCalculator.bacFloor), beta: beta
-        )
-        let waitMinutes = max(1, Int(ceil(hours * 60)))
-
-        pendingDrink = PendingDrinkWarning(
-            drinkType: dt,
-            size: sizeOverride,
-            currentBAC: nowBAC,
-            projectedBAC: pBAC,
-            threshold: t,
-            thresholdLabel: thresholdLabel,
-            waitMinutes: waitMinutes
-        )
+        pendingDrink = warning
         Haptics.shared.play(.warning)
     }
 
