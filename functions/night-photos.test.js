@@ -1,6 +1,6 @@
 const {test} = require("node:test");
 const assert = require("node:assert/strict");
-const {Timestamp} = require("firebase-admin/firestore");
+const {Timestamp, FieldValue} = require("firebase-admin/firestore");
 const {
   postNightPhoto, deleteNightPhoto, deletePhotosOfDeletedNight,
   deletePhotosOfDeletedEndedCopy, deletePhotosOfNight, deleteAllPhotos,
@@ -565,9 +565,11 @@ test("delete rejects a bad photo id or start time", async () => {
  * @param {string[]} opts.threads night_threads doc ids matching the owner
  * and night, each with the given photo_id (null for the night's own thread)
  * @param {string[]} opts.photoDocs photo post ids that still exist
+ * @param {Array} opts.reports [id, data] of the reports collection's docs
  * @return {object} a recording fake Firestore
  */
-function cleanupDb({main = null, copy = null, threads = [], photoDocs = []}) {
+function cleanupDb({main = null, copy = null, threads = [], photoDocs = [],
+  reports = []}) {
   const calls = [];
   const queries = [];
   const data = {
@@ -597,6 +599,21 @@ function cleanupDb({main = null, copy = null, threads = [], photoDocs = []}) {
         },
         get: async () => {
           queries.push({name, filters});
+          if (name === "reports") {
+            const matches = (doc) => filters.every(([field, op, value]) =>
+              op === "==" && doc[field] === value);
+            return {
+              docs: reports.filter(([, doc]) => matches(doc))
+                  .map(([id, doc]) => ({
+                    ref: {
+                      path: `reports/${id}`,
+                      update: async (value) =>
+                        calls.push({op: "update", path: `reports/${id}`, value}),
+                    },
+                    data: () => doc,
+                  })),
+            };
+          }
           return {
             docs: threads.map(([id, photoId]) => ({
               ref: {path: `night_threads/${id}`},
@@ -805,6 +822,32 @@ test("sweep deletes orphaned files after a day and report copies after 30 days",
       assert.equal(lookups.filter((p) => p.endsWith(`/${A}`)).length, 1);
     });
 
+test("sweep drops a post report's copied fields with its 30-day-old files",
+    async () => {
+      const DAY = 24 * HOUR;
+      const post = {photo_id: PID, main_copy: "reports/photos/old/main.jpg"};
+      const db = cleanupDb({
+        reports: [
+          ["old", {kind: "post", created_at: NOW - 31 * DAY, post}],
+          ["new", {kind: "post", created_at: NOW - 29 * DAY, post}],
+          ["done", {kind: "post", created_at: NOW - 40 * DAY}],
+          ["talk", {kind: "comment", created_at: NOW - 31 * DAY,
+            comment: {text: "hi"}}],
+        ],
+      });
+      const bucket = {getFiles: async () => [[]]};
+      await sweepNightPhotos({db, bucket, now: NOW});
+      assert.deepEqual(db.queries.map((q) => [q.name, q.filters]), [
+        ["reports", [["kind", "==", "post"]]],
+      ]);
+      assert.deepEqual(db.calls.map((c) => [c.op, c.path]), [
+        ["update", "reports/old"],
+      ]);
+      const {value} = db.calls[0];
+      assert.deepEqual(Object.keys(value), ["post"]);
+      assert.ok(value.post.isEqual(FieldValue.delete()));
+    });
+
 // --- reporting a post ---------------------------------------------------
 
 /**
@@ -837,14 +880,21 @@ function reportDb({friend = true, post = true, inset = true,
 
 const reportBucket = () => {
   const copies = [];
+  const ops = [];
   return {
     copies,
+    ops,
     file: (name) => ({
       name,
-      copy: async (dest) => copies.push([name, dest.name]),
+      copy: async (dest) => {
+        copies.push([name, dest.name]);
+        ops.push(["copy", dest.name]);
+      },
+      setMetadata: async (value) => ops.push(["setMetadata", name, value]),
     }),
   };
 };
+const NO_TOKEN = {metadata: {firebaseStorageDownloadTokens: null}};
 
 const report = (db, bucket) => reportedPost({
   db, bucket, uid: "r", targetUid: "o", reportId: "rep1",
@@ -867,10 +917,21 @@ test("reporting a post stores a copy of its files and fields", async () => {
       main_copy: "reports/photos/rep1/main.jpg",
       inset_copy: "reports/photos/rep1/inset.jpg",
     });
+    // Each copy loses the download token: only the developer reads it.
+    assert.deepEqual(bucket.ops, [
+      ["copy", "reports/photos/rep1/main.jpg"],
+      ["setMetadata", "reports/photos/rep1/main.jpg", NO_TOKEN],
+      ["copy", "reports/photos/rep1/inset.jpg"],
+      ["setMetadata", "reports/photos/rep1/inset.jpg", NO_TOKEN],
+    ]);
     const plain = reportBucket();
     const noInset = await report(reportDb({inset: false}), plain);
     assert.equal(noInset.inset_copy, null);
     assert.equal(plain.copies.length, 1);
+    assert.deepEqual(plain.ops, [
+      ["copy", "reports/photos/rep1/main.jpg"],
+      ["setMetadata", "reports/photos/rep1/main.jpg", NO_TOKEN],
+    ]);
   } finally {
     Date.now = realNow;
   }

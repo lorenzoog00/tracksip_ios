@@ -1,6 +1,6 @@
 const crypto = require("node:crypto");
 const {HttpsError} = require("firebase-functions/v2/https");
-const {Timestamp} = require("firebase-admin/firestore");
+const {FieldValue, Timestamp} = require("firebase-admin/firestore");
 const {decodeJpeg, isRejected, avatarUrl} = require("./avatar");
 const {assertNotDeleting, isValidId} = require("./social");
 const {
@@ -428,7 +428,8 @@ async function deleteAllPhotos({db, bucket, uid}) {
 /**
  * Deletes night photo files older than a day whose post doc is gone (an
  * upload that failed after the file was written, a deletion that missed),
- * and report copies older than 30 days. Names that do not parse are left.
+ * and report copies older than 30 days with the post fields their report
+ * copied. Names that do not parse are left.
  * @param {object} params
  * @param {object} params.db Firestore
  * @param {object} params.bucket Cloud Storage bucket
@@ -454,14 +455,39 @@ async function sweepNightPhotos({db, bucket, now = Date.now()}) {
       await file.delete({ignoreNotFound: true});
     }
   }
+  // A post report's copied fields (drink, BAC, time) go with its files.
+  const postReports = await db.collection("reports")
+      .where("kind", "==", "post").get();
+  for (const report of postReports.docs) {
+    const {created_at: createdAt, post} = report.data();
+    if (post === undefined || !(now - createdAt > REPORT_COPY_TTL_MS)) {
+      continue;
+    }
+    await report.ref.update({post: FieldValue.delete()});
+  }
+}
+
+/**
+ * Copies a post's file for review. The copy would keep the original's
+ * download token, so it is cleared: only the developer reads report copies.
+ * @param {object} bucket Cloud Storage bucket
+ * @param {string} from the post's file
+ * @param {string} to the report copy
+ * @return {Promise<void>}
+ */
+async function copyForReview(bucket, from, to) {
+  const dest = bucket.file(to);
+  await bucket.file(from).copy(dest);
+  await dest.setMetadata({metadata: {firebaseStorageDownloadTokens: null}});
 }
 
 /**
  * Finds the photo post a report is about and copies its files for review.
  * The reporter must still be able to see the night (friend, not blocked,
  * night visible) and the post must exist; the reported person is the night's
- * owner. Copies go to reports/photos/{reportId}/, which the daily sweep
- * deletes after 30 days. A post without an inset has no inset copy.
+ * owner. Copies go to reports/photos/{reportId}/, without a download token;
+ * the daily sweep deletes them, and the returned fields from the report,
+ * after 30 days. A post without an inset has no inset copy.
  * @param {object} params
  * @param {object} params.db Firestore
  * @param {object} params.bucket Cloud Storage bucket
@@ -485,11 +511,10 @@ async function reportedPost({db, bucket, uid, targetUid, data, reportId}) {
   const post = snap.data();
   const base = `night_photos/${targetUid}/${startedAt}/${photoId}`;
   const copyTo = `reports/photos/${reportId}`;
-  await bucket.file(`${base}_main.jpg`)
-      .copy(bucket.file(`${copyTo}/main.jpg`));
+  await copyForReview(bucket, `${base}_main.jpg`, `${copyTo}/main.jpg`);
   const insetCopy = post.inset_url ? `${copyTo}/inset.jpg` : null;
   if (insetCopy) {
-    await bucket.file(`${base}_inset.jpg`).copy(bucket.file(insetCopy));
+    await copyForReview(bucket, `${base}_inset.jpg`, insetCopy);
   }
   return {
     started_at: startedAt,

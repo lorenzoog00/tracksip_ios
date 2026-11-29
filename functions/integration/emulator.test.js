@@ -2804,8 +2804,10 @@ test("reportUser: a post report keeps a copy of the photo files", async () => {
   await commentsSetup();
   await seedPostedPhoto();
   const copies = [];
+  const tokensCleared = [];
   const bucket = {file: (name) => ({
     name, copy: async (dest) => copies.push([name, dest.name]),
+    setMetadata: async (value) => tokensCleared.push([name, value]),
   })};
   assert.deepEqual(await reportUser({db, bucket, uid: "B",
     data: {kind: "post", targetUid: "A", startedAt: T, photoId: P1}}),
@@ -2817,10 +2819,35 @@ test("reportUser: a post report keeps a copy of the photo files", async () => {
   assert.equal(stored.post.main_copy, `reports/photos/${reports.docs[0].id}/main.jpg`);
   assert.deepEqual(copies.map((c) => c[1]),
       [`reports/photos/${reports.docs[0].id}/main.jpg`]);
+  assert.deepEqual(tokensCleared, [[
+    `reports/photos/${reports.docs[0].id}/main.jpg`,
+    {metadata: {firebaseStorageDownloadTokens: null}},
+  ]]);
+});
+
+const nightPhotos = require("../night-photos");
+
+test("night photos: the sweep drops a post report's fields after 30 days", async () => {
+  const DAY = 24 * 3600 * 1000;
+  const now = Date.now();
+  const post = {photo_id: P1, main_copy: "reports/photos/r/main.jpg"};
+  await db.doc("reports/old").set(
+      {kind: "post", created_at: now - 31 * DAY, target_uid: "A", post});
+  await db.doc("reports/new").set(
+      {kind: "post", created_at: now - 29 * DAY, target_uid: "A", post});
+  await db.doc("reports/talk").set({kind: "comment",
+    created_at: now - 31 * DAY, target_uid: "A", comment: {text: "hi"}});
+  await nightPhotos.sweepNightPhotos({
+    db, bucket: {getFiles: async () => [[]]}, now,
+  });
+  const read = async (id) => (await db.doc(`reports/${id}`).get()).data();
+  assert.deepEqual(await read("old"),
+      {kind: "post", created_at: now - 31 * DAY, target_uid: "A"});
+  assert.deepEqual((await read("new")).post, post);
+  assert.deepEqual((await read("talk")).comment, {text: "hi"});
 });
 
 // night photos: posting, with a fake bucket and SafeSearch
-const nightPhotos = require("../night-photos");
 const POST_ID = "AbCdEfGhIjKlMnOpQrSt";
 const POST_JPEG = Buffer.concat([
   Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(64, 7),
