@@ -270,6 +270,39 @@ service cloud.firestore {
       }
     }
 
+    // --- Night photo posts -------------------------------------------------
+    // night_photos/{uid}/nights/{started}/photos/{photoId}, written only by
+    // the Cloud Functions (Admin SDK), so no client write. The owner reads
+    // their own; a friend reads (get or list) while the night is visible, the
+    // same test the thread rules use: shared_nights/{uid} holds this night
+    // (string(started_at) == started, as started is a path string) and has not
+    // expired, or its ended copy exists and has not expired. Only path
+    // variables are used, never resource.data, so a plain list query passes.
+    // Docs carry their own expires_at for TTL garbage collection only. A read
+    // costs up to four lookups: tombstone, friendship, night and ended copy.
+    match /night_photos/{uid}/nights/{started}/photos/{photoId} {
+      function nightDocPath() {
+        return /databases/$(database)/documents/shared_nights/$(uid);
+      }
+      function endedDocPath() {
+        return /databases/$(database)/documents/shared_nights/$(uid)/ended/$(started);
+      }
+      function photoNightVisible() {
+        return (exists(nightDocPath())
+            && string(get(nightDocPath()).data.started_at) == started
+            && get(nightDocPath()).data.expires_at > request.time)
+          || (exists(endedDocPath())
+            && get(endedDocPath()).data.expires_at > request.time);
+      }
+      function friendMayRead() {
+        return request.auth != null
+          && !exists(/databases/$(database)/documents/account_deletions/$(uid))
+          && exists(/databases/$(database)/documents/friendships/$(uid)/friends/$(request.auth.uid))
+          && photoNightVisible();
+      }
+      allow read: if owner(uid) || friendMayRead();
+    }
+
     // --- Night reactions and comments --------------------------------------
     // Written only by the Cloud Functions (Admin SDK), so no client write.
     // The key is "{ownerUid}_{started_at}"; uids contain no underscore.
@@ -309,11 +342,17 @@ service cloud.firestore {
           || (exists(endedPath())
             && get(endedPath()).data.expires_at > request.time);
       }
-      allow get: if canSeeThread() && nightVisible();
+      // A photo's thread is keyed "{ownerUid}_{started_at}_{photoId}"; it is
+      // readable only while that photo post exists, on top of the night rules.
+      function threadTargetExists() {
+        return key.split('_').size() == 2
+          || exists(/databases/$(database)/documents/night_photos/$(threadOwner())/nights/$(key.split('_')[1])/photos/$(key.split('_')[2]));
+      }
+      allow get: if canSeeThread() && nightVisible() && threadTargetExists();
 
       match /reactions/{uid} {
         allow get: if request.auth != null && request.auth.uid == uid
-          && canSeeThread() && nightVisible();
+          && canSeeThread() && nightVisible() && threadTargetExists();
       }
     }
 

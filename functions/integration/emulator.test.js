@@ -1547,6 +1547,131 @@ test("ended copies: strangers, anon and a tombstoned owner's friends see none", 
   await assertFails(getDocs(unexpiredEnded(erin, "alice")));
 });
 
+// --- Photo posts: night_photos/{uid}/nights/{started}/photos/{photoId} -----
+// Visibility follows the shared night (started_at S here, a real time, as the
+// rules compare string(started_at) with the path id).
+const PHOTOS = `night_photos/alice/nights/${S}/photos`;
+const seedLiveNight = (uid, started, expires) =>
+  env.withSecurityRulesDisabled(async (ctx) => {
+    await setDoc(doc(ctx.firestore(), `shared_nights/${uid}`),
+        {...NIGHT, started_at: started, expires_at: expires});
+  });
+const seedPhoto = (path = `${PHOTOS}/p1`) =>
+  env.withSecurityRulesDisabled(async (ctx) => {
+    await setDoc(doc(ctx.firestore(), path),
+        {uid: "alice", expires_at: futureTs()});
+  });
+
+test("photo posts: owner and friends read while the night is visible", async () => {
+  await seedFriendship("alice", "bob");
+  await seedLiveNight("alice", S, futureTs());
+  await seedPhoto();
+  for (const uid of ["alice", "bob"]) {
+    const fs = env.authenticatedContext(uid).firestore();
+    await assertSucceeds(getDoc(doc(fs, `${PHOTOS}/p1`)));
+  }
+  const bob = env.authenticatedContext("bob").firestore();
+  const listed = await assertSucceeds(getDocs(collection(bob, PHOTOS)));
+  assert.deepEqual(listed.docs.map((d) => d.id), ["p1"]);
+});
+
+test("photo posts: an ended copy keeps the night's photos visible", async () => {
+  await seedFriendship("alice", "bob");
+  // A newer night T replaced the main doc; night S lives on as its copy.
+  await seedLiveNight("alice", S + 1000, futureTs());
+  await seedPhoto();
+  const bob = env.authenticatedContext("bob").firestore();
+  await assertFails(getDoc(doc(bob, `${PHOTOS}/p1`)));
+  await seedEnded("alice", S, futureTs());
+  await assertSucceeds(getDoc(doc(bob, `${PHOTOS}/p1`)));
+  await assertSucceeds(getDocs(collection(bob, PHOTOS)));
+  // Once the copy expires the photos hide again.
+  await seedEnded("alice", S, pastTs());
+  await assertFails(getDoc(doc(bob, `${PHOTOS}/p1`)));
+  await assertFails(getDocs(collection(bob, PHOTOS)));
+});
+
+test("photo posts: hidden once the night is gone or expired", async () => {
+  await seedFriendship("alice", "bob");
+  await seedPhoto();
+  const bob = env.authenticatedContext("bob").firestore();
+  const alice = env.authenticatedContext("alice").firestore();
+  // No main doc and no ended copy.
+  await assertFails(getDoc(doc(bob, `${PHOTOS}/p1`)));
+  await assertFails(getDocs(collection(bob, PHOTOS)));
+  // The main doc has expired.
+  await seedLiveNight("alice", S, pastTs());
+  await assertFails(getDoc(doc(bob, `${PHOTOS}/p1`)));
+  await assertFails(getDocs(collection(bob, PHOTOS)));
+  // The owner still reads their own.
+  await assertSucceeds(getDoc(doc(alice, `${PHOTOS}/p1`)));
+  await assertSucceeds(getDocs(collection(alice, PHOTOS)));
+});
+
+test("photo posts: strangers, anon, tombstoned owners and every client write fail", async () => {
+  await seedFriendship("alice", "bob");
+  await seedFriendship("bob", "carol"); // directional: not alice's friend
+  await seedLiveNight("alice", S, futureTs());
+  await seedPhoto();
+  const bob = env.authenticatedContext("bob").firestore();
+  const alice = env.authenticatedContext("alice").firestore();
+  for (const fs of [
+    env.authenticatedContext("carol").firestore(),
+    env.unauthenticatedContext().firestore(),
+  ]) {
+    await assertFails(getDoc(doc(fs, `${PHOTOS}/p1`)));
+    await assertFails(getDocs(collection(fs, PHOTOS)));
+  }
+  // Nobody writes, not even the owner, on any level of the path.
+  for (const fs of [alice, bob]) {
+    await assertFails(setDoc(doc(fs, `${PHOTOS}/p2`), {uid: "alice"}));
+    await assertFails(updateDoc(doc(fs, `${PHOTOS}/p1`), {caption: "x"}));
+    await assertFails(deleteDoc(doc(fs, `${PHOTOS}/p1`)));
+    await assertFails(setDoc(
+        doc(fs, `night_photos/alice/nights/${S}`), {expires_at: futureTs()}));
+  }
+  await assertSucceeds(getDoc(doc(bob, `${PHOTOS}/p1`)));
+  await env.withSecurityRulesDisabled(async (ctx) => {
+    await setDoc(doc(ctx.firestore(), "account_deletions/alice"), {a: 1});
+  });
+  await assertFails(getDoc(doc(bob, `${PHOTOS}/p1`)));
+  await assertFails(getDocs(collection(bob, PHOTOS)));
+});
+
+test("photo threads: summary readable only while the photo exists", async () => {
+  await seedFriendship("alice", "bob");
+  await seedLiveNight("alice", S, futureTs());
+  await seedPhoto();
+  const photoKey = `night_threads/alice_${S}_p1`;
+  await env.withSecurityRulesDisabled(async (ctx) => {
+    const fs = ctx.firestore();
+    await setDoc(doc(fs, photoKey), {owner: "alice", started_at: S});
+    await setDoc(doc(fs, `${photoKey}/reactions/bob`),
+        {uid: "bob", emoji: "beer"});
+    await setDoc(doc(fs, `night_threads/alice_${S}`),
+        {owner: "alice", started_at: S});
+  });
+  const bob = env.authenticatedContext("bob").firestore();
+  const alice = env.authenticatedContext("alice").firestore();
+  await assertSucceeds(getDoc(doc(bob, photoKey)));
+  await assertSucceeds(getDoc(doc(bob, `${photoKey}/reactions/bob`)));
+  await assertSucceeds(getDoc(doc(alice, photoKey)));
+  await assertFails(getDoc(
+      doc(env.authenticatedContext("carol").firestore(), photoKey)));
+  // The two-part night key keeps working as before.
+  await assertSucceeds(getDoc(doc(bob, `night_threads/alice_${S}`)));
+  // Photo deleted: the thread summary and reaction hide.
+  await env.withSecurityRulesDisabled(async (ctx) => {
+    await deleteDoc(doc(ctx.firestore(), `${PHOTOS}/p1`));
+  });
+  await assertFails(getDoc(doc(bob, photoKey)));
+  await assertFails(getDoc(doc(bob, `${photoKey}/reactions/bob`)));
+  await assertFails(getDoc(doc(alice, photoKey)));
+  // A thread for a photo that never existed is hidden too.
+  await assertFails(getDoc(doc(bob, `night_threads/alice_${S}_nope`)));
+  await assertSucceeds(getDoc(doc(bob, `night_threads/alice_${S}`)));
+});
+
 // --- Friends v1: reports, push tokens, request pushes -----------------------
 const {
   reportUser,
