@@ -19,7 +19,15 @@ struct RestoringProfileView: View {
     }
 }
 
-enum AppTab: Hashable { case home, social }
+enum AppTab: Hashable {
+    /// The Nights screen (the old Home); the case name stays `home`.
+    case home, social
+}
+
+extension AppTab {
+    /// The screen the app opens on, and returns to after a sign-out.
+    static let launch: AppTab = .social
+}
 
 /// Covers the whole app when this version is below `RequiredUpdate`'s
 /// minimum. No close button: the only way out is the App Store.
@@ -345,7 +353,7 @@ struct RootView: View {
                 handlePendingThread()
             }
             if !signedIn {
-                appState.selectedTab = .home
+                appState.selectedTab = .launch
                 appState.pendingFriendLink = nil
                 appState.pendingThread = nil
             }

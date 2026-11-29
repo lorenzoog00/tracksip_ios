@@ -49,7 +49,7 @@ struct ChooseUsernameView: View {
                         Text(mode == .create ? "Choose a username" : "Change username")
                             .font(.system(size: 26, weight: .bold))
                             .foregroundStyle(AppColors.text)
-                        Text("Friends find you by this name.")
+                        Text("Friends see your posts by this name.")
                             .font(.system(size: 16))
                             .foregroundStyle(AppColors.textSecondary)
                     }

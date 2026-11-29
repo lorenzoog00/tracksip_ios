@@ -12,7 +12,7 @@ func showSocialNotice(title: String, message: String) {
     ))
 }
 
-/// The Home | Social switch at the top of both root screens, in the navigation
+/// The Social | Nights switch at the top of both root screens, in the navigation
 /// bar's centre so it sits in the same spot on each. White pill on the selected
 /// side; Social carries the friend-request count, or a green dot while a friend
 /// is out.
@@ -23,8 +23,8 @@ struct AppTabSwitcher: View {
 
     var body: some View {
         HStack(spacing: 2) {
-            segment(.home, title: "Home", icon: "house.fill")
             segment(.social, title: "Social", icon: "person.2.fill")
+            segment(.home, title: "Nights", icon: "moon.stars.fill")
         }
         .padding(3)
         .background(.ultraThinMaterial, in: Capsule())
