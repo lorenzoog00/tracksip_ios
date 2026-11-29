@@ -131,6 +131,13 @@ test("every shape the iOS client pushes is accepted", async () => {
     ...PROFILE, height_cm: 180, age: 30, country_code: "MX",
     favorite_drink_ids: ["beer"], ai_reports_enabled: true,
   }));
+  // The photo settings, on create and then on update.
+  await assertSucceeds(setDoc(doc(client, "users/alice/profiles/photos"), {
+    ...PROFILE, show_bac_on_photos: false, photo_posts_notice_seen: true,
+  }));
+  await assertSucceeds(updateDoc(doc(client, "users/alice/profiles/photos"), {
+    show_bac_on_photos: true, photo_posts_notice_seen: false,
+  }));
 });
 
 test("wrong types and unknown fields are rejected, not silently stored", async () => {
@@ -162,6 +169,11 @@ test("wrong types and unknown fields are rejected, not silently stored", async (
   await assertFails(setDoc(doc(client, "users/alice/profiles/alice"), {
     ...PROFILE, favorite_drink_ids: "beer",
   }));
+  for (const key of ["show_bac_on_photos", "photo_posts_notice_seen"]) {
+    await assertFails(setDoc(doc(client, "users/alice/profiles/alice"), {
+      ...PROFILE, [key]: "no",
+    }));
+  }
 });
 
 test("the spend ledger cannot be reset or deleted by its owner", async () => {
