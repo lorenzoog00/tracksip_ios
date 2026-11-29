@@ -230,7 +230,22 @@ struct HubNightCard: View {
     // MARK: - Live night
 
     private func live(_ event: NightEvent) -> some View {
-        VStack(spacing: 0) {
+        let bac = currentBAC(event.id)
+        let limit = event.bacLimit ?? appState.userProfile.resolvedBACLimit
+        let showsDrive = HubSafetyRows.showsDriveWarning(drivingMode: event.drivingMode, bac: bac, limit: limit)
+        let showsCeiling = HubSafetyRows.showsCeiling(target: event.targetBAC, bac: bac)
+
+        return VStack(spacing: 0) {
+            // The night screen's safety lines, first: never behind the invitation.
+            if showsDrive {
+                driveRow(bac: bac, limit: limit)
+                    .padding(.bottom, showsCeiling ? 8 : 16)
+            }
+            if showsCeiling {
+                ceilingRow
+                    .padding(.bottom, 16)
+            }
+
             // After a drink from + Drink, the camera button grows into the photo
             // invitation right here.
             if let prompt = shownPrompt, prompt.eventId == event.id {
@@ -240,7 +255,7 @@ struct HubNightCard: View {
                     .transition(.opacity)
             }
 
-            statusLine(event)
+            statusLine(event, bac: bac)
                 .padding(.top, 6)
 
             Button { drinkSheetEvent = event } label: {
@@ -292,10 +307,77 @@ struct HubNightCard: View {
     private static let incognitoCameraInputLabels: [String] = ["Take photo", "Camera"]
     private static let cameraInputLabels: [String] = ["Post a photo", "Camera"]
 
+    /// The night screen's "DO NOT DRIVE", compact: the car, "Don't drive", and about how
+    /// long until the BAC is below the limit, by the same countdown.
+    private func driveRow(bac: Double, limit: Double) -> some View {
+        let countdown = HubSafetyRows.driveCountdown(
+            bac: bac,
+            limit: limit,
+            beta: BACCalculator.eliminationRate(profile: appState.userProfile)
+        )
+        let title = HStack(spacing: 8) {
+            Image(systemName: "car.fill")
+            Text("Don't drive")
+        }
+        .font(.subheadline.weight(.bold))
+
+        return ViewThatFits(in: .horizontal) {
+            HStack(spacing: 8) {
+                title
+                Spacer(minLength: 8)
+                if let countdown {
+                    Text(countdown.compactText)
+                        .monospacedDigit()
+                }
+            }
+            // At large text sizes the time drops under the title.
+            VStack(alignment: .leading, spacing: 4) {
+                title
+                if let countdown {
+                    Text(countdown.compactText)
+                        .monospacedDigit()
+                }
+            }
+        }
+        .font(.subheadline.weight(.semibold))
+        .foregroundStyle(AppColors.danger)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 10)
+        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+        .background(AppColors.dangerDim, in: RoundedRectangle(cornerRadius: 12))
+        .overlay {
+            RoundedRectangle(cornerRadius: 12)
+                .strokeBorder(AppColors.danger.opacity(0.35), lineWidth: 1)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(HubSafetyRows.driveSpokenLabel(countdown))
+    }
+
+    /// The night screen's ceiling line, compact.
+    private var ceilingRow: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "target")
+                .foregroundStyle(AppColors.accent)
+            Text("You've reached your ceiling")
+                .foregroundStyle(AppColors.text)
+            Spacer(minLength: 0)
+        }
+        .font(.subheadline.weight(.semibold))
+        .padding(.horizontal, 12)
+        .padding(.vertical, 10)
+        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+        .background(AppColors.accent.opacity(0.1), in: RoundedRectangle(cornerRadius: 12))
+        .overlay {
+            RoundedRectangle(cornerRadius: 12)
+                .strokeBorder(AppColors.accent.opacity(0.3), lineWidth: 1)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("You've reached your ceiling")
+    }
+
     /// "Beer · drink 3 · 0.045%" with the BAC in its stage colour, then the live dot
     /// and how long the night has run. Opens the night screen.
-    private func statusLine(_ event: NightEvent) -> some View {
-        let bac = currentBAC(event.id)
+    private func statusLine(_ event: NightEvent, bac: Double) -> some View {
         let stamp = PhotoStamp.make(
             eventId: event.id,
             entries: appState.entries,
@@ -332,8 +414,9 @@ struct HubNightCard: View {
             .frame(minHeight: 44)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
-        .accessibilityLabel("\(stamp.text), live for \(Self.spokenDuration(elapsed))")
+        .buttonStyle(HubCardPressStyle())
+        // "Margarita, drink 3, BAC 0.061 percent, 1 hour 20 minutes".
+        .accessibilityLabel("\(stamp.spokenText), \(Self.spokenDuration(elapsed))")
         .accessibilityHint("Opens your night")
     }
 
@@ -378,6 +461,41 @@ struct HubNightCard: View {
         // An open night screen recounts its photos.
         appState.nightPhotoRevision += 1
         Haptics.shared.play(.success)
+    }
+}
+
+/// When the hub card shows the night screen's safety lines, and what they say. Same
+/// rules as the night screen: "Don't drive" from the driving warning line, the ceiling
+/// line once the BAC reaches the night's ceiling (`TargetBACBanner`).
+enum HubSafetyRows {
+    /// A driving night at or over the driving warning line, the line the pre-drink
+    /// warning uses. `limit` is the night's (or the profile's) legal limit.
+    static func showsDriveWarning(drivingMode: Bool, bac: Double, limit: Double) -> Bool {
+        drivingMode && bac >= BACCalculator.drivingWarningThreshold(limit: limit)
+    }
+
+    /// The night screen's countdown to below the driving limit, or nil when there is
+    /// nothing to count down: at the warning line but not over the limit, or under a
+    /// minute to go. The row then says "Don't drive" alone.
+    static func driveCountdown(bac: Double, limit: Double, beta: Double) -> DriveCountdown? {
+        let countdown = DriveCountdown(
+            bac: bac,
+            bacLimit: BACCalculator.drivingThreshold(limit: limit),
+            beta: beta
+        )
+        return countdown.isZero ? nil : countdown
+    }
+
+    /// "Don't drive, about 1 hour 20 minutes until below your limit".
+    static func driveSpokenLabel(_ countdown: DriveCountdown?) -> String {
+        guard let countdown else { return "Don't drive" }
+        return "Don't drive, about \(countdown.spokenText) until below your limit"
+    }
+
+    /// The night has a ceiling and the BAC has reached it.
+    static func showsCeiling(target: Double?, bac: Double) -> Bool {
+        guard let target else { return false }
+        return bac >= target
     }
 }
 
