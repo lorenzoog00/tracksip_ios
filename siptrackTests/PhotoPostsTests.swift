@@ -441,6 +441,142 @@ struct PhotoPostsTests {
         await harness.center.delete(localAssetId: asset.id)
         #expect(harness.uploader.deleted == [PendingDelete(startedAt: entry.startedAt, photoId: entry.photoId)])
     }
+
+    // MARK: - Surviving the app dying, and failing calls
+
+    @Test func aDeleteWaitingOnAnUploadSurvivesARelaunch() async throws {
+        let harness = PostHarness()
+        harness.uploader.holdPosts = true
+        let asset = try #require(harness.post())
+        await harness.waitForPostCalls(1)
+        let sent = try #require(harness.uploader.posted.first)
+        let target = PendingDelete(startedAt: sent.startedAt, photoId: sent.photoId)
+        let deletion = Task { await harness.center.delete(localAssetId: asset.id) }
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(harness.uploader.deleteCalls == 0)
+        // The delete is on disk while it waits for the call that is out.
+        #expect(try harness.storedQueue().pendingDeletes == [target])
+        #expect(try harness.storedQueue().queue.isEmpty)
+
+        // The app dies here; the next launch deletes the post and doesn't post it again.
+        let relaunched = harness.makeCenter()
+        relaunched.resume()
+        await relaunched.waitUntilIdle()
+        #expect(harness.uploader.deleted == [target])
+        #expect(harness.uploader.posted.count == 1)
+        #expect(relaunched.pending.isEmpty)
+        #expect(try harness.storedQueue().pendingDeletes.isEmpty)
+
+        harness.uploader.releasePosts()
+        await deletion.value
+    }
+
+    @Test func aFailedDeleteWakesTheQueueToTryAgain() async throws {
+        let harness = PostHarness()
+        let asset = try #require(harness.post())
+        await harness.center.waitUntilIdle()
+        let sent = try #require(harness.uploader.posted.first)
+        let target = PendingDelete(startedAt: sent.startedAt, photoId: sent.photoId)
+        #expect(harness.center.nextWakeAt == nil)   // nothing left to do
+
+        harness.uploader.deleteError = callableError("UNAVAILABLE")
+        await harness.center.delete(localAssetId: asset.id)
+        #expect(harness.uploader.deleteCalls == 1)
+        #expect(try harness.storedQueue().pendingDeletes == [target])
+        #expect(harness.center.nextWakeAt == harness.now.addingTimeInterval(60))
+
+        // The wake comes (it calls resume) and the delete fails again: a longer wait.
+        harness.now = harness.now.addingTimeInterval(60)
+        harness.center.resume()
+        await harness.center.waitUntilIdle()
+        #expect(harness.uploader.deleteCalls == 2)
+        #expect(harness.center.nextWakeAt == harness.now.addingTimeInterval(300))
+
+        // The next wake goes through.
+        harness.uploader.deleteError = nil
+        harness.now = harness.now.addingTimeInterval(300)
+        harness.center.resume()
+        await harness.center.waitUntilIdle()
+        #expect(harness.uploader.deleted == [target])
+        #expect(try harness.storedQueue().pendingDeletes.isEmpty)
+        #expect(harness.center.nextWakeAt == nil)
+    }
+
+    @Test func aStoredPostWithAnUnreadableAnswerCountsAsPosted() async throws {
+        let harness = PostHarness()
+        harness.uploader.answersUnreadably = true
+        let asset = try #require(harness.post())
+        await harness.center.waitUntilIdle()
+        let sent = try #require(harness.uploader.posted.first)
+        #expect(harness.center.pending.isEmpty)
+        #expect(harness.queuedJPEGs().isEmpty)
+        #expect(try harness.storedQueue().links
+                == [PostLink(localAssetId: asset.id, startedAt: sent.startedAt, photoId: sent.photoId)])
+
+        // Never sent again.
+        harness.now = harness.now.addingTimeInterval(3600)
+        harness.center.resume()
+        await harness.center.waitUntilIdle()
+        #expect(harness.uploader.posted.count == 1)
+
+        // Linked: deleting the photo deletes the post.
+        await harness.center.delete(localAssetId: asset.id)
+        #expect(harness.uploader.deleted == [PendingDelete(startedAt: sent.startedAt, photoId: sent.photoId)])
+    }
+
+    @Test func anUnreadableQueueIsNeverOverwritten() async throws {
+        let harness = PostHarness()
+        let startedAt = SharedNight.ms(harness.event.startTime)
+        let waiting = QueuedPost(
+            photoId: "AbCdEfGhIjKlMnOpQrSt", localAssetId: "f00d/1800000000000-0.jpg",
+            eventId: harness.event.id, startedAt: startedAt, takenAt: harness.now,
+            drinkName: "IPA", drinkIcon: "beer-outline", drinkNumber: 1, bac: nil,
+            attempts: 0, nextAttemptAt: harness.now, state: .waiting
+        )
+        let link = PostLink(localAssetId: waiting.localAssetId, startedAt: startedAt, photoId: waiting.photoId)
+        try harness.store(PhotoPostQueue(queue: [waiting], links: [link]))
+        let onDisk = try Data(contentsOf: harness.queueFile)
+
+        // Launched before the first unlock: the queue is there but can't be read.
+        harness.queueReadable = false
+        let center = harness.relaunch()
+        #expect(center.pending.isEmpty)
+        await center.delete(localAssetId: "f00d/elsewhere.jpg")   // would save
+        center.resume()                                           // tries to read again
+        await center.waitUntilIdle()
+        #expect(try Data(contentsOf: harness.queueFile) == onDisk)
+        #expect(harness.uploader.posted.isEmpty)
+
+        // Unlocked: the next resume reads it and sends what was waiting.
+        harness.queueReadable = true
+        center.resume()
+        await center.waitUntilIdle()
+        #expect(harness.uploader.posted.map(\.photoId) == [waiting.photoId])
+        #expect(center.pending.isEmpty)
+        let after = try harness.storedQueue()
+        #expect(after.queue.isEmpty)
+        #expect(after.links == [link])
+    }
+
+    @Test func aCorruptQueueIsMovedAsideNotOverwritten() async throws {
+        let harness = PostHarness()
+        let garbage = Data("{\"queue\": [nope".utf8)
+        try FileManager.default.createDirectory(at: harness.folder, withIntermediateDirectories: true)
+        try garbage.write(to: harness.queueFile)
+
+        let center = harness.relaunch()
+        #expect(center.pending.isEmpty)
+        let aside = harness.files().filter { $0.hasPrefix("queue-unreadable-") }
+        #expect(aside.count == 1)
+        let asideFile = try #require(aside.first.map { harness.folder.appendingPathComponent($0) })
+        #expect(try Data(contentsOf: asideFile) == garbage)
+
+        // The center carries on with a fresh queue; the moved file is left alone.
+        let asset = try #require(harness.post())
+        #expect(try harness.storedQueue().links.map(\.localAssetId) == [asset.id])
+        #expect(try Data(contentsOf: asideFile) == garbage)
+        await harness.center.waitUntilIdle()
+    }
 }
 
 // MARK: - Posting harness
@@ -450,12 +586,17 @@ struct PhotoPostsTests {
 @MainActor
 private final class FakeUploader: PhotoUploading {
     private(set) var posted: [PostPayload] = []
+    /// Deletes that went through.
     private(set) var deleted: [PendingDelete] = []
+    private(set) var deleteCalls = 0
     var postError: Error?
+    var deleteError: Error?
+    /// The post is stored, but its answer can't be read (`postNightPhoto` returns nil).
+    var answersUnreadably = false
     var holdPosts = false
     private var held: [CheckedContinuation<Void, Never>] = []
 
-    func post(_ payload: PostPayload) async throws -> PhotoPost {
+    func post(_ payload: PostPayload) async throws -> PhotoPost? {
         posted.append(payload)
         if holdPosts {
             await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
@@ -463,6 +604,7 @@ private final class FakeUploader: PhotoUploading {
             }
         }
         if let postError { throw postError }
+        if answersUnreadably { return nil }
         return PhotoPost(
             id: payload.photoId, owner: "me", startedAt: payload.startedAt, takenAt: payload.takenAt,
             mainURL: URL(string: "https://storage.example.com/\(payload.photoId).jpg")!, insetURL: nil,
@@ -472,6 +614,8 @@ private final class FakeUploader: PhotoUploading {
     }
 
     func delete(startedAt: Int64, photoId: String) async throws {
+        deleteCalls += 1
+        if let deleteError { throw deleteError }
         deleted.append(PendingDelete(startedAt: startedAt, photoId: photoId))
     }
 
@@ -492,9 +636,13 @@ private final class PostHarness {
     let uploader = FakeUploader()
     var event: NightEvent
     var now = Date(timeIntervalSince1970: 1_800_000_000)
+    /// False: the stored queue is there but can't be read, as before the first unlock.
+    var queueReadable = true
     private(set) var savedLocal: [String] = []
     private(set) var deletedLocal: [String] = []
     private(set) var center: PhotoPostCenter!
+
+    var queueFile: URL { folder.appendingPathComponent("queue.json") }
 
     init() {
         let start = Date(timeIntervalSince1970: 1_799_990_000.4567)
@@ -526,8 +674,37 @@ private final class PostHarness {
                 self.savedLocal.append(asset.id)
                 return asset
             },
-            deleteLocal: { [weak self] id in self?.deletedLocal.append(id) }
+            deleteLocal: { [weak self] id in self?.deletedLocal.append(id) },
+            readQueue: { [weak self] url in
+                guard self?.queueReadable ?? true else { throw CocoaError(.fileReadNoPermission) }
+                return try PhotoPostCenter.readQueueFile(at: url)
+            }
         )
+    }
+
+    /// Replaces `center` with a new one on the same folder, as after a relaunch.
+    @discardableResult
+    func relaunch() -> PhotoPostCenter {
+        center = makeCenter()
+        return center
+    }
+
+    /// What is in `queue.json` now.
+    func storedQueue() throws -> PhotoPostQueue {
+        try JSONDecoder().decode(PhotoPostQueue.self, from: Data(contentsOf: queueFile))
+    }
+
+    /// Stores a queue as an earlier run would have, with a main JPEG for each entry.
+    func store(_ queue: PhotoPostQueue) throws {
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try JSONEncoder().encode(queue).write(to: queueFile)
+        for entry in queue.queue {
+            try Data([0xFF, 0xD8, 0xFF]).write(to: folder.appendingPathComponent("\(entry.photoId)-main.jpg"))
+        }
+    }
+
+    func files() -> [String] {
+        (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []
     }
 
     @discardableResult
@@ -539,7 +716,7 @@ private final class PostHarness {
     }
 
     func queuedJPEGs() -> [String] {
-        ((try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []).filter { $0.hasSuffix(".jpg") }
+        files().filter { $0.hasSuffix(".jpg") }
     }
 
     /// Lets the queue run until it has made `count` post calls (about a second at most).

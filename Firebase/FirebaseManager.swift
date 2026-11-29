@@ -1534,15 +1534,12 @@ extension FirebaseManager {
 
 extension FirebaseManager {
     /// Posts one photo to my shared night. Idempotent by `photoId`: a retry with the same
-    /// id returns the post already stored.
-    func postNightPhoto(_ payload: PostPayload) async throws -> PhotoPost {
+    /// id returns the post already stored. nil when the call succeeded but its answer
+    /// couldn't be read: the post is stored, so this must not throw (a throw would send
+    /// the photo again and again).
+    func postNightPhoto(_ payload: PostPayload) async throws -> PhotoPost? {
         let r = try await callFunction("postNightPhoto", data: payload.callableData)
-        guard let post = PhotoPost.parse(r, id: payload.photoId, owner: currentUserId() ?? "",
-                                         startedAt: payload.startedAt) else {
-            throw NSError(domain: "FirebaseManager", code: 500,
-                          userInfo: [NSLocalizedDescriptionKey: "Please try again."])
-        }
-        return post
+        return PhotoPost.parse(r, id: payload.photoId, owner: currentUserId() ?? "", startedAt: payload.startedAt)
     }
 
     /// Deletes one of my posts. Deleting one that is already gone is fine.

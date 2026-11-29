@@ -113,6 +113,14 @@ nonisolated enum PostRetryPolicy {
         status(error) != "NOT_FOUND" && classify(error) == .transient
     }
 
+    /// Waits before the queue wakes to try kept deletes again; the last one repeats.
+    static let deleteDelays: [TimeInterval] = [60, 300, 900]
+
+    /// When to try kept deletes again after `failures` hiccups in a row (1 after the first).
+    static func nextDelete(failures: Int, now: Date) -> Date {
+        now.addingTimeInterval(delay(deleteDelays, attempts: failures))
+    }
+
     private static func status(_ error: Error) -> String {
         (error as NSError).userInfo[FirebaseManager.callableStatusKey] as? String ?? ""
     }
@@ -127,13 +135,15 @@ nonisolated enum PostRetryPolicy {
 /// Sends posts and deletes them. Tests use a fake, so they never reach Firebase.
 @MainActor
 protocol PhotoUploading {
-    func post(_ payload: PostPayload) async throws -> PhotoPost
+    /// Throws only when the post may not be stored. nil: the call went through but its
+    /// answer couldn't be read; the post is stored all the same.
+    func post(_ payload: PostPayload) async throws -> PhotoPost?
     func delete(startedAt: Int64, photoId: String) async throws
 }
 
 /// The callables (`postNightPhoto`, `deleteNightPhoto`).
 struct FirebasePhotoUploader: PhotoUploading {
-    func post(_ payload: PostPayload) async throws -> PhotoPost {
+    func post(_ payload: PostPayload) async throws -> PhotoPost? {
         try await FirebaseManager.shared.postNightPhoto(payload)
     }
 
@@ -220,18 +230,27 @@ final class PhotoPostCenter: ObservableObject {
     private let now: @MainActor () -> Date
     private let saveLocal: @MainActor (UIImage, String, Date) -> StoryAsset?
     private let deleteLocal: @MainActor (String) -> Void
+    private let readQueue: @MainActor (URL) throws -> Data?
 
     private var links: [PostLink] = []
     private var pendingDeletes: [PendingDelete] = []
 
     private var drainTask: Task<Void, Never>?
     private var wakeTask: Task<Void, Never>?
+    /// When the queue wakes next, if it will. For tests.
+    private(set) var nextWakeAt: Date?
     /// When my last post call ended, for `spacing`.
     private var lastCallAt: Date?
     /// The post whose call is out, and deletes waiting for it to come back.
     private var inFlightPhotoId: String?
     private var inFlightWaiters: [CheckedContinuation<Void, Never>] = []
     private var deletesInFlight: Set<String> = []
+    /// Kept deletes: hiccups in a row, and when the queue wakes to try them again.
+    private var deleteFailures = 0
+    private var nextDeleteAt: Date?
+    /// The stored queue is there but can't be read yet (data protection before the first
+    /// unlock). Nothing is saved over it and nothing is sent until `resume()` reads it.
+    private var queueUnreadable = false
     private var folderReady = false
 
     /// Readable once the phone has been unlocked after a restart, so a drain that runs on
@@ -247,7 +266,8 @@ final class PhotoPostCenter: ObservableObject {
         saveLocal: @escaping @MainActor (UIImage, String, Date) -> StoryAsset? = { image, eventId, date in
             NightPhotoStore.save(image, eventId: eventId, takenAt: date)
         },
-        deleteLocal: @escaping @MainActor (String) -> Void = { NightPhotoStore.delete(id: $0) }
+        deleteLocal: @escaping @MainActor (String) -> Void = { NightPhotoStore.delete(id: $0) },
+        readQueue: @escaping @MainActor (URL) throws -> Data? = { try PhotoPostCenter.readQueueFile(at: $0) }
     ) {
         self.uploader = uploader
         self.folder = folder
@@ -255,7 +275,15 @@ final class PhotoPostCenter: ObservableObject {
         self.now = now
         self.saveLocal = saveLocal
         self.deleteLocal = deleteLocal
+        self.readQueue = readQueue
         load()
+    }
+
+    /// The stored queue's bytes, or nil when nothing is stored yet. Throws when the file is
+    /// there but can't be read (data protection before the first unlock).
+    nonisolated static func readQueueFile(at url: URL) throws -> Data? {
+        guard FileManager.default.fileExists(atPath: url.path) else { return nil }
+        return try Data(contentsOf: url)
     }
 
     // MARK: Posting
@@ -338,24 +366,24 @@ final class PhotoPostCenter: ObservableObject {
         let link = links.first { $0.localAssetId == localAssetId }
         var target = link.map { PendingDelete(startedAt: $0.startedAt, photoId: $0.photoId) }
         var mayBeOnServer = link != nil
+        var uploading = false
         if let entry = pending.first(where: { $0.localAssetId == localAssetId }) {
             target = PendingDelete(startedAt: entry.startedAt, photoId: entry.photoId)
             removeEntry(photoId: entry.photoId)
-            save()
-            if inFlightPhotoId == entry.photoId {
-                await waitForUpload(of: entry.photoId)
-                mayBeOnServer = true
-            } else {
-                mayBeOnServer = entry.attempts > 0
-            }
+            uploading = inFlightPhotoId == entry.photoId
+            // Never sent: there is nothing on the server.
+            mayBeOnServer = uploading || entry.attempts > 0
         }
         links.removeAll { $0.localAssetId == localAssetId }
         guard let deletion = target, mayBeOnServer else {
             save()
             return
         }
+        // On disk before any wait: if the app dies while the call is out, the next launch
+        // still deletes the post.
         queueDelete(deletion)
         save()
+        if uploading { await waitForUpload(of: deletion.photoId) }
         await sendDelete(deletion)
     }
 
@@ -378,7 +406,9 @@ final class PhotoPostCenter: ObservableObject {
     /// (launch, foreground, after each photo): only one drain runs, and a running drain
     /// picks up new entries itself.
     func resume() {
-        guard drainTask == nil else { return }
+        if queueUnreadable { load() }
+        // Until the stored queue can be read, nothing runs without what it holds.
+        guard !queueUnreadable, drainTask == nil else { return }
         drainTask = Task { [weak self] in
             await self?.drain()
         }
@@ -501,12 +531,23 @@ final class PhotoPostCenter: ObservableObject {
         save()
     }
 
-    /// Wakes the queue when its next waiting entry is due.
+    /// Wakes the queue when its next waiting entry is due, or when kept deletes are to be
+    /// tried again, whichever comes first.
     private func scheduleWake() {
         wakeTask?.cancel()
         wakeTask = nil
-        guard var due = pending.filter({ $0.state == .waiting }).map(\.nextAttemptAt).min() else { return }
-        if let lastCallAt { due = max(due, lastCallAt.addingTimeInterval(Self.spacing)) }
+        nextWakeAt = nil
+        var candidates: [Date] = []
+        if var postDue = pending.filter({ $0.state == .waiting }).map(\.nextAttemptAt).min() {
+            if let lastCallAt { postDue = max(postDue, lastCallAt.addingTimeInterval(Self.spacing)) }
+            candidates.append(postDue)
+        }
+        // A delete whose call is out reschedules for itself if it fails.
+        if pendingDeletes.contains(where: { !deletesInFlight.contains($0.photoId) }) {
+            candidates.append(nextDeleteAt ?? now())
+        }
+        guard let due = candidates.min() else { return }
+        nextWakeAt = due
         let delay = max(due.timeIntervalSince(now()), 0.5)
         wakeTask = Task { [weak self] in
             try? await Task.sleep(for: .seconds(delay))
@@ -532,19 +573,30 @@ final class PhotoPostCenter: ObservableObject {
         return tried
     }
 
+    /// Sends one kept delete, unless it is already done or already being sent.
     private func sendDelete(_ target: PendingDelete) async {
-        guard deletesInFlight.insert(target.photoId).inserted else { return }
-        defer { deletesInFlight.remove(target.photoId) }
+        guard pendingDeletes.contains(target), deletesInFlight.insert(target.photoId).inserted else { return }
+        var kept = false
         do {
             try await uploader.delete(startedAt: target.startedAt, photoId: target.photoId)
             pendingDeletes.removeAll { $0 == target }
+            deleteFailures = 0
         } catch {
-            // A hiccup keeps it for the next drain; anything else will never succeed.
-            if !PostRetryPolicy.retriesDelete(after: error) {
+            if PostRetryPolicy.retriesDelete(after: error) {
+                // A hiccup: kept, and the queue wakes to try again.
+                kept = true
+                deleteFailures += 1
+                nextDeleteAt = PostRetryPolicy.nextDelete(failures: deleteFailures, now: now())
+            } else {
+                // Anything else will never succeed.
                 pendingDeletes.removeAll { $0 == target }
             }
         }
+        deletesInFlight.remove(target.photoId)
+        if pendingDeletes.isEmpty { nextDeleteAt = nil }
         save()
+        // A running drain schedules the wake when it ends.
+        if kept, drainTask == nil { scheduleWake() }
     }
 
     private func queueDelete(_ target: PendingDelete) {
@@ -588,24 +640,54 @@ final class PhotoPostCenter: ObservableObject {
         folderReady = true
     }
 
+    /// Reads the stored queue. A file that is there but can't be read leaves
+    /// `queueUnreadable` set, so nothing is saved over it and `resume()` tries again. A
+    /// file that reads but won't decode is moved aside, and the queue starts empty.
     private func load() {
-        guard let data = try? Data(contentsOf: queueFile) else { return }
+        let read: Data?
         do {
-            let stored = try JSONDecoder().decode(PhotoPostQueue.self, from: data)
-            // A call that was out when the app died is due again.
-            pending = stored.queue.map { entry in
-                var entry = entry
-                if entry.state == .uploading { entry.state = .waiting }
-                return entry
-            }
-            links = stored.links
-            pendingDeletes = stored.pendingDeletes
+            read = try readQueue(queueFile)
         } catch {
-            NSLog("Could not read the photo post queue: %@", error.localizedDescription)
+            queueUnreadable = true
+            NSLog("The photo post queue can't be read yet: %@", error.localizedDescription)
+            return
         }
+        let wasUnreadable = queueUnreadable
+        queueUnreadable = false
+        guard let data = read else { return }
+
+        let stored: PhotoPostQueue
+        do {
+            stored = try JSONDecoder().decode(PhotoPostQueue.self, from: data)
+        } catch {
+            NSLog("The photo post queue is corrupt, moving it aside: %@", error.localizedDescription)
+            let aside = folder.appendingPathComponent("queue-unreadable-\(SharedNight.ms(now())).json")
+            do {
+                try FileManager.default.moveItem(at: queueFile, to: aside)
+            } catch {
+                // Still in the way: never save over it; the next resume tries again.
+                queueUnreadable = true
+            }
+            return
+        }
+
+        // What this run did before the queue could be read (nothing, at launch) goes after it.
+        let storedIds = Set(stored.queue.map(\.photoId))
+        let added = pending.filter { !storedIds.contains($0.photoId) }
+        // A call that was out when the app died is due again.
+        let restored = stored.queue.map { entry -> QueuedPost in
+            var entry = entry
+            if entry.state == .uploading { entry.state = .waiting }
+            return entry
+        }
+        pending = restored + added
+        links = stored.links + links.filter { !stored.links.contains($0) }
+        pendingDeletes = stored.pendingDeletes + pendingDeletes.filter { !stored.pendingDeletes.contains($0) }
+        if wasUnreadable { save() }
     }
 
     private func save() {
+        guard !queueUnreadable else { return }
         let stored = PhotoPostQueue(queue: pending, links: links, pendingDeletes: pendingDeletes)
         do {
             try prepareFolder()
