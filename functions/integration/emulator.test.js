@@ -3620,3 +3620,145 @@ test("night start: nothing without a profile, friends, or once deleting", async 
       {sent: [], outcome: {sent: 0, skipped: "deleting"}});
   assert.equal(await exists("night_start_pushes/A"), false);
 });
+
+// interactions: threads of one photo post
+const P1 = "photoOne1";
+const seedPostedPhoto = (photoId = P1, owner = "A") =>
+  db.doc(`night_photos/${owner}/nights/${T}/photos/${photoId}`)
+      .set({uid: owner, expires_at: inMs(3600 * 1000)});
+const reactOnPhoto = (uid, emoji, photoId = P1, {notify = makeNotify().notify,
+  now} = {}) => interactions.reactToNight({db, uid,
+  data: {owner: "A", startedAt: T, photoId, emoji}, notify, now});
+const photoThreadDoc = async (photoId = P1) =>
+  (await db.doc(`night_threads/A_${T}_${photoId}`).get()).data();
+
+test("photo threads: react, comment and read a friend's photo", async () => {
+  await commentsSetup();
+  await seedPostedPhoto();
+  assert.deepEqual(await reactOnPhoto("B", "beer"), {emoji: "beer"});
+  const said = await interactions.addComment({db, uid: "C",
+    data: {owner: "A", startedAt: T, photoId: P1, text: "nice one"},
+    notify: makeNotify().notify, now: 1000000});
+
+  const doc = await photoThreadDoc();
+  assert.equal(doc.owner, "A");
+  assert.equal(doc.started_at, T);
+  assert.equal(doc.photo_id, P1);
+  assert.equal(doc.reactions.beer, 1);
+  assert.equal(doc.comment_count, 1);
+
+  const read = await interactions.getNightThread({db, uid: "B",
+    data: {owner: "A", startedAt: T, photoId: P1}});
+  assert.deepEqual(read.reactions.map((r) => [r.uid, r.emoji]),
+      [["B", "beer"]]);
+  assert.deepEqual(read.comments.map((c) => [c.id, c.text]),
+      [[said.id, "nice one"]]);
+
+  // The night's own thread is untouched, and reads empty.
+  assert.equal(await exists(`night_threads/A_${T}`), false);
+  const night = await interactions.getNightThread({db, uid: "B",
+    data: {owner: "A", startedAt: T}});
+  assert.deepEqual(night, {reactions: [], comments: []});
+
+  await interactions.deleteComment({db, uid: "C",
+    data: {owner: "A", startedAt: T, photoId: P1, commentId: said.id}});
+  assert.equal((await photoThreadDoc()).comment_count, 0);
+  assert.equal(await exists(`night_threads/A_${T}_${P1}/comments/${said.id}`),
+      false);
+});
+
+test("photo threads: a deleted photo can't be reacted to or commented on", async () => {
+  await commentsSetup();
+  const gone = (e) => e.code === "not-found" &&
+    e.message === "This photo is no longer available.";
+  await assert.rejects(reactOnPhoto("B", "beer"), gone);
+  await assert.rejects(interactions.addComment({db, uid: "B",
+    data: {owner: "A", startedAt: T, photoId: P1, text: "hi"},
+    notify: makeNotify().notify}), gone);
+  await assert.rejects(interactions.getNightThread({db, uid: "B",
+    data: {owner: "A", startedAt: T, photoId: P1}}), gone);
+  await assert.rejects(interactions.deleteComment({db, uid: "B",
+    data: {owner: "A", startedAt: T, photoId: P1, commentId: "c1"}}), gone);
+  assert.equal(await exists(`night_threads/A_${T}_${P1}`), false);
+  // A stranger still hits the night's own check first.
+  await claim("X", "xavier");
+  await assert.rejects(reactOnPhoto("X", "beer"),
+      (e) => e.code === "permission-denied");
+});
+
+test("photo threads: an invalid photoId is rejected", async () => {
+  await commentsSetup();
+  for (const photoId of ["p_1", "", 42, "a/b"]) {
+    await assert.rejects(reactOnPhoto("B", "beer", photoId),
+        (e) => e.code === "invalid-argument");
+    await assert.rejects(interactions.addComment({db, uid: "B",
+      data: {owner: "A", startedAt: T, photoId, text: "hi"},
+      notify: makeNotify().notify}),
+    (e) => e.code === "invalid-argument");
+    await assert.rejects(interactions.getNightThread({db, uid: "B",
+      data: {owner: "A", startedAt: T, photoId}}),
+    (e) => e.code === "invalid-argument");
+  }
+});
+
+test("photo thread pushes use photo copy and need the photos feature", async () => {
+  await commentsSetup();
+  await seedPostedPhoto();
+  const withFeatures = (features) => registerPushToken({db, uid: "A",
+    data: {token: PUSH_TOKEN, environment: "production", features}});
+
+  // A token with only "threads" gets no photo push.
+  await withFeatures(["threads"]);
+  let pushes = threadPushes();
+  await reactOnPhoto("B", "beer", P1, {notify: pushes.notify, now: 0});
+  assert.deepEqual(pushes.sent, []);
+
+  // The same token still gets night pushes.
+  pushes = threadPushes();
+  await interactions.reactToNight({db, uid: "B", notify: pushes.notify,
+    now: 0, data: {owner: "A", startedAt: T, emoji: "beer"}});
+  assert.equal(pushes.sent.length, 1);
+  assert.equal(pushes.sent[0].payload.aps.alert.body,
+      "@bobby reacted 🍻 to your night");
+  assert.equal(pushes.sent[0].payload.aps["thread-id"], `A_${T}`);
+  assert.equal("photo_id" in pushes.sent[0].payload, false);
+
+  // With "photos" the photo push arrives, with photo copy and keys.
+  await withFeatures(["threads", "photos"]);
+  pushes = threadPushes();
+  await reactOnPhoto("C", "beer", P1, {notify: pushes.notify,
+    now: 16 * 60 * 1000});
+  assert.equal(pushes.sent.length, 1);
+  assert.deepEqual(pushes.sent[0].payload, {
+    aps: {
+      "alert": {body: "@carla reacted 🍻 to your photo"},
+      "sound": "default",
+      "thread-id": `A_${T}_${P1}`,
+    },
+    route: "thread",
+    owner: "A",
+    started_at: T,
+    photo_id: P1,
+  });
+});
+
+test("photo thread copy for each kind", async () => {
+  await registerPushToken({db, uid: "A", data: {token: PUSH_TOKEN,
+    environment: "production", features: ["photos"]}});
+  const {sent, notify} = threadPushes();
+  const onPhoto = {...ON_OLIVES, photoId: P1};
+  await notify("A", "reaction", {...onPhoto, emoji: "🍻", others: 1});
+  await notify("A", "reaction", {...onPhoto, emoji: "🍻", others: 4});
+  await notify("A", "comment", {...onPhoto, text: "nice one"});
+  await notify("A", "reply", {...onPhoto, text: "same"});
+  await notify("A", "reply", {...onPhoto, from: "olive", text: "thanks"});
+  await notify("A", "mention", {...onPhoto, text: "@alice look"});
+  assert.deepEqual(sent.map((s) => s.payload.aps.alert.body), [
+    "@bobby and 1 other reacted to your photo",
+    "@bobby and 4 others reacted to your photo",
+    "@bobby commented on your photo: nice one",
+    "@bobby on @olive's photo: same",
+    "@olive replied on their photo: thanks",
+    "@bobby mentioned you on @olive's photo: @alice look",
+  ]);
+});

@@ -45,6 +45,65 @@ function nightKey(owner, startedAt) {
 }
 
 /**
+ * The id of a thread: a night's own (owner and start) or, with a photoId, the
+ * thread of one photo posted in that night.
+ * @param {string} owner the night owner's uid
+ * @param {number} startedAt the shared night's start in ms
+ * @param {?string} [photoId] the photo's id, absent for the night's thread
+ * @return {string} the thread key
+ */
+function threadKey(owner, startedAt, photoId) {
+  if (photoId == null) return nightKey(owner, startedAt);
+  return `${owner}_${startedAt}_${photoId}`;
+}
+
+/**
+ * Reads the optional photoId of a request: null when absent, otherwise it
+ * must be a valid id.
+ * @param {object} data the request payload
+ * @return {?string} the photo id or null
+ */
+function photoIdOf(data) {
+  const photoId = data && data.photoId;
+  if (photoId == null) return null;
+  if (!isValidId(photoId)) {
+    throw new HttpsError("invalid-argument", "That photo isn't valid.");
+  }
+  return photoId;
+}
+
+/**
+ * Throws unless the photo post exists. Called after loadNight, so the caller
+ * is already known to see the night.
+ * @param {object} params
+ * @param {object} params.db Firestore
+ * @param {string} params.owner the night owner's uid
+ * @param {number} params.startedAt the night's start in ms
+ * @param {?string} params.photoId the photo's id; nothing is checked if null
+ */
+async function requirePhoto({db, owner, startedAt, photoId}) {
+  if (photoId === null) return;
+  const photo = await db
+      .doc(`night_photos/${owner}/nights/${startedAt}/photos/${photoId}`).get();
+  if (!photo.exists) {
+    throw new HttpsError("not-found", "This photo is no longer available.");
+  }
+}
+
+/**
+ * The thread doc fields that say which night (and photo) a thread is on.
+ * @param {string} owner the night owner's uid
+ * @param {number} startedAt the night's start in ms
+ * @param {?string} photoId the photo's id or null
+ * @return {object} owner, started_at and, for a photo thread, photo_id
+ */
+function threadIdentity(owner, startedAt, photoId) {
+  return photoId === null ?
+    {owner, started_at: startedAt} :
+    {owner, started_at: startedAt, photo_id: photoId};
+}
+
+/**
  * The unexpired data of one night: the main shared_nights doc while it is
  * still that night, otherwise the ended copy the owner's app wrote under
  * shared_nights/{owner}/ended/{startedAt} (the main doc has moved on to a
@@ -157,8 +216,9 @@ async function notifySafely(notify, kind, toUid, payload) {
  * @param {object} params
  * @param {object} params.db Firestore
  * @param {string} params.uid the caller
- * @param {{owner: string, startedAt: number, emoji: ?string}} params.data
- *     the request payload; emoji is a REACTIONS key or null
+ * @param {{owner: string, startedAt: number, photoId: ?string,
+ *     emoji: ?string}} params.data the request payload; emoji is a
+ *     REACTIONS key or null, photoId picks a photo's thread
  * @param {Function} params.notify (toUid, kind, payload) => Promise
  * @param {number} [params.now] current time in ms
  * @return {Promise<{emoji: ?string}>} the caller's reaction afterwards
@@ -171,10 +231,13 @@ async function reactToNight({db, uid, data, notify, now = Date.now()}) {
   if (emoji != null && !Object.hasOwn(REACTIONS, emoji)) {
     throw new HttpsError("invalid-argument", "That reaction isn't allowed.");
   }
+  const photoId = photoIdOf(data);
   const {night, ownerName, viewerName} =
       await loadNight({db, owner, startedAt, uid, now});
+  await requirePhoto({db, owner, startedAt, photoId});
 
-  const threadRef = db.doc(`night_threads/${nightKey(owner, startedAt)}`);
+  const threadRef =
+      db.doc(`night_threads/${threadKey(owner, startedAt, photoId)}`);
   const reactionRef = threadRef.collection("reactions").doc(uid);
   const outcome = await db.runTransaction(async (tx) => {
     const [deleting, thread, existing] = await Promise.all([
@@ -217,8 +280,7 @@ async function reactToNight({db, uid, data, notify, now = Date.now()}) {
     }
 
     tx.set(threadRef, {
-      owner,
-      started_at: startedAt,
+      ...threadIdentity(owner, startedAt, photoId),
       expires_at: threadExpiry(night),
       reactions: counts,
       reactors,
@@ -247,6 +309,7 @@ async function reactToNight({db, uid, data, notify, now = Date.now()}) {
       owner,
       ownerName,
       startedAt,
+      ...(photoId === null ? {} : {photoId}),
       emoji: REACTIONS[outcome.emoji],
       others: outcome.others,
     });
@@ -257,14 +320,15 @@ async function reactToNight({db, uid, data, notify, now = Date.now()}) {
 /**
  * Validates the night reference every comment call carries.
  * @param {object} data the request payload
- * @return {{owner: string, startedAt: number}} the validated reference
+ * @return {{owner: string, startedAt: number, photoId: ?string}} the
+ *     validated reference; photoId is null for the night's own thread
  */
 function nightRef(data) {
   const {owner, startedAt} = data || {};
   if (!isValidId(owner) || !Number.isFinite(startedAt)) {
     throw new HttpsError("invalid-argument", "That night isn't valid.");
   }
-  return {owner, startedAt};
+  return {owner, startedAt, photoId: photoIdOf(data)};
 }
 
 /**
@@ -379,13 +443,15 @@ async function resolveMentions({db, text, owner, author}) {
  *     the stored comment
  */
 async function addComment({db, uid, data, notify, now = Date.now()}) {
-  const {owner, startedAt} = nightRef(data);
+  const {owner, startedAt, photoId} = nightRef(data);
   const text = cleanCommentText(data.text);
   const {night, ownerName, viewerName} =
       await loadNight({db, owner, startedAt, uid, now});
+  await requirePhoto({db, owner, startedAt, photoId});
   const mentions = await resolveMentions({db, text, owner, author: uid});
 
-  const threadRef = db.doc(`night_threads/${nightKey(owner, startedAt)}`);
+  const threadRef =
+      db.doc(`night_threads/${threadKey(owner, startedAt, photoId)}`);
   const limitRef = threadRef.collection("limits").doc(uid);
   const commentRef = threadRef.collection("comments").doc();
   const earlier = await db.runTransaction(async (tx) => {
@@ -415,8 +481,7 @@ async function addComment({db, uid, data, notify, now = Date.now()}) {
       reactions: {}, reactors: [], unpushed_reactors: [],
     };
     tx.set(threadRef, {
-      owner,
-      started_at: startedAt,
+      ...threadIdentity(owner, startedAt, photoId),
       expires_at: threadExpiry(night),
       ...fresh,
       comment_count: (summary.comment_count || 0) + 1,
@@ -439,8 +504,8 @@ async function addComment({db, uid, data, notify, now = Date.now()}) {
   });
 
   await pushComment({
-    db, notify, owner, ownerName, startedAt, uid, viewerName, text, mentions,
-    earlier,
+    db, notify, owner, ownerName, startedAt, photoId, uid, viewerName, text,
+    mentions, earlier,
   });
   return {id: commentRef.id, text, mentions, at: now};
 }
@@ -457,14 +522,15 @@ async function addComment({db, uid, data, notify, now = Date.now()}) {
  * @param {string} params.owner the night owner's uid
  * @param {string} params.ownerName the owner's username
  * @param {number} params.startedAt the night's start in ms
+ * @param {?string} params.photoId the photo's id, null for a night thread
  * @param {string} params.uid the author
  * @param {string} params.viewerName the author's username
  * @param {string} params.text the comment text
  * @param {Array<{uid: string}>} params.mentions the resolved mentions
  * @param {string[]} params.earlier uids of earlier commenters, oldest first
  */
-async function pushComment({db, notify, owner, ownerName, startedAt, uid,
-  viewerName, text, mentions, earlier}) {
+async function pushComment({db, notify, owner, ownerName, startedAt, photoId,
+  uid, viewerName, text, mentions, earlier}) {
   const kinds = new Map();
   if (uid !== owner) kinds.set(owner, "comment");
   for (const id of earlier) if (!kinds.has(id)) kinds.set(id, "reply");
@@ -473,7 +539,10 @@ async function pushComment({db, notify, owner, ownerName, startedAt, uid,
   }
   kinds.delete(uid);
 
-  const payload = {from: viewerName, owner, ownerName, startedAt, text};
+  const payload = {
+    from: viewerName, owner, ownerName, startedAt, text,
+    ...(photoId === null ? {} : {photoId}),
+  };
   await Promise.all([...kinds].map(async ([toUid, kind]) => {
     try {
       const [visible, blocked] = await Promise.all([
@@ -500,14 +569,16 @@ async function pushComment({db, notify, owner, ownerName, startedAt, uid,
  * @return {Promise<{status: string}>} "deleted"
  */
 async function deleteComment({db, uid, data, now = Date.now()}) {
-  const {owner, startedAt} = nightRef(data);
+  const {owner, startedAt, photoId} = nightRef(data);
   const commentId = data.commentId;
   if (!isValidId(commentId)) {
     throw new HttpsError("invalid-argument", "That comment isn't valid.");
   }
   await loadNight({db, owner, startedAt, uid, now});
+  await requirePhoto({db, owner, startedAt, photoId});
 
-  const threadRef = db.doc(`night_threads/${nightKey(owner, startedAt)}`);
+  const threadRef =
+      db.doc(`night_threads/${threadKey(owner, startedAt, photoId)}`);
   const commentRef = threadRef.collection("comments").doc(commentId);
   await db.runTransaction(async (tx) => {
     const [deleting, thread, existing, newest] = await Promise.all([
@@ -610,10 +681,12 @@ async function removeFromThread({db, threadRef, uid}) {
  * @return {Promise<{reactions: Array, comments: Array}>} the visible thread
  */
 async function getNightThread({db, uid, data, now = Date.now()}) {
-  const {owner, startedAt} = nightRef(data);
+  const {owner, startedAt, photoId} = nightRef(data);
   await loadNight({db, owner, startedAt, uid, now});
+  await requirePhoto({db, owner, startedAt, photoId});
 
-  const threadRef = db.doc(`night_threads/${nightKey(owner, startedAt)}`);
+  const threadRef =
+      db.doc(`night_threads/${threadKey(owner, startedAt, photoId)}`);
   const [reactionDocs, commentDocs] = await Promise.all([
     threadRef.collection("reactions").orderBy("at").limit(500).get(),
     threadRef.collection("comments").orderBy("at").limit(500).get(),
@@ -680,6 +753,21 @@ const THREAD_COPY = {
   mention: ({from, ownerName, text}) =>
     `@${from} mentioned you on @${ownerName}'s night: ${pushText(text)}`,
 };
+// The same kinds for a push about one photo (payload.photoId is set).
+const PHOTO_THREAD_COPY = {
+  reaction: ({from, emoji, others}) => {
+    if (!(others > 0)) return `@${from} reacted ${emoji} to your photo`;
+    const people = others === 1 ? "1 other" : `${others} others`;
+    return `@${from} and ${people} reacted to your photo`;
+  },
+  comment: ({from, text}) =>
+    `@${from} commented on your photo: ${pushText(text)}`,
+  reply: ({from, ownerName, text}) => from === ownerName ?
+    `@${from} replied on their photo: ${pushText(text)}` :
+    `@${from} on @${ownerName}'s photo: ${pushText(text)}`,
+  mention: ({from, ownerName, text}) =>
+    `@${from} mentioned you on @${ownerName}'s photo: ${pushText(text)}`,
+};
 
 /**
  * Builds the notifier reactToNight and addComment call. A switch set to
@@ -694,7 +782,8 @@ const THREAD_COPY = {
  */
 function notifyThread({db, send}) {
   return async (toUid, kind, payload) => {
-    const copy = THREAD_COPY[kind];
+    const isPhoto = payload.photoId != null;
+    const copy = (isPhoto ? PHOTO_THREAD_COPY : THREAD_COPY)[kind];
     if (!copy) throw new Error(`unknown notification kind ${kind}`);
     const ref = db.doc(`push_tokens/${toUid}`);
     const [prefs, snap] = await Promise.all([
@@ -704,19 +793,22 @@ function notifyThread({db, send}) {
     if (prefs.exists && prefs.data()[THREAD_PREF[kind]] === false) return;
     if (!snap.exists) return;
     const {token, environment, features} = snap.data();
-    // An app too old to open a thread, or to switch these pushes off, never
-    // registered the feature and gets none of them.
-    if (!Array.isArray(features) || !features.includes("threads")) return;
+    // An app too old to open a thread (or a photo), or to switch these pushes
+    // off, never registered the feature and gets none of them.
+    const needed = isPhoto ? "photos" : "threads";
+    if (!Array.isArray(features) || !features.includes(needed)) return;
     const result = await send(environment, token, {
       aps: {
         "alert": {body: copy(payload)},
         "sound": "default",
-        // Notification Center groups each night's pushes together.
-        "thread-id": nightKey(payload.owner, payload.startedAt),
+        // Notification Center groups each thread's pushes together.
+        "thread-id": threadKey(payload.owner, payload.startedAt,
+            payload.photoId),
       },
       route: "thread",
       owner: payload.owner,
       started_at: payload.startedAt,
+      ...(isPhoto ? {photo_id: payload.photoId} : {}),
     });
     if (tokenIsDead(result)) await ref.delete();
   };
@@ -779,7 +871,7 @@ async function deleteThreadOfEndedCopy({db, uid, started}) {
 }
 
 module.exports = {
-  REACTIONS, THREAD_GRACE_MS, nightKey, loadNight, visibleNight,
+  REACTIONS, THREAD_GRACE_MS, nightKey, threadKey, loadNight, visibleNight,
   reactToNight, addComment, deleteComment, getNightThread,
   notifyThread, deleteThreadsFor, deleteThreadOfNight,
   deleteThreadOfEndedCopy, removeFromThread,
