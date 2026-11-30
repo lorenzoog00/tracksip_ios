@@ -231,8 +231,9 @@ final class PhotoFeedStore: ObservableObject {
     }
 
     /// Pull to refresh: every dead photo listener is attached again now instead of waiting
-    /// out its back-off, and my waiting posts go now.
-    func refresh() {
+    /// out its back-off, and my waiting posts go now. Async for `.refreshable`, whose
+    /// action is a nonisolated async closure that has to await the main actor.
+    func refresh() async {
         reattachDeadListeners()
         PhotoPostCenter.shared.makeDueNow()
     }

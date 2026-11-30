@@ -193,7 +193,7 @@ struct FeedView: View {
                 }
                 // Pull to refresh: dead photo listeners attach again and waiting posts go.
                 .refreshable {
-                    photoFeed.refresh()
+                    await photoFeed.refresh()
                 }
             }
         }
@@ -217,7 +217,7 @@ struct FeedView: View {
             let gone = deleting.subtracting(present)
             if !gone.isEmpty { deleting.subtract(gone) }
         }
-        .onAppear(perform: reportCovered)
+        .onAppear { reportCovered() }
         .onChange(of: thread) { _, _ in reportCovered() }
         .onChange(of: openedNight?.id) { _, _ in reportCovered() }
         .onChange(of: openedProfile?.uid) { _, _ in reportCovered() }

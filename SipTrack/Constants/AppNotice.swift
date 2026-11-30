@@ -429,7 +429,7 @@ struct ToastAction {
 
 struct Toast: Identifiable {
     /// How long a toast stays up unless it is told otherwise.
-    static let defaultSeconds: TimeInterval = 5
+    nonisolated static let defaultSeconds: TimeInterval = 5
 
     let id = UUID()
     let icon: String
@@ -618,62 +618,116 @@ private struct ToastHost: ViewModifier {
     }
 }
 
-/// One toast: no backdrop, so the screen around it keeps working.
+/// One toast: no backdrop, so the screen around it keeps working. Built from small pieces
+/// so no one expression is left for the type checker to drown in.
 private struct ToastView: View {
     let toast: Toast
 
     /// Which part of the toast VoiceOver is on.
-    private enum Focus { case message, action }
+    nonisolated private enum Focus: Hashable {
+        case message
+        case action
+    }
 
     @AccessibilityFocusState private var focus: Focus?
 
     var body: some View {
-        HStack(spacing: 10) {
-            Image(systemName: toast.icon)
-                .font(.system(size: 18, weight: .semibold))
-                .foregroundStyle(toast.tone.color)
-                .accessibilityHidden(true)
-            Text(toast.message)
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(AppColors.text)
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .accessibilityFocused($focus, equals: .message)
-                .modifier(ToastMagicTap(perform: toast.action == nil ? nil : runAction))
-            if let action = toast.action {
-                Button(action: runAction) {
-                    Text(action.title)
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(AppColors.accent)
-                        .padding(.horizontal, 12)
-                        .frame(minWidth: 44, minHeight: 44)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityFocused($focus, equals: .action)
-                .modifier(ToastMagicTap(perform: runAction))
+        card
+            .padding(.horizontal, 16)
+            .padding(.bottom, 8)
+            // Up for as long as VoiceOver is on it.
+            .onChange(of: focus) { _, now in
+                focusMoved(to: now)
             }
+    }
+
+    private var hasAction: Bool {
+        if case .some = toast.action { return true }
+        return false
+    }
+
+    private var cardShape: RoundedRectangle {
+        RoundedRectangle(cornerRadius: 16, style: .continuous)
+    }
+
+    private var card: some View {
+        row
+            .padding(.leading, 16)
+            .padding(.trailing, hasAction ? 4 : 16)
+            .padding(.vertical, 6)
+            .frame(minHeight: 52)
+            .background { cardShape.fill(AppColors.surface) }
+            .overlay { cardBorder }
+            .shadow(color: .black.opacity(0.4), radius: 16, y: 6)
+    }
+
+    private var cardBorder: some View {
+        cardShape
+            .strokeBorder(AppColors.border, lineWidth: 1)
+            .allowsHitTesting(false)
+    }
+
+    private var row: some View {
+        HStack(spacing: 10) {
+            icon
+            messageText
+            actionButton
         }
-        .padding(.leading, 16)
-        .padding(.trailing, toast.action == nil ? 16 : 4)
-        .padding(.vertical, 6)
-        .frame(minHeight: 52)
-        .background {
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .fill(AppColors.surface)
+    }
+
+    private var icon: some View {
+        Image(systemName: toast.icon)
+            .font(.system(size: 18, weight: .semibold))
+            .foregroundStyle(toast.tone.color)
+            .accessibilityHidden(true)
+    }
+
+    private var messageText: some View {
+        Text(toast.message)
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(AppColors.text)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityFocused($focus, equals: Focus.message)
+            .modifier(ToastMagicTap(perform: magicTap))
+    }
+
+    @ViewBuilder
+    private var actionButton: some View {
+        if let action = toast.action {
+            Button {
+                runAction()
+            } label: {
+                actionLabel(action.title)
+            }
+            .buttonStyle(.plain)
+            .accessibilityFocused($focus, equals: Focus.action)
+            .modifier(ToastMagicTap(perform: magicTap))
         }
-        .overlay {
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .strokeBorder(AppColors.border, lineWidth: 1)
-                .allowsHitTesting(false)
+    }
+
+    private func actionLabel(_ title: String) -> some View {
+        Text(title)
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(AppColors.accent)
+            .padding(.horizontal, 12)
+            .frame(minWidth: 44, minHeight: 44)
+            .contentShape(Rectangle())
+    }
+
+    /// The magic tap for both parts: the button's handler, or nothing when there is none.
+    private var magicTap: (() -> Void)? {
+        guard hasAction else { return nil }
+        return { runAction() }
+    }
+
+    private func focusMoved(to now: Focus?) {
+        let focused: Bool
+        switch now {
+        case .some: focused = true
+        case .none: focused = false
         }
-        .shadow(color: .black.opacity(0.4), radius: 16, y: 6)
-        .padding(.horizontal, 16)
-        .padding(.bottom, 8)
-        // Up for as long as VoiceOver is on it.
-        .onChange(of: focus) { _, now in
-            ToastCenter.shared.setFocused(now != nil, on: toast.id)
-        }
+        ToastCenter.shared.setFocused(focused, on: toast.id)
     }
 
     /// The toast's button: a tap, or a magic tap (two-finger double tap) with VoiceOver

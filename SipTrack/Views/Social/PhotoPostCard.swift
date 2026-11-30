@@ -106,8 +106,8 @@ struct PhotoPostCard: View {
                 .padding(.vertical, -4)
                 .zIndex(1)
         }
-        .onAppear(perform: holdStore)
-        .onDisappear(perform: releaseStore)
+        .onAppear { holdStore() }
+        .onDisappear { releaseStore() }
         .onChange(of: store.key) { _, _ in holdStore() }
     }
 

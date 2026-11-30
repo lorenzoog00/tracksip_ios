@@ -331,7 +331,7 @@ private struct PhotoRejectionNotice: ViewModifier {
     func body(content: Content) -> some View {
         content
             // One turned down before this view existed is still owed.
-            .onAppear(perform: announce)
+            .onAppear { announce() }
             .onChange(of: posts.lastRejection) { _, _ in announce() }
     }
 
