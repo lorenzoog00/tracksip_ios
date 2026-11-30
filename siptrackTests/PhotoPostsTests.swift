@@ -577,6 +577,31 @@ struct PhotoPostsTests {
         #expect(try Data(contentsOf: asideFile) == garbage)
         await harness.center.waitUntilIdle()
     }
+
+    // MARK: - Dual camera layout
+
+    @Test func insetRectIsTwentyEightPercentAtTopLeft() {
+        let rect = DualCaptureLayout.insetRect(in: CGSize(width: 1440, height: 1920))
+        // Points on a post, scaled up to the photo's width.
+        let scale = 1440 / DualCaptureLayout.referenceWidth
+        #expect(abs(rect.width - 403.2) < 0.0001)
+        #expect(abs(rect.height - 537.6) < 0.0001)
+        #expect(rect.origin == CGPoint(x: 16 * scale, y: 16 * scale))
+    }
+
+    @Test func compositeKeepsBackSize() {
+        let back = PostHarness.image(width: 360, height: 480)
+        let front = PostHarness.image(width: 90, height: 120)
+        let composite = DualCaptureLayout.composite(back: back, front: front)
+        #expect(composite !== back)
+        #expect(composite.size == back.size)
+        #expect(composite.scale == back.scale)
+    }
+
+    @Test func compositeWithoutFrontReturnsBack() {
+        let back = PostHarness.image(width: 360, height: 480)
+        #expect(DualCaptureLayout.composite(back: back, front: nil) === back)
+    }
 }
 
 // MARK: - Posting harness

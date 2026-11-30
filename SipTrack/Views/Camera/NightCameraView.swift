@@ -1,0 +1,543 @@
+import AVFoundation
+import Combine
+import SwiftUI
+import UIKit
+
+/// Where camera permission stands, as the night camera needs it.
+nonisolated enum CameraAccess: Equatable {
+    /// No camera at all, like the Simulator.
+    case noCamera
+    case notDetermined
+    /// Denied or restricted: only Settings can change it.
+    case denied
+    case authorized
+
+    static var current: CameraAccess {
+        guard DualCameraController.hasCamera else { return .noCamera }
+        switch AVCaptureDevice.authorizationStatus(for: .video) {
+        case .authorized: return .authorized
+        case .notDetermined: return .notDetermined
+        default: return .denied
+        }
+    }
+}
+
+/// The night camera, BeReal-style: one press takes the back and front cameras together.
+/// The back camera fills a 3:4 frame rounded like a post, the front sits top-left as a
+/// small inset with a white edge (tap it, or Swap, to make it the big one), and the stamp
+/// shows above the shutter exactly as friends will see it. There is no preview or confirm
+/// step: the photos go straight to `onCaptured` (back, then front, or nil when only the
+/// back camera could run) and the caller closes the camera.
+struct NightCameraView: View {
+    let event: NightEvent
+    let onCaptured: (UIImage, UIImage?) -> Void
+    let onClose: () -> Void
+
+    @EnvironmentObject var appState: AppState
+    @StateObject private var camera = DualCameraController()
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.openURL) private var openURL
+    @State private var access = CameraAccess.current
+    /// The white flash over the screen as a photo is taken.
+    @State private var flashOpacity = 0.0
+
+    var body: some View {
+        ZStack {
+            Color.black.ignoresSafeArea()
+            content
+        }
+        .overlay {
+            Color.white
+                .opacity(flashOpacity)
+                .ignoresSafeArea()
+                .allowsHitTesting(false)
+        }
+        .statusBarHidden(true)
+        .onAppear {
+            access = CameraAccess.current
+            if access == .authorized { camera.start() }
+        }
+        .onDisappear { camera.stop() }
+        .onChange(of: access) { _, now in
+            if now == .authorized { camera.start() }
+        }
+        // Notifications rather than the scene phase, so this also works when UIKit hosts
+        // the camera (the lock-screen button).
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification)) { _ in
+            camera.stop()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.willEnterForegroundNotification)) { _ in
+            access = CameraAccess.current
+            if access == .authorized { camera.start() }
+        }
+    }
+
+    @ViewBuilder
+    private var content: some View {
+        switch access {
+        case .authorized:
+            if camera.status == .unavailable {
+                placeholder("The camera couldn't start", detail: "Close it and try again.")
+            } else {
+                cameraScreen
+            }
+        case .notDetermined:
+            permission(denied: false)
+        case .denied:
+            permission(denied: true)
+        case .noCamera:
+            placeholder("No camera on this device", detail: nil)
+        }
+    }
+
+    // MARK: - Camera
+
+    private var canShoot: Bool {
+        camera.status == .running && !camera.isInterrupted && !camera.isCapturing
+    }
+
+    private var cameraScreen: some View {
+        VStack(spacing: 0) {
+            topBar(showsFlash: true)
+            GeometryReader { geometry in
+                let size = Self.previewSize(fitting: geometry.size)
+                preview(size: size)
+                    .frame(width: geometry.size.width, height: geometry.size.height, alignment: .top)
+            }
+            stampLine
+                .padding(.horizontal, 16)
+                .padding(.top, 16)
+            bottomBar
+                .padding(.top, 14)
+                .padding(.bottom, 12)
+        }
+    }
+
+    /// The biggest 3:4 portrait frame that fits.
+    static func previewSize(fitting space: CGSize) -> CGSize {
+        let width = max(0, min(space.width, space.height * 3 / 4))
+        return CGSize(width: width, height: width * 4 / 3)
+    }
+
+    /// The big preview and the inset on it, placed by `DualCaptureLayout` like the saved
+    /// photo. The front camera, big or small, is mirrored like a mirror; its photo isn't.
+    private func preview(size: CGSize) -> some View {
+        let inset = DualCaptureLayout.insetRect(in: size)
+        let scale = DualCaptureLayout.scale(for: size)
+        let mainLayer = camera.frontIsMain ? camera.frontPreviewLayer : camera.backPreviewLayer
+        let insetLayer = camera.frontIsMain ? camera.backPreviewLayer : camera.frontPreviewLayer
+        return ZStack(alignment: .topLeading) {
+            DualCameraPreview(
+                mainLayer: mainLayer,
+                insetLayer: camera.hasFront ? insetLayer : nil,
+                insetFrame: inset,
+                insetCornerRadius: DualCaptureLayout.cornerRadius * scale,
+                insetBorderWidth: DualCaptureLayout.borderWidth * scale,
+                animatesSwap: !reduceMotion
+            )
+            .frame(width: size.width, height: size.height)
+            .clipShape(RoundedRectangle(cornerRadius: DualPreviewView.mainCornerRadius, style: .continuous))
+            .accessibilityHidden(true)
+
+            if camera.hasFront {
+                // Tapping the inset swaps the two.
+                Button(action: swapCameras) {
+                    Color.clear
+                        .frame(width: inset.width, height: inset.height)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .padding(.leading, inset.minX)
+                .padding(.top, inset.minY)
+                // The Swap button beside the shutter does the same for VoiceOver.
+                .accessibilityHidden(true)
+            }
+
+            if camera.isInterrupted {
+                Text("Camera paused")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 8)
+                    .background(Color.black.opacity(0.6), in: Capsule())
+                    .frame(width: size.width, height: size.height)
+            }
+        }
+        .frame(width: size.width, height: size.height)
+    }
+
+    private func topBar(showsFlash: Bool) -> some View {
+        HStack {
+            Button(action: onClose) {
+                Image(systemName: "xmark")
+                    .font(.system(size: 18, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+            }
+            .accessibilityLabel("Close camera")
+            Spacer()
+            if showsFlash {
+                flashButton
+            }
+        }
+        .padding(.horizontal, 8)
+        .frame(height: 52)
+    }
+
+    private var flashButton: some View {
+        Button {
+            camera.isFlashOn.toggle()
+            Haptics.shared.play(.selection)
+        } label: {
+            Image(systemName: camera.isFlashOn ? "bolt.fill" : "bolt.slash.fill")
+                .font(.system(size: 18, weight: .semibold))
+                .foregroundStyle(camera.isFlashOn ? AppColors.accentWarm : Color.white)
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+        }
+        .disabled(!camera.isFlashAvailable)
+        .opacity(camera.isFlashAvailable ? 1 : 0.35)
+        .accessibilityLabel("Flash")
+        .accessibilityValue(camera.isFlashOn ? "On" : "Off")
+    }
+
+    /// "🍸 Margarita · drink 3 · 0.061%" on a dark chip, the BAC in its stage colour, as
+    /// the post will show it. Incognito nights say the photo stays on the phone.
+    private var stampLine: some View {
+        let stamp = PhotoStamp.make(
+            eventId: event.id,
+            entries: appState.entries,
+            drinkTypes: appState.allDrinkTypes,
+            bac: currentBAC,
+            showBAC: true
+        )
+        return VStack(spacing: 8) {
+            HStack(spacing: 6) {
+                if stamp.drinkNumber > 0, let icon = stamp.drinkIcon {
+                    Image(systemName: FriendNightFormat.symbol(forIcon: icon))
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(AppColors.text)
+                }
+                Text(Self.stampText(stamp))
+                    .font(.subheadline.weight(.medium))
+                    .monospacedDigit()
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 7)
+            .background(.ultraThinMaterial, in: Capsule())
+            .environment(\.colorScheme, .dark)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(stamp.spokenText)
+
+            if event.isIncognito {
+                Text("Incognito · photos stay on your phone")
+                    .font(.caption)
+                    .foregroundStyle(AppColors.textSecondary)
+                    .multilineTextAlignment(.center)
+            }
+        }
+    }
+
+    private var currentBAC: Double {
+        _ = appState.bacTick
+        return appState.currentBAC(for: event.id)
+    }
+
+    /// The stamp's text in white, its BAC part in the stage colour.
+    static func stampText(_ stamp: PhotoStamp) -> AttributedString {
+        let full = stamp.text
+        var plain = AttributedString(full)
+        plain.foregroundColor = AppColors.text
+        guard let bac = stamp.bac else { return plain }
+        let value = String(format: "%.3f%%", bac)
+        guard full.hasSuffix(value) else { return plain }
+        var result = AttributedString(String(full.dropLast(value.count)))
+        result.foregroundColor = AppColors.text
+        var bacPart = AttributedString(value)
+        bacPart.foregroundColor = IntoxicationStage.stage(for: bac).color
+        result += bacPart
+        return result
+    }
+
+    /// The shutter in the middle, in thumb reach; Swap to its right.
+    private var bottomBar: some View {
+        ZStack {
+            shutter
+            if camera.hasFront {
+                HStack {
+                    Spacer()
+                    Button(action: swapCameras) {
+                        Image(systemName: "arrow.triangle.2.circlepath")
+                            .font(.system(size: 18, weight: .semibold))
+                            .foregroundStyle(.white)
+                            .frame(width: 48, height: 48)
+                            .background(Color.white.opacity(0.14), in: Circle())
+                            .contentShape(Circle())
+                    }
+                    .accessibilityLabel("Swap cameras")
+                }
+                .padding(.horizontal, 32)
+            }
+        }
+        .frame(maxWidth: .infinity)
+    }
+
+    private var shutter: some View {
+        Button(action: takePhoto) {
+            ZStack {
+                Circle()
+                    .strokeBorder(Color.white, lineWidth: 5)
+                Circle()
+                    .fill(Color.white)
+                    .padding(9)
+            }
+            .frame(width: 72, height: 72)
+            .contentShape(Circle())
+        }
+        .buttonStyle(ShutterPressStyle())
+        .disabled(!canShoot)
+        .opacity(canShoot ? 1 : 0.4)
+        .accessibilityLabel("Take photo")
+    }
+
+    /// The preview animates the swap itself (`DualPreviewView`).
+    private func swapCameras() {
+        camera.swapCameras()
+        Haptics.shared.play(.selection)
+    }
+
+    private func takePhoto() {
+        guard canShoot else { return }
+        Haptics.shared.play(.light)
+        if !reduceMotion {
+            flashOpacity = 1
+            // A separate update, or the fade would merge with the jump to white.
+            Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(30))
+                withAnimation(.easeOut(duration: 0.3)) { flashOpacity = 0 }
+            }
+        }
+        Task { @MainActor in
+            do {
+                let photos = try await camera.capture()
+                onCaptured(photos.back, photos.front)
+            } catch {
+                // Nothing was taken; the camera stays open to try again.
+                Haptics.shared.play(.warning)
+                UIAccessibility.post(notification: .announcement, argument: "Couldn't take the photo. Try again.")
+            }
+        }
+    }
+
+    // MARK: - Permission and placeholders
+
+    /// Before the system prompt: what the camera is for, then Continue asks. Denied or
+    /// restricted: the same screen, with Settings the only way back.
+    private func permission(denied: Bool) -> some View {
+        VStack(spacing: 0) {
+            topBar(showsFlash: false)
+            Spacer(minLength: 24)
+            VStack(spacing: 20) {
+                Image(systemName: "camera.fill")
+                    .font(.system(size: 36, weight: .semibold))
+                    .foregroundStyle(AppColors.accent)
+                    .frame(width: 88, height: 88)
+                    .background(AppColors.accentDim, in: Circle())
+                    .accessibilityHidden(true)
+                VStack(spacing: 8) {
+                    Text("Photos post to your friends during a night.")
+                        .font(.title3.weight(.semibold))
+                        .foregroundStyle(AppColors.text)
+                    if denied {
+                        Text("Turn on the camera for TrackSip in Settings.")
+                            .font(.subheadline)
+                            .foregroundStyle(AppColors.textSecondary)
+                    }
+                }
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+                if denied {
+                    primaryButton("Open Settings") {
+                        if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
+                    }
+                } else {
+                    primaryButton("Continue", action: requestAccess)
+                }
+            }
+            .padding(.horizontal, 32)
+            Spacer(minLength: 24)
+        }
+    }
+
+    private func requestAccess() {
+        Task { @MainActor in
+            _ = await AVCaptureDevice.requestAccess(for: .video)
+            access = CameraAccess.current
+        }
+    }
+
+    private func primaryButton(_ title: String, action: @escaping @MainActor () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(.headline)
+                .foregroundStyle(.black)
+                .padding(.horizontal, 24)
+                .padding(.vertical, 12)
+                .frame(minWidth: 200, minHeight: 50)
+                .background(
+                    LinearGradient(
+                        colors: [AppColors.accentWarm, AppColors.accent],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    ),
+                    in: Capsule()
+                )
+                .contentShape(Capsule())
+        }
+        .buttonStyle(HubCardPressStyle())
+    }
+
+    /// No camera here, or it couldn't start: say so, with only Close.
+    private func placeholder(_ title: String, detail: String?) -> some View {
+        VStack(spacing: 0) {
+            topBar(showsFlash: false)
+            Spacer(minLength: 24)
+            VStack(spacing: 12) {
+                Image(systemName: "camera.fill")
+                    .font(.system(size: 36, weight: .semibold))
+                    .foregroundStyle(AppColors.textSecondary)
+                    .accessibilityHidden(true)
+                Text(title)
+                    .font(.headline)
+                    .foregroundStyle(AppColors.text)
+                if let detail {
+                    Text(detail)
+                        .font(.subheadline)
+                        .foregroundStyle(AppColors.textSecondary)
+                }
+            }
+            .multilineTextAlignment(.center)
+            .padding(.horizontal, 32)
+            Spacer(minLength: 24)
+        }
+    }
+}
+
+/// Shrinks the shutter a touch while pressed, without the shrink under Reduce Motion.
+private struct ShutterPressStyle: ButtonStyle {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed && !reduceMotion ? 0.9 : 1)
+            .opacity(configuration.isPressed ? 0.85 : 1)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: configuration.isPressed)
+    }
+}
+
+// MARK: - Preview layers
+
+/// Hosts both of the controller's preview layers in one view, so a swap only trades their
+/// frames: the big one shrinks into the inset (on top, gaining the white edge) while the
+/// inset grows to fill the frame.
+struct DualCameraPreview: UIViewRepresentable {
+    let mainLayer: AVCaptureVideoPreviewLayer
+    /// nil while only the back camera runs.
+    let insetLayer: AVCaptureVideoPreviewLayer?
+    let insetFrame: CGRect
+    let insetCornerRadius: CGFloat
+    let insetBorderWidth: CGFloat
+    let animatesSwap: Bool
+
+    func makeUIView(context: Context) -> DualPreviewView {
+        let view = DualPreviewView()
+        view.backgroundColor = .black
+        // Taps go to the SwiftUI button over the inset.
+        view.isUserInteractionEnabled = false
+        apply(to: view)
+        return view
+    }
+
+    func updateUIView(_ view: DualPreviewView, context: Context) {
+        apply(to: view)
+    }
+
+    private func apply(to view: DualPreviewView) {
+        view.show(
+            main: mainLayer,
+            inset: insetLayer,
+            insetFrame: insetFrame,
+            insetCornerRadius: insetCornerRadius,
+            insetBorderWidth: insetBorderWidth,
+            animatesSwap: animatesSwap
+        )
+    }
+}
+
+final class DualPreviewView: UIView {
+    /// The posts' corner radius.
+    static let mainCornerRadius: CGFloat = 16
+
+    private var mainLayer: AVCaptureVideoPreviewLayer?
+    private var insetLayer: AVCaptureVideoPreviewLayer?
+    private var insetFrame = CGRect.zero
+    private var insetCornerRadius: CGFloat = 0
+    private var insetBorderWidth: CGFloat = 0
+
+    func show(main: AVCaptureVideoPreviewLayer, inset: AVCaptureVideoPreviewLayer?, insetFrame: CGRect,
+              insetCornerRadius: CGFloat, insetBorderWidth: CGFloat, animatesSwap: Bool) {
+        let swapped = mainLayer != nil && main !== mainLayer
+        let shown = [main, inset].compactMap { $0 }
+        for old in [mainLayer, insetLayer].compactMap({ $0 }) where !shown.contains(where: { $0 === old }) {
+            old.removeFromSuperlayer()
+        }
+        for previewLayer in shown where previewLayer.superlayer !== layer {
+            previewLayer.masksToBounds = true
+            previewLayer.cornerCurve = .continuous
+            previewLayer.borderColor = UIColor.white.cgColor
+            layer.addSublayer(previewLayer)
+        }
+        mainLayer = main
+        insetLayer = inset
+        self.insetFrame = insetFrame
+        self.insetCornerRadius = insetCornerRadius
+        self.insetBorderWidth = insetBorderWidth
+        layoutPreviews(animated: swapped && animatesSwap)
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        layoutPreviews(animated: false)
+    }
+
+    private func layoutPreviews(animated: Bool) {
+        // The new inset goes on top at once, so the big one shrinks over the one growing.
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        mainLayer?.zPosition = 0
+        insetLayer?.zPosition = 1
+        CATransaction.commit()
+
+        CATransaction.begin()
+        if animated {
+            CATransaction.setAnimationDuration(0.4)
+            CATransaction.setAnimationTimingFunction(CAMediaTimingFunction(controlPoints: 0.2, 0.9, 0.25, 1))
+        } else {
+            CATransaction.setDisableActions(true)
+        }
+        if let mainLayer {
+            mainLayer.frame = bounds
+            mainLayer.cornerRadius = Self.mainCornerRadius
+            mainLayer.borderWidth = 0
+        }
+        if let insetLayer {
+            insetLayer.frame = insetFrame
+            insetLayer.cornerRadius = insetCornerRadius
+            insetLayer.borderWidth = insetBorderWidth
+        }
+        CATransaction.commit()
+    }
+}
