@@ -85,10 +85,23 @@ struct HubNightCard: View {
             }
         }
         .fullScreenCover(item: $cameraRequest) { request in
-            NightCameraPicker { image in
-                savePhoto(image, eventId: request.eventId)
+            if let event = appState.events.first(where: { $0.id == request.eventId }) {
+                NightCameraView(
+                    event: event,
+                    onCaptured: { back, front in
+                        // Closes at once; the photo is saved and posted behind it.
+                        cameraRequest = nil
+                        NightPhotoCapture.post(back: back, front: front, event: event, appState: appState)
+                    },
+                    onClose: { cameraRequest = nil }
+                )
+                .environmentObject(appState)
+            } else {
+                // The night is gone: nothing to take a photo for.
+                Color.black
+                    .ignoresSafeArea()
+                    .onAppear { cameraRequest = nil }
             }
-            .ignoresSafeArea()
         }
         .onChange(of: isCovering) { _, covering in
             // The camera or another + Drink replaces the invitation; a new drink brings
@@ -451,16 +464,6 @@ struct HubNightCard: View {
         guard h > 0 else { return mins }
         let hours = h == 1 ? "1 hour" : "\(h) hours"
         return "\(hours) \(mins)"
-    }
-
-    // MARK: - Camera
-
-    /// Kept on the phone for now, like the night screen's camera.
-    private func savePhoto(_ image: UIImage, eventId: String) {
-        guard NightPhotoStore.save(image, eventId: eventId) != nil else { return }
-        // An open night screen recounts its photos.
-        appState.nightPhotoRevision += 1
-        Haptics.shared.play(.success)
     }
 }
 

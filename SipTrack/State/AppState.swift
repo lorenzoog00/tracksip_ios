@@ -217,6 +217,9 @@ final class AppState: ObservableObject {
         signOutCancellable = FirebaseManager.shared.userDidSignOut
             .receive(on: RunLoop.main)
             .sink { [weak self] _ in
+                // Photos waiting to post belong to the account that took them: never
+                // send them under the next one.
+                PhotoPostCenter.shared.signOut()
                 self?.currentUserId = nil
                 self?.hasSocialProfile = false
                 self?.lastSentSharedNight = nil

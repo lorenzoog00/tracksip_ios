@@ -181,7 +181,7 @@ nonisolated enum PostJPEG {
     }
 
     /// Scaled down (never up) so the long edge is at most `maxSide` pixels.
-    private static func resized(_ image: UIImage, maxSide: CGFloat) -> UIImage {
+    static func resized(_ image: UIImage, maxSide: CGFloat) -> UIImage {
         let pixels = CGSize(width: image.size.width * image.scale, height: image.size.height * image.scale)
         let longest = max(pixels.width, pixels.height)
         guard longest > maxSide else { return image }
@@ -192,6 +192,30 @@ nonisolated enum PostJPEG {
         return UIGraphicsImageRenderer(size: size, format: format).image { _ in
             image.draw(in: CGRect(origin: .zero, size: size))
         }
+    }
+}
+
+/// A capture made ready to save and queue, off the main actor: the composite for the
+/// night (no bigger than `NightPhotoStore` keeps it) and, unless the night is incognito,
+/// the upload JPEGs.
+nonisolated struct CapturedJPEGs {
+    var composite: UIImage
+    /// nil when not uploading, or when the photo can't be made small enough to post.
+    var main: Data?
+    var inset: Data?
+
+    static func make(back: UIImage, front: UIImage?, uploads: Bool) -> CapturedJPEGs {
+        // Shrunk before the front is drawn in, so the composite is one small render.
+        let composite = DualCaptureLayout.composite(
+            back: PostJPEG.resized(back, maxSide: NightPhotoStore.maxSide),
+            front: front
+        )
+        guard uploads else { return CapturedJPEGs(composite: composite, main: nil, inset: nil) }
+        return CapturedJPEGs(
+            composite: composite,
+            main: PostJPEG.mainJPEG(back),
+            inset: front.flatMap { PostJPEG.insetJPEG($0) }
+        )
     }
 }
 
@@ -299,12 +323,36 @@ final class PhotoPostCenter: ObservableObject {
               !event.isIncognito,
               let main = PostJPEG.mainJPEG(back)
         else { return nil }
+        let inset = front.flatMap { PostJPEG.insetJPEG($0) }
+        return enqueue(asset: asset, main: main, inset: inset, event: event, stamp: stamp, takenAt: takenAt)
+    }
 
+    /// The cameras' way in: `post`, with the composite and the upload JPEGs made off the
+    /// main actor first, so the camera closes without a hitch. The composite comes back
+    /// no bigger than the night's own copy, so saving it is one quick encode. Taken at the
+    /// moment this is called.
+    func postCapture(back: UIImage, front: UIImage?, event: NightEvent, stamp: PhotoStamp) async -> StoryAsset? {
+        let takenAt = now()
+        let uploads = !event.isIncognito
+        let made = await Task.detached(priority: .userInitiated) {
+            CapturedJPEGs.make(back: back, front: front, uploads: uploads)
+        }.value
+        guard let asset = saveLocal(made.composite, event.id, takenAt),
+              uploads,
+              let main = made.main
+        else { return nil }
+        return enqueue(asset: asset, main: main, inset: made.inset, event: event, stamp: stamp, takenAt: takenAt)
+    }
+
+    /// Writes the upload JPEGs and queues the post. Returns `asset`, or nil when the JPEGs
+    /// couldn't be written (the photo stays on the phone).
+    private func enqueue(asset: StoryAsset, main: Data, inset: Data?, event: NightEvent, stamp: PhotoStamp,
+                         takenAt: Date) -> StoryAsset? {
         let photoId = PhotoPostId.make()
         do {
             try prepareFolder()
             try main.write(to: mainFile(photoId), options: Self.writeOptions)
-            if let front, let inset = PostJPEG.insetJPEG(front) {
+            if let inset {
                 try inset.write(to: insetFile(photoId), options: Self.writeOptions)
             }
         } catch {
@@ -398,6 +446,27 @@ final class PhotoPostCenter: ObservableObject {
         queueDelete(target)
         save()
         await sendDelete(target)
+    }
+
+    // MARK: Signing out
+
+    /// Sign-out: every queued post, link and kept delete goes, with their JPEGs and the
+    /// stored queue, so nothing of this account is ever sent under the next one. A call
+    /// already out finishes on its own and finds nothing left to update.
+    func signOut() {
+        wakeTask?.cancel()
+        wakeTask = nil
+        nextWakeAt = nil
+        pending = []
+        links = []
+        pendingDeletes = []
+        deleteFailures = 0
+        nextDeleteAt = nil
+        lastRejection = nil
+        try? FileManager.default.removeItem(at: folder)
+        folderReady = false
+        // Nothing stored is left to wait for.
+        queueUnreadable = false
     }
 
     // MARK: Draining

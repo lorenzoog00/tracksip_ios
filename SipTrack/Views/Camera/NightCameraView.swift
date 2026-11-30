@@ -437,6 +437,62 @@ struct NightCameraView: View {
     }
 }
 
+// MARK: - After the shot
+
+/// What every night camera (the hub's, the night screen's, the lock screen's) does with a
+/// shot once it has started closing: saves it to the night and, unless the night is
+/// incognito, posts it, then says "Posted" with Undo for 5 s. An incognito photo is saved
+/// without a word, with a light tap. A photo that couldn't be saved says nothing, as
+/// before.
+enum NightPhotoCapture {
+    /// How long "Posted" offers Undo.
+    static let undoSeconds: Double = 5
+
+    static func post(back: UIImage, front: UIImage?, event: NightEvent, appState: AppState) {
+        // The night as it is now: it may have turned incognito while the camera was up.
+        let night = appState.events.first { $0.id == event.id } ?? event
+        // The stamp the camera showed, read at the shot rather than once the photo is made.
+        let stamp = PhotoStamp.make(
+            eventId: night.id,
+            entries: appState.entries,
+            drinkTypes: appState.allDrinkTypes,
+            bac: appState.currentBAC(for: night.id),
+            showBAC: true
+        )
+        Task { @MainActor in
+            let asset = await PhotoPostCenter.shared.postCapture(back: back, front: front, event: night, stamp: stamp)
+            // An open night screen recounts its photos.
+            appState.nightPhotoRevision += 1
+            if let asset {
+                Haptics.shared.play(.success)
+                showPosted(asset, appState: appState)
+            } else if night.isIncognito {
+                Haptics.shared.play(.light)
+            }
+        }
+    }
+
+    private static func showPosted(_ asset: StoryAsset, appState: AppState) {
+        let notice = Notice(
+            icon: "checkmark.circle.fill",
+            tone: .success,
+            title: "Posted",
+            actions: [
+                NoticeAction("Undo", kind: .destructive) {
+                    Task { @MainActor in
+                        // Takes the photo off the night and the post off the feed.
+                        await PhotoPostCenter.shared.delete(localAssetId: asset.id)
+                        appState.nightPhotoRevision += 1
+                    }
+                },
+                // The way out, and what a tap outside the notice does.
+                NoticeAction("OK", kind: .quiet)
+            ]
+        )
+        NoticeCenter.shared.show(notice, dismissAfter: undoSeconds)
+    }
+}
+
 /// Shrinks the shutter a touch while pressed, without the shrink under Reduce Motion.
 private struct ShutterPressStyle: ButtonStyle {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion

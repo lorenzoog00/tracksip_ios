@@ -153,13 +153,17 @@ struct ActiveEventView: View {
             photoCount = NightPhotoStore.assets(eventId: eventId).count
         }
         .fullScreenCover(isPresented: $showCamera) {
-            NightCameraPicker { image in
-                if NightPhotoStore.save(image, eventId: eventId) != nil {
-                    photoCount += 1
-                    Haptics.shared.play(.success)
-                }
-            }
-            .ignoresSafeArea()
+            NightCameraView(
+                event: event,
+                onCaptured: { back, front in
+                    // Closes at once; the photo is saved and posted behind it, and the
+                    // count above follows `nightPhotoRevision`.
+                    showCamera = false
+                    NightPhotoCapture.post(back: back, front: front, event: event, appState: appState)
+                },
+                onClose: { showCamera = false }
+            )
+            .environmentObject(appState)
         }
         .sheet(item: $showEditEntry) { entry in
             EditEntryView(entry: entry)
