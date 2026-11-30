@@ -42,7 +42,7 @@ struct CreateEventView: View {
                     ScrollView {
                         VStack(spacing: 24) {
 
-                            // Country banner — auto-detected from locale, editable in Profile
+                            // Country banner — auto-detected from locale, editable in Body & limits
                             if let c = country {
                                 LocationBanner(country: c,
                                                driver: appState.userProfile.driverType,
@@ -449,11 +449,15 @@ private struct LocationBanner: View {
                 }
             }
             Spacer()
-            NavigationLink(value: Route.profile) {
+            // The sheet's own stack has no `Route` table, so the page itself.
+            NavigationLink {
+                BodyLimitsSettingsView()
+            } label: {
                 Image(systemName: "chevron.right")
                     .font(.system(size: 14, weight: .semibold))
                     .foregroundStyle(AppColors.textTertiary)
             }
+            .accessibilityLabel("Change country or driver type")
         }
         .padding(14)
         .background(AppColors.surface)
