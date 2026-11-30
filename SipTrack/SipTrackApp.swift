@@ -56,7 +56,8 @@ struct SipTrackApp: App {
                     appState.refreshWaterReminder()
                     appState.refreshLiveState()
                     appState.refreshOnForeground()
-                    PhotoPostCenter.shared.resume()
+                    // Back in front: posts waiting out a back-off go now.
+                    PhotoPostCenter.shared.makeDueNow()
                     Task {
                         await store.refreshStatus()
                         appState.syncSubscriptionFromStore()

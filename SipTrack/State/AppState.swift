@@ -895,6 +895,9 @@ final class AppState: ObservableObject {
         }
         // An incognito night never counts toward the stats friends see.
         publishProfileStats()
+        // Turned incognito: its queued photos leave the queue (and "Posting…") now, never
+        // to upload.
+        PhotoPostCenter.shared.resume()
     }
 
     // MARK: - AI Report
@@ -1986,6 +1989,9 @@ final class AppState: ObservableObject {
             syncSharedNight()
         }
         publishProfileStats()
+        // Its queued photos leave the queue (and "Posting…") now; any that may have posted
+        // are deleted from the server by the sweep.
+        PhotoPostCenter.shared.resume()
     }
 
     private func updateEvent(id: String, explicitIncognito: Bool = false,
@@ -2528,8 +2534,13 @@ final class AppState: ObservableObject {
             // device-local preference that is neither pushed to nor pulled from
             // Firestore, so `cloud` always carries the default (on). Without this
             // every pull would silently switch haptics back on.
+            //
+            // photoPostsNoticeSeen only ever goes false → true, like onboardingComplete:
+            // a pull that raced "Got it" (or a doc the rules haven't let it reach yet)
+            // must not bring the notice back.
             var merged = cloud
             if userProfile.onboardingComplete { merged.onboardingComplete = true }
+            if userProfile.photoPostsNoticeSeen { merged.photoPostsNoticeSeen = true }
             merged.hapticsEnabled = userProfile.hapticsEnabled
             updateUserProfile(merged)
         } else {
