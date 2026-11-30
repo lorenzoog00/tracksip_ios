@@ -69,6 +69,8 @@ struct HapticsPreferenceTests {
         p.aiReportsEnabled = true
         p.incognitoByDefault = true
         p.shareStatsWithFriends = false
+        p.showBACOnPhotos = false
+        p.photoPostsNoticeSeen = true
         return p
     }
 
@@ -104,13 +106,15 @@ struct HapticsPreferenceTests {
         #expect(d.aiReportsEnabled == true)
         #expect(d.incognitoByDefault == true)
         #expect(d.shareStatsWithFriends == false)
+        #expect(d.showBACOnPhotos == false)
+        #expect(d.photoPostsNoticeSeen == true)
     }
 
     @Test func fullProfile_roundtripsEveryProperty() throws {
         // Fails the day a property is added to UserProfile without this test being extended,
         // which is also the day CodingKeys / init(from:) need checking.
         let storedPropertyCount = Mirror(reflecting: UserProfile()).children.count
-        #expect(storedPropertyCount == 26, "UserProfile gained or lost a stored property: update fullyPopulatedProfile(), expectEveryOtherPropertyIntact(_:), CodingKeys and init(from:)")
+        #expect(storedPropertyCount == 28, "UserProfile gained or lost a stored property: update fullyPopulatedProfile(), expectEveryOtherPropertyIntact(_:), CodingKeys and init(from:)")
 
         let data = try JSONEncoder().encode(fullyPopulatedProfile())
         let decoded = try JSONDecoder().decode(UserProfile.self, from: data)
@@ -129,7 +133,11 @@ struct HapticsPreferenceTests {
 
         let removed = object.removeValue(forKey: "hapticsEnabled")
         #expect(removed != nil, "hapticsEnabled is no longer the encoded key name")
-        #expect(object.count == 25)
+        // Every stored property is populated (no nil optionals), so every one is encoded:
+        // the legacy object must hold all of them but the one removed. Derived from the
+        // model rather than hard-coded, so adding a property cannot leave a stale count here.
+        let storedPropertyCount = Mirror(reflecting: UserProfile()).children.count
+        #expect(object.count == storedPropertyCount - 1)
 
         let legacy = try JSONSerialization.data(withJSONObject: object)
         let decoded = try JSONDecoder().decode(UserProfile.self, from: legacy)

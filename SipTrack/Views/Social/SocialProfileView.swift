@@ -53,6 +53,17 @@ struct SocialProfileView: View {
         )
     }
 
+    private var showBACBinding: Binding<Bool> {
+        Binding(
+            get: { appState.userProfile.showBACOnPhotos },
+            set: { newValue in
+                var profile = appState.userProfile
+                profile.showBACOnPhotos = newValue
+                appState.updateUserProfile(profile)
+            }
+        )
+    }
+
     /// Off deletes the stats doc friends read; on publishes it. Synced with the account.
     private var shareStatsBinding: Binding<Bool> {
         Binding(
@@ -121,6 +132,20 @@ struct SocialProfileView: View {
                                 Text("Incognito by default")
                                     .foregroundStyle(AppColors.text)
                                 Text("New nights are hidden from friends unless you turn it off.")
+                                    .font(.system(size: 12))
+                                    .foregroundStyle(AppColors.textSecondary)
+                            }
+                        }
+                        .tint(AppColors.accent)
+                        .padding(16)
+
+                        Divider().overlay(AppColors.border)
+
+                        Toggle(isOn: showBACBinding) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Show BAC on my photos")
+                                    .foregroundStyle(AppColors.text)
+                                Text("Friends see your BAC on photos you post. Applies to new photos.")
                                     .font(.system(size: 12))
                                     .foregroundStyle(AppColors.textSecondary)
                             }

@@ -14,6 +14,9 @@ struct StoryAsset: Identifiable {
 /// photo was taken (milliseconds since 1970), which is what places it on the
 /// night's BAC timeline.
 nonisolated enum NightPhotoStore {
+    /// The longest side a saved photo keeps.
+    static let maxSide: CGFloat = 2160
+
     static func assets(eventId: String) -> [StoryAsset] {
         let folder = folder(eventId: eventId)
         let names = (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []
@@ -41,7 +44,7 @@ nonisolated enum NightPhotoStore {
             var root = rootFolder
             try? root.setResourceValues(values)
             let name = "\(Int64(date.timeIntervalSince1970 * 1000))-\(UUID().uuidString.prefix(8)).jpg"
-            guard let data = resized(image, maxSide: 2160).jpegData(compressionQuality: 0.85) else { return nil }
+            guard let data = resized(image, maxSide: maxSide).jpegData(compressionQuality: 0.85) else { return nil }
             try data.write(to: folder.appendingPathComponent(name), options: [.atomic, .completeFileProtection])
             return StoryAsset(id: id(eventId: eventId, name: name), timestamp: date, isVideo: false)
         } catch {
@@ -51,7 +54,11 @@ nonisolated enum NightPhotoStore {
     }
 
     static func delete(_ asset: StoryAsset) {
-        guard let url = fileURL(for: asset.id) else { return }
+        delete(id: asset.id)
+    }
+
+    static func delete(id: String) {
+        guard let url = fileURL(for: id) else { return }
         try? FileManager.default.removeItem(at: url)
     }
 
@@ -136,54 +143,29 @@ struct CameraRequest: Identifiable, Equatable {
     let eventId: String
 }
 
-/// The system camera, photo-only. Hands back the captured image; nothing is
-/// saved to the photo library.
-struct NightCameraPicker: UIViewControllerRepresentable {
-    let onCapture: (UIImage) -> Void
-    @Environment(\.dismiss) private var dismiss
-
-    func makeUIViewController(context: Context) -> UIImagePickerController {
-        let picker = UIImagePickerController()
-        picker.sourceType = UIImagePickerController.isSourceTypeAvailable(.camera) ? .camera : .photoLibrary
-        picker.mediaTypes = ["public.image"]
-        picker.delegate = context.coordinator
-        return picker
-    }
-
-    func updateUIViewController(_ controller: UIImagePickerController, context: Context) {}
-
-    func makeCoordinator() -> Coordinator { Coordinator(self) }
-
-    final class Coordinator: NSObject, UIImagePickerControllerDelegate, UINavigationControllerDelegate {
-        let parent: NightCameraPicker
-        init(_ parent: NightCameraPicker) { self.parent = parent }
-
-        func imagePickerController(_ picker: UIImagePickerController,
-                                   didFinishPickingMediaWithInfo info: [UIImagePickerController.InfoKey: Any]) {
-            if let image = info[.originalImage] as? UIImage { parent.onCapture(image) }
-            parent.dismiss()
-        }
-
-        func imagePickerControllerDidCancel(_ picker: UIImagePickerController) { parent.dismiss() }
-    }
-}
-
 // MARK: - Lock-screen camera
+
+/// The night camera hosted for UIKit, so `LockScreenCamera` can tell it is on screen.
+final class NightCameraHostingController: UIHostingController<AnyView> {
+    override var prefersStatusBarHidden: Bool { true }
+}
 
 /// Presents the camera for the lock-screen button straight from UIKit, on top of
 /// whatever is showing. A SwiftUI cover from the root was dropped without a word
 /// whenever anything else was already presented (a sheet, the app-open ad, the
 /// tail of the unlock transition), which is how the button kept doing nothing.
 enum LockScreenCamera {
-    private static var delegate: Delegate?
-    private static weak var picker: UIImagePickerController?
+    private static weak var host: UIViewController?
 
-    /// The camera this presented is in a window, or another camera already is.
+    /// The camera this presented is in a window, or another camera already is: any night
+    /// camera on screen (the hub's and the night screen's covers count), so the lock-screen
+    /// button never opens a second one over it.
     static var isShowing: Bool {
-        if picker?.viewIfLoaded?.window != nil { return true }
+        if NightCameraPresence.isShowing { return true }
+        if host?.viewIfLoaded?.window != nil { return true }
         guard var top = keyWindow?.rootViewController else { return false }
         while let next = top.presentedViewController { top = next }
-        return top is UIImagePickerController && top.viewIfLoaded?.window != nil
+        return top is NightCameraHostingController && top.viewIfLoaded?.window != nil
     }
 
     private static var keyWindow: UIWindow? {
@@ -195,46 +177,41 @@ enum LockScreenCamera {
     }
 
     /// True when a presentation was started. It can still be refused, so the caller
-    /// checks `isShowing` afterwards and retries.
-    static func present(eventId: String, onSaved: @escaping () -> Void) -> Bool {
+    /// checks `isShowing` afterwards and retries. The camera closes itself on Close and
+    /// on a shot, then hands the photos (back, then front or nil) to `onCaptured`.
+    static func present(event: NightEvent, appState: AppState,
+                        onCaptured: @escaping (UIImage, UIImage?) -> Void) -> Bool {
+        // A camera is already up (the hub's or the night screen's): that one serves.
+        if NightCameraPresence.isShowing { return true }
         guard var top = keyWindow?.rootViewController else { return false }
         while let next = top.presentedViewController, !next.isBeingDismissed { top = next }
-        if top is UIImagePickerController { return true }
+        if top is NightCameraHostingController { return true }
         // Mid-transition presentations are refused; the caller retries.
         if top.isBeingPresented || top.isBeingDismissed || top.presentedViewController != nil { return false }
 
-        let picker = UIImagePickerController()
-        picker.sourceType = UIImagePickerController.isSourceTypeAvailable(.camera) ? .camera : .photoLibrary
-        picker.mediaTypes = ["public.image"]
-        let delegate = Delegate(eventId: eventId, onSaved: onSaved)
-        Self.delegate = delegate
-        picker.delegate = delegate
-        Self.picker = picker
-        top.present(picker, animated: true)
+        // Weak, so the view's closures don't keep their own host alive.
+        let box = HostBox()
+        let camera = NightCameraView(
+            event: event,
+            onCaptured: { back, front in
+                box.controller?.dismiss(animated: true)
+                onCaptured(back, front)
+            },
+            onClose: { box.controller?.dismiss(animated: true) }
+        )
+        // Hosted outside RootView, so what it reads from there is handed in here.
+        .environmentObject(appState)
+        .environment(\.colorScheme, .dark)
+        let controller = NightCameraHostingController(rootView: AnyView(camera))
+        controller.modalPresentationStyle = .fullScreen
+        controller.overrideUserInterfaceStyle = .dark
+        box.controller = controller
+        host = controller
+        top.present(controller, animated: true)
         return true
     }
 
-    final class Delegate: NSObject, UIImagePickerControllerDelegate, UINavigationControllerDelegate {
-        let eventId: String
-        let onSaved: () -> Void
-        init(eventId: String, onSaved: @escaping () -> Void) {
-            self.eventId = eventId
-            self.onSaved = onSaved
-        }
-
-        func imagePickerController(_ picker: UIImagePickerController,
-                                   didFinishPickingMediaWithInfo info: [UIImagePickerController.InfoKey: Any]) {
-            if let image = info[.originalImage] as? UIImage,
-               NightPhotoStore.save(image, eventId: eventId) != nil {
-                onSaved()
-            }
-            picker.dismiss(animated: true)
-            LockScreenCamera.delegate = nil
-        }
-
-        func imagePickerControllerDidCancel(_ picker: UIImagePickerController) {
-            picker.dismiss(animated: true)
-            LockScreenCamera.delegate = nil
-        }
+    private final class HostBox {
+        weak var controller: UIViewController?
     }
 }

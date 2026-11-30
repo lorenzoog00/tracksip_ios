@@ -139,6 +139,10 @@ struct RootView: View {
             return
         }
 
+        // A night camera is already up (the hub's or the night screen's): that one serves,
+        // and the screen under it stays where it is.
+        if LockScreenCamera.isShowing { return }
+
         // The night screen underneath, so closing the camera lands there.
         appState.selectedTab = .home
         var nightOnly = NavigationPath()
@@ -149,9 +153,8 @@ struct RootView: View {
         // Up to about 6 s of attempts.
         for _ in 0..<12 {
             if Task.isCancelled || LockScreenCamera.isShowing { return }
-            let presented = LockScreenCamera.present(eventId: night.id) {
-                appState.nightPhotoRevision += 1
-                Haptics.shared.play(.success)
+            let presented = LockScreenCamera.present(event: night, appState: appState) { back, front in
+                NightPhotoCapture.post(back: back, front: front, event: night, appState: appState)
             }
             try? await Task.sleep(for: .milliseconds(presented ? 700 : 300))
         }
@@ -371,6 +374,10 @@ struct RootView: View {
             }
         }
         .preferredColorScheme(.dark)
+        // Toasts ("Posted" with Undo) at the bottom, in a window of their own over the app,
+        // so one shows over any sheet or cover. None draws while a notice (a safety warning
+        // above all) or the update wall is up, so those always cover a toast.
+        .toastHost()
         // Hosted here, outside the navigation stack, so a notice covers the
         // navigation bar rather than leaving it stranded above the backdrop. The
         // fallback host: it draws whenever no sheet with a host of its own is up.
@@ -386,6 +393,10 @@ struct RootView: View {
             let required = await RequiredUpdate.check()
             guard !Task.isCancelled else { return }
             updateRequired = required
+        }
+        // Toasts draw in a window over this one, so they are told to stay off the wall.
+        .onChange(of: updateRequired) { _, required in
+            ToastCenter.shared.setWalled(required)
         }
         .onChange(of: appState.cameraRequest) { _, _ in handleCameraRequest() }
         .task(id: pendingCamera?.id) { await presentPendingCamera() }
@@ -439,6 +450,8 @@ struct RootView: View {
                 appState.selectedTab = .launch
                 appState.pendingFriendLink = nil
                 appState.pendingThread = nil
+                // A "Posted" toast's Undo belongs to the account that posted.
+                ToastCenter.shared.dismissAll()
             }
         }
         // `path` is state on RootView, so it outlives the NavigationStack that

@@ -92,6 +92,10 @@ struct UserProfile: Codable {
     /// "Show my stats to friends": off deletes `profile_stats/{uid}` and stops publishing.
     /// Synced with the account (`share_stats_with_friends`) so a new phone keeps it.
     var shareStatsWithFriends: Bool            = true
+    /// "Show BAC on my photos": whether friends see the BAC on posted night photos.
+    var showBACOnPhotos: Bool                  = true
+    /// The one-time "night photos now post to your friends" notice was dismissed.
+    var photoPostsNoticeSeen: Bool             = false
 
     var isPro: Bool { subscriptionTier == .pro }
 
@@ -116,6 +120,7 @@ struct UserProfile: Codable {
         case liveActivityDrinkIds, favoriteDrinkIds
         case aiReportsUsedThisMonth, aiReportMonthKey, aiReportsEnabled
         case incognitoByDefault, shareStatsWithFriends
+        case showBACOnPhotos, photoPostsNoticeSeen
     }
 }
 
@@ -163,5 +168,33 @@ extension UserProfile {
         aiReportsEnabled                    = try c.decodeIfPresent(Bool.self, forKey: .aiReportsEnabled)
         incognitoByDefault                  = try c.decodeIfPresent(Bool.self, forKey: .incognitoByDefault) ?? incognitoByDefault
         shareStatsWithFriends               = try c.decodeIfPresent(Bool.self, forKey: .shareStatsWithFriends) ?? shareStatsWithFriends
+        showBACOnPhotos                     = try c.decodeIfPresent(Bool.self, forKey: .showBACOnPhotos) ?? showBACOnPhotos
+        photoPostsNoticeSeen                = try c.decodeIfPresent(Bool.self, forKey: .photoPostsNoticeSeen) ?? photoPostsNoticeSeen
+    }
+}
+
+/// The two photo-post keys of `users/{uid}/profiles/{id}`. At its default a key is
+/// deleted, never written: until the backend deploys, the rules reject unknown keys, and
+/// deleting an absent field changes nothing. Deleting (rather than omitting) is what lets
+/// turning a switch back to its default clear an earlier override under `merge: true`.
+nonisolated enum ProfilePhotoKeys {
+    nonisolated enum FieldIntent: Equatable {
+        case set(Bool)
+        case delete
+    }
+
+    static let showBACKey = "show_bac_on_photos"
+    static let noticeSeenKey = "photo_posts_notice_seen"
+
+    static func intents(showBAC: Bool, noticeSeen: Bool) -> [String: FieldIntent] {
+        [
+            showBACKey: showBAC ? .delete : .set(false),
+            noticeSeenKey: noticeSeen ? .set(true) : .delete
+        ]
+    }
+
+    /// Missing keys read as the defaults: BAC shown, notice not yet seen.
+    static func decode(from d: [String: Any]) -> (showBAC: Bool, noticeSeen: Bool) {
+        (d["show_bac_on_photos"] as? Bool ?? true, d["photo_posts_notice_seen"] as? Bool ?? false)
     }
 }

@@ -14,6 +14,8 @@ struct ActiveEventView: View {
     @State private var statsDestination: StatsDestination?
     @State private var showCamera = false
     @State private var photoCount = 0
+    /// The Water / Food / End Night bar's height, which toasts are held above.
+    @State private var bottomBarHeight: CGFloat = 0
     private static let drinkPickerAnchor = "drink-picker"
 
     private enum StatsDestination: Hashable, Identifiable {
@@ -136,7 +138,14 @@ struct ActiveEventView: View {
                 onEnd:      { showEndConfirm = true },
                 guideTarget: guideTarget
             )
+            .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { height in
+                bottomBarHeight = height
+            }
         }
+        // "Posted · Undo" sits above the bar, never on it: a tap meant for End Night
+        // must not land on Undo. Only while Nights is the tab on screen: Social keeps
+        // this screen alive underneath.
+        .raisesToasts(by: bottomBarHeight, active: appState.selectedTab == .home)
         .ignoresSafeArea(.keyboard, edges: .bottom)
         .background(AppColors.background.ignoresSafeArea())
         .navigationTitle(event.displayName)
@@ -152,14 +161,23 @@ struct ActiveEventView: View {
         .onChange(of: appState.nightPhotoRevision) { _, _ in
             photoCount = NightPhotoStore.assets(eventId: eventId).count
         }
+        // A photo can only go to a running night: ended from the watch or another
+        // phone, the camera closes.
+        .onChange(of: appState.activeEvent?.id) { _, activeId in
+            if activeId != eventId, showCamera { showCamera = false }
+        }
         .fullScreenCover(isPresented: $showCamera) {
-            NightCameraPicker { image in
-                if NightPhotoStore.save(image, eventId: eventId) != nil {
-                    photoCount += 1
-                    Haptics.shared.play(.success)
-                }
-            }
-            .ignoresSafeArea()
+            NightCameraView(
+                event: event,
+                onCaptured: { back, front in
+                    // Closes at once; the photo is saved and posted behind it, and the
+                    // count above follows `nightPhotoRevision`.
+                    showCamera = false
+                    NightPhotoCapture.post(back: back, front: front, event: event, appState: appState)
+                },
+                onClose: { showCamera = false }
+            )
+            .environmentObject(appState)
         }
         .sheet(item: $showEditEntry) { entry in
             EditEntryView(entry: entry)
@@ -266,7 +284,7 @@ struct ActiveEventView: View {
     /// Takes a photo for this night. It is stamped with the current time, so the
     /// summary can place it on the BAC timeline.
     private var cameraButton: some View {
-        Button { showCamera = true } label: {
+        Button { openCamera() } label: {
             ZStack(alignment: .topTrailing) {
                 Image(systemName: "camera.fill")
                     .font(.system(size: 16, weight: .semibold))
@@ -286,6 +304,12 @@ struct ActiveEventView: View {
             }
         }
         .accessibilityLabel(photoCount > 0 ? "Take photo, \(photoCount) taken" : "Take photo")
+    }
+
+    /// Only for the running night: an ended night takes no more photos.
+    private func openCamera() {
+        guard appState.activeEvent?.id == eventId else { return }
+        showCamera = true
     }
 
     private var statsButton: some View {

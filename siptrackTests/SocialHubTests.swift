@@ -67,22 +67,6 @@ struct SocialHubTests {
         #expect(hidden.bac == nil)
     }
 
-    @Test func promptCopyPostsToFriends() {
-        let copy = PhotoPrompt.copy(drinkName: "Margarita", incognito: false)
-        #expect(copy.title == "Margarita added")
-        #expect(copy.message == "Snap the moment? It posts to your friends.")
-    }
-
-    @Test func promptCopyInIncognito() {
-        let copy = PhotoPrompt.copy(drinkName: "IPA", incognito: true)
-        #expect(copy.title == "IPA added")
-        #expect(copy.message == "Snap the moment? It stays on your phone.")
-    }
-
-    @Test func promptStaysUpTenSeconds() {
-        #expect(PhotoPrompt.visibleSeconds == 10)
-    }
-
     // MARK: - Notice hosts
 
     @Test func rootRendersWhenNoSheetHostIsOnScreen() {
@@ -185,51 +169,39 @@ struct SocialHubTests {
         #expect(!WarningQueue.shouldRepresentWaterNudge(showWaterNudge: false, activeWarnings: [], noticeShowing: false))
     }
 
-    // MARK: - Hub safety rows
-
-    @Test func driverAtTheWarningLineIsToldNotToDrive() {
-        let line = BACCalculator.drivingWarningThreshold(limit: 0.08)
-        #expect(HubSafetyRows.showsDriveWarning(drivingMode: true, bac: line, limit: 0.08))
-        #expect(HubSafetyRows.showsDriveWarning(drivingMode: true, bac: 0.12, limit: 0.08))
-    }
-
-    @Test func noDriveRowBelowTheLineOrWhenNotDriving() {
-        let line = BACCalculator.drivingWarningThreshold(limit: 0.08)
-        #expect(!HubSafetyRows.showsDriveWarning(drivingMode: true, bac: line - 0.001, limit: 0.08))
-        #expect(!HubSafetyRows.showsDriveWarning(drivingMode: false, bac: 0.12, limit: 0.08))
-    }
-
-    @Test func zeroToleranceDriverIsWarnedFromTheFirstTrace() {
-        #expect(HubSafetyRows.showsDriveWarning(drivingMode: true, bac: BACCalculator.bacFloor, limit: 0))
-    }
-
-    @Test func driveCountdownMatchesTheNightScreen() {
-        let beta = BACCalculator.eliminationRate(sex: .preferNotToSay)
-        let countdown = HubSafetyRows.driveCountdown(bac: 0.12, limit: 0.08, beta: beta)
-        #expect(countdown != nil)
-        #expect(countdown == DriveCountdown(bac: 0.12, bacLimit: BACCalculator.drivingThreshold(limit: 0.08), beta: beta))
-    }
-
-    @Test func noCountdownBetweenTheWarningLineAndTheLimit() {
-        let beta = BACCalculator.eliminationRate(sex: .preferNotToSay)
-        #expect(HubSafetyRows.driveCountdown(bac: 0.077, limit: 0.08, beta: beta) == nil)
-        #expect(HubSafetyRows.driveSpokenLabel(nil) == "Don't drive")
-    }
+    // MARK: - Drive countdown
 
     @Test func driveCountdownText() {
         let countdown = DriveCountdown(hoursRemaining: 1.5)
         #expect(countdown.compactText == "~1h 30m")
         #expect(countdown.spokenText == "1 hour 30 minutes")
-        #expect(HubSafetyRows.driveSpokenLabel(countdown) == "Don't drive, about 1 hour 30 minutes until below your limit")
         #expect(DriveCountdown(hoursRemaining: 0.25).compactText == "~15m")
         #expect(DriveCountdown(hoursRemaining: 0.25).spokenText == "15 minutes")
         #expect(DriveCountdown(hoursRemaining: 2).spokenText == "2 hours")
         #expect(DriveCountdown(hoursRemaining: 0).isZero)
     }
 
-    @Test func ceilingRowOnceTheCeilingIsReached() {
-        #expect(HubSafetyRows.showsCeiling(target: 0.08, bac: 0.08))
-        #expect(!HubSafetyRows.showsCeiling(target: 0.08, bac: 0.079))
-        #expect(!HubSafetyRows.showsCeiling(target: nil, bac: 0.2))
+    // MARK: - Hub post control
+
+    @Test func hubShowsTheCameraWhileANightRunsAndStartANightOtherwise() {
+        #expect(HubPostControlState.for(nightRunning: true) == .camera)
+        #expect(HubPostControlState.for(nightRunning: false) == .startNight)
+    }
+
+    @Test func hubCameraHintSaysWhenPhotosStayOnThePhone() {
+        // Incognito, then no username: nothing posts.
+        #expect(HubPostControlState.cameraHint(isIncognito: true, hasUsername: true) == "Photos stay on your phone")
+        #expect(HubPostControlState.cameraHint(isIncognito: false, hasUsername: false) == "Photos stay on your phone")
+        // A night that posts: no hint.
+        #expect(HubPostControlState.cameraHint(isIncognito: false, hasUsername: true).isEmpty)
+    }
+
+    @Test func hubCameraCaptionSaysWhyPhotosStayOnThePhone() {
+        // Incognito, then no username, then a night that posts: no caption.
+        #expect(HubPostControlState.caption(isIncognito: true, hasUsername: true)
+                == "Incognito · photos stay on your phone")
+        #expect(HubPostControlState.caption(isIncognito: false, hasUsername: false)
+                == "Pick a username to post · photos stay on your phone")
+        #expect(HubPostControlState.caption(isIncognito: false, hasUsername: true) == nil)
     }
 }

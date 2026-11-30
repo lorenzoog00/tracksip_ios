@@ -72,8 +72,9 @@ struct PersonSuggestion: Equatable, Identifiable {
 }
 
 /// One night on the feed. A person can have two at once (a live night and the ended
-/// one before it), so identity is the night, not the person.
-struct FeedItem: Identifiable {
+/// one before it), so identity is the night, not the person. Nonisolated so
+/// `PhotoFeedOrdering` can read it.
+nonisolated struct FeedItem: Identifiable {
     var profile: FriendProfile
     var night: SharedNight
 

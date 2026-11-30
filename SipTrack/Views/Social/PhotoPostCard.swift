@@ -1,0 +1,1074 @@
+import SwiftUI
+import UIKit
+
+// MARK: - Status
+
+/// The status in a post's header: "● Live · 4m" while the poster's night is still on,
+/// otherwise "3h ago"; under a minute "just now" either way. The time is the photo's age,
+/// in whole minutes, then whole hours.
+nonisolated enum PostStatusLabel {
+    static func text(takenAt: Date, nightIsLive: Bool, now: Date) -> String {
+        let minutes = FriendNightFormat.wholeMinutes(now.timeIntervalSince(takenAt))
+        let age: String
+        if minutes < 1 {
+            age = "just now"
+        } else if minutes < 60 {
+            age = "\(minutes)m"
+        } else {
+            age = "\(minutes / 60)h"
+        }
+        if nightIsLive { return "● Live · \(age)" }
+        return minutes < 1 ? age : "\(age) ago"
+    }
+
+    /// The live `text` without its dot ("Live · 4m"), for a header that draws the app's
+    /// breathing `LiveDot` in front of it instead.
+    static func liveText(takenAt: Date, now: Date) -> String {
+        String(text(takenAt: takenAt, nightIsLive: true, now: now).dropFirst("● ".count))
+    }
+
+    /// The same for VoiceOver, which reads "4m" letter by letter: "live, 4 minutes ago",
+    /// "3 hours ago", "just now".
+    static func spokenText(takenAt: Date, nightIsLive: Bool, now: Date) -> String {
+        let minutes = FriendNightFormat.wholeMinutes(now.timeIntervalSince(takenAt))
+        let age: String
+        if minutes < 1 {
+            age = "just now"
+        } else if minutes < 60 {
+            age = minutes == 1 ? "1 minute ago" : "\(minutes) minutes ago"
+        } else {
+            let hours = minutes / 60
+            age = hours == 1 ? "1 hour ago" : "\(hours) hours ago"
+        }
+        return nightIsLive ? "live, \(age)" : age
+    }
+}
+
+/// A double tap on a photo: the default reaction, with a haptic and a pulse on its pill in
+/// the reaction bar. Never a celebration over the photo (App Store 1.4.3: the moment, not
+/// the drink), and never named after a toast.
+nonisolated enum PhotoDoubleTap {
+    static let reaction: Reaction = .beer
+    /// The VoiceOver action that does the same.
+    static let actionName = "React"
+}
+
+// MARK: - Post
+
+/// One photo on the hub: who posted it and how long ago (green "● Live" while their night
+/// is on; tap it for the night), the photo with the other camera inset top-left (tap the
+/// inset to swap the two; double tap the photo to react), the stamp, reactions and
+/// comments, and ⋯ (Delete on mine; Report and Block on a friend's).
+struct PhotoPostCard: View {
+    let item: PhotoFeedItem
+    let now: Date
+    let onOpenThread: () -> Void
+    /// Opens the poster's night, from "● Live".
+    let onOpenNight: () -> Void
+    /// nil on my own posts: there is no profile of mine to open from here.
+    let onOpenProfile: (() -> Void)?
+    /// Mine: "Delete photo" (the caller confirms).
+    let onDelete: () -> Void
+    /// A friend's: "Report photo" and "Block @user".
+    let onReport: () -> Void
+    let onBlock: () -> Void
+
+    @EnvironmentObject private var friends: FriendsStore
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @ObservedObject private var store: NightThreadStore
+    /// The store this card holds while on screen, so its listeners stop once the card
+    /// (and the comment sheet) is gone.
+    @State private var heldStore: NightThreadStore?
+    /// The front camera fills the frame and the back one is the inset.
+    @State private var swapped = false
+    /// The last double tap, which pulses its reaction's pill.
+    @State private var reactionBump: ReactionBump?
+    /// Reloads asked for per photo ("Tap to retry", or VoiceOver's "Reload photo").
+    @State private var reloads: [URL: Int] = [:]
+    /// The photos that couldn't load, so VoiceOver can say so and offer a reload.
+    @State private var failedPhotos: Set<URL> = []
+
+    /// The posts' corners, the same as the camera's frame.
+    static let photoRadius: CGFloat = 16
+    static let avatarSize: CGFloat = 32
+    /// How far the stacked name's and status's tap areas reach past their words, away from
+    /// each other, at accessibility text sizes: with the 1 pt each takes of the gap between
+    /// them, 44 pt even at the smallest of those sizes (a status line of about 26 pt, a
+    /// name of about 30).
+    /// Below, the 6 pt gap plus 12 pt of the photo's top, which stays clear of the inset
+    /// 16 pt (scaled) in; above, into the 20 to 28 pt the hub leaves above a post.
+    static let stackedReach: CGFloat = 18
+
+    init(item: PhotoFeedItem, now: Date,
+         onOpenThread: @escaping () -> Void, onOpenNight: @escaping () -> Void,
+         onOpenProfile: (() -> Void)?, onDelete: @escaping () -> Void,
+         onReport: @escaping () -> Void, onBlock: @escaping () -> Void) {
+        self.item = item
+        self.now = now
+        self.onOpenThread = onOpenThread
+        self.onOpenNight = onOpenNight
+        self.onOpenProfile = onOpenProfile
+        self.onDelete = onDelete
+        self.onReport = onReport
+        self.onBlock = onBlock
+        // The photo's own thread, shared with its comment sheet through the store cache.
+        let myUid = FirebaseManager.shared.currentUserId() ?? ""
+        _store = ObservedObject(wrappedValue: NightThreadStore.store(for: item.threadKey, myUid: myUid))
+    }
+
+    private var stamp: PhotoStamp {
+        PhotoStamp(drinkName: item.post.drinkName, drinkIcon: item.post.drinkIcon,
+                   drinkNumber: item.post.drinkNumber, bac: item.post.bac)
+    }
+
+    var body: some View {
+        let live = item.night.isLive(now: now)
+        VStack(alignment: .leading, spacing: 6) {
+            header(live: live)
+                // Over the photo, so the status's tap area reaching past the photo's top
+                // edge at accessibility text sizes (`Self.stackedReach`) takes the tap.
+                .zIndex(1)
+            photo(live: live)
+            footer
+                // 44 pt hit targets inside, 32 pt visuals: keep the visual rhythm.
+                .padding(.vertical, -4)
+                .zIndex(1)
+        }
+        .onAppear { holdStore() }
+        .onDisappear { releaseStore() }
+        .onChange(of: store.key) { _, _ in holdStore() }
+    }
+
+    /// Listens to the photo's thread while the card is on screen. Held rather than
+    /// started: a long feed then listens only for the cards on screen, not every card it
+    /// has shown. What the store last heard stays on it, so a card scrolled back to shows
+    /// its reactions at once while the listeners catch up.
+    private func holdStore() {
+        if let me = friends.myProfile?.username, !me.isEmpty { store.myUsername = me }
+        guard heldStore !== store else { return }
+        heldStore?.release()
+        store.hold()
+        heldStore = store
+    }
+
+    private func releaseStore() {
+        heldStore?.release()
+        heldStore = nil
+    }
+
+    // MARK: Taps
+
+    /// With a reaction picker open anywhere, a tap only closes it.
+    private func openNight() {
+        if ReactionPickerFocus.shared.isOpen {
+            ReactionPickerFocus.dismiss(reduceMotion: reduceMotion)
+        } else {
+            onOpenNight()
+        }
+    }
+
+    private func openProfile() {
+        if ReactionPickerFocus.shared.isOpen {
+            ReactionPickerFocus.dismiss(reduceMotion: reduceMotion)
+        } else {
+            onOpenProfile?()
+        }
+    }
+
+    private func openThread() {
+        ReactionPickerFocus.dismiss(reduceMotion: reduceMotion)
+        onOpenThread()
+    }
+
+    /// Double tap: the default reaction (never taking it back), a light tap, and a pulse
+    /// on its pill below the photo.
+    private func doubleTapReact() {
+        ReactionPickerFocus.dismiss(reduceMotion: reduceMotion)
+        Haptics.shared.play(.light)
+        let reaction = PhotoDoubleTap.reaction
+        if store.myReaction != reaction {
+            Task { await store.react(reaction) }
+        }
+        let next = (reactionBump?.id ?? 0) &+ 1
+        reactionBump = ReactionBump(reaction: reaction, id: next)
+    }
+
+    /// Loads a photo again.
+    private func reload(_ url: URL) {
+        reloads[url, default: 0] &+= 1
+    }
+
+    /// Every photo of this post that couldn't load, loaded again (VoiceOver's action).
+    private func reloadFailed() {
+        for url in failedPhotos {
+            reload(url)
+        }
+    }
+
+    private func setFailed(_ url: URL, _ failed: Bool) {
+        if failed {
+            failedPhotos.insert(url)
+        } else {
+            failedPhotos.remove(url)
+        }
+    }
+
+    /// The big photo shrinks into the inset while the inset grows to fill the frame;
+    /// straight across under Reduce Motion.
+    private func swap() {
+        ReactionPickerFocus.dismiss(reduceMotion: reduceMotion)
+        Haptics.shared.play(.selection)
+        if reduceMotion {
+            swapped.toggle()
+        } else {
+            withAnimation(.spring(response: 0.4, dampingFraction: 0.8)) { swapped.toggle() }
+        }
+    }
+
+    // MARK: Header
+
+    /// The username as the Live now row shows it, without the "@".
+    private var displayName: String {
+        item.isMine ? "You" : item.profile.username
+    }
+
+    private func header(live: Bool) -> some View {
+        HStack(spacing: 8) {
+            profileButton {
+                // Left-aligned in its 44 pt target, so the avatar lines up with the photo.
+                AvatarView(profile: item.profile, size: Self.avatarSize)
+                    .frame(width: 44, height: 44, alignment: .leading)
+            }
+            // The name button says the same for VoiceOver.
+            .accessibilityHidden(true)
+            if dynamicTypeSize.isAccessibilitySize {
+                // The status under the name, the pair as tall as the text, not two 44 pt rows.
+                // Each still taps over 44 pt, reaching away from the other without taking
+                // room: the name up into the space above the post, the status down past the
+                // photo's top edge, short of its inset. They meet in the 2 pt between them.
+                VStack(alignment: .leading, spacing: 2) {
+                    nameLabel(minHeight: 0, reachUp: Self.stackedReach, reachDown: 1)
+                    status(live: live, minHeight: 0, reachUp: 1, reachDown: Self.stackedReach)
+                }
+            } else {
+                // Always one line: a long name is cut, the status keeps its size.
+                HStack(spacing: 8) {
+                    nameLabel(minHeight: 44)
+                        .layoutPriority(0)
+                    status(live: live, minHeight: 44)
+                        .layoutPriority(1)
+                }
+            }
+            Spacer(minLength: 0)
+            menu
+        }
+    }
+
+    /// `reachUp` and `reachDown`: how far the tap area runs above and below the words,
+    /// without taking any room.
+    private func nameLabel(minHeight: CGFloat, reachUp: CGFloat = 0, reachDown: CGFloat = 0) -> some View {
+        profileButton {
+            Text(displayName)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(AppColors.text)
+                .lineLimit(1)
+                .truncationMode(.tail)
+                .frame(minHeight: minHeight)
+                .padding(.top, reachUp)
+                .padding(.bottom, reachDown)
+        }
+        .padding(.top, -reachUp)
+        .padding(.bottom, -reachDown)
+        .accessibilityHint(onOpenProfile == nil ? "" : "Opens the profile")
+    }
+
+    /// "● Live · 4m" in green, a button to the night; otherwise "3h ago". `reachUp` and
+    /// `reachDown` as for the name, on the button only.
+    @ViewBuilder
+    private func status(live: Bool, minHeight: CGFloat, reachUp: CGFloat = 0,
+                        reachDown: CGFloat = 0) -> some View {
+        let text = PostStatusLabel.text(takenAt: item.post.takenAt, nightIsLive: live, now: now)
+        let spoken = PostStatusLabel.spokenText(takenAt: item.post.takenAt, nightIsLive: live, now: now)
+        if live {
+            Button(action: openNight) {
+                // The same breathing dot as the night card and friends' nights.
+                HStack(spacing: 5) {
+                    LiveDot()
+                    Text(PostStatusLabel.liveText(takenAt: item.post.takenAt, now: now))
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(AppColors.success)
+                        .lineLimit(1)
+                        .fixedSize()
+                }
+                .frame(minHeight: minHeight)
+                .padding(.top, reachUp)
+                .padding(.bottom, reachDown)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(PostPressStyle())
+            .padding(.top, -reachUp)
+            .padding(.bottom, -reachDown)
+            .accessibilityLabel(spoken)
+            .accessibilityHint("Opens the night")
+        } else {
+            Text(text)
+                .font(.caption)
+                .foregroundStyle(AppColors.textSecondary)
+                .lineLimit(1)
+                .fixedSize()
+                .accessibilityLabel(spoken)
+        }
+    }
+
+    /// `content` as a button that opens the profile; just `content` on my own posts.
+    @ViewBuilder
+    private func profileButton<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
+        if onOpenProfile != nil {
+            Button(action: openProfile) {
+                content()
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(PostPressStyle())
+        } else {
+            content()
+        }
+    }
+
+    private var menu: some View {
+        Menu {
+            if item.isMine {
+                Button(role: .destructive, action: onDelete) {
+                    Text("Delete photo")
+                }
+            } else {
+                Button(action: onReport) {
+                    Text("Report photo")
+                }
+                Button(role: .destructive, action: onBlock) {
+                    // Verbatim, so an underscore in a username is never read as Markdown.
+                    Text(verbatim: "Block @\(item.profile.username)")
+                }
+            }
+        } label: {
+            Image(systemName: "ellipsis")
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundStyle(AppColors.textSecondary)
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+        }
+        .accessibilityLabel("More options")
+    }
+
+    // MARK: Photo
+
+    private func photo(live: Bool) -> some View {
+        let shape = RoundedRectangle(cornerRadius: Self.photoRadius, style: .continuous)
+        return Color.clear
+            .aspectRatio(3 / 4, contentMode: .fit)
+            .frame(maxWidth: .infinity)
+            .overlay {
+                GeometryReader { geometry in
+                    photoLayers(in: geometry.size)
+                }
+            }
+            .overlay(alignment: .bottomLeading) {
+                PhotoStampChip(stamp: stamp)
+                    .padding(10)
+                    .allowsHitTesting(false)
+            }
+            .clipShape(shape)
+            .contentShape(shape)
+            .onTapGesture(count: 2) {
+                doubleTapReact()
+            }
+            // One element: who, the stamp and when, like
+            // "@mariana's photo, Margarita, drink 3, BAC 0.061 percent, live, 4 minutes ago".
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(accessibilityText(live: live))
+            .accessibilityAddTraits(.isImage)
+            .accessibilityActions {
+                photoActions
+            }
+    }
+
+    /// VoiceOver's actions on the photo: react, swap, and reload when a photo didn't load
+    /// ("Tap to retry" is inside the one element, out of VoiceOver's reach).
+    @ViewBuilder
+    private var photoActions: some View {
+        Button(PhotoDoubleTap.actionName) {
+            doubleTapReact()
+        }
+        if item.post.insetURL != nil {
+            Button("Swap photos") {
+                swap()
+            }
+        }
+        if !failedPhotos.isEmpty {
+            Button("Reload photo") {
+                reloadFailed()
+            }
+        }
+    }
+
+    /// Both photos stay loaded and trade frames on a swap, so neither reloads; the small
+    /// one is always on top. Placed by `DualCaptureLayout`, like the camera and the saved
+    /// photo.
+    @ViewBuilder
+    private func photoLayers(in size: CGSize) -> some View {
+        let full = CGRect(origin: .zero, size: size)
+        let inset = DualCaptureLayout.insetRect(in: size)
+        let scale = DualCaptureLayout.scale(for: size)
+        let insetRadius = DualCaptureLayout.cornerRadius * scale
+        let edge = DualCaptureLayout.borderWidth * scale
+        let front = item.post.insetURL
+        let backIsSmall = front != nil && swapped
+        ZStack(alignment: .topLeading) {
+            layer(item.post.mainURL, frame: backIsSmall ? inset : full, small: backIsSmall,
+                  insetRadius: insetRadius, edge: edge)
+            if let front {
+                layer(front, frame: swapped ? full : inset, small: !swapped,
+                      insetRadius: insetRadius, edge: edge)
+                // Tapping the inset, whichever photo it holds, swaps the two.
+                Button {
+                    swap()
+                } label: {
+                    Color.clear
+                        .frame(width: inset.width, height: inset.height)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .offset(x: inset.minX, y: inset.minY)
+                .zIndex(2)
+            }
+        }
+        .frame(width: size.width, height: size.height, alignment: .topLeading)
+    }
+
+    private func layer(_ url: URL, frame rect: CGRect, small: Bool, insetRadius: CGFloat,
+                       edge: CGFloat) -> some View {
+        let radius = small ? insetRadius : Self.photoRadius
+        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+        return PostPhotoImage(
+            url: url,
+            small: small,
+            reload: reloads[url] ?? 0,
+            onRetry: { reload(url) },
+            onFailedChange: { failed in setFailed(url, failed) }
+        )
+            .frame(width: rect.width, height: rect.height)
+            .clipShape(shape)
+            .overlay {
+                shape.strokeBorder(Color.white, lineWidth: small ? edge : 0)
+            }
+            .contentShape(shape)
+            .offset(x: rect.minX, y: rect.minY)
+            .zIndex(small ? 1 : 0)
+    }
+
+    private func accessibilityText(live: Bool) -> String {
+        let who = item.isMine ? "Your photo" : "@\(item.profile.username)'s photo"
+        let when = PostStatusLabel.spokenText(takenAt: item.post.takenAt, nightIsLive: live, now: now)
+        let label = "\(who), \(stamp.spokenText), \(when)"
+        return failedPhotos.isEmpty ? label : label + ", photo didn't load"
+    }
+
+    // MARK: Footer
+
+    private var footer: some View {
+        // nil: some may be from people I blocked, so no number (the sheet has it).
+        let visible = store.summary.visibleCommentCount(blocked: friends.blockedUidSet)
+        let count = visible ?? 0
+        return HStack(alignment: .center, spacing: 8) {
+            ReactionBar(store: store, canReact: true, bump: reactionBump)
+                .layoutPriority(1)
+            Spacer(minLength: 8)
+            Button {
+                openThread()
+            } label: {
+                HStack(spacing: 5) {
+                    Image(systemName: "bubble.left")
+                        .font(.system(size: 14, weight: .semibold))
+                    if count > 0 {
+                        Text("\(count)")
+                            .font(.caption.weight(.semibold).monospacedDigit())
+                            .contentTransition(.numericText(value: Double(count)))
+                    }
+                }
+                .foregroundStyle(AppColors.textSecondary)
+                .padding(.horizontal, 11)
+                // Grows with the text at large sizes instead of spilling out of the capsule.
+                .padding(.vertical, 6)
+                .frame(minHeight: 32)
+                .background { Capsule().fill(Color.white.opacity(0.06)) }
+                .overlay { Capsule().stroke(AppColors.border, lineWidth: 1) }
+                .fixedSize()
+                // 44 × 44 hit target at least around the 32 pt capsule.
+                .frame(minWidth: 44, minHeight: 44)
+                .contentShape(Rectangle())
+                .animation(reduceMotion ? .easeInOut(duration: 0.2) : .spring(response: 0.38, dampingFraction: 0.7),
+                           value: count)
+            }
+            .buttonStyle(PostPressStyle())
+            .accessibilityLabel(visible == nil ? "Comments" : (count == 1 ? "1 comment" : "\(count) comments"))
+            .accessibilityHint("Opens the comments")
+        }
+    }
+}
+
+// MARK: - Pending post
+
+/// One of my photos still on its way, from the copy on this phone (the inset already in
+/// it): "Posting…", or "Couldn't post" with Retry once its retries have run out.
+struct PendingPostCard: View {
+    let post: QueuedPost
+    /// Mine, once Social has it.
+    let profile: FriendProfile?
+    /// "Delete photo" (the caller confirms).
+    let onDelete: () -> Void
+
+    @State private var photo: UIImage?
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    private var failed: Bool { post.state == .failed }
+
+    private var stamp: PhotoStamp {
+        PhotoStamp(drinkName: post.drinkName, drinkIcon: post.drinkIcon,
+                   drinkNumber: post.drinkNumber, bac: post.bac)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            header
+            Color.clear
+                .aspectRatio(3 / 4, contentMode: .fit)
+                .frame(maxWidth: .infinity)
+                .overlay {
+                    if let photo {
+                        Image(uiImage: photo)
+                            .resizable()
+                            .scaledToFill()
+                    } else {
+                        AppColors.surface
+                    }
+                }
+                .overlay(alignment: .bottomLeading) {
+                    PhotoStampChip(stamp: stamp)
+                        .padding(10)
+                }
+                // Not out yet: a touch dimmer than a posted photo.
+                .opacity(failed ? 0.55 : 0.8)
+                .clipShape(RoundedRectangle(cornerRadius: PhotoPostCard.photoRadius, style: .continuous))
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("Your photo, \(stamp.spokenText), \(failed ? "couldn't post" : "posting")")
+                .accessibilityAddTraits(.isImage)
+        }
+        .task(id: post.localAssetId) {
+            let size = CGSize(width: 360, height: 480)
+            for await image in NightPhotoStore.thumbnail(for: post.localAssetId, size: size) {
+                photo = image
+            }
+        }
+    }
+
+    /// At accessibility text sizes Retry drops under the name and status, so neither it
+    /// nor "Couldn't post" is ever squeezed.
+    private var header: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 8) {
+                avatar
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 8) {
+                        nameLabel
+                        statusLabel
+                    }
+                    VStack(alignment: .leading, spacing: 2) {
+                        nameLabel
+                        statusLabel
+                    }
+                }
+                Spacer(minLength: 0)
+                if failed && !dynamicTypeSize.isAccessibilitySize {
+                    retryButton
+                }
+                menu
+            }
+            if failed && dynamicTypeSize.isAccessibilitySize {
+                retryButton
+                    .padding(.leading, 52)
+            }
+        }
+    }
+
+    private var avatar: some View {
+        Group {
+            if let profile {
+                AvatarView(profile: profile, size: PhotoPostCard.avatarSize)
+            } else {
+                Circle()
+                    .fill(AppColors.surface)
+                    .frame(width: PhotoPostCard.avatarSize, height: PhotoPostCard.avatarSize)
+            }
+        }
+        // Left-aligned in its 44 pt slot, like a posted photo's avatar, so it lines up
+        // with the photo under it.
+        .frame(width: 44, height: 44, alignment: .leading)
+        .accessibilityHidden(true)
+    }
+
+    private var nameLabel: some View {
+        Text("You")
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(AppColors.text)
+            .lineLimit(1)
+    }
+
+    @ViewBuilder
+    private var statusLabel: some View {
+        if failed {
+            Text("Couldn't post")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(AppColors.danger)
+                .lineLimit(1)
+                .fixedSize()
+        } else {
+            HStack(spacing: 5) {
+                ProgressView()
+                    .controlSize(.mini)
+                    .tint(AppColors.textSecondary)
+                Text("Posting…")
+                    .font(.caption)
+                    .foregroundStyle(AppColors.textSecondary)
+                    .lineLimit(1)
+                    .fixedSize()
+            }
+            .accessibilityElement(children: .combine)
+        }
+    }
+
+    private var retryButton: some View {
+        Button {
+            Haptics.shared.play(.selection)
+            PhotoPostCenter.shared.retry(post.localAssetId)
+        } label: {
+            PillLabel(title: "Retry", color: AppColors.accent)
+        }
+        .buttonStyle(PostPressStyle())
+        .accessibilityHint("Tries posting this photo again")
+    }
+
+    private var menu: some View {
+        Menu {
+            if failed {
+                // Stops trying; the photo stays in the night on this phone.
+                Button {
+                    PhotoPostCenter.shared.discard(localAssetIds: [post.localAssetId])
+                } label: {
+                    Text("Don't post")
+                }
+            }
+            Button(role: .destructive) {
+                onDelete()
+            } label: {
+                Text("Delete photo")
+            }
+        } label: {
+            Image(systemName: "ellipsis")
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundStyle(AppColors.textSecondary)
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+        }
+        .accessibilityLabel("More options")
+    }
+}
+
+// MARK: - Photos that didn't post
+
+/// The photos of nights that are over (or older than 12 hours) that couldn't post, folded
+/// into one compact row so they never sit at the top of the hub as full cards: "2 photos
+/// didn't post", Retry, and Discard, which stops trying and keeps each photo in its night
+/// on this phone.
+struct FailedPostsRow: View {
+    let posts: [QueuedPost]
+
+    private var ids: [String] { posts.map(\.localAssetId) }
+
+    private var shape: RoundedRectangle {
+        RoundedRectangle(cornerRadius: 14, style: .continuous)
+    }
+
+    var body: some View {
+        // One line when it fits; at large text sizes the buttons go under the words.
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 8) {
+                title(minHeight: 44)
+                Spacer(minLength: 8)
+                buttons
+            }
+            // The words, then the buttons close under them: no 44 pt row of air between.
+            VStack(alignment: .leading, spacing: 2) {
+                title(minHeight: 0)
+                    .padding(.top, 10)
+                buttons
+            }
+        }
+        .padding(.leading, 14)
+        .padding(.trailing, 6)
+        .padding(.vertical, 4)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background { shape.fill(AppColors.surface) }
+        .overlay { shape.strokeBorder(AppColors.border, lineWidth: 1).allowsHitTesting(false) }
+    }
+
+    private func title(minHeight: CGFloat) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: "exclamationmark.circle.fill")
+                .foregroundStyle(AppColors.danger)
+                .accessibilityHidden(true)
+            Text(FailedPostsCopy.title(count: posts.count))
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(AppColors.text)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(minHeight: minHeight)
+        .accessibilityElement(children: .combine)
+    }
+
+    /// Side by side when they fit; at the largest text sizes on a small phone, one under
+    /// the other rather than running off the row.
+    private var buttons: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 4) {
+                retryButton
+                discardButton
+            }
+            VStack(alignment: .leading, spacing: 4) {
+                retryButton
+                discardButton
+            }
+        }
+    }
+
+    private var retryButton: some View {
+        Button {
+            retryAll()
+        } label: {
+            PillLabel(title: "Retry", color: AppColors.accent)
+        }
+        .buttonStyle(PostPressStyle())
+        .accessibilityHint(posts.count == 1 ? "Tries posting it again" : "Tries posting them again")
+    }
+
+    private var discardButton: some View {
+        Button {
+            discardAll()
+        } label: {
+            PillLabel(title: "Discard", color: AppColors.textSecondary)
+        }
+        .buttonStyle(PostPressStyle())
+        .accessibilityHint(posts.count == 1 ? "Stops trying. The photo stays in your night."
+                                            : "Stops trying. The photos stay in your nights.")
+    }
+
+    private func retryAll() {
+        Haptics.shared.play(.selection)
+        PhotoPostCenter.shared.retry(localAssetIds: ids)
+    }
+
+    private func discardAll() {
+        Haptics.shared.play(.selection)
+        PhotoPostCenter.shared.discard(localAssetIds: ids)
+    }
+}
+
+/// An outlined pill button's label: at least 32 pt tall to see and 44 pt to tap, growing
+/// with the text at large sizes rather than squeezing it (it never shrinks to "R").
+private struct PillLabel: View {
+    let title: String
+    let color: Color
+
+    var body: some View {
+        Text(title)
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(color)
+            .lineLimit(1)
+            .fixedSize()
+            .padding(.horizontal, 14)
+            .padding(.vertical, 6)
+            .frame(minHeight: 32)
+            .overlay { Capsule().strokeBorder(color, lineWidth: 1.5) }
+            .frame(minWidth: 44, minHeight: 44)
+            .contentShape(Rectangle())
+    }
+}
+
+// MARK: - Loading
+
+/// The slow highlight that crosses a post while it loads: a soft band, brightest in its
+/// middle, from just off the left edge to just off the right once every `period`, every
+/// placeholder on screen in step.
+nonisolated enum SkeletonSweep {
+    /// One crossing, in seconds.
+    static let period: TimeInterval = 1.4
+    /// The band's width, as a share of what it crosses.
+    static let bandShare: CGFloat = 0.6
+    /// The white at the band's middle: a hint of light, never a flash.
+    static let highlightOpacity: Double = 0.06
+
+    /// How far through its crossing the sweep is at `time` (seconds on any clock), from 0
+    /// up to but never 1. Times before the clock's start still run forward; a time that
+    /// isn't a number is the start.
+    static func phase(at time: TimeInterval) -> Double {
+        guard time.isFinite else { return 0 }
+        let phase = time.truncatingRemainder(dividingBy: period) / period
+        let wrapped = phase < 0 ? phase + 1 : phase
+        return wrapped < 1 ? wrapped : 0
+    }
+
+    /// The band's width across `width`; none across nothing or a width that isn't a number.
+    static func bandWidth(for width: CGFloat) -> CGFloat {
+        guard width.isFinite, width > 0 else { return 0 }
+        return width * bandShare
+    }
+
+    /// The band's leading edge at `phase`: fully off the left at 0, fully off the right at
+    /// 1. A phase outside that is held to it.
+    static func bandOffset(phase: Double, width: CGFloat, band: CGFloat) -> CGFloat {
+        let held = min(max(phase.isFinite ? phase : 0, 0), 1)
+        return -band + CGFloat(held) * (width + band)
+    }
+}
+
+/// A post still loading, in a post's shape: the avatar's circle left in its 44 pt slot, a
+/// bar for the name, and the 3:4 photo with the posts' corners, in the soft surface tones
+/// with one slow sweep across them all (still under Reduce Motion). One "Loading" for
+/// VoiceOver wherever it shows.
+struct PostSkeletonCard: View {
+    init() {}
+
+    var body: some View {
+        bones
+            .overlay {
+                // One sweep across the whole card, lighting only the shapes.
+                SkeletonSweepBand()
+                    .mask { bones }
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Loading")
+    }
+
+    /// The same layout as a post's header and photo (`PhotoPostCard`).
+    private var bones: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 8) {
+                Circle()
+                    .fill(AppColors.surfaceElevated)
+                    .frame(width: PhotoPostCard.avatarSize, height: PhotoPostCard.avatarSize)
+                    // Left in its 44 pt slot, like a post's avatar, in line with the photo.
+                    .frame(width: 44, height: 44, alignment: .leading)
+                    .accessibilityHidden(true)
+                Capsule()
+                    .fill(AppColors.surfaceElevated)
+                    .frame(width: 110, height: 12)
+                    .accessibilityHidden(true)
+                Spacer(minLength: 0)
+            }
+            // The same surface as a posted photo still loading, so one becomes the other
+            // without a change of tone.
+            RoundedRectangle(cornerRadius: PhotoPostCard.photoRadius, style: .continuous)
+                .fill(AppColors.surface)
+                .aspectRatio(3 / 4, contentMode: .fit)
+                .frame(maxWidth: .infinity)
+                .accessibilityHidden(true)
+        }
+    }
+}
+
+/// The loading sweep's band, filling what it is laid over and running past its edges, so
+/// mask or clip it to the shapes it lights. Left out under Reduce Motion, which leaves the
+/// surface still.
+private struct SkeletonSweepBand: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        if !reduceMotion {
+            GeometryReader { geometry in
+                let width = geometry.size.width
+                let band = SkeletonSweep.bandWidth(for: width)
+                TimelineView(.animation(minimumInterval: 1.0 / 60)) { context in
+                    let phase = SkeletonSweep.phase(at: context.date.timeIntervalSinceReferenceDate)
+                    gradient
+                        .frame(width: band, height: geometry.size.height)
+                        .offset(x: SkeletonSweep.bandOffset(phase: phase, width: width, band: band))
+                }
+            }
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+        }
+    }
+
+    private var gradient: LinearGradient {
+        let clear = Color.white.opacity(0)
+        let light = Color.white.opacity(SkeletonSweep.highlightOpacity)
+        return LinearGradient(colors: [clear, light, clear], startPoint: .leading, endPoint: .trailing)
+    }
+}
+
+// MARK: - Pieces
+
+/// The stamp on a post, bottom-left on a dark frosted chip, the BAC in its stage colour:
+/// exactly as the camera showed it before the shot.
+struct PhotoStampChip: View {
+    let stamp: PhotoStamp
+
+    var body: some View {
+        HStack(spacing: 5) {
+            if let glyph = stamp.glyph {
+                Text(glyph)
+                    .font(.footnote)
+            }
+            PhotoStampLabel(stamp: stamp, font: .footnote.weight(.medium))
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+        .background {
+            // A pill on one line; still covers both lines when the BAC wraps.
+            let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
+            ZStack {
+                shape.fill(.ultraThinMaterial)
+                // Darker still, so the stamp reads on a bright photo.
+                shape.fill(Color.black.opacity(0.25))
+            }
+        }
+        .environment(\.colorScheme, .dark)
+        // The photo's own label says it.
+        .accessibilityHidden(true)
+    }
+}
+
+/// A stamp's words, its BAC in the stage colour. When the line doesn't fit (the largest
+/// text sizes, a long drink name), the BAC moves to a line of its own and only the drink
+/// name is cut: the BAC is never shrunk or cut.
+struct PhotoStampLabel: View {
+    let stamp: PhotoStamp
+    let font: Font
+
+    var body: some View {
+        let parts = stamp.parts
+        ViewThatFits(in: .horizontal) {
+            Text(NightCameraView.stampText(stamp))
+                .lineLimit(1)
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 0) {
+                    Text(parts.name)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                    Text(parts.count)
+                        .lineLimit(1)
+                        .fixedSize()
+                }
+                .foregroundStyle(AppColors.text)
+                if let bac = stamp.bac, let bacText = parts.bac {
+                    Text(bacText)
+                        .foregroundStyle(IntoxicationStage.stage(for: bac).color)
+                        .lineLimit(1)
+                        .fixedSize()
+                }
+            }
+        }
+        .font(font)
+        .monospacedDigit()
+    }
+}
+
+/// One of a post's two photos: while it loads, the soft surface with the loading sweep
+/// across it (like `PostSkeletonCard`; the inset's at its own size), the photo fading in
+/// over it once it has; and if it can't, a quiet placeholder that loads it again on a tap.
+/// The card keeps the reload count and hears when it fails, so VoiceOver (which can't
+/// reach "Tap to retry" inside the photo's one element) gets a "Reload photo" action.
+private struct PostPhotoImage: View {
+    let url: URL
+    /// The inset: a smaller retry placeholder.
+    let small: Bool
+    /// Bumped by a retry: a new identity makes AsyncImage load again.
+    let reload: Int
+    let onRetry: () -> Void
+    /// True when the failure placeholder comes up, false when it goes.
+    let onFailedChange: (Bool) -> Void
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        AsyncImage(url: url, transaction: transaction) { phase in
+            content(phase)
+        }
+        // The whole frame in every phase, on the surface, which stays put: the sweep
+        // crosses it while the photo loads, and the photo fades in over it.
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(AppColors.surface)
+        .id(reload)
+    }
+
+    /// The photo fades in over 0.2 s; under Reduce Motion it is simply there.
+    private var transaction: Transaction {
+        Transaction(animation: reduceMotion ? nil : .easeOut(duration: 0.2))
+    }
+
+    @ViewBuilder
+    private func content(_ phase: AsyncImagePhase) -> some View {
+        switch phase {
+        case .success(let image):
+            image
+                .resizable()
+                .scaledToFill()
+                .transition(.opacity)
+        case .failure:
+            failurePlaceholder
+                .onAppear { onFailedChange(true) }
+                .onDisappear { onFailedChange(false) }
+        case .empty:
+            // Nothing under Reduce Motion: the surface alone, still.
+            SkeletonSweepBand()
+        @unknown default:
+            AppColors.surface
+        }
+    }
+
+    /// The inset is under the swap button: a tap there swaps, and the photo, big now,
+    /// offers the retry.
+    private var failurePlaceholder: some View {
+        Button {
+            onRetry()
+        } label: {
+            ZStack {
+                AppColors.surface
+                VStack(spacing: 6) {
+                    Image(systemName: "arrow.clockwise")
+                        .font(.system(size: small ? 16 : 28, weight: .semibold))
+                    if !small {
+                        Text("Couldn't load this photo")
+                            .font(.footnote)
+                        Text("Tap to retry")
+                            .font(.footnote.weight(.semibold))
+                    }
+                }
+                .foregroundStyle(AppColors.textSecondary)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+/// A light press: dims and settles a touch. No scale under Reduce Motion.
+private struct PostPressStyle: ButtonStyle {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .opacity(configuration.isPressed ? 0.8 : 1)
+            .scaleEffect(configuration.isPressed && !reduceMotion ? 0.97 : 1)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: configuration.isPressed)
+    }
+}

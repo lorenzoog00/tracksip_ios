@@ -24,10 +24,16 @@ struct SocialRootView: View {
     /// Changing this rebuilds the navigation stack: every pushed screen pops and
     /// every sheet presented inside it closes.
     @State private var stackID = UUID()
-    /// The screen kept while the night card on the connecting or choose-username screen
-    /// has its new-night sheet, + Drink sheet or camera up, so the profile landing never
-    /// tears them down mid-use. Cleared as soon as they close.
+    /// The screen kept while the floating control on the connecting or choose-username
+    /// screen has its new-night sheet or camera up, so the profile landing never tears them
+    /// down mid-use. Cleared once they have fully closed (their onDismiss has run), not as
+    /// they start to.
     @State private var heldStage: RootStage?
+    /// The room the floating control takes at the bottom of the connecting or
+    /// choose-username screen, kept under their scroll.
+    @State private var interimControlRoom = HubPostControl.estimatedHeight + HubPostControl.bottomMargin
+    /// Photos posted to every night FriendsStore shows; follows FriendsStore once started.
+    @StateObject private var photoFeed = PhotoFeedStore()
 
     /// Which of Social's root screens shows.
     private enum RootStage {
@@ -52,7 +58,14 @@ struct SocialRootView: View {
             case .connecting:
                 connecting
             case .chooseUsername:
-                ChooseUsernameView(mode: .create, header: usernameHeader)
+                // The camera only while a night runs: without a username nothing posts, so
+                // there is no "Start a night to post" here.
+                ChooseUsernameView(mode: .create, bottomRoom: usernameControlShown ? interimControlRoom : 0)
+                    .overlay(alignment: .bottom) {
+                        interimPostControl(shown: usernameControlShown)
+                            // Stays down behind the keyboard while the username is typed.
+                            .ignoresSafeArea(.keyboard, edges: .bottom)
+                    }
             case .feed:
                 feed
                     .sheet(isPresented: friendLinkBinding) {
@@ -108,43 +121,53 @@ struct SocialRootView: View {
             }
         }
         .id(stackID)
+        // Once; later calls are ignored.
+        .onAppear { photoFeed.start(friends: friends) }
+        .modifier(PhotoRejectionNotice())
     }
 
-    /// Before the profile has loaded: the night card (tracking needs no social profile)
-    /// above a quiet line, never a bare spinner, so a night can be started, a drink added
+    /// Before the profile has loaded: "Connecting…" over two posts still loading, never a
+    /// bare spinner or a blank, with the hub's floating control (tracking needs no social
+    /// profile), so the hub looks like itself while it connects and a night can be started
     /// and a photo taken offline.
     private var connecting: some View {
         ZStack {
             AppColors.background.ignoresSafeArea()
             ScrollView {
-                VStack(spacing: 14) {
-                    interimNightCard
-                    Text("Waiting for connection…")
-                        .font(.footnote)
+                // The feed's own spacing: 28 pt between posts.
+                VStack(alignment: .leading, spacing: 0) {
+                    Text("Connecting…")
+                        .font(.caption)
                         .foregroundStyle(AppColors.textSecondary)
-                        .multilineTextAlignment(.center)
-                        .frame(maxWidth: .infinity)
-                        .padding(.top, 8)
+                        .padding(.bottom, 8)
+                    PostSkeletonCard()
+                        .padding(.bottom, 28)
+                    PostSkeletonCard()
                 }
                 .padding(.horizontal, 16)
-                .padding(.vertical, 12)
+                .padding(.top, 12)
+                .padding(.bottom, 12 + interimControlRoom)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .overlay(alignment: .bottom) {
+                interimPostControl(shown: true)
             }
         }
     }
 
-    /// The night card above the username form while a night is running, so + Drink and
-    /// the camera are reachable from the launch screen. Kept while its own sheet or the
-    /// camera is still up, even if the night ends meanwhile.
-    private var usernameHeader: AnyView? {
-        guard appState.activeEvent != nil || heldStage != nil else { return nil }
-        return AnyView(interimNightCard)
+    /// The camera over the username form while a night is running, so it is reachable from
+    /// the launch screen.
+    private var usernameControlShown: Bool {
+        appState.activeEvent != nil
     }
 
-    /// The hub's night card on the connecting and choose-username screens. The feed has
-    /// its own; while this one is covered, the screen it is on stays (`heldStage`).
-    private var interimNightCard: some View {
-        HubNightCard(
-            onDrinkLogged: { _ in },
+    /// The hub's floating control on the connecting and choose-username screens. The feed has
+    /// its own; while this one's sheet or camera is up or still closing, the screen it is on
+    /// stays (`heldStage`), even if the night ends meanwhile.
+    private func interimPostControl(shown: Bool) -> some View {
+        HubPostControl(
+            isShown: shown && appState.selectedTab == .social,
+            room: $interimControlRoom,
             onCoveredChange: { covered in heldStage = covered ? stage : nil }
         )
     }
@@ -268,7 +291,7 @@ struct SocialRootView: View {
                     }
                     .buttonStyle(.plain)
                 }
-                FeedView(isCovered: $feedCovered, onAddFriend: { showSearch = true })
+                FeedView(photoFeed: photoFeed, isCovered: $feedCovered, onAddFriend: { showSearch = true })
             }
         }
         // State-driven rather than value-less NavigationLinks, so a pushed thread can
@@ -312,5 +335,32 @@ struct SocialRootView: View {
     // One destination for the toolbar magnifier and the empty-state button.
     @ViewBuilder private var searchDestination: some View {
         UserSearchView()
+    }
+}
+
+/// A toast once for each photo the server turned down for good: "That's the photo limit for
+/// this night." or "This night is over." in the server's words, "That photo can't be
+/// posted." for anything else (SafeSearch, say), then clears it. A toast, never a notice,
+/// so it can't take the place of a notice already up (a safety warning above all). A
+/// modifier of its own so SocialRootView isn't rebuilt whenever the photo queue changes.
+private struct PhotoRejectionNotice: ViewModifier {
+    @ObservedObject private var posts = PhotoPostCenter.shared
+
+    func body(content: Content) -> some View {
+        content
+            // One turned down before this view existed is still owed.
+            .onAppear { announce() }
+            .onChange(of: posts.lastRejection) { _, _ in announce() }
+    }
+
+    private func announce() {
+        guard let rejection = posts.lastRejection else { return }
+        posts.lastRejection = nil
+        let title = rejection.title.hasSuffix(".") ? rejection.title : rejection.title + "."
+        ToastCenter.shared.show(Toast(
+            icon: "exclamationmark.triangle.fill",
+            tone: .danger,
+            message: "\(title) It's still saved in your night."
+        ))
     }
 }

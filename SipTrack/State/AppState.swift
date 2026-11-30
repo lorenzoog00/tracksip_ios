@@ -1,3 +1,4 @@
+import Foundation
 import SwiftUI
 import StoreKit
 import Combine
@@ -45,6 +46,9 @@ final class AppState: ObservableObject {
     @Published var nightPhotoRevision = 0
     /// Social or Nights (`.home`), switched by AppTabSwitcher at the top of both root screens.
     @Published var selectedTab: AppTab = .launch
+    /// Bumped each time Social is tapped in AppTabSwitcher while it is already showing;
+    /// the hub feed answers by going back to its top.
+    @Published var socialReselect = 0
     @Published var failedReportEventIds: Set<String> = []
     @Published var coachReports: [CoachReport] = []
     @Published var generatingCoachReportId: String? = nil
@@ -217,6 +221,12 @@ final class AppState: ObservableObject {
         signOutCancellable = FirebaseManager.shared.userDidSignOut
             .receive(on: RunLoop.main)
             .sink { [weak self] _ in
+                // Photos waiting to post belong to the account that took them: never
+                // send them under the next one.
+                PhotoPostCenter.shared.signOut()
+                // Friends' night photos (and avatars) cached on disk by AsyncImage: none
+                // of them stays on this phone for the next account.
+                URLCache.shared.removeAllCachedResponses()
                 self?.currentUserId = nil
                 self?.hasSocialProfile = false
                 self?.lastSentSharedNight = nil
@@ -620,6 +630,10 @@ final class AppState: ObservableObject {
         // The profile stats wait for a username like the shared night does.
         didSet { if hasSocialProfile, !oldValue { publishProfileStats() } }
     }
+    /// Whether night photos may post, for the cameras: unknown until my profile has
+    /// answered (photos may post meanwhile), then whether there is a username. Set by the
+    /// friends store (`FriendsStore.postingIdentity`).
+    @Published var postingIdentity: PostingIdentity = .unknown
     /// What was last written to `shared_nights/{uid}`; nil after incognito so the whole
     /// night is re-sent when incognito turns off.
     private var lastSentSharedNight: SharedNight?
@@ -888,6 +902,9 @@ final class AppState: ObservableObject {
         }
         // An incognito night never counts toward the stats friends see.
         publishProfileStats()
+        // Turned incognito: its queued photos leave the queue (and "Posting…") now, never
+        // to upload.
+        PhotoPostCenter.shared.resume()
     }
 
     // MARK: - AI Report
@@ -1979,6 +1996,9 @@ final class AppState: ObservableObject {
             syncSharedNight()
         }
         publishProfileStats()
+        // Its queued photos leave the queue (and "Posting…") now; any that may have posted
+        // are deleted from the server by the sweep.
+        PhotoPostCenter.shared.resume()
     }
 
     private func updateEvent(id: String, explicitIncognito: Bool = false,
@@ -2111,19 +2131,6 @@ final class AppState: ObservableObject {
             undoEntry = nil
             Haptics.shared.play(.light)
         }
-    }
-
-    /// Takes back one particular drink just added: the toast's undo while that drink's
-    /// toast is up, otherwise the same removal. The hub's photo invitation offers it for
-    /// longer than the toast's five seconds. Does nothing once the drink is gone.
-    func undoDrink(_ id: String) {
-        if undoEntry?.id == id {
-            undoLastEntry()
-            return
-        }
-        guard entries.contains(where: { $0.id == id }) else { return }
-        deleteEntry(id)
-        Haptics.shared.play(.light)
     }
 
     private func scheduleUndo(_ entry: DrinkEntry) {
@@ -2521,8 +2528,13 @@ final class AppState: ObservableObject {
             // device-local preference that is neither pushed to nor pulled from
             // Firestore, so `cloud` always carries the default (on). Without this
             // every pull would silently switch haptics back on.
+            //
+            // photoPostsNoticeSeen only ever goes false → true, like onboardingComplete:
+            // a pull that raced "Got it" (or a doc the rules haven't let it reach yet)
+            // must not bring the notice back.
             var merged = cloud
             if userProfile.onboardingComplete { merged.onboardingComplete = true }
+            if userProfile.photoPostsNoticeSeen { merged.photoPostsNoticeSeen = true }
             merged.hapticsEnabled = userProfile.hapticsEnabled
             updateUserProfile(merged)
         } else {

@@ -65,11 +65,16 @@ final class NightThreadStore: ObservableObject {
 
     private var summaryListener: ListenerRegistration?
     private var reactionListener: ListenerRegistration?
-    /// Bumped by every start/stop so a late snapshot from a removed listener is dropped.
+    /// Bumped by every attach/detach so a late snapshot from a removed listener is dropped.
     private var generation = 0
+    /// Views on screen that hold this store (`hold()`). Its listeners run while there is
+    /// one, or while `start()` has pinned them.
+    private var holders = 0
+    /// `start()` was called: the listeners run until `stop()`, whatever holders come and go.
+    private var pinned = false
     /// Re-attaching the summary listener after Firestore ended it: the wait before the
     /// next try (doubling up to a minute) and how many tries are left before waiting
-    /// for the next `start()` (a view appearing again).
+    /// for the next `start()` or `hold()` (a view appearing again).
     private var summaryRetryDelay: Duration = .seconds(2)
     private var summaryRetriesLeft = 0
     private static let summaryRetries = 6
@@ -89,12 +94,40 @@ final class NightThreadStore: ObservableObject {
 
     // MARK: - Lifecycle
 
-    /// Attaches the listeners. A no-op while the summary listener is live; once
-    /// Firestore has ended it (and the retries gave up), this attaches it again.
+    /// Attaches the listeners and keeps them until `stop()`. A no-op while the summary
+    /// listener is live; once Firestore has ended it (and the retries gave up), this
+    /// attaches it again.
     func start() {
+        pinned = true
+        attach()
+    }
+
+    /// A view showing this store came on screen: the listeners run (again) until every
+    /// view that held it has let go (`release()`). Like `start()`, it re-attaches a
+    /// summary listener Firestore ended.
+    func hold() {
+        holders += 1
+        attach()
+    }
+
+    /// A view that held this store left the screen. Once none is left, and nothing
+    /// `start()`ed the store, its listeners stop. What they last delivered stays, so a
+    /// view that comes back shows it at once while `hold()` catches up.
+    func release() {
+        holders = max(0, holders - 1)
+        guard holders == 0, !pinned else { return }
+        detach()
+    }
+
+    func stop() {
+        pinned = false
+        detach()
+    }
+
+    private func attach() {
         guard hasUser, summaryListener == nil else { return }
         // Also cancels a pending retry and drops a reaction listener left from before.
-        stop()
+        detach()
         let g = generation
         summaryRetryDelay = .seconds(2)
         summaryRetriesLeft = Self.summaryRetries
@@ -102,7 +135,7 @@ final class NightThreadStore: ObservableObject {
         attachReactionListener(generation: g)
     }
 
-    func stop() {
+    private func detach() {
         generation &+= 1
         summaryListener?.remove()
         summaryListener = nil
@@ -143,7 +176,7 @@ final class NightThreadStore: ObservableObject {
     }
 
     /// Tries the summary listener again after a back-off, a few times; after that
-    /// the next `start()` does.
+    /// the next `start()` or `hold()` does.
     private func retrySummaryListener(generation g: Int) {
         guard summaryRetriesLeft > 0 else { return }
         summaryRetriesLeft -= 1
