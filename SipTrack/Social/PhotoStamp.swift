@@ -19,6 +19,27 @@ nonisolated struct PhotoStamp: Equatable {
         return (drinkName ?? "Drink", " · drink \(drinkNumber)", bac.map { String(format: "%.3f%%", $0) })
     }
 
+    /// The emoji in front of the stamp ("🍸 Margarita · drink 3"), nil before the first
+    /// drink or without an icon.
+    var glyph: String? {
+        guard drinkNumber > 0, let drinkIcon else { return nil }
+        return Self.glyph(forIcon: drinkIcon)
+    }
+
+    /// One emoji per kind of drink, from the drink type's icon name, as the spec draws the
+    /// stamp. The app's own icon for cocktails is a fork and knife, which on a photo reads
+    /// as food. Unknown and custom icons count as cocktails.
+    nonisolated static func glyph(forIcon icon: String) -> String {
+        switch icon {
+        case "beer-outline", "beer": return "🍺"
+        case "wine", "wine-outline", "wine-sharp": return "🍷"
+        case "champagne", "sparkles": return "🥂"
+        case "flask", "flask-outline": return "🥃"
+        case "sunny", "cup": return "🍹"
+        default: return "🍸"
+        }
+    }
+
     /// `text` as VoiceOver should say it.
     var spokenText: String {
         PhotoStamp.spokenText(drinkName: drinkName, drinkNumber: drinkNumber, bac: bac)

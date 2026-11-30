@@ -385,10 +385,9 @@ struct NightCameraView: View {
                                                    hasUsername: appState.postingIdentity.mayPost)
         return VStack(spacing: 8) {
             HStack(spacing: 6) {
-                if stamp.drinkNumber > 0, let icon = stamp.drinkIcon {
-                    Image(systemName: FriendNightFormat.symbol(forIcon: icon))
-                        .font(.footnote.weight(.semibold))
-                        .foregroundStyle(AppColors.text)
+                if let glyph = stamp.glyph {
+                    Text(glyph)
+                        .font(.subheadline)
                 }
                 // The drink name gives way at large text sizes; the BAC never does.
                 PhotoStampLabel(stamp: stamp, font: .subheadline.weight(.medium))
