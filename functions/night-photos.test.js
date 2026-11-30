@@ -388,6 +388,49 @@ test("a SafeSearch outage fails closed", async () => {
   assert.equal(bucket.calls.length, 0);
 });
 
+test("a SafeSearch outage gives the attempt and the gap back", async () => {
+  const outage = async () => {
+    throw new Error("down");
+  };
+  const before = {last_at: NOW - HOUR, window_start: NOW - HOUR,
+    window_attempts: 9};
+  const db = fakeDb({night: liveNight(), counter: {count: 2, attempts: 7},
+    user: before});
+  await rejectsWith(run({db, safeSearch: outage}).promise, "unavailable");
+  assert.equal(db.data[COUNTER].attempts, 7);
+  assert.deepEqual(db.data[USER], before);
+  // So the app's retry isn't slowed down or counted twice.
+  await run({db, now: NOW + 1000}).promise;
+  assert.equal(db.data[COUNTER].attempts, 8);
+  assert.equal(db.data[USER].window_attempts, 10);
+
+  // With no earlier attempt there is no gap to keep.
+  const fresh = fakeDb({night: liveNight()});
+  await rejectsWith(run({db: fresh, safeSearch: outage}).promise,
+      "unavailable");
+  assert.equal(fresh.data[COUNTER].attempts, 0);
+  assert.deepEqual(fresh.data[USER],
+      {last_at: null, window_start: NOW, window_attempts: 0});
+
+  // An attempt made since (SafeSearch was slow) keeps its gap.
+  const busy = fakeDb({night: liveNight(), user: before});
+  await rejectsWith(run({db: busy, safeSearch: async () => {
+    busy.data[USER] = {...busy.data[USER], last_at: NOW + 6000,
+      window_attempts: 11};
+    throw new Error("down");
+  }}).promise, "unavailable");
+  assert.deepEqual(busy.data[USER],
+      {last_at: NOW + 6000, window_start: NOW - HOUR, window_attempts: 10});
+
+  // A rejected photo got its verdict: its attempt stays counted.
+  const rejected = fakeDb({night: liveNight()});
+  await rejectsWith(run({db: rejected,
+    safeSearch: async () => ({...CLEAN, adult: "VERY_LIKELY"})}).promise,
+  "invalid-argument");
+  assert.equal(rejected.data[COUNTER].attempts, 1);
+  assert.equal(rejected.data[USER].last_at, NOW);
+});
+
 test("validates sizes, numbers and times", async () => {
   const big = b64(Buffer.concat([
     Buffer.from([0xff, 0xd8, 0xff]),
@@ -701,7 +744,9 @@ test("checks both images at once and fails closed on either", async () => {
     });
     await rejectsWith(promise, "unavailable");
     assert.equal(bucket.calls.length, 0);
-    assert.deepEqual(db.calls.slice(0, 2).map((c) => c.path), RESERVED);
+    // Reserved, then given back.
+    assert.deepEqual(db.calls.map((c) => c.path), [...RESERVED, ...RESERVED]);
+    assert.equal(db.data[COUNTER].attempts, 0);
   }
 });
 
