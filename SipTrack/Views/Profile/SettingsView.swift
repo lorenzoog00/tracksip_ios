@@ -8,7 +8,8 @@ import UIKit
 /// saves as it flips: there is no Save button anywhere in Settings.
 struct SettingsView: View {
     /// Social's stack has no `Route` table of its own, so Settings brings one when it
-    /// is pushed there: Getting Started and its "Show me" links are `Route`s.
+    /// is pushed there: Getting Started and its "Show me" links are `Route`s. The night
+    /// routes in it open on Nights (`RouteHost`).
     private let registersRoutes: Bool
 
     init(registersRoutes: Bool = false) {
@@ -56,6 +57,8 @@ struct SettingsPageView: View {
     }
 }
 
+/// Social's copy of the `Route` table. Settings, its pages and Getting Started push here;
+/// a night screen never does (`RouteHost.opensOnNights`): it opens on Nights.
 private struct RouteDestinations: ViewModifier {
     let isEnabled: Bool
 
@@ -63,11 +66,36 @@ private struct RouteDestinations: ViewModifier {
     func body(content: Content) -> some View {
         if isEnabled {
             content.navigationDestination(for: Route.self) { route in
-                RouteDestinationView(route: route)
+                if RouteHost.social.pushes(route) {
+                    RouteDestinationView(route: route, host: .social)
+                } else {
+                    OpenOnNights(route: route)
+                }
             }
         } else {
             content
         }
+    }
+}
+
+/// A night route that reached Social's stack anyway (links on Social send it straight to
+/// Nights; this is the backstop): hands it to Nights, which switches tabs, then pops
+/// itself once the push has finished and Social is out of sight.
+private struct OpenOnNights: View {
+    @EnvironmentObject private var appState: AppState
+    @Environment(\.dismiss) private var dismiss
+    let route: Route
+
+    var body: some View {
+        AppColors.background
+            .ignoresSafeArea()
+            .task {
+                appState.pendingEventRoute = route
+                // A pop during the push animation can be dropped.
+                try? await Task.sleep(for: .milliseconds(600))
+                guard !Task.isCancelled else { return }
+                dismiss()
+            }
     }
 }
 

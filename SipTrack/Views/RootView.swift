@@ -20,10 +20,12 @@ struct RestoringProfileView: View {
 }
 
 /// The screen for each `Route`. Registered at the root of the Nights stack, and by
-/// Settings when it is pushed on Social's stack, which has no table of its own.
+/// Settings when it is pushed on Social's stack, which has no table of its own. There
+/// `host` is `.social`, and the night routes never get here (`RouteHost.pushes`).
 struct RouteDestinationView: View {
     @EnvironmentObject var appState: AppState
     let route: Route
+    var host: RouteHost = .nights
 
     var body: some View {
         Group {
@@ -54,7 +56,7 @@ struct RouteDestinationView: View {
                 SettingsPageView(page: page)
             case .gettingStarted:
                 if let userID = appState.currentUserId {
-                    GettingStartedView(userID: userID)
+                    GettingStartedView(userID: userID, host: host)
                         .id(userID)
                 }
             case .auth(let signUp):

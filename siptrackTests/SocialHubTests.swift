@@ -346,4 +346,37 @@ struct SocialHubTests {
         #expect(AppVersion.footer(shortVersion: "1.0.12", build: nil) == "Tracksip 1.0.12")
         #expect(AppVersion.footer(shortVersion: nil, build: "42") == "Tracksip — (42)")
     }
+
+    // MARK: - Which stack a route opens on
+
+    @Test func nightScreensOpenOnNights() {
+        #expect(RouteHost.opensOnNights(.event("n1")))
+        #expect(RouteHost.opensOnNights(.guidedEvent("n1", .drinks)))
+        #expect(RouteHost.opensOnNights(.guidedEvent("n1", .water)))
+        #expect(RouteHost.opensOnNights(.summary("n1")))
+        #expect(RouteHost.opensOnNights(.stories("n1")))
+        // The calendar's rows push summaries and stories.
+        #expect(RouteHost.opensOnNights(.calendar))
+    }
+
+    @Test func settingsAndItsGuidesOpenWhereverTheyAre() {
+        #expect(!RouteHost.opensOnNights(.profile))
+        #expect(!RouteHost.opensOnNights(.settings(.account)))
+        #expect(!RouteHost.opensOnNights(.guidedProfile(.water)))
+        #expect(!RouteHost.opensOnNights(.gettingStarted))
+        #expect(!RouteHost.opensOnNights(.guidedDrinkCalories))
+        #expect(!RouteHost.opensOnNights(.enableAIReports))
+        #expect(!RouteHost.opensOnNights(.coach))
+    }
+
+    @Test func socialNeverPushesANightButNightsPushesEverything() {
+        // Getting Started's "Show me where to log a drink", opened from Social's Settings.
+        #expect(!RouteHost.social.pushes(.guidedEvent("n1", .drinks)))
+        #expect(!RouteHost.social.pushes(.event("n1")))
+        #expect(RouteHost.social.pushes(.gettingStarted))
+        #expect(RouteHost.social.pushes(.guidedProfile(.calories)))
+        #expect(RouteHost.nights.pushes(.guidedEvent("n1", .drinks)))
+        #expect(RouteHost.nights.pushes(.summary("n1")))
+        #expect(RouteHost.nights.pushes(.gettingStarted))
+    }
 }
