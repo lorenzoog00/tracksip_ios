@@ -119,6 +119,16 @@ struct FeedView: View {
     /// The night card's scroll id.
     private static let hubCardID = "hubNightCard"
 
+    /// The room under each part of the hub: the night card, then a little less under the
+    /// Live now row, and the most between posts, so each photo stands on its own.
+    private enum Rhythm {
+        static let afterNightCard: CGFloat = 24
+        static let afterLiveRow: CGFloat = 20
+        static let betweenPosts: CGFloat = 28
+        /// Above an empty state, on top of the room under whatever comes before it.
+        static let aboveEmptyState: CGFloat = 28
+    }
+
     init(photoFeed: PhotoFeedStore, isCovered: Binding<Bool>, onAddFriend: @escaping () -> Void) {
         self._photoFeed = ObservedObject(wrappedValue: photoFeed)
         self._isCovered = isCovered
@@ -133,7 +143,8 @@ struct FeedView: View {
             let posts = photoFeed.items.filter { $0.night.expiresAt > now && !deleting.contains($0.id) }
             ScrollViewReader { proxy in
                 ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 18) {
+                    // No spacing of its own: each part keeps its own room under it (Rhythm).
+                    LazyVStack(alignment: .leading, spacing: 0) {
                         // Start a night, or once one is on: the camera and + Drink. The
                         // feed's top margin is part of it, so scrolling to it lands on the
                         // very top.
@@ -148,15 +159,18 @@ struct FeedView: View {
                             onCoveredChange: { hubCardCovered = $0 }
                         )
                         .padding(.top, 12)
+                        .padding(.bottom, Rhythm.afterNightCard)
                         .id(Self.hubCardID)
                         if !liveRow.isEmpty {
                             LiveNowRow(items: liveRow, now: now) { item in
                                 openedNight = item
                             }
+                            .padding(.bottom, Rhythm.afterLiveRow)
                         }
                         myPendingRows(now: now)
                         ForEach(posts) { item in
                             postCard(item, now: now)
+                                .padding(.bottom, Rhythm.betweenPosts)
                         }
                         // Only once friends are known, so it never flashes up at a cold
                         // start before the friends list has loaded.
@@ -254,9 +268,11 @@ struct FeedView: View {
         let split = PhotoFeedOrdering.splitPending(newestFirst, activeEventId: appState.activeEvent?.id, now: now)
         ForEach(split.cards) { queued in
             pendingCard(queued)
+                .padding(.bottom, Rhythm.betweenPosts)
         }
         if !split.collapsed.isEmpty {
             FailedPostsRow(posts: split.collapsed)
+                .padding(.bottom, Rhythm.betweenPosts)
         }
     }
 
@@ -363,7 +379,7 @@ struct FeedView: View {
         }
         .padding(.horizontal, 24)
         .frame(maxWidth: .infinity)
-        .padding(.top, 36)
+        .padding(.top, Rhythm.aboveEmptyState)
     }
 
     /// Friends, but no photos from them yet. While my night is on and posting, a way up to
@@ -389,7 +405,7 @@ struct FeedView: View {
         }
         .padding(.horizontal, 24)
         .frame(maxWidth: .infinity)
-        .padding(.top, 36)
+        .padding(.top, Rhythm.aboveEmptyState)
     }
 
     /// An empty state's icon in a soft circle, its title and the short line under it.
