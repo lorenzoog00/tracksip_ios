@@ -1834,4 +1834,26 @@ extension PhotoPostsTests {
         let gone = release.isOver(cameraShowing: false, now: left.addingTimeInterval(60 + ToastClaimRelease.grace))
         #expect(gone)
     }
+
+    // MARK: - Toast window
+
+    @Test func noToastDrawsOverANoticeOrTheUpdateWall() {
+        #expect(ToastLayering.draws(noticeUp: false, walled: false))
+        // A notice, a safety warning above all, always covers a toast.
+        #expect(!ToastLayering.draws(noticeUp: true, walled: false))
+        #expect(!ToastLayering.draws(noticeUp: false, walled: true))
+        #expect(!ToastLayering.draws(noticeUp: true, walled: true))
+    }
+
+    @Test func onlyTheToastsCardTakesTouches() {
+        let card = CGRect(x: 16, y: 700, width: 343, height: 52)
+        #expect(ToastTouches.taken(at: CGPoint(x: 300, y: 720), card: card, presenting: false))
+        // Everywhere else goes through to the app: End Night, a sheet, the camera's shutter.
+        #expect(!ToastTouches.taken(at: CGPoint(x: 300, y: 790), card: card, presenting: false))
+        #expect(!ToastTouches.taken(at: CGPoint(x: 8, y: 720), card: card, presenting: false))
+        // No toast drawn: the window takes nothing.
+        #expect(!ToastTouches.taken(at: CGPoint(x: 300, y: 720), card: nil, presenting: false))
+        // Something presented from the window itself takes every touch.
+        #expect(ToastTouches.taken(at: CGPoint(x: 10, y: 10), card: nil, presenting: true))
+    }
 }
