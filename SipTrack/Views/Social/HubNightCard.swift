@@ -59,6 +59,12 @@ struct HubNightCard: View {
         isCovering || !unclosed.isEmpty
     }
 
+    /// The invitation is up in this card, for the running night.
+    private var showsInvitation: Bool {
+        guard let prompt = shownPrompt, let event = appState.activeEvent else { return false }
+        return prompt.eventId == event.id
+    }
+
     /// No morph under Reduce Motion: the button and the invitation cross-fade.
     private var morphNamespace: Namespace.ID? {
         reduceMotion ? nil : morph
@@ -84,9 +90,18 @@ struct HubNightCard: View {
         .frame(maxWidth: .infinity)
         .background(AppColors.surface, in: RoundedRectangle(cornerRadius: Self.radius))
         .overlay {
-            RoundedRectangle(cornerRadius: Self.radius)
-                .strokeBorder(AppColors.border, lineWidth: 1)
-                .allowsHitTesting(false)
+            ZStack {
+                RoundedRectangle(cornerRadius: Self.radius)
+                    .strokeBorder(AppColors.border, lineWidth: 1)
+                // The invitation has no outline of its own: this card's border lights up
+                // with it, fading in and out on the invitation's own timing (a colour
+                // change alone under Reduce Motion).
+                RoundedRectangle(cornerRadius: Self.radius)
+                    .strokeBorder(AppColors.accent, lineWidth: 1)
+                    .opacity(showsInvitation ? 0.7 : 0)
+                    .animation(invitationAnimation, value: showsInvitation)
+            }
+            .allowsHitTesting(false)
         }
         .animation(.easeInOut(duration: 0.25), value: stateKey(active))
         // Each sheet and the camera counts from appearing until its onDismiss (`unclosed`).
@@ -214,9 +229,9 @@ struct HubNightCard: View {
         invitations.close()
     }
 
-    /// The camera button grown into the invitation: its circle becomes the card's,
-    /// its outline the card's, and both fold back on Not now, Take photo, Undo or the
-    /// timeout.
+    /// The camera button grown into the invitation: its disc becomes the invitation's
+    /// camera, its area the invitation's faint background, while this card's border
+    /// lights up; all of it folds back on Not now, Take photo, Undo or the timeout.
     private func invitation(_ prompt: PhotoPromptRequest) -> some View {
         let copy = PhotoPrompt.copy(drinkName: prompt.drinkName, incognito: prompt.incognito)
         // The hub has no undo toast (that is the night screen's), so the invitation
