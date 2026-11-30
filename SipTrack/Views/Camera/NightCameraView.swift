@@ -524,7 +524,8 @@ struct NightCameraView: View {
 /// shot once it has started closing: saves it to the night and, unless the night is
 /// incognito, posts it, then says "Posted" with Undo for 5 s in a toast, which dims
 /// nothing and never takes a notice's place, so shots in quick succession each get their
-/// own (the newest wins). An incognito photo is saved without a word, with a light tap.
+/// own (the newest wins). An incognito photo is saved with only a light tap, and "Saved to
+/// your night" for VoiceOver.
 /// A photo saved to the night that couldn't be queued says "Couldn't post this photo.
 /// It's saved in your night."; one that couldn't even be saved says "Couldn't save this
 /// photo."
@@ -553,6 +554,15 @@ enum NightPhotoCapture {
                 showPosted(asset, appState: appState)
             case .savedPrivately:
                 Haptics.shared.play(.light)
+                // No toast on an incognito night, so VoiceOver hears it said. Queued behind
+                // what it is saying already, such as the screen the camera closed onto.
+                UIAccessibility.post(
+                    notification: .announcement,
+                    argument: NSAttributedString(
+                        string: "Saved to your night",
+                        attributes: [.accessibilitySpeechQueueAnnouncement: true]
+                    )
+                )
             case .savedNotQueued:
                 Haptics.shared.play(.warning)
                 ToastCenter.shared.show(Toast(
