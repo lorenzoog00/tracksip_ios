@@ -67,13 +67,13 @@ nonisolated struct PhotoStamp: Equatable {
         )
     }
 
-    /// `text` cut to at most `utf16Limit` UTF-16 code units, on whole characters; nil when
+    /// `value` cut to at most `utf16Limit` UTF-16 code units, on whole characters; nil when
     /// not even the first character fits.
-    static func truncated(_ text: String, utf16Limit: Int) -> String? {
-        guard text.utf16.count > utf16Limit else { return text }
+    static func truncated(_ value: String, utf16Limit: Int) -> String? {
+        guard value.utf16.count > utf16Limit else { return value }
         var result = ""
         var used = 0
-        for character in text {
+        for character in value {
             let units = String(character).utf16.count
             guard used + units <= utf16Limit else { break }
             result.append(character)
