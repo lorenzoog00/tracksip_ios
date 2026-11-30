@@ -476,8 +476,10 @@ exports.notifyFriendsOfNight = onDocumentWritten(
 // feeds through their ended copies. A TTL delete fires
 // this too, which is harmless: the rules hide a thread once its night has
 // expired, and its own docs would be collected by TTL two days later.
+// Retried on failure (both cleanups are idempotent), so a transient Storage
+// or Firestore error does not leave an incognito night's photos for days.
 exports.cleanupThreads = onDocumentDeleted(
-    {document: "shared_nights/{uid}", timeoutSeconds: 120},
+    {document: "shared_nights/{uid}", timeoutSeconds: 120, retry: true},
     (event) => {
       const args = {
         db: getFirestore(),
@@ -495,8 +497,13 @@ exports.cleanupThreads = onDocumentDeleted(
 
 // Deleting an ended copy (that night deleted or made incognito, TTL, account
 // deletion) takes its thread, unless the main doc still holds that night.
+// Retried on failure, like cleanupThreads.
 exports.cleanupEndedThread = onDocumentDeleted(
-    {document: "shared_nights/{uid}/ended/{started}", timeoutSeconds: 120},
+    {
+      document: "shared_nights/{uid}/ended/{started}",
+      timeoutSeconds: 120,
+      retry: true,
+    },
     (event) => {
       const args = {
         db: getFirestore(),
@@ -604,8 +611,13 @@ exports.setAvatar = onCall(
     },
 );
 
+// Each request holds ~10 MB (the JSON body, decoded images, Vision payloads),
+// so an instance takes 16 at once rather than the default 80.
 exports.postNightPhoto = onCall(
-    {timeoutSeconds: 60, memory: "512MiB", enforceAppCheck: true},
+    {
+      timeoutSeconds: 60, memory: "512MiB", concurrency: 16,
+      enforceAppCheck: true,
+    },
     async (request) => {
       if (!request.auth) {
         throw new HttpsError("unauthenticated", "Please sign in.");
