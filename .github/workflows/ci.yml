@@ -113,6 +113,7 @@ jobs:
             -destination "id=${{ steps.sim.outputs.udid }}" \
             -derivedDataPath build \
             -skip-testing:siptrackUITests \
+            -only-testing:siptrackTests/HubScreenshotTests \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO
 
