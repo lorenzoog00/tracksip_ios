@@ -53,6 +53,27 @@ nonisolated enum PhotoDoubleTap {
     static let actionName = "React"
 }
 
+/// Holding a post's big photo shows it whole: the small photo fades out once the finger has
+/// been down `minimumPress`, and comes back the moment it lifts (or the feed takes the touch
+/// to scroll). VoiceOver's action does the same until the photo loses focus or the action
+/// runs again. Each viewer's own, like a swap.
+nonisolated enum PostWholePhoto {
+    static let minimumPress: Duration = .milliseconds(250)
+    /// The small photo's fade out and back; none under Reduce Motion.
+    static let fade: TimeInterval = 0.15
+
+    /// Whether the small photo is out of sight: the big one held, or VoiceOver showing it
+    /// whole. Never on a post without a small photo.
+    static func hidesInset(hasInset: Bool, held: Bool, voiceOver: Bool) -> Bool {
+        hasInset && (held || voiceOver)
+    }
+
+    /// VoiceOver's action, named for what it does next.
+    static func actionName(showingWhole: Bool) -> String {
+        showingWhole ? "Show both photos" : "Show whole photo"
+    }
+}
+
 /// Which top corner of a post the small photo sits in. It starts top-left, where the camera
 /// put it (`DualCaptureLayout`); dragged sideways it follows the finger, held between the
 /// two corners, and settles in the one its middle is heading for.
@@ -114,10 +135,11 @@ nonisolated struct PostInsetDrag: Equatable {
 // MARK: - Post
 
 /// One photo on the hub: who posted it and how long ago (green "● Live" while their night
-/// is on; tap it for the night), the photo with the other camera inset top-left (tap the
-/// inset to swap the two, drag it sideways to move it to the other top corner; double tap
-/// the photo to react), the stamp, reactions and comments, and ⋯ (Delete on mine; Report
-/// and Block on a friend's).
+/// is on; tap it for the night), the big photo with the small one inset top-left (tap the
+/// inset to swap the two, drag it sideways to move it to the other top corner; hold the big
+/// photo to see it whole; double tap the photo to react), the stamp, reactions and
+/// comments, and ⋯ (Delete on mine; Report and Block on a friend's). Swaps, moves and holds
+/// are this viewer's own and never saved.
 struct PhotoPostCard: View {
     let item: PhotoFeedItem
     let now: Date
@@ -139,8 +161,16 @@ struct PhotoPostCard: View {
     /// The store this card holds while on screen, so its listeners stop once the card
     /// (and the comment sheet) is gone.
     @State private var heldStore: NightThreadStore?
-    /// The front camera fills the frame and the back one is the inset.
+    /// The posted small photo fills the frame and the big one is the inset.
     @State private var swapped = false
+    /// The big photo has been held `PostWholePhoto.minimumPress`: the small one is faded out.
+    @State private var holdingBigPhoto = false
+    /// Waits out the minimum press on the big photo.
+    @State private var holdTask: Task<Void, Never>?
+    /// VoiceOver's "Show whole photo" is on.
+    @State private var wholePhotoForVoiceOver = false
+    /// VoiceOver is on the photo; "Show whole photo" ends when it moves on.
+    @AccessibilityFocusState private var photoFocused: Bool
     /// Which top corner the inset sits in.
     @State private var insetCorner: PostInsetCorner = .topLeading
     /// The drag on the inset under way, if any.
@@ -203,8 +233,13 @@ struct PhotoPostCard: View {
         .onAppear { holdStore() }
         .onDisappear {
             releaseStore()
-            // A drag cut off without ending never leaves the inset stranded between corners.
+            // A drag cut off without ending never leaves the inset stranded between corners,
+            // and a hold or VoiceOver's whole photo never leaves it hidden.
             insetDrag = nil
+            holdTask?.cancel()
+            holdTask = nil
+            holdingBigPhoto = false
+            wholePhotoForVoiceOver = false
         }
         .onChange(of: store.key) { _, _ in holdStore() }
     }
@@ -292,6 +327,50 @@ struct PhotoPostCard: View {
             swapped.toggle()
         } else {
             withAnimation(.spring(response: 0.4, dampingFraction: 0.8)) { swapped.toggle() }
+        }
+    }
+
+    /// The small photo is out of sight: the big one held, or VoiceOver showing it whole.
+    private var insetHidden: Bool {
+        PostWholePhoto.hidesInset(hasInset: item.post.insetURL != nil, held: holdingBigPhoto,
+                                  voiceOver: wholePhotoForVoiceOver)
+    }
+
+    /// A press on the big photo, from touch-down to lift. Held `PostWholePhoto.minimumPress`,
+    /// the small photo fades out so the whole shot shows; the lift, or the feed taking the
+    /// touch to scroll, brings it back, and does nothing else. A tap (one of a double tap,
+    /// say) lifts before then, so nothing shows.
+    private func bigPhotoPressChanged(_ pressing: Bool) {
+        holdTask?.cancel()
+        holdTask = nil
+        guard pressing, item.post.insetURL != nil else {
+            setHoldingBigPhoto(false)
+            return
+        }
+        holdTask = Task { @MainActor in
+            try? await Task.sleep(for: PostWholePhoto.minimumPress)
+            guard !Task.isCancelled else { return }
+            ReactionPickerFocus.dismiss(reduceMotion: reduceMotion)
+            setHoldingBigPhoto(true)
+        }
+    }
+
+    private func setHoldingBigPhoto(_ holding: Bool) {
+        guard holdingBigPhoto != holding else { return }
+        fadeInset { holdingBigPhoto = holding }
+    }
+
+    /// VoiceOver's "Show whole photo", and "Show both photos" to undo it.
+    private func toggleWholePhotoForVoiceOver() {
+        fadeInset { wholePhotoForVoiceOver.toggle() }
+    }
+
+    /// The small photo fades out or back in; at once under Reduce Motion.
+    private func fadeInset(_ change: () -> Void) {
+        if reduceMotion {
+            change()
+        } else {
+            withAnimation(.easeOut(duration: PostWholePhoto.fade), change)
         }
     }
 
@@ -496,6 +575,8 @@ struct PhotoPostCard: View {
             }
             .clipShape(shape)
             .contentShape(shape)
+            // The hold on the big photo is that photo's own (`layer`), under this: a tap lifts
+            // before the hold starts, so a double tap reacts and never hides the small photo.
             .onTapGesture(count: 2) {
                 doubleTapReact()
             }
@@ -507,10 +588,15 @@ struct PhotoPostCard: View {
             .accessibilityActions {
                 photoActions
             }
+            .accessibilityFocused($photoFocused)
+            .onChange(of: photoFocused) { _, focused in
+                // VoiceOver moved on: the small photo is back.
+                if !focused, wholePhotoForVoiceOver { wholePhotoForVoiceOver = false }
+            }
     }
 
-    /// VoiceOver's actions on the photo: react, swap, and reload when a photo didn't load
-    /// ("Tap to retry" is inside the one element, out of VoiceOver's reach).
+    /// VoiceOver's actions on the photo: react, swap, show it whole, and reload when a photo
+    /// didn't load ("Tap to retry" is inside the one element, out of VoiceOver's reach).
     @ViewBuilder
     private var photoActions: some View {
         Button(PhotoDoubleTap.actionName) {
@@ -519,6 +605,10 @@ struct PhotoPostCard: View {
         if item.post.insetURL != nil {
             Button("Swap photos") {
                 swap()
+            }
+            // What holding the big photo does, kept until VoiceOver moves on.
+            Button(PostWholePhoto.actionName(showingWhole: wholePhotoForVoiceOver)) {
+                toggleWholePhotoForVoiceOver()
             }
             // What dragging the small photo does.
             Button("Move small photo") {
@@ -534,7 +624,8 @@ struct PhotoPostCard: View {
 
     /// Both photos stay loaded and trade frames on a swap, so neither reloads; the small
     /// one is always on top. Placed by `DualCaptureLayout`, like the camera and the saved
-    /// photo, or mirrored into the top-right corner it was dragged to.
+    /// photo, or mirrored into the top-right corner it was dragged to. `mainURL` is the big
+    /// photo as posted, `insetURL` the small one, whichever camera took each.
     @ViewBuilder
     private func photoLayers(in size: CGSize) -> some View {
         let full = CGRect(origin: .zero, size: size)
@@ -544,16 +635,18 @@ struct PhotoPostCard: View {
         let scale = DualCaptureLayout.scale(for: size)
         let insetRadius = DualCaptureLayout.cornerRadius * scale
         let edge = DualCaptureLayout.borderWidth * scale
-        let front = item.post.insetURL
-        let backIsSmall = front != nil && swapped
+        let insetURL = item.post.insetURL
+        let mainIsSmall = insetURL != nil && swapped
+        let hidden = insetHidden
         ZStack(alignment: .topLeading) {
-            layer(item.post.mainURL, frame: backIsSmall ? inset : full, small: backIsSmall,
-                  insetRadius: insetRadius, edge: edge)
-            if let front {
-                layer(front, frame: swapped ? full : inset, small: !swapped,
-                      insetRadius: insetRadius, edge: edge)
+            layer(item.post.mainURL, frame: mainIsSmall ? inset : full, small: mainIsSmall,
+                  hidden: hidden, insetRadius: insetRadius, edge: edge)
+            if let insetURL {
+                layer(insetURL, frame: swapped ? full : inset, small: !swapped,
+                      hidden: hidden, insetRadius: insetRadius, edge: edge)
                 // Tapping the inset, whichever photo it holds, swaps the two; dragging it
-                // sideways moves it to the other top corner.
+                // sideways moves it to the other top corner. On top, so a press here never
+                // reaches the big photo's hold.
                 Button {
                     tapInset()
                 } label: {
@@ -564,6 +657,8 @@ struct PhotoPostCard: View {
                 .buttonStyle(.plain)
                 // Alongside the feed's own scrolling, which keeps every drag up or down.
                 .simultaneousGesture(insetDragGesture(from: topLeft, in: size))
+                // No swap or drag on a small photo out of sight.
+                .allowsHitTesting(!hidden)
                 .offset(x: inset.minX, y: inset.minY)
                 .zIndex(2)
             }
@@ -571,8 +666,12 @@ struct PhotoPostCard: View {
         .frame(width: size.width, height: size.height, alignment: .topLeading)
     }
 
-    private func layer(_ url: URL, frame rect: CGRect, small: Bool, insetRadius: CGFloat,
-                       edge: CGFloat) -> some View {
+    /// One of the two photos. Pressing the big one reports to `bigPhotoPressChanged`: a long
+    /// press that never completes, so it only says when the finger goes down and when it
+    /// lifts, moves off (past 10 pt, a scroll) or is taken by the feed. The small photo sits
+    /// under the inset's button, so its press never sees a touch; `hidden` fades it out.
+    private func layer(_ url: URL, frame rect: CGRect, small: Bool, hidden: Bool,
+                       insetRadius: CGFloat, edge: CGFloat) -> some View {
         let radius = small ? insetRadius : Self.photoRadius
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
         return PostPhotoImage(
@@ -588,6 +687,12 @@ struct PhotoPostCard: View {
                 shape.strokeBorder(Color.white, lineWidth: small ? edge : 0)
             }
             .contentShape(shape)
+            .onLongPressGesture(minimumDuration: .infinity, maximumDistance: 10, perform: {},
+                                onPressingChanged: { pressing in
+                // Only the big photo starts a hold; any lift ends one, even after a swap.
+                if !small || !pressing { bigPhotoPressChanged(pressing) }
+            })
+            .opacity(small && hidden ? 0 : 1)
             .offset(x: rect.minX, y: rect.minY)
             .zIndex(small ? 1 : 0)
     }

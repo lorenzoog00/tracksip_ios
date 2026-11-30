@@ -2031,4 +2031,16 @@ extension PhotoPostsTests {
         // Never above what the server takes.
         #expect(PostJPEG.insetMaxBytes <= 512 * 1024)
     }
+
+    @Test func holdingTheBigPhotoHidesTheSmallOneOnlyWhenThereIsOne() {
+        #expect(PostWholePhoto.minimumPress == .milliseconds(250))
+        #expect(!PostWholePhoto.hidesInset(hasInset: true, held: false, voiceOver: false))
+        #expect(PostWholePhoto.hidesInset(hasInset: true, held: true, voiceOver: false))
+        #expect(PostWholePhoto.hidesInset(hasInset: true, held: false, voiceOver: true))
+        // A post from one camera has nothing to hide.
+        #expect(!PostWholePhoto.hidesInset(hasInset: false, held: true, voiceOver: true))
+        // VoiceOver's action says what it does next.
+        #expect(PostWholePhoto.actionName(showingWhole: false) == "Show whole photo")
+        #expect(PostWholePhoto.actionName(showingWhole: true) == "Show both photos")
+    }
 }
