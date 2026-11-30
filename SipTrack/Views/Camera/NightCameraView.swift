@@ -37,6 +37,7 @@ struct NightCameraView: View {
     @StateObject private var camera = DualCameraController()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.openURL) private var openURL
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var access = CameraAccess.current
     /// The white flash over the screen as a photo is taken.
     @State private var flashOpacity = 0.0
@@ -114,7 +115,7 @@ struct NightCameraView: View {
         .padding(24)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(AppColors.background.ignoresSafeArea())
-        .presentationDetents([.height(240)])
+        .presentationDetents(dynamicTypeSize.isAccessibilitySize ? [.large] : [.medium])
         .interactiveDismissDisabled()
     }
 

@@ -114,7 +114,7 @@ struct HapticsPreferenceTests {
         // Fails the day a property is added to UserProfile without this test being extended,
         // which is also the day CodingKeys / init(from:) need checking.
         let storedPropertyCount = Mirror(reflecting: UserProfile()).children.count
-        #expect(storedPropertyCount == 26, "UserProfile gained or lost a stored property: update fullyPopulatedProfile(), expectEveryOtherPropertyIntact(_:), CodingKeys and init(from:)")
+        #expect(storedPropertyCount == 28, "UserProfile gained or lost a stored property: update fullyPopulatedProfile(), expectEveryOtherPropertyIntact(_:), CodingKeys and init(from:)")
 
         let data = try JSONEncoder().encode(fullyPopulatedProfile())
         let decoded = try JSONDecoder().decode(UserProfile.self, from: data)

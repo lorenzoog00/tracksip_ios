@@ -173,13 +173,24 @@ extension UserProfile {
     }
 }
 
-/// The two photo-post keys of `users/{uid}/profiles/{id}`. Written only when they differ
-/// from their defaults: until the backend deploys, the rules reject unknown keys, so
-/// writing them for everyone would fail every profile sync.
+/// The two photo-post keys of `users/{uid}/profiles/{id}`. At its default a key is
+/// deleted, never written: until the backend deploys, the rules reject unknown keys, and
+/// deleting an absent field changes nothing. Deleting (rather than omitting) is what lets
+/// turning a switch back to its default clear an earlier override under `merge: true`.
 nonisolated enum ProfilePhotoKeys {
-    static func encode(showBAC: Bool, noticeSeen: Bool, into data: inout [String: Any]) {
-        if !showBAC { data["show_bac_on_photos"] = false }
-        if noticeSeen { data["photo_posts_notice_seen"] = true }
+    enum FieldIntent: Equatable {
+        case set(Bool)
+        case delete
+    }
+
+    static let showBACKey = "show_bac_on_photos"
+    static let noticeSeenKey = "photo_posts_notice_seen"
+
+    static func intents(showBAC: Bool, noticeSeen: Bool) -> [String: FieldIntent] {
+        [
+            showBACKey: showBAC ? .delete : .set(false),
+            noticeSeenKey: noticeSeen ? .set(true) : .delete
+        ]
     }
 
     /// Missing keys read as the defaults: BAC shown, notice not yet seen.

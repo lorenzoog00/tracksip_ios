@@ -590,7 +590,14 @@ final class FirebaseManager: ObservableObject {
     /// stats. A missing key reads as on.
     func pushProfile(_ profile: UserProfile, explicitShareStats: Bool = false) async throws {
         guard let uid = currentUserId() else { return }
-        let data = Self.profilePayload(profile, explicitShareStats: explicitShareStats)
+        var data = Self.profilePayload(profile, explicitShareStats: explicitShareStats)
+        let photoIntents = ProfilePhotoKeys.intents(showBAC: profile.showBACOnPhotos, noticeSeen: profile.photoPostsNoticeSeen)
+        for (key, intent) in photoIntents {
+            switch intent {
+            case .set(let value): data[key] = value
+            case .delete: data[key] = FieldValue.delete()
+            }
+        }
         try await db.collection("users").document(uid).collection("profiles").document(uid)
             .setData(data, merge: true)
     }
@@ -619,7 +626,6 @@ final class FirebaseManager: ObservableObject {
         if !profile.shareStatsWithFriends || explicitShareStats {
             data["share_stats_with_friends"] = profile.shareStatsWithFriends
         }
-        ProfilePhotoKeys.encode(showBAC: profile.showBACOnPhotos, noticeSeen: profile.photoPostsNoticeSeen, into: &data)
         return data
     }
 

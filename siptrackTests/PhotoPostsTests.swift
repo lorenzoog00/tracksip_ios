@@ -841,16 +841,30 @@ struct PhotoPostsTests {
     // MARK: - Profile keys
 
     @Test func defaultsAreNotWritten() {
-        var data: [String: Any] = [:]
-        ProfilePhotoKeys.encode(showBAC: true, noticeSeen: false, into: &data)
-        #expect(data.isEmpty)
+        let intents = ProfilePhotoKeys.intents(showBAC: true, noticeSeen: false)
+        #expect(intents["show_bac_on_photos"] == .delete)
+        #expect(intents["photo_posts_notice_seen"] == .delete)
     }
 
     @Test func changedValuesAreWritten() {
-        var data: [String: Any] = [:]
-        ProfilePhotoKeys.encode(showBAC: false, noticeSeen: true, into: &data)
-        #expect(data["show_bac_on_photos"] as? Bool == false)
-        #expect(data["photo_posts_notice_seen"] as? Bool == true)
+        let intents = ProfilePhotoKeys.intents(showBAC: false, noticeSeen: true)
+        #expect(intents["show_bac_on_photos"] == .set(false))
+        #expect(intents["photo_posts_notice_seen"] == .set(true))
+    }
+
+    @Test func reenablingBACDeletesTheOverride() {
+        let off = ProfilePhotoKeys.intents(showBAC: false, noticeSeen: true)
+        #expect(off["show_bac_on_photos"] == .set(false))
+        let on = ProfilePhotoKeys.intents(showBAC: true, noticeSeen: true)
+        #expect(on["show_bac_on_photos"] == .delete)
+    }
+
+    @Test func olderStoredProfileLacksTheKeysAndGetsDefaults() throws {
+        let older = try #require(#"{"sex":"Male","weightKg":70,"incognitoByDefault":true}"#.data(using: .utf8))
+        let decoded = try JSONDecoder().decode(UserProfile.self, from: older)
+        #expect(decoded.showBACOnPhotos)
+        #expect(!decoded.photoPostsNoticeSeen)
+        #expect(decoded.incognitoByDefault)
     }
 
     @Test func profileDecodesMissingKeysToDefaults() {
