@@ -61,6 +61,8 @@ struct HubScreenshotTests {
         case driving = "hub-driving-over-limit"
         case incognito = "hub-incognito"
         case invitation = "invitation"
+        /// Scrolled past the night card: friends' posts with the floating capture bar.
+        case captureBar = "hub-scrolled-capture-bar"
     }
 
     private final class PhoneWindow: UIWindow {
@@ -372,6 +374,11 @@ struct HubScreenshotTests {
             case .invitation:
                 invitationCard(title: "Margarita added", incognito: false, undo: true)
                 invitationCard(title: "Espresso Martini with an extra shot added", incognito: true, undo: false)
+            case .captureBar:
+                ForEach(posts(photos, includeMine: false)) { item in
+                    PhotoPostCard(item: item, now: now, onOpenThread: {}, onOpenNight: {},
+                                  onOpenProfile: {}, onDelete: {}, onReport: {}, onBlock: {})
+                }
             default:
                 HubNightCard(onDrinkLogged: { _ in })
                 // Incognito shows the row with every night over: "Out earlier".
@@ -400,6 +407,13 @@ struct HubScreenshotTests {
                 Spacer(minLength: 0)
             }
             .background(AppColors.background)
+        } else if scene == .captureBar {
+            ScrollView { stack }
+                .background(AppColors.background)
+                .overlay(alignment: .bottom) {
+                    HubCaptureBar(cameraHint: "", onCamera: {}, onDrink: {})
+                        .padding(.bottom, CaptureBar.bottomMargin)
+                }
         } else {
             ScrollView { stack }
                 .background(AppColors.background)
