@@ -462,8 +462,8 @@ struct HubNightCard: View {
         .accessibilityLabel("You've reached your ceiling")
     }
 
-    /// "Beer · drink 3 · 0.045%" with the BAC in its stage colour, then the live dot
-    /// and how long the night has run. Opens the night screen.
+    /// "Beer · drink 3 · 0.045%" with the BAC in its stage colour, then the live dot,
+    /// how long the night has run and a chevron. Opens the night screen.
     private func statusLine(_ event: NightEvent, bac: Double) -> some View {
         let stamp = PhotoStamp.make(
             eventId: event.id,
@@ -476,12 +476,19 @@ struct HubNightCard: View {
         let stampLine = Text(Self.stampText(stamp, bac: bac))
             .font(.footnote)
             .monospacedDigit()
+        // The time ends with a chevron, so the line shows it opens the night. Kept in the
+        // time's unbreakable row, so it never wraps onto a line of its own.
         let running = HStack(spacing: 5) {
             LiveDot()
             Text(FriendNightFormat.duration(elapsed))
                 .font(.footnote)
                 .monospacedDigit()
                 .foregroundStyle(AppColors.success)
+            Image(systemName: "chevron.right")
+                .font(.caption2.weight(.semibold))
+                .foregroundStyle(AppColors.textSecondary)
+                .padding(.leading, 1)
+                .accessibilityHidden(true)
         }
         .fixedSize()
 
