@@ -119,6 +119,16 @@ struct FeedView: View {
     /// The night card's scroll id.
     private static let hubCardID = "hubNightCard"
 
+    /// The room under each part of the hub: the night card, then a little less under the
+    /// Live now row, and the most between posts, so each photo stands on its own.
+    private enum Rhythm {
+        static let afterNightCard: CGFloat = 24
+        static let afterLiveRow: CGFloat = 20
+        static let betweenPosts: CGFloat = 28
+        /// Above an empty state, on top of the room under whatever comes before it.
+        static let aboveEmptyState: CGFloat = 28
+    }
+
     init(photoFeed: PhotoFeedStore, isCovered: Binding<Bool>, onAddFriend: @escaping () -> Void) {
         self._photoFeed = ObservedObject(wrappedValue: photoFeed)
         self._isCovered = isCovered
@@ -133,8 +143,11 @@ struct FeedView: View {
             let posts = photoFeed.items.filter { $0.night.expiresAt > now && !deleting.contains($0.id) }
             ScrollViewReader { proxy in
                 ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 18) {
-                        // Start a night, or once one is on: the camera and + Drink.
+                    // No spacing of its own: each part keeps its own room under it (Rhythm).
+                    LazyVStack(alignment: .leading, spacing: 0) {
+                        // Start a night, or once one is on: the camera and + Drink. The
+                        // feed's top margin is part of it, so scrolling to it lands on the
+                        // very top.
                         HubNightCard(
                             // Its photo invitation grows in the card's top half: bring the
                             // card fully into view if the feed was scrolled past it.
@@ -145,15 +158,19 @@ struct FeedView: View {
                             },
                             onCoveredChange: { hubCardCovered = $0 }
                         )
+                        .padding(.top, 12)
+                        .padding(.bottom, Rhythm.afterNightCard)
                         .id(Self.hubCardID)
                         if !liveRow.isEmpty {
                             LiveNowRow(items: liveRow, now: now) { item in
                                 openedNight = item
                             }
+                            .padding(.bottom, Rhythm.afterLiveRow)
                         }
                         myPendingRows(now: now)
                         ForEach(posts) { item in
                             postCard(item, now: now)
+                                .padding(.bottom, Rhythm.betweenPosts)
                         }
                         // Only once friends are known, so it never flashes up at a cold
                         // start before the friends list has loaded.
@@ -162,17 +179,11 @@ struct FeedView: View {
                         } else if photoFeed.friendPhotosLoaded, !posts.contains(where: { !$0.isMine }) {
                             // Only once friends' nights and their photos have answered, so it
                             // never flashes up before the first photos arrive.
-                            Text("No photos from your friends yet. They'll show up here as their nights get going.")
-                                .font(.subheadline)
-                                .foregroundStyle(AppColors.textSecondary)
-                                .multilineTextAlignment(.center)
-                                .frame(maxWidth: .infinity)
-                                .padding(.horizontal, 16)
-                                .padding(.top, 40)
+                            noFriendPhotos(proxy)
                         }
                     }
                     .padding(.horizontal, 16)
-                    .padding(.vertical, 12)
+                    .padding(.bottom, 12)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .contentShape(Rectangle())
                     // Only while a picker is open, so normal taps are untouched. Buttons and the
@@ -185,6 +196,8 @@ struct FeedView: View {
                 .onScrollPhaseChange { _, phase in
                     if phase.isScrolling { ReactionPickerFocus.dismiss(reduceMotion: reduceMotion) }
                 }
+                // Social tapped again in the switch at the top.
+                .onChange(of: appState.socialReselect) { _, _ in returnToTop(proxy) }
                 // Pull to refresh: dead photo listeners attach again and waiting posts go.
                 .refreshable {
                     await photoFeed.refresh()
@@ -223,6 +236,22 @@ struct FeedView: View {
         .onChange(of: actions.removeTarget?.uid) { _, _ in reportCovered() }
     }
 
+    /// Social tapped again: a night or profile pushed from here pops, an open reaction
+    /// picker closes, and the feed goes back to its top, the night card with the camera.
+    private func returnToTop(_ proxy: ScrollViewProxy) {
+        openedNight = nil
+        openedProfile = nil
+        ReactionPickerFocus.dismiss(reduceMotion: reduceMotion)
+        scrollToNightCard(proxy)
+    }
+
+    /// Scrolls the night card to the top of the feed; at once under Reduce Motion.
+    private func scrollToNightCard(_ proxy: ScrollViewProxy) {
+        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.35)) {
+            proxy.scrollTo(Self.hubCardID, anchor: .top)
+        }
+    }
+
     private func reportCovered() {
         let alertUp = actions.blockTarget != nil || actions.thanksTarget != nil
             || actions.reportTarget != nil || actions.removeTarget != nil
@@ -239,9 +268,11 @@ struct FeedView: View {
         let split = PhotoFeedOrdering.splitPending(newestFirst, activeEventId: appState.activeEvent?.id, now: now)
         ForEach(split.cards) { queued in
             pendingCard(queued)
+                .padding(.bottom, Rhythm.betweenPosts)
         }
         if !split.collapsed.isEmpty {
             FailedPostsRow(posts: split.collapsed)
+                .padding(.bottom, Rhythm.betweenPosts)
         }
     }
 
@@ -334,36 +365,94 @@ struct FeedView: View {
     /// hub is for, who sees what, and the way to start.
     private var emptyFriends: some View {
         VStack(spacing: 0) {
-            Image(systemName: "person.2.fill")
+            emptyStateHeader(
+                icon: "person.2.fill",
+                title: "See your friends' nights",
+                message: "Add friends to see their photos while they're out. Only friends ever see yours."
+            )
+            // Secondary, so it never competes with the night card's gold Start night.
+            Button(action: onAddFriend) {
+                Text("Add a friend")
+            }
+            .buttonStyle(GoldOutlineButtonStyle())
+            .padding(.top, 20)
+        }
+        .padding(.horizontal, 24)
+        .frame(maxWidth: .infinity)
+        .padding(.top, Rhythm.aboveEmptyState)
+    }
+
+    /// Friends, but no photos from them yet. While my night is on and posting, a way up to
+    /// the night card's camera, so the first photo can be mine.
+    private func noFriendPhotos(_ proxy: ScrollViewProxy) -> some View {
+        VStack(spacing: 0) {
+            emptyStateHeader(
+                icon: "photo.on.rectangle.angled",
+                title: "No photos yet",
+                message: "Your friends' photos show up here as their nights get going."
+            )
+            if let night = appState.activeEvent, !night.isIncognito {
+                Button {
+                    Haptics.shared.play(.light)
+                    scrollToNightCard(proxy)
+                } label: {
+                    Text("Post a photo")
+                }
+                .buttonStyle(GoldOutlineButtonStyle())
+                .accessibilityHint("Goes up to your night's camera")
+                .padding(.top, 20)
+            }
+        }
+        .padding(.horizontal, 24)
+        .frame(maxWidth: .infinity)
+        .padding(.top, Rhythm.aboveEmptyState)
+    }
+
+    /// An empty state's icon in a soft circle, its title and the short line under it.
+    private func emptyStateHeader(icon: String, title: String, message: String) -> some View {
+        VStack(spacing: 0) {
+            Image(systemName: icon)
                 .font(.system(size: 26, weight: .semibold))
                 .foregroundStyle(AppColors.textSecondary)
                 .frame(width: 64, height: 64)
                 .background(Circle().fill(Color.white.opacity(0.06)))
                 .accessibilityHidden(true)
-            Text("See your friends' nights")
+            Text(title)
                 .font(.title3.weight(.semibold))
                 .foregroundStyle(AppColors.text)
                 .multilineTextAlignment(.center)
                 .padding(.top, 16)
                 .accessibilityAddTraits(.isHeader)
-            Text("Add friends to see their photos while they're out. Only friends ever see yours.")
+            Text(message)
                 .font(.subheadline)
                 .foregroundStyle(AppColors.textSecondary)
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.top, 6)
-            Button(action: onAddFriend) {
-                Text("Add a friend")
-                    .font(.headline)
-                    .foregroundStyle(.black)
-                    .padding(.horizontal, 32)
-                    .padding(.vertical, 16)
-                    .background(AppColors.accent, in: Capsule())
-            }
-            .padding(.top, 20)
         }
-        .padding(.horizontal, 24)
-        .frame(maxWidth: .infinity)
-        .padding(.top, 36)
+    }
+}
+
+/// The secondary button beside a gold-gradient primary one (the night card's Start night):
+/// a gold outline capsule with gold text, at least 50 pt tall, like the hub's "+ Drink".
+/// Dims and shrinks a touch when pressed, without the shrink under Reduce Motion.
+struct GoldOutlineButtonStyle: ButtonStyle {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.headline)
+            .foregroundStyle(AppColors.accent)
+            .multilineTextAlignment(.center)
+            .padding(.horizontal, 28)
+            .padding(.vertical, 12)
+            .frame(minHeight: 50)
+            .overlay {
+                Capsule().strokeBorder(AppColors.accent, lineWidth: 1.5)
+            }
+            .contentShape(Capsule())
+            .opacity(configuration.isPressed ? 0.8 : 1)
+            .scaleEffect(configuration.isPressed && !reduceMotion ? 0.96 : 1)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: configuration.isPressed)
     }
 }

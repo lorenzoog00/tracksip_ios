@@ -46,6 +46,9 @@ final class AppState: ObservableObject {
     @Published var nightPhotoRevision = 0
     /// Social or Nights (`.home`), switched by AppTabSwitcher at the top of both root screens.
     @Published var selectedTab: AppTab = .launch
+    /// Bumped each time Social is tapped in AppTabSwitcher while it is already showing;
+    /// the hub feed answers by going back to its top, the night card.
+    @Published var socialReselect = 0
     @Published var failedReportEventIds: Set<String> = []
     @Published var coachReports: [CoachReport] = []
     @Published var generatingCoachReportId: String? = nil
