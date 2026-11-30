@@ -133,7 +133,7 @@ struct HubNightCard: View {
         guard let night = appState.activeEvent, night.id == logged.eventId else { return }
         // "It stays on your phone" when nothing would post: an incognito night, or no
         // username yet.
-        let posts = PhotoPosting.posts(isIncognito: night.isIncognito, hasUsername: appState.hasSocialProfile)
+        let posts = PhotoPosting.posts(isIncognito: night.isIncognito, hasUsername: appState.postingIdentity.mayPost)
         photoPrompt = PhotoPromptRequest(
             drinkName: logged.drink.name,
             eventId: night.id,
@@ -300,7 +300,7 @@ struct HubNightCard: View {
     private func cameraButton(_ event: NightEvent) -> some View {
         // Incognito, or no username yet: the photo stays on the phone, and says why.
         let privateLine = PhotoPosting.privateLine(isIncognito: event.isIncognito,
-                                                   hasUsername: appState.hasSocialProfile)
+                                                   hasUsername: appState.postingIdentity.mayPost)
         let staysPrivate = privateLine != nil
         return Button { cameraRequest = CameraRequest(eventId: event.id) } label: {
             VStack(spacing: 10) {
@@ -321,7 +321,7 @@ struct HubNightCard: View {
         .buttonStyle(HubCardPressStyle())
         .accessibilityLabel(staysPrivate ? "Take photo" : "Post a photo")
         .accessibilityHint(PhotoPosting.spokenHint(isIncognito: event.isIncognito,
-                                                   hasUsername: appState.hasSocialProfile))
+                                                   hasUsername: appState.postingIdentity.mayPost))
         // Voice Control: the private camera's visible text isn't its name, so give it
         // short ones to say.
         .accessibilityInputLabels(staysPrivate ? Self.incognitoCameraInputLabels : Self.cameraInputLabels)

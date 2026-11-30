@@ -25,6 +25,9 @@ nonisolated enum CameraAccess: Equatable {
 /// Whether a night's photos post, and what the camera says when they don't. Nothing posts
 /// from an incognito night, and nothing posts without a username: the server has no shared
 /// night to post to, so a shot then is kept on the phone exactly like an incognito one.
+/// `hasUsername` is false only when my profile is known to have none
+/// (`PostingIdentity.mayPost`): before it has loaded, photos post and the camera reads as
+/// usual.
 nonisolated enum PhotoPosting {
     static let incognitoLine = "Incognito · photos stay on your phone"
     static let noUsernameLine = "Pick a username to post · photos stay on your phone"
@@ -177,7 +180,7 @@ struct NightCameraView: View {
     /// The one-time "photos now post" notice is owed: up over the camera, shutter off.
     private var noticeOwed: Bool {
         PhotoNoticeGate.mustShow(isIncognito: liveNight.isIncognito,
-                                 hasUsername: appState.hasSocialProfile,
+                                 hasUsername: appState.postingIdentity.mayPost,
                                  seen: appState.userProfile.photoPostsNoticeSeen)
     }
 
@@ -254,7 +257,7 @@ struct NightCameraView: View {
         PhotoNoticeGate.shutterEnabled(
             cameraReady: camera.status == .running && !camera.isInterrupted && !camera.isCapturing,
             isIncognito: liveNight.isIncognito,
-            hasUsername: appState.hasSocialProfile,
+            hasUsername: appState.postingIdentity.mayPost,
             seen: appState.userProfile.photoPostsNoticeSeen
         )
     }
@@ -379,7 +382,7 @@ struct NightCameraView: View {
             showBAC: appState.userProfile.showBACOnPhotos
         ).clampedToServerLimits()
         let privateLine = PhotoPosting.privateLine(isIncognito: liveNight.isIncognito,
-                                                   hasUsername: appState.hasSocialProfile)
+                                                   hasUsername: appState.postingIdentity.mayPost)
         return VStack(spacing: 8) {
             HStack(spacing: 6) {
                 if stamp.drinkNumber > 0, let icon = stamp.drinkIcon {
@@ -700,14 +703,15 @@ enum NightPhotoCapture {
         }
     }
 
-    /// A shot that must stay on the phone: the night is incognito; there is no username, so
-    /// there is no shared night to post to; the night is no longer the running one (the
+    /// A shot that must stay on the phone: the night is incognito; my profile is known to
+    /// have no username, so there is no shared night to post to (one not loaded yet may
+    /// post: the server drops a post without a username); the night is no longer the running one (the
     /// server would turn it down as over); or the one-time notice is still owed. The
     /// camera's shutter is off while the notice is owed, so that last case is only a shot
     /// already out when the night stopped being incognito: no photo ever posts before "Got
     /// it".
     static func keepsOnPhone(_ night: NightEvent, appState: AppState) -> Bool {
-        let hasUsername = appState.hasSocialProfile
+        let hasUsername = appState.postingIdentity.mayPost
         guard PhotoPosting.posts(isIncognito: night.isIncognito, hasUsername: hasUsername) else { return true }
         guard appState.activeEvent?.id == night.id else { return true }
         return PhotoNoticeGate.mustShow(isIncognito: night.isIncognito, hasUsername: hasUsername,

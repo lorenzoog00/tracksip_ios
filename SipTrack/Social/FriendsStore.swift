@@ -172,8 +172,9 @@ final class FriendsStore: ObservableObject {
                     let profile = data.flatMap { Self.profile(uid: uid, data: $0) }
                     self.applyMyProfile(profile, syncNight: true)
                     self.profileLoaded = true
-                    // Photos wait to post until it is known whether there is a username;
-                    // now it is: they go, or (no username) they are dropped.
+                    self.appState?.postingIdentity = self.postingIdentity
+                    // Now it is known whether there is a username: without one, photos
+                    // still queued are dropped (kept on the phone) before they can post.
                     PhotoPostCenter.shared.resume()
                 }
             })
@@ -277,6 +278,7 @@ final class FriendsStore: ObservableObject {
         // No night sync here: signed out, there is nothing to write or delete.
         applyMyProfile(nil, syncNight: false)
         profileLoaded = false
+        appState?.postingIdentity = .unknown
         friends = []
         incoming = []
         outgoing = []

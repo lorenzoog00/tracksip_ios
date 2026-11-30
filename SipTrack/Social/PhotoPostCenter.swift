@@ -80,13 +80,19 @@ nonisolated enum PostError: Equatable {
 /// Whether this account can post at all. Posts need a username: without one no shared
 /// night is written, and the server turns every post down.
 nonisolated enum PostingIdentity: Equatable {
-    /// My profile hasn't answered yet (a cold start): nothing is sent and nothing dropped.
+    /// My profile hasn't answered yet (a cold start: the lock-screen camera usually
+    /// launches the app before it arrives). Photos may post: they are queued and sent as
+    /// usual, and if there turns out to be no username the server answers "Pick a username
+    /// first.", which drops the post without a word.
     case unknown
     /// No username: nothing posts. A shot is kept on the phone like an incognito one, and
     /// anything still queued is dropped, its photo kept on the phone, so it never posts
     /// later once a username is picked.
     case noUsername
     case username
+
+    /// Anything but a profile known to have no username.
+    var mayPost: Bool { self != .noUsername }
 }
 
 nonisolated enum PostRetryPolicy {
@@ -287,8 +293,8 @@ nonisolated struct CapturedJPEGs {
 enum CaptureOutcome {
     /// Saved to the night and queued to post. Undo deletes this photo.
     case queued(StoryAsset)
-    /// Saved to the night only: the night is incognito, or there is no username (or not
-    /// known yet), so it never uploads.
+    /// Saved to the night only: the night is incognito, or this account is known to have no
+    /// username, so it never uploads.
     case savedPrivately
     /// Saved to the night, but it couldn't be queued to post: its upload JPEGs couldn't
     /// be made or written.
@@ -477,10 +483,10 @@ final class PhotoPostCenter: ObservableObject {
     }
 
     /// Whether a shot on `event` is queued to post: never on an incognito night, and never
-    /// unless this account is known to have a username (a profile not loaded yet keeps the
-    /// shot on the phone too: nothing is ever sent on a guess).
+    /// when this account is known to have no username. A profile not loaded yet may post
+    /// (`PostingIdentity.unknown`).
     private func queuesUpload(for event: NightEvent) -> Bool {
-        !event.isIncognito && identity() == .username
+        !event.isIncognito && identity().mayPost
     }
 
     /// Whether `post`, one of mine, was taken on this phone: it is linked to its photo in
@@ -753,7 +759,7 @@ final class PhotoPostCenter: ObservableObject {
         if !nightGone.isEmpty { awaitingFeed.removeAll { nightGone.contains($0.photoId) } }
         let t = now()
         // Only a profile known to have no username drops anything: one not loaded yet
-        // (a cold start) holds the queue instead (`nextDue`).
+        // (a cold start) posts as usual.
         let noUsername = identity() == .noUsername
         var changed = false
         for entry in pending where entry.state != .uploading {
@@ -775,10 +781,10 @@ final class PhotoPostCenter: ObservableObject {
     }
 
     /// The first waiting entry that is due, in queue order, once `spacing` has passed.
-    /// Nothing is sent until this account is known to have a username; once my profile
-    /// answers, `FriendsStore` runs the queue again.
+    /// Nothing is sent once this account is known to have no username (`sweep` drops what
+    /// is left); a profile not loaded yet may post.
     private func nextDue() -> QueuedPost? {
-        guard identity() == .username else { return nil }
+        guard identity().mayPost else { return nil }
         let t = now()
         if let lastCallAt, t < lastCallAt.addingTimeInterval(Self.spacing) { return nil }
         return pending.first { $0.state == .waiting && $0.nextAttemptAt <= t }
@@ -883,9 +889,9 @@ final class PhotoPostCenter: ObservableObject {
         wakeTask = nil
         nextWakeAt = nil
         var candidates: [Date] = []
-        // Posts wait for a username to be known (`nextDue`): no wake for them before then,
-        // or the queue would spin. My profile answering runs the queue again.
-        let canPost = identity() == .username
+        // Nothing is sent without a username (`nextDue`): no wake for posts then, or the
+        // queue would spin.
+        let canPost = identity().mayPost
         if canPost, var postDue = pending.filter({ $0.state == .waiting }).map(\.nextAttemptAt).min() {
             if let lastCallAt { postDue = max(postDue, lastCallAt.addingTimeInterval(Self.spacing)) }
             candidates.append(postDue)

@@ -1178,10 +1178,6 @@ struct PhotoPostsTests {
         // The other way in, too.
         #expect(harness.post() == nil)
         #expect(harness.center.pending.isEmpty)
-
-        // A profile that hasn't answered yet never posts on a guess either.
-        harness.identity = .unknown
-        #expect(harness.post() == nil)
         await harness.center.waitUntilIdle()
         #expect(harness.uploader.posted.isEmpty)
     }
@@ -1208,23 +1204,61 @@ struct PhotoPostsTests {
         #expect(harness.makeCenter().pending.isEmpty)
     }
 
-    @Test func anUnansweredProfileHoldsTheQueueWithoutDroppingIt() async throws {
-        let harness = PostHarness()
-        let asset = try #require(harness.post())
-        // Cold start: my profile hasn't answered yet.
-        harness.identity = .unknown
-        await harness.center.waitUntilIdle()
-        #expect(harness.uploader.posted.isEmpty)
-        #expect(harness.center.pending.map(\.localAssetId) == [asset.id])
-        // No wake that would only spin until the profile answers.
-        #expect(harness.center.nextWakeAt == nil)
+    @Test func onlyAProfileKnownToHaveNoUsernameStopsPosting() {
+        #expect(PostingIdentity.username.mayPost)
+        // Not loaded yet (the lock-screen camera's cold launch): photos may post.
+        #expect(PostingIdentity.unknown.mayPost)
+        #expect(!PostingIdentity.noUsername.mayPost)
+        // So the camera reads as usual and the one-time notice is owed until answered.
+        let unknown = PostingIdentity.unknown.mayPost
+        #expect(PhotoPosting.privateLine(isIncognito: false, hasUsername: unknown) == nil)
+        #expect(PhotoNoticeGate.mustShow(isIncognito: false, hasUsername: unknown, seen: false))
+        #expect(!PhotoNoticeGate.shutterEnabled(cameraReady: true, isIncognito: false, hasUsername: unknown, seen: false))
+    }
 
-        // It answers with a username: the queue runs.
-        harness.identity = .username
-        harness.center.resume()
+    @Test func aShotBeforeMyProfileAnswersIsQueuedAndPosts() async throws {
+        let harness = PostHarness()
+        // Cold start from the lock-screen camera: my profile hasn't answered yet.
+        harness.identity = .unknown
+        let stamp = PhotoStamp(drinkName: "IPA", drinkIcon: "beer-outline", drinkNumber: 1, bac: 0.02)
+        let outcome = await harness.center.postCapture(
+            back: PostHarness.image(width: 300, height: 400), front: nil, event: harness.event, stamp: stamp
+        )
+        guard case .queued(let saved) = outcome else {
+            Issue.record("A shot before the profile answered wasn't queued")
+            return
+        }
+        #expect(harness.center.pending.map(\.localAssetId) == [saved.id])
         await harness.center.waitUntilIdle()
         #expect(harness.uploader.posted.count == 1)
         #expect(harness.center.pending.isEmpty)
+    }
+
+    @Test func aShotBeforeMyProfileAnswersWithoutAUsernameNeverPosts() async throws {
+        // Sent before the profile answered: the server says "Pick a username first."
+        let refused = PostHarness()
+        refused.identity = .unknown
+        refused.uploader.postError = callableError("PERMISSION_DENIED", message: "Pick a username first.")
+        let asset = try #require(refused.post())
+        await refused.center.waitUntilIdle()
+        #expect(refused.uploader.posted.count == 1)
+        #expect(refused.center.pending.isEmpty)
+        #expect(refused.queuedJPEGs().isEmpty)
+        // Without a word, and the photo stays in the night.
+        #expect(refused.center.lastRejection == nil)
+        #expect(refused.deletedLocal.isEmpty)
+        #expect(refused.savedLocal == [asset.id])
+
+        // The profile answers with no username before the queue has had its turn: dropped
+        // unsent.
+        let dropped = PostHarness()
+        dropped.identity = .unknown
+        try #require(dropped.post() != nil)
+        dropped.identity = .noUsername
+        await dropped.center.waitUntilIdle()
+        #expect(dropped.uploader.posted.isEmpty)
+        #expect(dropped.center.pending.isEmpty)
+        #expect(dropped.center.nextWakeAt == nil)
     }
 
     @Test func theServerAskingForAUsernameDropsThePostQuietly() async throws {

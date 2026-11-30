@@ -627,6 +627,10 @@ final class AppState: ObservableObject {
         // The profile stats wait for a username like the shared night does.
         didSet { if hasSocialProfile, !oldValue { publishProfileStats() } }
     }
+    /// Whether night photos may post, for the cameras: unknown until my profile has
+    /// answered (photos may post meanwhile), then whether there is a username. Set by the
+    /// friends store (`FriendsStore.postingIdentity`).
+    @Published var postingIdentity: PostingIdentity = .unknown
     /// What was last written to `shared_nights/{uid}`; nil after incognito so the whole
     /// night is re-sent when incognito turns off.
     private var lastSentSharedNight: SharedNight?
