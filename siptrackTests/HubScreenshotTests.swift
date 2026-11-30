@@ -226,6 +226,42 @@ struct HubScreenshotTests {
         }
     }
 
+    /// Settings and three of its pages, whole, at the default and an accessibility size.
+    @Test func rendersSettings() async throws {
+        let connected = await Self.windowScene()
+        let scene = try #require(connected, "Tests must run hosted in the app")
+        let directory = Self.outputDirectory()
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+
+        let pages: [(String, AnyView)] = [
+            ("settings-root", AnyView(SettingsView())),
+            ("settings-ai", AnyView(AIFeaturesSettingsView())),
+            ("settings-account", AnyView(AccountSettingsView())),
+            ("settings-notifications", AnyView(NotificationsSettingsView())),
+        ]
+        let variants = [Variant(phone: .small, text: .large),
+                        Variant(phone: .full(375, 1400), text: .large),
+                        Variant(phone: .full(375, 2600), text: .accessibility3)]
+        for (name, page) in pages {
+            for variant in variants {
+                let state = Self.appState(for: .live)
+                let friends = FriendsStore(appState: state)
+                let content = NavigationStack { page }
+                    .environmentObject(state)
+                    .environmentObject(friends)
+                    .environmentObject(FirebaseManager.shared)
+                    .environment(\.dynamicTypeSize, variant.text)
+                    .preferredColorScheme(.dark)
+                let image = try await Self.render(content, phone: variant.phone, in: scene)
+                let file = "\(name)-\(variant.label).png"
+                let png = try #require(image.pngData(), "\(file): no PNG")
+                try png.write(to: directory.appendingPathComponent(file), options: .atomic)
+                print("HUB-SHOT \(file)")
+                #expect(!png.isEmpty)
+            }
+        }
+    }
+
     // MARK: - Scenes
 
     private static let now = Date()
