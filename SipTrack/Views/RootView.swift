@@ -370,6 +370,9 @@ struct RootView: View {
             }
         }
         .preferredColorScheme(.dark)
+        // Toasts ("Posted" with Undo) at the bottom, over the app but under the notice
+        // host below, so a notice (a safety warning above all) always covers a toast.
+        .toastHost()
         // Hosted here, outside the navigation stack, so a notice covers the
         // navigation bar rather than leaving it stranded above the backdrop. The
         // fallback host: it draws whenever no sheet with a host of its own is up.
@@ -438,6 +441,8 @@ struct RootView: View {
                 appState.selectedTab = .launch
                 appState.pendingFriendLink = nil
                 appState.pendingThread = nil
+                // A "Posted" toast's Undo belongs to the account that posted.
+                ToastCenter.shared.dismissAll()
             }
         }
         // `path` is state on RootView, so it outlives the NavigationStack that

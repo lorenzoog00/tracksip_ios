@@ -420,3 +420,261 @@ private struct NoticeOverlay: View {
         action.handler(text)
     }
 }
+
+// MARK: - Toasts
+
+// A toast is the light cousin of a notice: one line at the bottom of the screen, like
+// "Posted" with Undo, that dims nothing, blocks nothing outside itself and goes by
+// itself. It has a centre of its own, so a toast never replaces a notice (a safety
+// warning above all) and a notice never replaces a toast; RootView hosts toasts under
+// its notice host, so a notice always draws over one.
+
+/// A toast's one button, like "Undo".
+struct ToastAction {
+    let title: String
+    let handler: () -> Void
+
+    init(_ title: String, handler: @escaping () -> Void) {
+        self.title = title
+        self.handler = handler
+    }
+}
+
+struct Toast: Identifiable {
+    /// How long a toast stays up unless it is told otherwise.
+    static let defaultSeconds: TimeInterval = 5
+
+    let id = UUID()
+    let icon: String
+    let tone: Notice.Tone
+    let message: String
+    let action: ToastAction?
+
+    init(icon: String, tone: Notice.Tone = .accent, message: String, action: ToastAction? = nil) {
+        self.icon = icon
+        self.tone = tone
+        self.message = message
+        self.action = action
+    }
+
+    /// What VoiceOver says as the toast goes up. Its button is named, since VoiceOver
+    /// focus stays where it was: "Posted. Undo is at the bottom of the screen."
+    var spokenText: String {
+        guard let action else { return message }
+        let sentence = message.hasSuffix(".") ? message : message + "."
+        return "\(sentence) \(action.title) is at the bottom of the screen."
+    }
+}
+
+/// Which toast is up, and until when. The newest wins: a new toast replaces the one up,
+/// and gets its own full time. VoiceOver focus on a toast holds it up until focus
+/// leaves, when it gets its full time again.
+nonisolated struct ToastQueue: Equatable {
+    nonisolated struct Entry: Equatable {
+        let id: UUID
+        let duration: TimeInterval
+        /// When it goes; nil while VoiceOver focus holds it.
+        var expiresAt: Date?
+    }
+
+    private(set) var current: Entry?
+
+    /// Puts toast `id` up for `duration`, in place of any toast already up.
+    mutating func show(_ id: UUID, duration: TimeInterval, now: Date) {
+        current = Entry(id: id, duration: duration, expiresAt: now.addingTimeInterval(duration))
+    }
+
+    /// VoiceOver focus came onto toast `id`: it stays up until focus leaves.
+    mutating func focus(_ id: UUID) {
+        guard current?.id == id else { return }
+        current?.expiresAt = nil
+    }
+
+    /// VoiceOver focus left toast `id`: its full time again, from `now`.
+    mutating func unfocus(_ id: UUID, now: Date) {
+        guard let entry = current, entry.id == id, entry.expiresAt == nil else { return }
+        current?.expiresAt = now.addingTimeInterval(entry.duration)
+    }
+
+    /// Takes the toast down if its time is up. Returns whether it did.
+    @discardableResult
+    mutating func expire(now: Date) -> Bool {
+        guard let expiresAt = current?.expiresAt, now >= expiresAt else { return false }
+        current = nil
+        return true
+    }
+
+    /// Takes toast `id` down; a newer toast up in its place stays.
+    mutating func dismiss(_ id: UUID) {
+        if current?.id == id { current = nil }
+    }
+}
+
+@MainActor
+final class ToastCenter: ObservableObject {
+    static let shared = ToastCenter()
+    private init() {}
+
+    /// The toast on screen.
+    @Published private(set) var current: Toast?
+    private var queue = ToastQueue()
+    private var expiry: Task<Void, Never>?
+
+    /// Puts `toast` up for `seconds`, in place of any toast already up, and has VoiceOver
+    /// say it.
+    func show(_ toast: Toast, for seconds: TimeInterval = Toast.defaultSeconds) {
+        queue.show(toast.id, duration: seconds, now: Date())
+        current = toast
+        scheduleExpiry()
+        // Queued behind what VoiceOver is already saying, such as the screen a closing
+        // camera lands on, rather than cutting it off.
+        UIAccessibility.post(
+            notification: .announcement,
+            argument: NSAttributedString(
+                string: toast.spokenText,
+                attributes: [.accessibilitySpeechQueueAnnouncement: true]
+            )
+        )
+    }
+
+    /// Takes toast `id` down, if it is still the one up.
+    func dismiss(_ id: UUID) {
+        queue.dismiss(id)
+        publish()
+    }
+
+    /// Takes down whatever toast is up (signing out).
+    func dismissAll() {
+        if let id = queue.current?.id { queue.dismiss(id) }
+        publish()
+    }
+
+    /// The toast's button: the toast goes first, then the handler runs.
+    func run(_ action: ToastAction, of id: UUID) {
+        dismiss(id)
+        action.handler()
+    }
+
+    /// VoiceOver focus came onto toast `id`, or left it.
+    func setFocused(_ focused: Bool, on id: UUID) {
+        if focused {
+            queue.focus(id)
+        } else {
+            queue.unfocus(id, now: Date())
+        }
+        scheduleExpiry()
+    }
+
+    private func scheduleExpiry() {
+        expiry?.cancel()
+        expiry = nil
+        guard let expiresAt = queue.current?.expiresAt else { return }
+        expiry = Task { @MainActor [weak self] in
+            let wait = expiresAt.timeIntervalSinceNow
+            if wait > 0 {
+                try? await Task.sleep(for: .seconds(wait))
+            }
+            guard !Task.isCancelled, let self else { return }
+            if self.queue.expire(now: Date()) {
+                self.publish()
+            } else {
+                // Woke a moment early: wait out the rest.
+                self.scheduleExpiry()
+            }
+        }
+    }
+
+    private func publish() {
+        if queue.current == nil && current != nil { current = nil }
+    }
+}
+
+extension View {
+    /// RootView's toast host: the toast at the bottom, above the home indicator, over the
+    /// app but under the notice host, so a notice always covers it.
+    func toastHost() -> some View {
+        modifier(ToastHost())
+    }
+}
+
+private struct ToastHost: ViewModifier {
+    @ObservedObject private var center = ToastCenter.shared
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        content
+            .overlay(alignment: .bottom) {
+                ZStack {
+                    if let toast = center.current {
+                        ToastView(toast: toast)
+                            // A new id per toast: the newest comes in as the one it replaces goes.
+                            .id(toast.id)
+                            .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
+                    }
+                }
+                .animation(
+                    reduceMotion ? .easeOut(duration: 0.2) : .spring(response: 0.36, dampingFraction: 0.86),
+                    value: center.current?.id
+                )
+            }
+    }
+}
+
+/// One toast: no backdrop, so the screen around it keeps working.
+private struct ToastView: View {
+    let toast: Toast
+
+    /// Which part of the toast VoiceOver is on.
+    private enum Focus { case message, action }
+
+    @AccessibilityFocusState private var focus: Focus?
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Image(systemName: toast.icon)
+                .font(.system(size: 18, weight: .semibold))
+                .foregroundStyle(toast.tone.color)
+                .accessibilityHidden(true)
+            Text(toast.message)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(AppColors.text)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityFocused($focus, equals: .message)
+            if let action = toast.action {
+                Button {
+                    ToastCenter.shared.run(action, of: toast.id)
+                } label: {
+                    Text(action.title)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(AppColors.accent)
+                        .padding(.horizontal, 12)
+                        .frame(minWidth: 44, minHeight: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityFocused($focus, equals: .action)
+            }
+        }
+        .padding(.leading, 16)
+        .padding(.trailing, toast.action == nil ? 16 : 4)
+        .padding(.vertical, 6)
+        .frame(minHeight: 52)
+        .background {
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .fill(AppColors.surface)
+        }
+        .overlay {
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .strokeBorder(AppColors.border, lineWidth: 1)
+                .allowsHitTesting(false)
+        }
+        .shadow(color: .black.opacity(0.4), radius: 16, y: 6)
+        .padding(.horizontal, 16)
+        .padding(.bottom, 8)
+        // Up for as long as VoiceOver is on it.
+        .onChange(of: focus) { _, now in
+            ToastCenter.shared.setFocused(now != nil, on: toast.id)
+        }
+    }
+}

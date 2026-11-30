@@ -470,9 +470,12 @@ struct NightCameraView: View {
 
 /// What every night camera (the hub's, the night screen's, the lock screen's) does with a
 /// shot once it has started closing: saves it to the night and, unless the night is
-/// incognito, posts it, then says "Posted" with Undo for 5 s. An incognito photo is saved
-/// without a word, with a light tap. A photo that couldn't be saved says nothing, as
-/// before.
+/// incognito, posts it, then says "Posted" with Undo for 5 s in a toast, which dims
+/// nothing and never takes a notice's place, so shots in quick succession each get their
+/// own (the newest wins). An incognito photo is saved without a word, with a light tap.
+/// A photo saved to the night that couldn't be queued says "Couldn't post this photo.
+/// It's saved in your night."; one that couldn't even be saved says "Couldn't save this
+/// photo."
 enum NightPhotoCapture {
     /// How long "Posted" offers Undo.
     static let undoSeconds: Double = 5
@@ -489,36 +492,47 @@ enum NightPhotoCapture {
             showBAC: appState.userProfile.showBACOnPhotos
         )
         Task { @MainActor in
-            let asset = await PhotoPostCenter.shared.postCapture(back: back, front: front, event: night, stamp: stamp)
+            let outcome = await PhotoPostCenter.shared.postCapture(back: back, front: front, event: night, stamp: stamp)
             // An open night screen recounts its photos.
             appState.nightPhotoRevision += 1
-            if let asset {
+            switch outcome {
+            case .queued(let asset):
                 Haptics.shared.play(.success)
                 showPosted(asset, appState: appState)
-            } else if night.isIncognito {
+            case .savedPrivately:
                 Haptics.shared.play(.light)
+            case .savedNotQueued:
+                Haptics.shared.play(.warning)
+                ToastCenter.shared.show(Toast(
+                    icon: "exclamationmark.circle.fill",
+                    tone: .danger,
+                    message: "Couldn't post this photo. It's saved in your night."
+                ))
+            case .notSaved:
+                Haptics.shared.play(.warning)
+                ToastCenter.shared.show(Toast(
+                    icon: "exclamationmark.circle.fill",
+                    tone: .danger,
+                    message: "Couldn't save this photo."
+                ))
             }
         }
     }
 
     private static func showPosted(_ asset: StoryAsset, appState: AppState) {
-        let notice = Notice(
+        let toast = Toast(
             icon: "checkmark.circle.fill",
             tone: .success,
-            title: "Posted",
-            actions: [
-                NoticeAction("Undo", kind: .destructive) {
-                    Task { @MainActor in
-                        // Takes the photo off the night and the post off the feed.
-                        await PhotoPostCenter.shared.delete(localAssetId: asset.id)
-                        appState.nightPhotoRevision += 1
-                    }
-                },
-                // The way out, and what a tap outside the notice does.
-                NoticeAction("OK", kind: .quiet)
-            ]
+            message: "Posted",
+            action: ToastAction("Undo") {
+                Task { @MainActor in
+                    // Takes the photo off the night and the post off the feed.
+                    await PhotoPostCenter.shared.delete(localAssetId: asset.id)
+                    appState.nightPhotoRevision += 1
+                }
+            }
         )
-        NoticeCenter.shared.show(notice, dismissAfter: undoSeconds)
+        ToastCenter.shared.show(toast, for: undoSeconds)
     }
 }
 

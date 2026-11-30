@@ -41,6 +41,16 @@ enum FriendNightFormat {
     }
 }
 
+/// The line under "Delete photo?", saying what deleting does to this photo.
+nonisolated enum PhotoDeleteCopy {
+    /// `isLocal`: taken on this phone, so its copy in my night here goes too. `isPending`:
+    /// still on its way, so nobody has it yet.
+    static func message(isLocal: Bool, isPending: Bool) -> String {
+        if isPending { return "It won't be posted." }
+        return isLocal ? "It's removed for your friends and from your night." : "It's removed for your friends."
+    }
+}
+
 /// Small green dot that breathes while a night is live: it swells and dims while a
 /// soft ring spreads out of it. Static under Reduce Motion.
 struct LiveDot: View {
@@ -236,9 +246,11 @@ struct FeedView: View {
         )
     }
 
-    /// One of my posted photos: off the feed and off this phone, after a confirmation.
+    /// One of my posted photos: off the feed, and off this phone when it was taken here,
+    /// after a confirmation.
     private func confirmDelete(_ post: PhotoPost) {
-        askToDelete {
+        let isLocal = PhotoPostCenter.shared.isOnThisPhone(post)
+        askToDelete(message: PhotoDeleteCopy.message(isLocal: isLocal, isPending: false)) {
             deleting.insert(post.id)
             Task {
                 await PhotoPostCenter.shared.deletePost(post)
@@ -250,7 +262,7 @@ struct FeedView: View {
 
     /// One of my photos still on its way: it leaves the queue and this phone.
     private func confirmDelete(localAssetId: String) {
-        askToDelete {
+        askToDelete(message: PhotoDeleteCopy.message(isLocal: true, isPending: true)) {
             Task {
                 await PhotoPostCenter.shared.delete(localAssetId: localAssetId)
                 appState.nightPhotoRevision += 1
@@ -258,13 +270,13 @@ struct FeedView: View {
         }
     }
 
-    /// "Delete photo?"; `perform` runs on Delete photo.
-    private func askToDelete(_ perform: @escaping () -> Void) {
+    /// "Delete photo?" over `message`; `perform` runs on Delete photo.
+    private func askToDelete(message: String, _ perform: @escaping () -> Void) {
         NoticeCenter.shared.show(Notice(
             icon: "trash.fill",
             tone: .danger,
             title: "Delete photo?",
-            message: "It's removed for your friends and from your night.",
+            message: message,
             actions: [
                 NoticeAction("Delete photo", kind: .destructive, handler: perform),
                 NoticeAction("Cancel", kind: .quiet)

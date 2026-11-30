@@ -61,6 +61,9 @@ struct PhotoPostCard: View {
     @EnvironmentObject private var friends: FriendsStore
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ObservedObject private var store: NightThreadStore
+    /// The store this card holds while on screen, so its listeners stop once the card
+    /// (and the comment sheet) is gone.
+    @State private var heldStore: NightThreadStore?
     /// The front camera fills the frame and the back one is the inset.
     @State private var swapped = false
     /// The 🍻 popping over the photo after a double tap, and which pop is the latest.
@@ -103,13 +106,26 @@ struct PhotoPostCard: View {
                 .padding(.vertical, -4)
                 .zIndex(1)
         }
-        .onAppear(perform: startStore)
-        .onChange(of: store.key) { _, _ in startStore() }
+        .onAppear(perform: holdStore)
+        .onDisappear(perform: releaseStore)
+        .onChange(of: store.key) { _, _ in holdStore() }
     }
 
-    private func startStore() {
+    /// Listens to the photo's thread while the card is on screen. Held rather than
+    /// started: a long feed then listens only for the cards on screen, not every card it
+    /// has shown. What the store last heard stays on it, so a card scrolled back to shows
+    /// its reactions at once while the listeners catch up.
+    private func holdStore() {
         if let me = friends.myProfile?.username, !me.isEmpty { store.myUsername = me }
-        store.start()
+        guard heldStore !== store else { return }
+        heldStore?.release()
+        store.hold()
+        heldStore = store
+    }
+
+    private func releaseStore() {
+        heldStore?.release()
+        heldStore = nil
     }
 
     // MARK: Taps
@@ -593,12 +609,15 @@ struct PhotoStampChip: View {
     }
 }
 
-/// One of a post's two photos: a spinner while it loads, and a quiet placeholder if it
-/// can't.
+/// One of a post's two photos: a spinner while it loads, and if it can't, a quiet
+/// placeholder that loads it again on a tap.
 private struct PostPhotoImage: View {
     let url: URL
     /// The inset: a smaller spinner and placeholder.
     let small: Bool
+
+    /// Bumped by "Tap to retry": a new identity makes AsyncImage load again.
+    @State private var attempt = 0
 
     var body: some View {
         AsyncImage(url: url, transaction: Transaction(animation: .easeOut(duration: 0.2))) { phase in
@@ -608,18 +627,28 @@ private struct PostPhotoImage: View {
                     .resizable()
                     .scaledToFill()
             case .failure:
-                ZStack {
-                    AppColors.surface
-                    VStack(spacing: 6) {
-                        Image(systemName: "photo")
-                            .font(.system(size: small ? 16 : 28, weight: .semibold))
-                        if !small {
-                            Text("Couldn't load this photo")
-                                .font(.footnote)
+                // The inset is under the swap button: a tap there swaps, and the photo,
+                // big now, offers the retry.
+                Button {
+                    attempt &+= 1
+                } label: {
+                    ZStack {
+                        AppColors.surface
+                        VStack(spacing: 6) {
+                            Image(systemName: "arrow.clockwise")
+                                .font(.system(size: small ? 16 : 28, weight: .semibold))
+                            if !small {
+                                Text("Couldn't load this photo")
+                                    .font(.footnote)
+                                Text("Tap to retry")
+                                    .font(.footnote.weight(.semibold))
+                            }
                         }
+                        .foregroundStyle(AppColors.textSecondary)
                     }
-                    .foregroundStyle(AppColors.textSecondary)
+                    .contentShape(Rectangle())
                 }
+                .buttonStyle(.plain)
             case .empty:
                 ZStack {
                     AppColors.surface
@@ -631,6 +660,7 @@ private struct PostPhotoImage: View {
                 AppColors.surface
             }
         }
+        .id(attempt)
     }
 }
 

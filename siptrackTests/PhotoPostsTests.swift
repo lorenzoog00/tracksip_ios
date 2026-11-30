@@ -364,8 +364,11 @@ struct PhotoPostsTests {
         let back = PostHarness.image(width: 300, height: 400)
         let front = PostHarness.image(width: 90, height: 120)
         let stamp = PhotoStamp(drinkName: "IPA", drinkIcon: "beer-outline", drinkNumber: 1, bac: 0.02)
-        let asset = await harness.center.postCapture(back: back, front: front, event: harness.event, stamp: stamp)
-        let saved = try #require(asset)
+        let outcome = await harness.center.postCapture(back: back, front: front, event: harness.event, stamp: stamp)
+        guard case .queued(let saved) = outcome else {
+            Issue.record("The shot wasn't queued")
+            return
+        }
         #expect(harness.savedLocal == [saved.id])
         #expect(harness.center.pending.map(\.localAssetId) == [saved.id])
         #expect(harness.queuedJPEGs().count == 2)
@@ -376,10 +379,46 @@ struct PhotoPostsTests {
         // Incognito: saved on the phone, never queued.
         harness.event.incognito = true
         let hidden = await harness.center.postCapture(back: back, front: nil, event: harness.event, stamp: stamp)
-        #expect(hidden == nil)
+        guard case .savedPrivately = hidden else {
+            Issue.record("An incognito shot wasn't kept private")
+            return
+        }
         #expect(harness.savedLocal.count == 2)
         #expect(harness.center.pending.isEmpty)
         #expect(harness.uploader.posted.count == 1)
+    }
+
+    @Test func aShotSavedButNotQueuedSaysSo() async throws {
+        let harness = PostHarness()
+        // A file where the queue's folder goes: the upload JPEGs can't be written.
+        #expect(FileManager.default.createFile(atPath: harness.folder.path, contents: Data()))
+        let stamp = PhotoStamp(drinkName: "IPA", drinkIcon: "beer-outline", drinkNumber: 1, bac: 0.02)
+        let outcome = await harness.center.postCapture(
+            back: PostHarness.image(width: 300, height: 400), front: nil, event: harness.event, stamp: stamp
+        )
+        guard case .savedNotQueued = outcome else {
+            Issue.record("A shot that couldn't be queued didn't say so")
+            return
+        }
+        // Still in the night.
+        #expect(harness.savedLocal.count == 1)
+        #expect(harness.center.pending.isEmpty)
+    }
+
+    @Test func aShotThatCouldntBeSavedIsNotQueued() async {
+        let harness = PostHarness()
+        harness.saveFails = true
+        let stamp = PhotoStamp(drinkName: "IPA", drinkIcon: "beer-outline", drinkNumber: 1, bac: 0.02)
+        let outcome = await harness.center.postCapture(
+            back: PostHarness.image(width: 300, height: 400), front: nil, event: harness.event, stamp: stamp
+        )
+        guard case .notSaved = outcome else {
+            Issue.record("A shot that couldn't be saved didn't say so")
+            return
+        }
+        #expect(harness.savedLocal.isEmpty)
+        #expect(harness.center.pending.isEmpty)
+        #expect(harness.queuedJPEGs().isEmpty)
     }
 
     @Test func aCaptureIsShrunkToTheNightsSizeBeforeItIsSaved() {
@@ -878,6 +917,147 @@ struct PhotoPostsTests {
         #expect(!stored.showBAC)
         #expect(stored.noticeSeen)
     }
+
+    // MARK: - Toasts
+
+    private let toastStart = Date(timeIntervalSince1970: 1_800_000_000)
+
+    /// Whether `queue` takes its toast down at `seconds` after `toastStart`.
+    private func expires(_ queue: inout ToastQueue, at seconds: TimeInterval) -> Bool {
+        queue.expire(now: toastStart.addingTimeInterval(seconds))
+    }
+
+    @Test func theNewestToastWins() {
+        var queue = ToastQueue()
+        let first = UUID()
+        let second = UUID()
+        queue.show(first, duration: 5, now: toastStart)
+        queue.show(second, duration: 5, now: toastStart.addingTimeInterval(2))
+        #expect(queue.current?.id == second)
+        // Taking the old one down leaves the new one up.
+        queue.dismiss(first)
+        #expect(queue.current?.id == second)
+        // It gets its own 5 s, not what was left of the first's.
+        let atFirstsEnd = expires(&queue, at: 5)
+        #expect(!atFirstsEnd)
+        #expect(queue.current?.id == second)
+        let atItsEnd = expires(&queue, at: 7)
+        #expect(atItsEnd)
+        #expect(queue.current == nil)
+    }
+
+    @Test func aToastGoesWhenItsTimeIsUp() {
+        var queue = ToastQueue()
+        let id = UUID()
+        queue.show(id, duration: 5, now: toastStart)
+        #expect(queue.current?.expiresAt == toastStart.addingTimeInterval(5))
+        let early = expires(&queue, at: 4.9)
+        #expect(!early)
+        #expect(queue.current?.id == id)
+        let onTime = expires(&queue, at: 5)
+        #expect(onTime)
+        #expect(queue.current == nil)
+        // Nothing up: nothing to take down.
+        let nothing = expires(&queue, at: 60)
+        #expect(!nothing)
+    }
+
+    @Test func voiceOverFocusHoldsAToast() {
+        var queue = ToastQueue()
+        let id = UUID()
+        queue.show(id, duration: 5, now: toastStart)
+        queue.focus(id)
+        let whileFocused = expires(&queue, at: 60)
+        #expect(!whileFocused)
+        #expect(queue.current?.id == id)
+        // Focus leaves: its full time again from then.
+        queue.unfocus(id, now: toastStart.addingTimeInterval(60))
+        let early = expires(&queue, at: 64)
+        #expect(!early)
+        let onTime = expires(&queue, at: 65)
+        #expect(onTime)
+
+        // Focus on a toast already replaced holds nothing.
+        let old = UUID()
+        let new = UUID()
+        queue.show(old, duration: 5, now: toastStart)
+        queue.show(new, duration: 5, now: toastStart)
+        queue.focus(old)
+        let replaced = expires(&queue, at: 5)
+        #expect(replaced)
+        #expect(queue.current == nil)
+    }
+
+    @Test func aToastSaysItsButtonToVoiceOver() {
+        #expect(Toast(icon: "checkmark.circle.fill", message: "Posted", action: ToastAction("Undo") {}).spokenText
+                == "Posted. Undo is at the bottom of the screen.")
+        #expect(Toast(icon: "exclamationmark.circle.fill",
+                      message: "Couldn't post this photo. It's saved in your night.").spokenText
+                == "Couldn't post this photo. It's saved in your night.")
+    }
+
+    // MARK: - Delete copy
+
+    @Test func deleteCopyMatchesThePhoto() {
+        #expect(PhotoDeleteCopy.message(isLocal: true, isPending: false)
+                == "It's removed for your friends and from your night.")
+        #expect(PhotoDeleteCopy.message(isLocal: false, isPending: false) == "It's removed for your friends.")
+        #expect(PhotoDeleteCopy.message(isLocal: true, isPending: true) == "It won't be posted.")
+        #expect(PhotoDeleteCopy.message(isLocal: false, isPending: true) == "It won't be posted.")
+    }
+
+    @Test func onlyAPostTakenHereIsOnThisPhone() async throws {
+        let harness = PostHarness()
+        try #require(harness.post() != nil)
+        await harness.center.waitUntilIdle()
+        let sent = try #require(harness.uploader.posted.first)
+        let mine = PhotoPost(
+            id: sent.photoId, owner: "me", startedAt: sent.startedAt, takenAt: sent.takenAt,
+            mainURL: URL(string: "https://storage.example.com/m.jpg")!, insetURL: nil,
+            drinkName: nil, drinkIcon: nil, drinkNumber: 1, bac: nil
+        )
+        #expect(harness.center.isOnThisPhone(mine))
+        // Taken on my other phone: nothing here links to it.
+        let elsewhere = PhotoPost(
+            id: "ZyXwVuTsRqPoNmLkJiHg", owner: "me", startedAt: sent.startedAt, takenAt: sent.takenAt,
+            mainURL: URL(string: "https://storage.example.com/e.jpg")!, insetURL: nil,
+            drinkName: nil, drinkIcon: nil, drinkNumber: 1, bac: nil
+        )
+        #expect(!harness.center.isOnThisPhone(elsewhere))
+    }
+
+    // MARK: - Reports
+
+    @Test func aSecondPhotoOfTheSameFriendIsReportedWhileTheFirstIsOut() async {
+        let coordinator = FriendActionCoordinator()
+        let friend = FriendProfile(uid: "a", username: "a", photoURL: nil, avatarColor: "#fff")
+        let sent = ReportRecorder()
+        for postId in ["p1", "p2", "p1"] {
+            coordinator.submitReport(friend, key: FriendActionCoordinator.reportKey(uid: "a", postId: postId)) {
+                sent.ids.append(postId)
+                try? await Task.sleep(for: .milliseconds(20))
+            }
+        }
+        // Both photos are out at once; the same photo again while its report is out is not.
+        #expect(coordinator.busy == [
+            FriendActionCoordinator.reportKey(uid: "a", postId: "p1"),
+            FriendActionCoordinator.reportKey(uid: "a", postId: "p2")
+        ])
+        for _ in 0..<200 where !coordinator.busy.isEmpty {
+            try? await Task.sleep(for: .milliseconds(5))
+        }
+        #expect(sent.ids.sorted() == ["p1", "p2"])
+        #expect(coordinator.thanksTarget == friend)
+        // A report on the friend themselves is keyed apart from their photos.
+        #expect(FriendActionCoordinator.reportKey(uid: "a") == "a")
+        #expect(FriendActionCoordinator.reportKey(uid: "a", postId: "p1") != "a")
+    }
+}
+
+/// What the reports in a test sent.
+@MainActor
+private final class ReportRecorder {
+    var ids: [String] = []
 }
 
 // MARK: - Posting harness
@@ -939,6 +1119,8 @@ private final class PostHarness {
     var now = Date(timeIntervalSince1970: 1_800_000_000)
     /// False: the stored queue is there but can't be read, as before the first unlock.
     var queueReadable = true
+    /// True: saving the photo to the night fails, as with a full disk.
+    var saveFails = false
     private(set) var savedLocal: [String] = []
     private(set) var deletedLocal: [String] = []
     private(set) var center: PhotoPostCenter!
@@ -969,7 +1151,7 @@ private final class PostHarness {
             },
             now: { [weak self] in self?.now ?? Date() },
             saveLocal: { [weak self] _, _, date in
-                guard let self else { return nil }
+                guard let self, !self.saveFails else { return nil }
                 let asset = StoryAsset(id: "f00d/\(SharedNight.ms(date))-\(self.savedLocal.count).jpg",
                                        timestamp: date, isVideo: false)
                 self.savedLocal.append(asset.id)

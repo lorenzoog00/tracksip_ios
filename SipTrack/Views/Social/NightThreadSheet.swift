@@ -129,6 +129,8 @@ struct NightThreadSheet: View {
     @State private var reportTarget: ThreadComment?
     @State private var burst: Reaction?
     @State private var burstID = 0
+    /// This sheet holds its store (`NightThreadStore.hold()`) while it is up.
+    @State private var holdsStore = false
 
     private static let bottomID = "thread-bottom"
 
@@ -179,9 +181,20 @@ struct NightThreadSheet: View {
         }
         // The app's notices are hosted under the sheet; show them on it too.
         .noticeHost()
+        // Held, not started: a photo's store stops listening once neither its card nor
+        // this sheet is on screen. A night's store stays pinned by the night's own views.
         .onAppear {
             syncUsername()
-            store.start()
+            if !holdsStore {
+                store.hold()
+                holdsStore = true
+            }
+        }
+        .onDisappear {
+            if holdsStore {
+                store.release()
+                holdsStore = false
+            }
         }
         .onChange(of: friends.myProfile?.username) { _, _ in syncUsername() }
         .onChange(of: composerFocused) { _, focused in

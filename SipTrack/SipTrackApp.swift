@@ -1,3 +1,4 @@
+import Foundation
 import SwiftUI
 import FirebaseCore
 import FirebaseAppCheck
@@ -19,6 +20,10 @@ struct SipTrackApp: App {
     /// The autoclosures run when SwiftUI first builds the state objects, which
     /// configures Firebase and builds `AppServices` (see `FirebaseSetup`).
     init() {
+        // Friends' photo posts load through AsyncImage, which caches in the shared
+        // URLCache. Its default size holds only a handful of them, so scrolling back up
+        // the feed downloaded each photo again. Set before anything loads a URL.
+        URLCache.shared = URLCache(memoryCapacity: 50 * 1024 * 1024, diskCapacity: 300 * 1024 * 1024)
         _store    = StateObject(wrappedValue: AppServices.shared.store)
         _appState = StateObject(wrappedValue: AppServices.shared.appState)
         _friends  = StateObject(wrappedValue: AppServices.shared.friends)

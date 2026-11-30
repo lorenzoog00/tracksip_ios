@@ -219,6 +219,19 @@ nonisolated struct CapturedJPEGs {
     }
 }
 
+/// What became of a shot from a night camera (`PhotoPostCenter.postCapture`).
+enum CaptureOutcome {
+    /// Saved to the night and queued to post. Undo deletes this photo.
+    case queued(StoryAsset)
+    /// Saved to the night only: the night is incognito, so it never uploads.
+    case savedPrivately
+    /// Saved to the night, but it couldn't be queued to post: its upload JPEGs couldn't
+    /// be made or written.
+    case savedNotQueued
+    /// Not even saved to the night.
+    case notSaved
+}
+
 // MARK: - Center
 
 /// Posting for my nights. `post` saves the photo on the phone and queues the upload;
@@ -330,18 +343,26 @@ final class PhotoPostCenter: ObservableObject {
     /// The cameras' way in: `post`, with the composite and the upload JPEGs made off the
     /// main actor first, so the camera closes without a hitch. The composite comes back
     /// no bigger than the night's own copy, so saving it is one quick encode. Taken at the
-    /// moment this is called.
-    func postCapture(back: UIImage, front: UIImage?, event: NightEvent, stamp: PhotoStamp) async -> StoryAsset? {
+    /// moment this is called. Says what became of the shot, so the camera can say so too.
+    func postCapture(back: UIImage, front: UIImage?, event: NightEvent, stamp: PhotoStamp) async -> CaptureOutcome {
         let takenAt = now()
         let uploads = !event.isIncognito
         let made = await Task.detached(priority: .userInitiated) {
             CapturedJPEGs.make(back: back, front: front, uploads: uploads)
         }.value
-        guard let asset = saveLocal(made.composite, event.id, takenAt),
-              uploads,
-              let main = made.main
-        else { return nil }
-        return enqueue(asset: asset, main: main, inset: made.inset, event: event, stamp: stamp, takenAt: takenAt)
+        guard let asset = saveLocal(made.composite, event.id, takenAt) else { return .notSaved }
+        guard uploads else { return .savedPrivately }
+        guard let main = made.main,
+              let queued = enqueue(asset: asset, main: main, inset: made.inset, event: event, stamp: stamp,
+                                   takenAt: takenAt)
+        else { return .savedNotQueued }
+        return .queued(queued)
+    }
+
+    /// Whether `post`, one of mine, was taken on this phone: it is linked to its photo in
+    /// the night here, which deleting the post removes too (`deletePost`).
+    func isOnThisPhone(_ post: PhotoPost) -> Bool {
+        links.contains { $0.photoId == post.id && $0.startedAt == post.startedAt }
     }
 
     /// Writes the upload JPEGs and queues the post. Returns `asset`, or nil when the JPEGs
