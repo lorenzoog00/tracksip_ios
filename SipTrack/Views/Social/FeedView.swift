@@ -221,8 +221,9 @@ struct FeedView: View {
             onDelete: { confirmDelete(item.post) },
             onReport: {
                 let postId = item.post.id
-                actions.reportPost(item.post, by: item.profile) { [photoFeed] in
-                    photoFeed.hide(postId)
+                let feed = photoFeed
+                actions.reportPost(item.post, by: item.profile) {
+                    feed.hide(postId)
                 }
             },
             onBlock: { actions.blockTarget = item.profile }
