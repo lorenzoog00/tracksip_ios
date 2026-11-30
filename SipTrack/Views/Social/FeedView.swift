@@ -189,7 +189,7 @@ struct FeedView: View {
                         } else if photoFeed.friendPhotosLoaded, !posts.contains(where: { !$0.isMine }) {
                             // Only once friends' nights and their photos have answered, so it
                             // never flashes up before the first photos arrive.
-                            noFriendPhotos(proxy)
+                            noFriendPhotos(proxy, showsCameraButton: showsGoToCamera(posts))
                         }
                     }
                     .padding(.horizontal, 16)
@@ -475,21 +475,37 @@ struct FeedView: View {
         .padding(.top, Rhythm.aboveEmptyState)
     }
 
-    /// Friends, but no photos from them yet. While my night is on and posting, a way up to
-    /// the night card's camera, so the first photo can be mine.
-    private func noFriendPhotos(_ proxy: ScrollViewProxy) -> some View {
+    /// "Go to camera" under "No photos from friends yet": my night is on and posting, and has
+    /// no photo of mine yet, on the feed or on its way.
+    private func showsGoToCamera(_ posts: [PhotoFeedItem]) -> Bool {
+        guard let night = appState.activeEvent else { return false }
+        return NoFriendPhotos.showsCameraButton(
+            nightId: night.id,
+            nightStartedAtMs: SharedNight.ms(night.startTime),
+            isIncognito: night.isIncognito,
+            myPostNights: posts.filter(\.isMine).map(\.post.startedAt),
+            pendingNights: photoFeed.myPending.map(\.eventId)
+        )
+    }
+
+    /// Friends, but no photos from them yet (mine may be here). While my night is on and
+    /// posting and has no photo yet, a way up to the night card's camera, so the first photo
+    /// can be mine.
+    private func noFriendPhotos(_ proxy: ScrollViewProxy, showsCameraButton: Bool) -> some View {
         VStack(spacing: 0) {
             emptyStateHeader(
                 icon: "photo.on.rectangle.angled",
-                title: "No photos yet",
+                title: "No photos from friends yet",
                 message: "Your friends' photos show up here as their nights get going."
             )
-            if let night = appState.activeEvent, !night.isIncognito {
+            if showsCameraButton {
                 Button {
                     Haptics.shared.play(.light)
                     scrollToNightCard(proxy)
                 } label: {
-                    Text("Post a photo")
+                    // Not "Post a photo", the night card's camera: Voice Control names on one
+                    // screen stay unique.
+                    Text("Go to camera")
                 }
                 .buttonStyle(GoldOutlineButtonStyle())
                 .accessibilityHint("Goes up to your night's camera")
@@ -547,6 +563,18 @@ struct GoldOutlineButtonStyle: ButtonStyle {
             .opacity(configuration.isPressed ? 0.8 : 1)
             .scaleEffect(configuration.isPressed && !reduceMotion ? 0.96 : 1)
             .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: configuration.isPressed)
+    }
+}
+
+/// The hub's "No photos from friends yet" state.
+nonisolated enum NoFriendPhotos {
+    /// Its "Go to camera": while my night is on and posting (not incognito), until that
+    /// night has a photo of mine, posted (`myPostNights`, the `startedAt` of each of my
+    /// photos on the feed) or on its way (`pendingNights`, the night of each one queued).
+    static func showsCameraButton(nightId: String?, nightStartedAtMs: Int64, isIncognito: Bool,
+                                  myPostNights: [Int64], pendingNights: [String]) -> Bool {
+        guard let nightId, !isIncognito else { return false }
+        return !myPostNights.contains(nightStartedAtMs) && !pendingNights.contains(nightId)
     }
 }
 

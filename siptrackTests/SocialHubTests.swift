@@ -463,6 +463,24 @@ struct SocialHubTests {
         #expect(!CaptureBar.shows(nightRunning: true, cardVisible: false, covered: true))
     }
 
+    // MARK: - No photos from friends yet
+
+    @Test func goToCameraUntilMyNightHasAPhoto() {
+        // My night on and posting, nothing of mine yet; an earlier night's photos don't count.
+        #expect(NoFriendPhotos.showsCameraButton(nightId: "n1", nightStartedAtMs: 1_000, isIncognito: false,
+                                                 myPostNights: [500], pendingNights: ["n0"]))
+        // Posted on this night, or one on its way: gone.
+        #expect(!NoFriendPhotos.showsCameraButton(nightId: "n1", nightStartedAtMs: 1_000, isIncognito: false,
+                                                  myPostNights: [1_000], pendingNights: []))
+        #expect(!NoFriendPhotos.showsCameraButton(nightId: "n1", nightStartedAtMs: 1_000, isIncognito: false,
+                                                  myPostNights: [], pendingNights: ["n1"]))
+        // Incognito, or no night: never.
+        #expect(!NoFriendPhotos.showsCameraButton(nightId: "n1", nightStartedAtMs: 1_000, isIncognito: true,
+                                                  myPostNights: [], pendingNights: []))
+        #expect(!NoFriendPhotos.showsCameraButton(nightId: nil, nightStartedAtMs: 0, isIncognito: false,
+                                                  myPostNights: [], pendingNights: []))
+    }
+
     @Test func captureBarRequestLeavesTheInvitationAlone() throws {
         var state = invitationAfterADrink(card: UUID())
         let id = try #require(state.prompt?.id)
