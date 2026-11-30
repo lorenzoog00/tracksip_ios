@@ -984,6 +984,822 @@ struct ProfileView: View {
     }
 }
 
+// MARK: - Body & limits
+
+/// Sex, weight, height and birth year, then the country, driver type and the limit
+/// they give. Pickers save at once; the number fields save when they're left, through
+/// the limits the old Save Changes applied.
+struct BodyLimitsSettingsView: View {
+    @EnvironmentObject var appState: AppState
+
+    enum Field: Hashable { case weight, height, birthYear }
+
+    @FocusState private var focused: Field?
+    @State private var weightStr = ""
+    @State private var heightStr = ""
+    @State private var birthYearStr = ""
+    /// Why the last number typed wasn't saved.
+    @State private var fieldError: String?
+
+    var body: some View {
+        List {
+            bodySection
+            DrivingLimitSettingsSection()
+        }
+        .settingsList()
+        .scrollDismissesKeyboard(.immediately)
+        .navigationTitle("Body & limits")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItemGroup(placement: .keyboard) {
+                Spacer()
+                Button("Done") { focused = nil }
+                    .foregroundStyle(AppColors.accent)
+            }
+        }
+        .onAppear { loadFields() }
+        // Leaving a field (Done, another field, a scroll) saves it.
+        .onChange(of: focused) { left, _ in
+            if let left { commit(left) }
+        }
+        .onDisappear {
+            if let field = focused { commit(field) }
+        }
+    }
+
+    private var bodySection: some View {
+        Section {
+            sexRow
+            numberRow("Weight", unit: "kg", text: $weightStr, placeholder: "70", field: .weight)
+            numberRow("Height", unit: "cm", text: $heightStr, placeholder: "175", field: .height, optional: true)
+            numberRow("Birth year", unit: nil, text: $birthYearStr, placeholder: "1995", field: .birthYear, optional: true)
+        } header: {
+            Text("Body")
+        } footer: {
+            if let fieldError {
+                Text(fieldError)
+                    .foregroundStyle(AppColors.danger)
+            }
+        }
+        .settingsRows()
+    }
+
+    private var sexRow: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Biological sex")
+                .foregroundStyle(AppColors.text)
+            Picker("Biological sex", selection: sexBinding) {
+                ForEach(Sex.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+            }
+            .pickerStyle(.segmented)
+        }
+        .padding(.vertical, 6)
+    }
+
+    private var sexBinding: Binding<Sex> {
+        Binding(
+            get: { appState.userProfile.sex },
+            set: { sex in appState.updateSetting { $0.sex = sex } }
+        )
+    }
+
+    private func numberRow(_ label: String, unit: String?, text: Binding<String>, placeholder: String,
+                           field: Field, optional: Bool = false) -> some View {
+        HStack {
+            Text(label + (optional ? " (optional)" : ""))
+                .foregroundStyle(optional ? AppColors.textSecondary : AppColors.text)
+            Spacer(minLength: 8)
+            TextField(placeholder, text: text)
+                .keyboardType(.numberPad)
+                .multilineTextAlignment(.trailing)
+                .focused($focused, equals: field)
+                .foregroundStyle(AppColors.text)
+                .frame(width: 72)
+                .accessibilityLabel(label)
+            if let unit {
+                Text(unit)
+                    .foregroundStyle(AppColors.textSecondary)
+            }
+        }
+    }
+
+    // MARK: Saving the number fields
+
+    private static func wholeText(_ value: Double) -> String { "\(Int(value))" }
+
+    private func loadFields() {
+        let p = appState.userProfile
+        weightStr = Self.wholeText(p.weightKg)
+        heightStr = p.heightCm.map { Self.wholeText($0) } ?? ""
+        birthYearStr = p.birthYear.map { "\($0)" } ?? ""
+    }
+
+    private func commit(_ field: Field) {
+        switch field {
+        case .weight: commitWeight()
+        case .height: commitHeight()
+        case .birthYear: commitBirthYear()
+        }
+    }
+
+    private func commitWeight() {
+        let saved = appState.userProfile.weightKg
+        // Left as it was shown: nothing to save, even when the saved weight has decimals.
+        guard weightStr != Self.wholeText(saved) else { return }
+        guard let weight = BodyFieldRules.weight(weightStr) else {
+            fieldError = "Weight must be between 30 and 300 kg."
+            weightStr = Self.wholeText(saved)
+            return
+        }
+        fieldError = nil
+        appState.updateSetting { $0.weightKg = weight }
+        weightStr = Self.wholeText(weight)
+    }
+
+    private func commitHeight() {
+        let savedText = appState.userProfile.heightCm.map { Self.wholeText($0) } ?? ""
+        guard heightStr != savedText else { return }
+        switch BodyFieldRules.height(heightStr) {
+        case .value(let height):
+            fieldError = nil
+            appState.updateSetting { $0.heightCm = height }
+        case .cleared:
+            fieldError = nil
+            appState.updateSetting { $0.heightCm = nil }
+        case .rejected:
+            fieldError = "Height must be between 100 and 250 cm."
+            heightStr = savedText
+        }
+    }
+
+    private func commitBirthYear() {
+        let savedText = appState.userProfile.birthYear.map { "\($0)" } ?? ""
+        guard birthYearStr != savedText else { return }
+        let currentYear = Calendar.current.component(.year, from: Date())
+        switch BodyFieldRules.birthYear(birthYearStr, currentYear: currentYear) {
+        case .value(let year):
+            fieldError = nil
+            appState.updateSetting { $0.birthYear = year }
+        case .cleared:
+            fieldError = nil
+            appState.updateSetting { $0.birthYear = nil }
+        case .rejected:
+            fieldError = "Birth year must be between 1901 and \(currentYear - 1)."
+            birthYearStr = savedText
+        }
+    }
+}
+
+/// Country, driver type and the drink-drive limit they give, or a manual limit when no
+/// country is set, and whether to look for the country on launch. Each choice saves at once.
+private struct DrivingLimitSettingsSection: View {
+    @EnvironmentObject var appState: AppState
+
+    private var profile: UserProfile { appState.userProfile }
+
+    var body: some View {
+        Section {
+            countryRow
+            driverTypeRow
+            if let country = LegalBACLimits.find(profile.countryCode) {
+                resolvedLimitRow(country)
+            } else {
+                manualLimitRow
+            }
+            SettingsSwitch(
+                title: "Detect my country",
+                subtitle: "When you open Tracksip in another country, offer to switch to its limit.",
+                isOn: detectCountryBinding
+            )
+        } header: {
+            Text("Country & driving")
+        }
+        .settingsRows()
+    }
+
+    private var countryRow: some View {
+        HStack {
+            Text("Country")
+                .foregroundStyle(AppColors.text)
+            Spacer(minLength: 8)
+            Menu {
+                Button {
+                    appState.updateSetting { $0.countryCode = nil }
+                } label: {
+                    Label("Not set", systemImage: "globe")
+                }
+                Divider()
+                ForEach(LegalBACLimits.all) { c in
+                    Button {
+                        appState.updateSetting { $0.countryCode = c.countryCode }
+                    } label: {
+                        HStack {
+                            Text("\(c.flagEmoji)  \(c.name)")
+                            Spacer()
+                            Text(String(format: "%.2f%%", c.general))
+                        }
+                    }
+                }
+            } label: {
+                countryMenuLabel
+            }
+        }
+    }
+
+    private var countryMenuLabel: some View {
+        HStack(spacing: 6) {
+            if let c = LegalBACLimits.find(profile.countryCode) {
+                Text(c.flagEmoji)
+                Text(c.name)
+                    .foregroundStyle(AppColors.textSecondary)
+            } else {
+                Image(systemName: "globe")
+                    .foregroundStyle(AppColors.textTertiary)
+                Text("Not set")
+                    .foregroundStyle(AppColors.textSecondary)
+            }
+            Image(systemName: "chevron.up.chevron.down")
+                .font(.footnote)
+                .foregroundStyle(SettingsStyle.chevron)
+        }
+    }
+
+    private var driverTypeRow: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Driver type")
+                .foregroundStyle(AppColors.text)
+            HStack(spacing: 8) {
+                ForEach(DriverType.allCases, id: \.self) { d in
+                    driverButton(d)
+                }
+            }
+            Text(profile.driverType.sub)
+                .font(.footnote)
+                .foregroundStyle(AppColors.textSecondary)
+        }
+        .padding(.vertical, 6)
+    }
+
+    private func driverButton(_ d: DriverType) -> some View {
+        let selected = profile.driverType == d
+        return Button {
+            appState.updateSetting { $0.driverType = d }
+        } label: {
+            VStack(spacing: 4) {
+                Image(systemName: d.icon)
+                    .font(.system(size: 17, weight: .semibold))
+                Text(d.displayName)
+                    .font(.system(size: 14, weight: .semibold))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 10)
+            .background(selected ? SettingsStyle.tile : Color.clear)
+            .foregroundStyle(selected ? AppColors.text : AppColors.textSecondary)
+            .overlay(
+                RoundedRectangle(cornerRadius: 10)
+                    .stroke(selected ? AppColors.textSecondary : SettingsStyle.tile, lineWidth: 1)
+            )
+            .clipShape(RoundedRectangle(cornerRadius: 10))
+        }
+        // Plain, so each of the three takes its own taps inside the one row.
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    private func resolvedLimitRow(_ country: LegalBACLimit) -> some View {
+        let resolved = country.limit(for: profile.driverType)
+        let zero = resolved == 0
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 10) {
+                Image(systemName: zero ? "nosign" : "checkmark.shield.fill")
+                    .foregroundStyle(zero ? AppColors.danger : AppColors.textSecondary)
+                    .accessibilityHidden(true)
+                Text("Your drink-drive limit")
+                    .foregroundStyle(AppColors.text)
+                Spacer(minLength: 8)
+                Text(zero ? "Zero tolerance" : String(format: "%.2f%% BAC", resolved))
+                    .font(.body.monospacedDigit().weight(.semibold))
+                    .foregroundStyle(zero ? AppColors.danger : AppColors.textSecondary)
+            }
+            if let note = country.note {
+                Text(note)
+                    .font(.footnote)
+                    .foregroundStyle(AppColors.textSecondary)
+            }
+        }
+        .padding(.vertical, 4)
+        .accessibilityElement(children: .combine)
+    }
+
+    private var manualLimitRow: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("BAC limit")
+                .foregroundStyle(AppColors.text)
+            Picker("BAC limit", selection: manualLimitBinding) {
+                Text("0.00%").tag(0.00)
+                Text("0.02%").tag(0.02)
+                Text("0.03%").tag(0.03)
+                Text("0.05%").tag(0.05)
+                Text("0.08%").tag(0.08)
+            }
+            .pickerStyle(.segmented)
+            Text("Pick a country above to auto-apply the local limit.")
+                .font(.footnote)
+                .foregroundStyle(AppColors.textSecondary)
+        }
+        .padding(.vertical, 6)
+    }
+
+    private var manualLimitBinding: Binding<Double> {
+        Binding(
+            get: { profile.bacLimit },
+            set: { limit in appState.updateSetting { $0.bacLimit = limit } }
+        )
+    }
+
+    /// The inverse of `countryDetectionDisabled`, which "Don't check again" on the
+    /// detected-country sheet sets.
+    private var detectCountryBinding: Binding<Bool> {
+        Binding(
+            get: { !profile.countryDetectionDisabled },
+            set: { on in appState.updateSetting { $0.countryDetectionDisabled = !on } }
+        )
+    }
+}
+
+// MARK: - Notifications
+
+/// Friends' pushes, the warnings during a night, water reminders and the morning
+/// check-in. Switches save as they flip; the numbers save a moment after the last
+/// change, so holding a stepper doesn't send a save for every step.
+struct NotificationsSettingsView: View {
+    @EnvironmentObject var appState: AppState
+    @EnvironmentObject var firebase: FirebaseManager
+    @Environment(\.openURL) private var openURL
+    private let guideTarget: ProfileGuideTarget?
+
+    /// `notification_prefs/{uid}`; on until loaded, and the switches stay disabled
+    /// until then so a stale "on" is never written over a saved "off".
+    @State private var notifyReactions = true
+    @State private var notifyComments = true
+    @State private var notifyReplies = true
+    @State private var notifyFriendNights = true
+    @State private var notificationPrefsLoaded = false
+
+    @State private var drinksPerHour = 2
+    @State private var caloriesPerNight = 800
+    @State private var waterReminderInterval = 25
+    /// The numbers' save, waiting for the steppers and the slider to settle.
+    @State private var pendingNumbersSave: Task<Void, Never>?
+
+    @State private var checkingWaterPermission = false
+    @State private var waterPermissionDenied = false
+
+    init(guideTarget: ProfileGuideTarget? = nil) {
+        self.guideTarget = guideTarget
+    }
+
+    var body: some View {
+        ScrollViewReader { scroll in
+            List {
+                if firebase.isSignedIn {
+                    friendsSection
+                }
+                nightSection
+                waterSection
+                morningsSection
+            }
+            .settingsList()
+            .navigationTitle("Notifications")
+            .navigationBarTitleDisplayMode(.inline)
+            .task { await loadNotificationPrefs() }
+            .task(id: guideTarget) {
+                guard let guideTarget else { return }
+                await Task.yield()
+                guard !Task.isCancelled else { return }
+                scroll.scrollTo(guideTarget, anchor: .top)
+            }
+            .onAppear { loadNumbers() }
+            .onDisappear { flushNumbers() }
+        }
+    }
+
+    // MARK: Friends
+
+    private var friendsSection: some View {
+        Section {
+            SettingsSwitch(title: "A friend starts a night", isOn: prefBinding("friend_nights", $notifyFriendNights))
+            SettingsSwitch(title: "Reactions", isOn: prefBinding("reactions", $notifyReactions))
+            SettingsSwitch(title: "Comments", isOn: prefBinding("comments", $notifyComments))
+            SettingsSwitch(title: "Replies & mentions", isOn: prefBinding("replies", $notifyReplies))
+        } header: {
+            Text("Friends")
+        }
+        .settingsRows()
+        .disabled(!notificationPrefsLoaded)
+    }
+
+    /// Optimistic: flips at once, saves one key with merge, and flips back with a
+    /// notice if the save fails (unless the user has flipped it again since).
+    private func prefBinding(_ key: String, _ value: Binding<Bool>) -> Binding<Bool> {
+        Binding(
+            get: { value.wrappedValue },
+            set: { newValue in
+                value.wrappedValue = newValue
+                Task {
+                    do {
+                        try await FirebaseManager.shared.setNotificationPref(key, on: newValue)
+                    } catch {
+                        if value.wrappedValue == newValue { value.wrappedValue = !newValue }
+                        showSocialNotice(title: "Couldn't save", message: error.localizedDescription)
+                    }
+                }
+            }
+        )
+    }
+
+    private func loadNotificationPrefs() async {
+        guard let prefs = try? await FirebaseManager.shared.notificationPrefs() else { return }
+        notifyReactions = prefs.reactions
+        notifyComments = prefs.comments
+        notifyReplies = prefs.replies
+        notifyFriendNights = prefs.friendNights
+        notificationPrefsLoaded = true
+    }
+
+    // MARK: During a night
+
+    private var warningsOn: Bool { appState.userProfile.notifications.enabled }
+
+    private var nightSection: some View {
+        Section {
+            if guideTarget == .calories {
+                SettingsGuideHint(title: "Turn on safety warnings and set your nightly calorie limit.")
+                    .id(ProfileGuideTarget.calories)
+            }
+            SettingsSwitch(title: "Safety warnings", isOn: appState.settingBinding(\.notifications.enabled))
+                .guideHighlight(guideTarget == .calories && !warningsOn)
+            if warningsOn {
+                stepperRow("Drinks per hour", value: drinksPerHourBinding, range: 1...10)
+                stepperRow("Calories per night", value: caloriesPerNightBinding, range: 200...2000, step: 10)
+                    .guideHighlight(guideTarget == .calories)
+                SettingsSwitch(title: "Nearing my limit", isOn: appState.settingBinding(\.notifications.bacApproachWarning))
+                SettingsSwitch(title: "Stage changes", isOn: appState.settingBinding(\.notifications.stageChangeWarning))
+            }
+        } header: {
+            Text("During a night")
+        } footer: {
+            Text("Shown in the app while a night is running.")
+        }
+        .settingsRows()
+    }
+
+    private func stepperRow(_ label: String, value: Binding<Int>, range: ClosedRange<Int>, step: Int = 1) -> some View {
+        Stepper(value: value, in: range, step: step) {
+            HStack {
+                Text(label)
+                    .foregroundStyle(AppColors.text)
+                Spacer(minLength: 8)
+                Text("\(value.wrappedValue)")
+                    .monospacedDigit()
+                    .foregroundStyle(AppColors.textSecondary)
+            }
+        }
+    }
+
+    private var drinksPerHourBinding: Binding<Int> {
+        Binding(
+            get: { drinksPerHour },
+            set: { drinksPerHour = $0; scheduleNumbersSave() }
+        )
+    }
+
+    private var caloriesPerNightBinding: Binding<Int> {
+        Binding(
+            get: { caloriesPerNight },
+            set: { caloriesPerNight = $0; scheduleNumbersSave() }
+        )
+    }
+
+    // MARK: Water
+
+    /// On while the permission question is up, so the switch doesn't jump back mid-ask.
+    private var pushRemindersOn: Bool {
+        checkingWaterPermission || appState.userProfile.waterReminderIntervalMinutes != nil
+    }
+
+    private var waterSection: some View {
+        Section {
+            SettingsSwitch(
+                title: "Water reminders",
+                subtitle: "Nudges to drink water between alcoholic drinks",
+                isOn: appState.settingBinding(\.waterSuggestions)
+            )
+            if guideTarget == .water {
+                SettingsGuideHint(title: "Turn on push reminders and choose the interval.")
+                    .id(ProfileGuideTarget.water)
+            }
+            SettingsSwitch(
+                title: "Push reminders",
+                subtitle: "Notify you if you haven't logged water during a night",
+                isOn: pushRemindersBinding
+            )
+            .guideHighlight(guideTarget == .water && !pushRemindersOn)
+            .disabled(checkingWaterPermission)
+            if guideTarget == .water && waterPermissionDenied {
+                permissionDeniedRow
+            }
+            if pushRemindersOn {
+                intervalRow
+                    .guideHighlight(guideTarget == .water)
+            }
+        } header: {
+            Text("Water")
+        }
+        .settingsRows()
+    }
+
+    private var pushRemindersBinding: Binding<Bool> {
+        Binding(
+            get: { pushRemindersOn },
+            set: { setPushReminders($0) }
+        )
+    }
+
+    /// On asks for notification permission first and saves only once it's granted.
+    private func setPushReminders(_ on: Bool) {
+        guard on else {
+            appState.updateSetting { $0.waterReminderIntervalMinutes = nil }
+            return
+        }
+        checkingWaterPermission = true
+        waterPermissionDenied = false
+        Task {
+            let granted = await WaterReminderManager.shared.requestPermissionIfNeeded()
+            checkingWaterPermission = false
+            waterPermissionDenied = !granted
+            if granted {
+                let minutes = waterReminderInterval
+                appState.updateSetting { $0.waterReminderIntervalMinutes = minutes }
+            }
+        }
+    }
+
+    private var permissionDeniedRow: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Allow Tracksip notifications in iPhone Settings, then try again.")
+                .font(.footnote)
+                .foregroundStyle(AppColors.textSecondary)
+            Button("Open iPhone Settings") {
+                if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
+            }
+            .buttonStyle(.borderless)
+            .tint(AppColors.accent)
+        }
+        .padding(.vertical, 4)
+    }
+
+    private var intervalRow: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text("Remind me every")
+                    .foregroundStyle(AppColors.text)
+                Spacer(minLength: 8)
+                Text("\(waterReminderInterval) min")
+                    .monospacedDigit()
+                    .foregroundStyle(AppColors.textSecondary)
+            }
+            .accessibilityHidden(true)
+            Slider(value: intervalBinding, in: 10...60, step: 1)
+                .tint(SettingsStyle.switchTint)
+                .accessibilityLabel("Remind me every")
+                .accessibilityValue("\(waterReminderInterval) minutes")
+            Text("During a night, logging water restarts this interval.")
+                .font(.footnote)
+                .foregroundStyle(AppColors.textSecondary)
+        }
+        .padding(.vertical, 6)
+    }
+
+    private var intervalBinding: Binding<Double> {
+        Binding(
+            get: { Double(waterReminderInterval) },
+            set: { waterReminderInterval = Int($0); scheduleNumbersSave() }
+        )
+    }
+
+    // MARK: Mornings
+
+    private var morningsSection: some View {
+        Section {
+            NavigationLink {
+                AIFeaturesSettingsView()
+            } label: {
+                SettingsRowLabel(title: "Morning check-in", detail: "With AI features")
+            }
+        } header: {
+            Text("Mornings")
+        } footer: {
+            Text("The morning check-in comes with AI features. Turn them on or off there.")
+        }
+        .settingsRows()
+    }
+
+    // MARK: Saving the numbers
+
+    private func loadNumbers() {
+        let p = appState.userProfile
+        drinksPerHour = p.notifications.drinksPerHour
+        caloriesPerNight = p.notifications.caloriesPerNight
+        waterReminderInterval = min(p.waterReminderIntervalMinutes ?? 25, 60)
+    }
+
+    private func scheduleNumbersSave() {
+        pendingNumbersSave?.cancel()
+        pendingNumbersSave = Task {
+            try? await Task.sleep(for: .milliseconds(600))
+            guard !Task.isCancelled else { return }
+            saveNumbers()
+        }
+    }
+
+    /// Leaving the page saves a change still waiting.
+    private func flushNumbers() {
+        guard let pending = pendingNumbersSave else { return }
+        pending.cancel()
+        saveNumbers()
+    }
+
+    private func saveNumbers() {
+        pendingNumbersSave = nil
+        let p = appState.userProfile
+        // The interval is only kept while push reminders are on.
+        let interval: Int? = p.waterReminderIntervalMinutes == nil ? nil : waterReminderInterval
+        guard p.notifications.drinksPerHour != drinksPerHour
+                || p.notifications.caloriesPerNight != caloriesPerNight
+                || p.waterReminderIntervalMinutes != interval else { return }
+        let drinks = drinksPerHour
+        let calories = caloriesPerNight
+        appState.updateSetting {
+            $0.notifications.drinksPerHour = drinks
+            $0.notifications.caloriesPerNight = calories
+            $0.waterReminderIntervalMinutes = interval
+        }
+    }
+}
+
+// MARK: - AI features
+
+/// One switch for every AI report, what it includes, and what it sends where. All the
+/// "Enable AI reports" links and Getting Started's AI step land here.
+struct AIFeaturesSettingsView: View {
+    @EnvironmentObject var appState: AppState
+    private let guideTarget: ProfileGuideTarget?
+
+    init(guideTarget: ProfileGuideTarget? = nil) {
+        self.guideTarget = guideTarget
+    }
+
+    /// Saved at once: on generates the reports due, off cancels morning notifications.
+    private var aiReportsBinding: Binding<Bool> {
+        Binding(
+            get: { appState.userProfile.aiReportsEnabled == true },
+            set: { appState.setAIReportsEnabled($0) }
+        )
+    }
+
+    var body: some View {
+        List {
+            heroSection
+            Section {
+                if guideTarget == .analysis {
+                    SettingsGuideHint(title: "Read what data is shared, then turn on AI reports if you want them.")
+                        .id(ProfileGuideTarget.analysis)
+                }
+                SettingsSwitch(title: "AI reports", isOn: aiReportsBinding, emphasized: true)
+                    .guideHighlight(guideTarget == .analysis)
+            }
+            .settingsRows()
+            includedSection
+        }
+        .settingsList()
+        .navigationTitle("AI features")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private var heroSection: some View {
+        Section {
+            VStack(spacing: 12) {
+                Image(systemName: "sparkles")
+                    .font(.system(size: 30, weight: .medium))
+                    .foregroundStyle(AppColors.accent)
+                    .frame(width: 64, height: 64)
+                    .background(SettingsStyle.goldTile, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+                    .accessibilityHidden(true)
+                Text("Reports written for you")
+                    .font(.title2.weight(.bold))
+                    .foregroundStyle(AppColors.text)
+                    .accessibilityAddTraits(.isHeader)
+                Text("A short read after each night, a coach every week and month, and a plan for the morning after.")
+                    .font(.subheadline)
+                    .foregroundStyle(AppColors.textSecondary)
+            }
+            .multilineTextAlignment(.center)
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 4)
+        }
+        .listRowBackground(Color.clear)
+    }
+
+    private var includedSection: some View {
+        Section {
+            includedRow("Night report", detail: "After each night you end")
+            includedRow("Weekly & monthly coach", detail: "Patterns across your nights")
+            includedRow("Morning plan & check-in", detail: "A reminder the morning after")
+        } header: {
+            Text("Included")
+        } footer: {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("When this is on, your drink logs, BAC estimates, body measurements, night details and how you feel the morning after are sent to Anthropic to write your reports. Reports may be made automatically. You can turn this off at any time. AI reports can be wrong and are not medical advice.")
+                Link("Anthropic Privacy Policy", destination: SettingsLinks.anthropicPrivacy)
+                    .foregroundStyle(AppColors.accent)
+            }
+            .padding(.top, 4)
+        }
+        .settingsRows()
+    }
+
+    private func includedRow(_ title: String, detail: String) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: "checkmark")
+                .font(.body.weight(.bold))
+                .foregroundStyle(SettingsStyle.switchTint)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                    .foregroundStyle(AppColors.text)
+                Text(detail)
+                    .font(.footnote)
+                    .foregroundStyle(AppColors.textSecondary)
+            }
+        }
+        .padding(.vertical, 4)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+// MARK: - Lock Screen & haptics
+
+struct LockScreenHapticsSettingsView: View {
+    @EnvironmentObject var appState: AppState
+
+    private var lockScreenNames: String {
+        let names = appState.userProfile.liveActivityDrinkIds.compactMap { id in
+            appState.allDrinkTypes.first { $0.id == id }?.name
+        }
+        return names.isEmpty ? "None selected" : names.joined(separator: ", ")
+    }
+
+    var body: some View {
+        List {
+            Section {
+                NavigationLink {
+                    LockScreenPickerView()
+                        .environmentObject(appState)
+                } label: {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Lock Screen drinks")
+                            .foregroundStyle(AppColors.text)
+                        Text(lockScreenNames)
+                            .font(.subheadline)
+                            .foregroundStyle(AppColors.textSecondary)
+                            .lineLimit(1)
+                    }
+                }
+            } header: {
+                Text("Lock Screen")
+            }
+            .settingsRows()
+
+            Section {
+                SettingsSwitch(
+                    title: "Haptics",
+                    subtitle: "Vibration feedback as you log drinks and track your night",
+                    isOn: appState.settingBinding(\.hapticsEnabled)
+                )
+            } header: {
+                Text("Feedback")
+            }
+            .settingsRows()
+        }
+        .settingsList()
+        .navigationTitle("Lock Screen & haptics")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
 // MARK: - Supporting Views
 
 private struct ProfileSection<Content: View>: View {
@@ -1512,11 +2328,27 @@ enum AppVersion {
         )
     }
 
+    /// The line at the foot of Settings: "Tracksip 1.0.12 (202611300618)".
+    static var settingsFooter: String {
+        footer(
+            shortVersion: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String,
+            build: Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String
+        )
+    }
+
     /// Split from `current` so the shape is pinned by tests rather than by
     /// whatever the test bundle happens to carry in its own Info.plist.
     nonisolated static func format(shortVersion: String?, build: String?) -> String {
+        "Version " + versionAndBuild(shortVersion: shortVersion, build: build)
+    }
+
+    nonisolated static func footer(shortVersion: String?, build: String?) -> String {
+        "Tracksip " + versionAndBuild(shortVersion: shortVersion, build: build)
+    }
+
+    private nonisolated static func versionAndBuild(shortVersion: String?, build: String?) -> String {
         let version = shortVersion.flatMap { $0.isEmpty ? nil : $0 } ?? "—"
-        guard let build, !build.isEmpty else { return "Version \(version)" }
-        return "Version \(version) (\(build))"
+        guard let build, !build.isEmpty else { return version }
+        return "\(version) (\(build))"
     }
 }
