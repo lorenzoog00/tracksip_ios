@@ -86,11 +86,13 @@ enum NightCameraPresence {
 /// The night camera, BeReal-style: one press takes the back and front cameras together.
 /// The back camera fills a 3:4 frame rounded like a post, the front sits top-left as a
 /// small inset with a white edge (tap it, or Swap, to make it the big one), and the stamp
-/// shows above the shutter exactly as friends will see it. There is no preview or confirm
-/// step: the photos go straight to `onCaptured` (back, then front, or nil when only the
-/// back camera could run) and the caller closes the camera.
+/// shows above the shutter exactly as friends will see it. Whichever camera is big when
+/// the shutter fires is the big photo of the post. There is no preview or confirm step:
+/// the photos go straight to `onCaptured` (the big one, then the small one, or nil when
+/// only the back camera could run) and the caller closes the camera.
 struct NightCameraView: View {
     let event: NightEvent
+    /// The big photo, then the small one (`CapturePair`).
     let onCaptured: (UIImage, UIImage?) -> Void
     let onClose: () -> Void
 
@@ -307,7 +309,8 @@ struct NightCameraView: View {
             .accessibilityHidden(true)
 
             if camera.hasFront {
-                // Tapping the inset swaps the two.
+                // Tapping the inset swaps the two, and the shot follows: the big one here is
+                // the big one in the post.
                 Button(action: swapCameras) {
                     Color.clear
                         .frame(width: inset.width, height: inset.height)
@@ -496,9 +499,10 @@ struct NightCameraView: View {
         let deliver = self.onCaptured
         Task { @MainActor in
             do {
-                // Throws `.cancelled` if the camera was closed or stopped meanwhile.
+                // Throws `.cancelled` if the camera was closed or stopped meanwhile. Comes
+                // back arranged as the preview was when the shutter fired.
                 let photos = try await controller.capture()
-                deliver(photos.back, photos.front)
+                deliver(photos.main, photos.inset)
             } catch DualCameraError.cancelled {
                 // Closed while the shot was out: the photos are dropped, without a word.
             } catch {
@@ -646,7 +650,9 @@ enum NightPhotoCapture {
     /// How long "Posted" offers Undo.
     static let undoSeconds: Double = 5
 
-    static func post(back: UIImage, front: UIImage?, event: NightEvent, appState: AppState) {
+    /// `main` is the big photo of the post, `inset` the small one, as the camera arranged
+    /// them at the shutter.
+    static func post(main: UIImage, inset: UIImage?, event: NightEvent, appState: AppState) {
         // The night as it is now: it may have turned incognito while the camera was up.
         let current = appState.events.first { $0.id == event.id } ?? event
         let night: NightEvent
@@ -667,7 +673,7 @@ enum NightPhotoCapture {
             showBAC: appState.userProfile.showBACOnPhotos
         )
         Task { @MainActor in
-            let outcome = await PhotoPostCenter.shared.postCapture(back: back, front: front, event: night, stamp: stamp)
+            let outcome = await PhotoPostCenter.shared.postCapture(main: main, inset: inset, event: night, stamp: stamp)
             // An open night screen recounts its photos.
             appState.nightPhotoRevision += 1
             switch outcome {

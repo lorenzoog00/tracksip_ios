@@ -169,11 +169,11 @@ struct ActiveEventView: View {
         .fullScreenCover(isPresented: $showCamera) {
             NightCameraView(
                 event: event,
-                onCaptured: { back, front in
+                onCaptured: { main, inset in
                     // Closes at once; the photo is saved and posted behind it, and the
                     // count above follows `nightPhotoRevision`.
                     showCamera = false
-                    NightPhotoCapture.post(back: back, front: front, event: event, appState: appState)
+                    NightPhotoCapture.post(main: main, inset: inset, event: event, appState: appState)
                 },
                 onClose: { showCamera = false }
             )

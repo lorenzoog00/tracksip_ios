@@ -105,16 +105,26 @@ private struct OpenOnNights: View {
 
 // MARK: - Root sections
 
-/// The profile card. Before a username exists it says so and opens Social, whose
-/// first screen is the username form. Before the profile has loaded (offline at a cold
-/// start, say), a plain row: a missing profile is not "no username" yet.
+/// The profile card. Signed out, it opens sign-in (the friends store never loads a
+/// profile then, so "Connecting…" would never end). Before a username exists it says so
+/// and opens Social, whose first screen is the username form. Before the profile has
+/// loaded (offline at a cold start, say), a plain row: a missing profile is not
+/// "no username" yet.
 private struct SettingsHeaderSection: View {
     @EnvironmentObject var appState: AppState
     @EnvironmentObject var friends: FriendsStore
+    @EnvironmentObject var firebase: FirebaseManager
 
     var body: some View {
         Section {
-            if let me = friends.myProfile {
+            if !firebase.isSignedIn {
+                NavigationLink {
+                    AuthView(startOnSignUp: false)
+                } label: {
+                    SettingsPlaceholderHeader(title: "Sign in", subtitle: "To post photos and see friends",
+                                              showsChevron: false)
+                }
+            } else if let me = friends.myProfile {
                 NavigationLink {
                     EditProfileSettingsView()
                 } label: {

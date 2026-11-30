@@ -6,7 +6,7 @@ import UIKit
 
 // MARK: - Layout
 
-/// Where the front photo sits on the back one, in the saved photo and in the live camera.
+/// Where the small photo sits on the big one, in the saved photo and in the live camera.
 /// Sizes are in the units of the size passed in. The 16 pt margin, 12 pt corners and 3 pt
 /// white edge are points on a post shown `referenceWidth` wide, scaled to that width, so a
 /// 1440-px photo gets a 64-px margin, 48-px corners and a 12-px edge.
@@ -30,26 +30,27 @@ nonisolated enum DualCaptureLayout {
         return CGRect(x: margin * s, y: margin * s, width: width, height: width * 4 / 3)
     }
 
-    /// The back photo with the front drawn into `insetRect`: rounded, with a white edge,
-    /// filled without stretching. The back photo itself when there is no front.
-    static func composite(back: UIImage, front: UIImage?) -> UIImage {
-        guard let front else { return back }
-        let size = back.size
-        guard size.width > 0, size.height > 0 else { return back }
+    /// The big photo with the small one drawn into `insetRect`: rounded, with a white edge,
+    /// filled without stretching. The big photo itself when there is no small one. Either
+    /// camera can be the big one (`CapturePair`).
+    static func composite(main: UIImage, inset: UIImage?) -> UIImage {
+        guard let inset else { return main }
+        let size = main.size
+        guard size.width > 0, size.height > 0 else { return main }
         let s = scale(for: size)
         let rect = insetRect(in: size)
         let edge = borderWidth * s
         let radius = cornerRadius * s
         let format = UIGraphicsImageRendererFormat()
-        format.scale = back.scale
+        format.scale = main.scale
         format.opaque = true
         return UIGraphicsImageRenderer(size: size, format: format).image { _ in
-            back.draw(in: CGRect(origin: .zero, size: size))
+            main.draw(in: CGRect(origin: .zero, size: size))
             UIColor.white.setFill()
             UIBezierPath(roundedRect: rect, cornerRadius: radius).fill()
             let photo = rect.insetBy(dx: edge, dy: edge)
             UIBezierPath(roundedRect: photo, cornerRadius: max(0, radius - edge)).addClip()
-            front.draw(in: aspectFill(front.size, in: photo))
+            inset.draw(in: aspectFill(inset.size, in: photo))
         }
     }
 
@@ -60,6 +61,18 @@ nonisolated enum DualCaptureLayout {
         let width = content.width * factor
         let height = content.height * factor
         return CGRect(x: rect.midX - width / 2, y: rect.midY - height / 2, width: width, height: height)
+    }
+}
+
+/// A shot's two photos as they post and are saved: the one big in the live view when the
+/// shutter fired is `main`, the other is `inset`, like BeReal.
+nonisolated enum CapturePair {
+    /// The back photo big and the front one small, or the other way round when the front
+    /// camera was the big one (`frontIsMain`). Without a front photo the back one is big,
+    /// alone, whatever the live view showed.
+    static func ordered<Photo>(back: Photo, front: Photo?, frontIsMain: Bool) -> (main: Photo, inset: Photo?) {
+        guard frontIsMain, let front else { return (main: back, inset: front) }
+        return (main: front, inset: back)
     }
 }
 
@@ -90,7 +103,8 @@ final class DualCameraController: NSObject, ObservableObject {
     }
 
     @Published var isFlashOn = false
-    /// The live view only: the photo is always the back camera with the front inset.
+    /// The front camera is the big one: in the live view, and so in a shot taken meanwhile
+    /// (`capture()`).
     @Published var frontIsMain = false
     @Published private(set) var status: Status = .idle
     /// Another app, Split View or the system took the camera for now.
@@ -142,14 +156,19 @@ final class DualCameraController: NSObject, ObservableObject {
         frontIsMain.toggle()
     }
 
-    /// Both cameras at once. The back photo is required; a front photo that fails is left
-    /// out (nil) rather than losing the shot. The front photo is as the camera saw it, not
+    /// Both cameras at once, arranged as the live view showed them when the shutter fired:
+    /// the big one is `main`, the small one `inset` (`CapturePair`). The back photo is
+    /// required; a front photo that fails is left out (nil) rather than losing the shot,
+    /// and the back one is then `main`. The front photo is as the camera saw it, not
     /// mirrored, the way friends see you.
-    func capture() async throws -> (back: UIImage, front: UIImage?) {
+    func capture() async throws -> (main: UIImage, inset: UIImage?) {
         guard !isCapturing else { throw DualCameraError.busy }
         isCapturing = true
         defer { isCapturing = false }
         let shot = generation
+        // The arrangement as the shutter fires: a swap while the photos come in doesn't
+        // change this shot.
+        let frontWasMain = frontIsMain
         let photos: (back: UIImage, front: UIImage?)
         do {
             photos = try await engine.capture(flash: isFlashOn && isFlashAvailable)
@@ -159,7 +178,7 @@ final class DualCameraController: NSObject, ObservableObject {
             throw error
         }
         guard shot == generation else { throw DualCameraError.cancelled }
-        return photos
+        return CapturePair.ordered(back: photos.back, front: photos.front, frontIsMain: frontWasMain)
     }
 
     private func apply(_ event: DualCameraEvent) {

@@ -222,12 +222,21 @@ struct FirebasePhotoUploader: PhotoUploading {
     }
 }
 
-/// The upload JPEGs: the back photo is the post, the front one its inset.
+/// The upload JPEGs: `main` is the big photo as posted, `inset` the small one. Either
+/// camera can be either: the one big in the camera when the shutter fired is `main`
+/// (`CapturePair`).
 nonisolated enum PostJPEG {
     static let mainMaxSide: CGFloat = 1440
+    /// The server's `MAIN_MAX_BYTES`.
     static let mainMaxBytes = 1_500_000
-    static let insetMaxSide: CGFloat = 720
+    /// Big enough that the small photo stays sharp when a viewer swaps it big in the feed.
+    static let insetMaxSide: CGFloat = 1080
+    /// The server's `INSET_MAX_BYTES`.
     static let insetMaxBytes = 512 * 1024
+    /// Long edges tried for the small photo, biggest first. A dark, grainy night selfie
+    /// can miss `insetMaxBytes` at 1080 px even at quality 0.6, and a smaller selfie
+    /// beats a post that silently goes up without it.
+    static let insetSides: [CGFloat] = [insetMaxSide, 720, 540]
     private static let qualities: [CGFloat] = [0.8, 0.7, 0.6]
 
     static func mainJPEG(_ image: UIImage) -> Data? {
@@ -235,7 +244,12 @@ nonisolated enum PostJPEG {
     }
 
     static func insetJPEG(_ image: UIImage) -> Data? {
-        encode(image, maxSide: insetMaxSide, maxBytes: insetMaxBytes)
+        for side in insetSides {
+            if let data = encode(image, maxSide: side, maxBytes: insetMaxBytes) {
+                return data
+            }
+        }
+        return nil
     }
 
     /// Long edge at most `maxSide` pixels, quality 0.8 stepping down to 0.6 to fit
@@ -267,24 +281,24 @@ nonisolated enum PostJPEG {
 
 /// A capture made ready to save and queue, off the main actor: the composite for the
 /// night (no bigger than `NightPhotoStore` keeps it) and, unless the night is incognito,
-/// the upload JPEGs.
+/// the upload JPEGs. Both keep the shot's arrangement: `main` big, `inset` small.
 nonisolated struct CapturedJPEGs {
     var composite: UIImage
     /// nil when not uploading, or when the photo can't be made small enough to post.
     var main: Data?
     var inset: Data?
 
-    static func make(back: UIImage, front: UIImage?, uploads: Bool) -> CapturedJPEGs {
-        // Shrunk before the front is drawn in, so the composite is one small render.
+    static func make(main: UIImage, inset: UIImage?, uploads: Bool) -> CapturedJPEGs {
+        // Shrunk before the small photo is drawn in, so the composite is one small render.
         let composite = DualCaptureLayout.composite(
-            back: PostJPEG.resized(back, maxSide: NightPhotoStore.maxSide),
-            front: front
+            main: PostJPEG.resized(main, maxSide: NightPhotoStore.maxSide),
+            inset: inset
         )
         guard uploads else { return CapturedJPEGs(composite: composite, main: nil, inset: nil) }
         return CapturedJPEGs(
             composite: composite,
-            main: PostJPEG.mainJPEG(back),
-            inset: front.flatMap { PostJPEG.insetJPEG($0) }
+            main: PostJPEG.mainJPEG(main),
+            inset: inset.flatMap { PostJPEG.insetJPEG($0) }
         )
     }
 }
@@ -439,26 +453,27 @@ final class PhotoPostCenter: ObservableObject {
 
     // MARK: Posting
 
-    /// Saves `composite` to the night on this phone and queues `back` (the post) and
-    /// `front` (its inset) to post with `stamp`. Returns the saved photo, which `delete`
-    /// (and Undo) take. nil when nothing was queued: an incognito night (the photo is
-    /// still saved on the phone, and never uploaded), or the photo couldn't be saved.
+    /// Saves `composite` to the night on this phone and queues `main` (the big photo of the
+    /// post) and `inset` (the small one) to post with `stamp`. Returns the saved photo,
+    /// which `delete` (and Undo) take. nil when nothing was queued: an incognito night (the
+    /// photo is still saved on the phone, and never uploaded), or the photo couldn't be saved.
     @discardableResult
-    func post(image composite: UIImage, back: UIImage, front: UIImage?, event: NightEvent, stamp: PhotoStamp) -> StoryAsset? {
+    func post(image composite: UIImage, main: UIImage, inset: UIImage?, event: NightEvent, stamp: PhotoStamp) -> StoryAsset? {
         let takenAt = now()
         guard let asset = saveLocal(composite, event.id, takenAt),
               queuesUpload(for: event),
-              let main = PostJPEG.mainJPEG(back)
+              let mainJPEG = PostJPEG.mainJPEG(main)
         else { return nil }
-        let inset = front.flatMap { PostJPEG.insetJPEG($0) }
-        return enqueue(asset: asset, main: main, inset: inset, event: event, stamp: stamp, takenAt: takenAt)
+        let insetJPEG = inset.flatMap { PostJPEG.insetJPEG($0) }
+        return enqueue(asset: asset, main: mainJPEG, inset: insetJPEG, event: event, stamp: stamp, takenAt: takenAt)
     }
 
     /// The cameras' way in: `post`, with the composite and the upload JPEGs made off the
     /// main actor first, so the camera closes without a hitch. The composite comes back
     /// no bigger than the night's own copy, so saving it is one quick encode. Taken at the
     /// moment this is called. Says what became of the shot, so the camera can say so too.
-    func postCapture(back: UIImage, front: UIImage?, event: NightEvent, stamp: PhotoStamp) async -> CaptureOutcome {
+    /// `main` and `inset` are the big and small photos as the camera arranged them.
+    func postCapture(main: UIImage, inset: UIImage?, event: NightEvent, stamp: PhotoStamp) async -> CaptureOutcome {
         let takenAt = now()
         let uploads = queuesUpload(for: event)
         // Locking the phone right after the shot still saves it and posts it: held until
@@ -471,7 +486,7 @@ final class PhotoPostCenter: ObservableObject {
             }
         }
         let made = await Task.detached(priority: .userInitiated) {
-            CapturedJPEGs.make(back: back, front: front, uploads: uploads)
+            CapturedJPEGs.make(main: main, inset: inset, uploads: uploads)
         }.value
         guard let asset = saveLocal(made.composite, event.id, takenAt) else { return .notSaved }
         guard uploads else { return .savedPrivately }

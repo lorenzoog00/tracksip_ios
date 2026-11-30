@@ -53,6 +53,27 @@ nonisolated enum PhotoDoubleTap {
     static let actionName = "React"
 }
 
+/// Holding a post's big photo shows it whole: the small photo fades out once the finger has
+/// been down `minimumPress`, and comes back the moment it lifts (or the feed takes the touch
+/// to scroll, or the system does). VoiceOver's action does the same until the photo loses
+/// focus or the action runs again. Each viewer's own, like a swap.
+nonisolated enum PostWholePhoto {
+    static let minimumPress: Duration = .milliseconds(250)
+    /// The small photo's fade out and back; none under Reduce Motion.
+    static let fade: TimeInterval = 0.15
+
+    /// Whether the small photo is out of sight: the big one held, or VoiceOver showing it
+    /// whole. Never on a post without a small photo.
+    static func hidesInset(hasInset: Bool, held: Bool, voiceOver: Bool) -> Bool {
+        hasInset && (held || voiceOver)
+    }
+
+    /// VoiceOver's action, named for what it does next.
+    static func actionName(showingWhole: Bool) -> String {
+        showingWhole ? "Show both photos" : "Show whole photo"
+    }
+}
+
 /// Which top corner of a post the small photo sits in. It starts top-left, where the camera
 /// put it (`DualCaptureLayout`); dragged sideways it follows the finger, held between the
 /// two corners, and settles in the one its middle is heading for.
@@ -103,21 +124,51 @@ nonisolated enum PostInsetCorner: Equatable {
     }
 }
 
-/// A drag on a post's small photo: where it started, so a new drag is told from the last;
-/// whether it runs sideways, moving the photo; and how far it has.
+/// A drag on a post's small photo while it lasts: whether it runs sideways, moving the photo
+/// (its first move decides), and how far it has. Kept in `@GestureState`, which SwiftUI
+/// clears the moment the drag ends or the system cuts it off (Notification Center pulled
+/// down, a call, the app leaving), so the photo is never left between corners.
 nonisolated struct PostInsetDrag: Equatable {
-    var start: CGPoint
     var sideways: Bool
     var offset: CGFloat = 0
+    /// Reduce Motion was on: cleared, the photo goes straight back instead of springing.
+    var reduceMotion: Bool
+
+    /// A drag's first move.
+    init(firstMove translation: CGSize, reduceMotion: Bool) {
+        sideways = PostInsetCorner.isSideways(translation)
+        self.reduceMotion = reduceMotion
+    }
+
+    /// Cleared, the photo springs back to its corner (or on to the other one, where the
+    /// drag's end sends it at the same moment): only after a drag that moved it, and never
+    /// under Reduce Motion.
+    var springsBack: Bool { sideways && !reduceMotion }
+
+    /// How the small photo settles into a corner.
+    static var settle: Animation { .spring(response: 0.35, dampingFraction: 0.78) }
+
+    /// The transaction SwiftUI clears a drag in.
+    static func reset(_ drag: PostInsetDrag?, _ transaction: inout Transaction) {
+        if drag?.springsBack == true { transaction.animation = settle }
+    }
+}
+
+/// How a drag on a post's small photo began: where the finger went down, which tells one drag
+/// from the next, and whether its first move ran sideways.
+nonisolated struct PostInsetDragStart: Equatable {
+    var location: CGPoint
+    var sideways: Bool
 }
 
 // MARK: - Post
 
 /// One photo on the hub: who posted it and how long ago (green "● Live" while their night
-/// is on; tap it for the night), the photo with the other camera inset top-left (tap the
-/// inset to swap the two, drag it sideways to move it to the other top corner; double tap
-/// the photo to react), the stamp, reactions and comments, and ⋯ (Delete on mine; Report
-/// and Block on a friend's).
+/// is on; tap it for the night), the big photo with the small one inset top-left (tap the
+/// inset to swap the two, drag it sideways to move it to the other top corner; hold the big
+/// photo to see it whole; double tap the photo to react), the stamp, reactions and
+/// comments, and ⋯ (Delete on mine; Report and Block on a friend's). Swaps, moves and holds
+/// are this viewer's own and never saved.
 struct PhotoPostCard: View {
     let item: PhotoFeedItem
     let now: Date
@@ -135,17 +186,32 @@ struct PhotoPostCard: View {
     @EnvironmentObject private var friends: FriendsStore
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.scenePhase) private var scenePhase
     @ObservedObject private var store: NightThreadStore
     /// The store this card holds while on screen, so its listeners stop once the card
     /// (and the comment sheet) is gone.
     @State private var heldStore: NightThreadStore?
-    /// The front camera fills the frame and the back one is the inset.
+    /// The posted small photo fills the frame and the big one is the inset.
     @State private var swapped = false
+    /// The big photo has been held `PostWholePhoto.minimumPress`: the small one is faded out.
+    @State private var holdingBigPhoto = false
+    /// Waits out the minimum press on the big photo.
+    @State private var holdTask: Task<Void, Never>?
+    /// VoiceOver's "Show whole photo" is on.
+    @State private var wholePhotoForVoiceOver = false
+    /// VoiceOver is on the photo; "Show whole photo" ends when it moves on.
+    @AccessibilityFocusState private var photoFocused: Bool
     /// Which top corner the inset sits in.
     @State private var insetCorner: PostInsetCorner = .topLeading
-    /// The drag on the inset under way, if any.
-    @State private var insetDrag: PostInsetDrag?
-    /// When a drag last moved the inset, so the lift that ends it isn't taken for a tap.
+    /// The drag on the inset under way, if any: cleared by SwiftUI when it ends or is cut off.
+    @GestureState(reset: PostInsetDrag.reset) private var insetDrag: PostInsetDrag? = nil
+    /// How the last drag on the inset began, for its end, when `insetDrag` is already clear.
+    @State private var lastInsetDrag: PostInsetDragStart?
+    /// A sideways drag on the inset hasn't let go: the lift that ends it isn't a tap, whether
+    /// it reaches the tap before or after the drag's end.
+    @State private var insetDragBlocksTap = false
+    /// When a sideways drag on the inset last let go, so the lift that ends it isn't taken
+    /// for a tap.
     @State private var insetDragEndedAt: Date?
     /// The last double tap, which pulses its reaction's pill.
     @State private var reactionBump: ReactionBump?
@@ -203,10 +269,19 @@ struct PhotoPostCard: View {
         .onAppear { holdStore() }
         .onDisappear {
             releaseStore()
-            // A drag cut off without ending never leaves the inset stranded between corners.
-            insetDrag = nil
+            // A drag cut off without ending never leaves the inset's tap blocked (SwiftUI
+            // puts the inset back itself), and a hold or VoiceOver's whole photo never
+            // leaves it hidden.
+            insetDragBlocksTap = false
+            endBigPhotoHold()
+            wholePhotoForVoiceOver = false
         }
         .onChange(of: store.key) { _, _ in holdStore() }
+        .onChange(of: scenePhase) { _, phase in
+            // Notification Center, a call or the app leaving takes the touch: a hold it cut
+            // off never leaves the inset hidden.
+            if phase != .active { endBigPhotoHold() }
+        }
     }
 
     /// Listens to the photo's thread while the card is on screen. Held rather than
@@ -295,51 +370,113 @@ struct PhotoPostCard: View {
         }
     }
 
+    /// The small photo is out of sight: the big one held, or VoiceOver showing it whole.
+    private var insetHidden: Bool {
+        PostWholePhoto.hidesInset(hasInset: item.post.insetURL != nil, held: holdingBigPhoto,
+                                  voiceOver: wholePhotoForVoiceOver)
+    }
+
+    /// A press on the big photo, from touch-down to lift. Held `PostWholePhoto.minimumPress`,
+    /// the small photo fades out so the whole shot shows; the lift, or the feed taking the
+    /// touch to scroll, brings it back, and does nothing else. A tap (one of a double tap,
+    /// say) lifts before then, so nothing shows.
+    private func bigPhotoPressChanged(_ pressing: Bool) {
+        holdTask?.cancel()
+        holdTask = nil
+        guard pressing, item.post.insetURL != nil else {
+            setHoldingBigPhoto(false)
+            return
+        }
+        holdTask = Task { @MainActor in
+            try? await Task.sleep(for: PostWholePhoto.minimumPress)
+            guard !Task.isCancelled else { return }
+            ReactionPickerFocus.dismiss(reduceMotion: reduceMotion)
+            setHoldingBigPhoto(true)
+        }
+    }
+
+    private func setHoldingBigPhoto(_ holding: Bool) {
+        guard holdingBigPhoto != holding else { return }
+        fadeInset { holdingBigPhoto = holding }
+    }
+
+    /// A hold on the big photo ended without a lift (the card gone, or the system took the
+    /// touch): the small photo is back at once.
+    private func endBigPhotoHold() {
+        holdTask?.cancel()
+        holdTask = nil
+        holdingBigPhoto = false
+    }
+
+    /// VoiceOver's "Show whole photo", and "Show both photos" to undo it.
+    private func toggleWholePhotoForVoiceOver() {
+        fadeInset { wholePhotoForVoiceOver.toggle() }
+    }
+
+    /// The small photo fades out or back in; at once under Reduce Motion.
+    private func fadeInset(_ change: () -> Void) {
+        if reduceMotion {
+            change()
+        } else {
+            withAnimation(.easeOut(duration: PostWholePhoto.fade), change)
+        }
+    }
+
     /// A tap on the inset swaps the two photos; the lift that ends a drag of it doesn't.
     private func tapInset() {
-        if insetDrag?.sideways == true { return }
+        if insetDragBlocksTap { return }
         if let ended = insetDragEndedAt, Date().timeIntervalSince(ended) < 0.5 { return }
         swap()
     }
 
+    /// A sideways drag on the inset let go, at its end or cut off by the system: taps on the
+    /// inset swap again, all but the lift that ended it.
+    private func releaseInsetDrag() {
+        insetDragBlocksTap = false
+        insetDragEndedAt = Date()
+    }
+
     /// Sideways, the inset follows the finger between the two top corners and settles in the
     /// one it is heading for. Measured on the screen, since the inset moves under the finger;
-    /// a drag up or down leaves it be and scrolls the feed.
+    /// a drag up or down leaves it be and scrolls the feed. Only the end commits a corner; a
+    /// drag cut off without one springs back to where it was (`PostInsetDrag.reset`).
     private func insetDragGesture(from topLeft: CGRect, in size: CGSize) -> some Gesture {
         DragGesture(minimumDistance: 10, coordinateSpace: .global)
-            .onChanged { value in
-                if insetDrag?.start != value.startLocation {
-                    // A new drag: which way it first runs decides what it does.
-                    let sideways = PostInsetCorner.isSideways(value.translation)
-                    insetDrag = PostInsetDrag(start: value.startLocation, sideways: sideways)
-                    if sideways { ReactionPickerFocus.dismiss(reduceMotion: reduceMotion) }
+            .updating($insetDrag) { value, drag, _ in
+                // A new drag: which way it first runs decides what it does.
+                if drag == nil {
+                    drag = PostInsetDrag(firstMove: value.translation, reduceMotion: reduceMotion)
                 }
-                guard insetDrag?.sideways == true else { return }
-                insetDrag?.offset = insetCorner.dragOffset(value.translation.width, from: topLeft, in: size)
+                guard drag?.sideways == true else { return }
+                drag?.offset = insetCorner.dragOffset(value.translation.width, from: topLeft, in: size)
+            }
+            .onChanged { value in
+                // The same first move decides it here too, kept for the drag's end.
+                guard lastInsetDrag?.location != value.startLocation else { return }
+                let sideways = PostInsetCorner.isSideways(value.translation)
+                lastInsetDrag = PostInsetDragStart(location: value.startLocation, sideways: sideways)
+                guard sideways else { return }
+                insetDragBlocksTap = true
+                ReactionPickerFocus.dismiss(reduceMotion: reduceMotion)
             }
             .onEnded { value in
-                guard let drag = insetDrag, drag.start == value.startLocation, drag.sideways else {
-                    insetDrag = nil
+                guard let drag = lastInsetDrag, drag.location == value.startLocation, drag.sideways else {
                     return
                 }
-                insetDragEndedAt = Date()
+                releaseInsetDrag()
                 settleInset(in: insetCorner.settled(projectedX: value.predictedEndTranslation.width,
                                                     from: topLeft, in: size))
             }
     }
 
-    /// The inset into `corner`, springing there from wherever the finger left it; straight
-    /// there under Reduce Motion. A light tick when it changes corner.
+    /// The inset into `corner`, springing there from wherever it is (the finger, at a drag's
+    /// end); straight there under Reduce Motion. A light tick when it changes corner.
     private func settleInset(in corner: PostInsetCorner) {
         if corner != insetCorner { Haptics.shared.play(.selection) }
         if reduceMotion {
             insetCorner = corner
-            insetDrag = nil
         } else {
-            withAnimation(.spring(response: 0.35, dampingFraction: 0.78)) {
-                insetCorner = corner
-                insetDrag = nil
-            }
+            withAnimation(PostInsetDrag.settle) { insetCorner = corner }
         }
     }
 
@@ -496,6 +633,8 @@ struct PhotoPostCard: View {
             }
             .clipShape(shape)
             .contentShape(shape)
+            // The hold on the big photo is that photo's own (`layer`), under this: a tap lifts
+            // before the hold starts, so a double tap reacts and never hides the small photo.
             .onTapGesture(count: 2) {
                 doubleTapReact()
             }
@@ -507,10 +646,15 @@ struct PhotoPostCard: View {
             .accessibilityActions {
                 photoActions
             }
+            .accessibilityFocused($photoFocused)
+            .onChange(of: photoFocused) { _, focused in
+                // VoiceOver moved on: the small photo is back.
+                if !focused, wholePhotoForVoiceOver { wholePhotoForVoiceOver = false }
+            }
     }
 
-    /// VoiceOver's actions on the photo: react, swap, and reload when a photo didn't load
-    /// ("Tap to retry" is inside the one element, out of VoiceOver's reach).
+    /// VoiceOver's actions on the photo: react, swap, show it whole, and reload when a photo
+    /// didn't load ("Tap to retry" is inside the one element, out of VoiceOver's reach).
     @ViewBuilder
     private var photoActions: some View {
         Button(PhotoDoubleTap.actionName) {
@@ -519,6 +663,10 @@ struct PhotoPostCard: View {
         if item.post.insetURL != nil {
             Button("Swap photos") {
                 swap()
+            }
+            // What holding the big photo does, kept until VoiceOver moves on.
+            Button(PostWholePhoto.actionName(showingWhole: wholePhotoForVoiceOver)) {
+                toggleWholePhotoForVoiceOver()
             }
             // What dragging the small photo does.
             Button("Move small photo") {
@@ -534,7 +682,8 @@ struct PhotoPostCard: View {
 
     /// Both photos stay loaded and trade frames on a swap, so neither reloads; the small
     /// one is always on top. Placed by `DualCaptureLayout`, like the camera and the saved
-    /// photo, or mirrored into the top-right corner it was dragged to.
+    /// photo, or mirrored into the top-right corner it was dragged to. `mainURL` is the big
+    /// photo as posted, `insetURL` the small one, whichever camera took each.
     @ViewBuilder
     private func photoLayers(in size: CGSize) -> some View {
         let full = CGRect(origin: .zero, size: size)
@@ -544,16 +693,18 @@ struct PhotoPostCard: View {
         let scale = DualCaptureLayout.scale(for: size)
         let insetRadius = DualCaptureLayout.cornerRadius * scale
         let edge = DualCaptureLayout.borderWidth * scale
-        let front = item.post.insetURL
-        let backIsSmall = front != nil && swapped
+        let insetURL = item.post.insetURL
+        let mainIsSmall = insetURL != nil && swapped
+        let hidden = insetHidden
         ZStack(alignment: .topLeading) {
-            layer(item.post.mainURL, frame: backIsSmall ? inset : full, small: backIsSmall,
-                  insetRadius: insetRadius, edge: edge)
-            if let front {
-                layer(front, frame: swapped ? full : inset, small: !swapped,
-                      insetRadius: insetRadius, edge: edge)
+            layer(item.post.mainURL, frame: mainIsSmall ? inset : full, small: mainIsSmall,
+                  hidden: hidden, insetRadius: insetRadius, edge: edge)
+            if let insetURL {
+                layer(insetURL, frame: swapped ? full : inset, small: !swapped,
+                      hidden: hidden, insetRadius: insetRadius, edge: edge)
                 // Tapping the inset, whichever photo it holds, swaps the two; dragging it
-                // sideways moves it to the other top corner.
+                // sideways moves it to the other top corner. On top, so a press here never
+                // reaches the big photo's hold.
                 Button {
                     tapInset()
                 } label: {
@@ -564,6 +715,12 @@ struct PhotoPostCard: View {
                 .buttonStyle(.plain)
                 // Alongside the feed's own scrolling, which keeps every drag up or down.
                 .simultaneousGesture(insetDragGesture(from: topLeft, in: size))
+                .onChange(of: insetDrag == nil) { _, cleared in
+                    // Also when the system cut the drag off, and its end never ran.
+                    if cleared, insetDragBlocksTap { releaseInsetDrag() }
+                }
+                // No swap or drag on a small photo out of sight.
+                .allowsHitTesting(!hidden)
                 .offset(x: inset.minX, y: inset.minY)
                 .zIndex(2)
             }
@@ -571,8 +728,12 @@ struct PhotoPostCard: View {
         .frame(width: size.width, height: size.height, alignment: .topLeading)
     }
 
-    private func layer(_ url: URL, frame rect: CGRect, small: Bool, insetRadius: CGFloat,
-                       edge: CGFloat) -> some View {
+    /// One of the two photos. Pressing the big one reports to `bigPhotoPressChanged`: a long
+    /// press that never completes, so it only says when the finger goes down and when it
+    /// lifts, moves off (past 10 pt, a scroll) or is taken by the feed. The small photo sits
+    /// under the inset's button, so its press never sees a touch; `hidden` fades it out.
+    private func layer(_ url: URL, frame rect: CGRect, small: Bool, hidden: Bool,
+                       insetRadius: CGFloat, edge: CGFloat) -> some View {
         let radius = small ? insetRadius : Self.photoRadius
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
         return PostPhotoImage(
@@ -588,6 +749,12 @@ struct PhotoPostCard: View {
                 shape.strokeBorder(Color.white, lineWidth: small ? edge : 0)
             }
             .contentShape(shape)
+            .onLongPressGesture(minimumDuration: .infinity, maximumDistance: 10, perform: {},
+                                onPressingChanged: { pressing in
+                // Only the big photo starts a hold; any lift ends one, even after a swap.
+                if !small || !pressing { bigPhotoPressChanged(pressing) }
+            })
+            .opacity(small && hidden ? 0 : 1)
             .offset(x: rect.minX, y: rect.minY)
             .zIndex(small ? 1 : 0)
     }

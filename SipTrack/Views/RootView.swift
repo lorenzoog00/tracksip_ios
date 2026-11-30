@@ -202,8 +202,8 @@ struct RootView: View {
         // Up to about 6 s of attempts.
         for _ in 0..<12 {
             if Task.isCancelled || LockScreenCamera.isShowing { return }
-            let presented = LockScreenCamera.present(event: night, appState: appState) { back, front in
-                NightPhotoCapture.post(back: back, front: front, event: night, appState: appState)
+            let presented = LockScreenCamera.present(event: night, appState: appState) { main, inset in
+                NightPhotoCapture.post(main: main, inset: inset, event: night, appState: appState)
             }
             try? await Task.sleep(for: .milliseconds(presented ? 700 : 300))
         }
@@ -342,16 +342,14 @@ struct RootView: View {
                     }
                     .onChange(of: appState.pendingEventRoute) { _, route in
                         guard let route else { return }
+                        // Read before switching: whether the link came from another tab.
+                        let fromAnotherTab = appState.selectedTab != .home
                         appState.selectedTab = .home
-                        switch route {
-                        case .event:
-                            // Just the night, never on top of an earlier copy of it:
-                            // the hub's status line can open the same night again and again.
-                            // A guided night still appends, so Back returns to Getting Started.
+                        if RouteHost.replacesNightsStack(with: route, fromAnotherTab: fromAnotherTab) {
                             var nightOnly = NavigationPath()
                             nightOnly.append(route)
                             if path != nightOnly { path = nightOnly }
-                        default:
+                        } else {
                             path.append(route)
                         }
                         appState.pendingEventRoute = nil
