@@ -952,8 +952,13 @@ function cleanupDb({main = null, copy = null, threads = [], photoDocs = [],
       exists: data[path] != null,
       data: () => data[path],
     }),
+    set: async (value) => {
+      calls.push({op: "set", path, value});
+      data[path] = value;
+    },
   });
   return {
+    data,
     calls,
     queries,
     doc: ref,
@@ -1319,13 +1324,16 @@ test("sweep pages the listing and stops at its file or time budget",
       // No visible night: every file it reaches is deleted.
       const byCount = pages();
       const bucket = pagedBucket({"night_photos/": byCount});
-      await sweepNightPhotos({db: cleanupDb({}), bucket, now: NOW,
-        maxFiles: 3});
+      const db = cleanupDb({});
+      await sweepNightPhotos({db, bucket, now: NOW, maxFiles: 3});
       assert.deepEqual(byCount.flat().map((f) => f.deleted),
           [true, true, true, false, false]);
       const nightCalls = bucket.listed
           .filter((o) => o.prefix === "night_photos/");
       assert.deepEqual(nightCalls.map((o) => o.pageToken), [undefined, "p1"]);
+      // The next run starts at the first file this one didn't get to.
+      assert.deepEqual(db.data["sweeps/night_photos"],
+          {after: byCount[1][1].name});
 
       // 250 s per file against a 400 s budget: two files, then stop.
       let clock = 0;
@@ -1345,14 +1353,78 @@ test("sweep pages the listing and stops at its file or time budget",
           [true, true, false, false, false]);
     });
 
+test("sweep counts only files that need a lookup or a delete", async () => {
+  const S2 = S + HOUR;
+  const name = (started, i) =>
+    `night_photos/u/${started}/P${String(i).padStart(19, "0")}_main.jpg`;
+  // Night S2 is visible, its files new: one lookup for the lot. Night S is
+  // gone: a lookup and a delete each.
+  const files = [
+    sweptFile(name(S2, 1), HOUR), sweptFile(name(S2, 2), HOUR),
+    sweptFile(name(S2, 3), HOUR), sweptFile(name(S, 4), HOUR),
+    sweptFile(name(S, 5), HOUR),
+  ];
+  const db = cleanupDb({main: {...liveMain(), started_at: S2}});
+  await sweepNightPhotos({
+    db, bucket: pagedBucket({"night_photos/": [files]}), now: NOW, maxFiles: 2,
+  });
+  assert.deepEqual(files.map((f) => f.deleted),
+      [false, false, false, true, false]);
+  assert.deepEqual(db.data["sweeps/night_photos"], {after: name(S, 5)});
+});
+
+test("sweep resumes from its cursor and wraps around at the end", async () => {
+  const order = [];
+  const files = [1, 2, 3, 4, 5].map((i) => {
+    const name = `night_photos/u/${S}/P${String(i).padStart(19, "0")}_main.jpg`;
+    return sweptFile(name, HOUR, () => order.push(i));
+  });
+  // Lists what is left in [startOffset, endOffset), as Storage does.
+  const listed = [];
+  const bucket = {
+    getFiles: async (options) => {
+      listed.push(options);
+      return [files.filter((f) => !f.deleted &&
+        f.name.startsWith(options.prefix) &&
+        (options.startOffset === undefined || f.name >= options.startOffset) &&
+        (options.endOffset === undefined || f.name < options.endOffset)),
+      null, {}];
+    },
+  };
+  const ranges = () => listed.filter((o) => o.prefix === "night_photos/")
+      .map((o) => [o.startOffset, o.endOffset]);
+  const db = cleanupDb({});
+  db.data["sweeps/night_photos"] = {after: files[2].name};
+
+  // From the cursor to the end, then from the start up to the cursor.
+  await sweepNightPhotos({db, bucket, now: NOW, maxFiles: 4});
+  assert.deepEqual(order, [3, 4, 5, 1]);
+  assert.deepEqual(ranges(), [
+    [files[2].name, undefined], [undefined, files[2].name],
+  ]);
+  assert.deepEqual(db.data["sweeps/night_photos"], {after: files[1].name});
+
+  // The next run finishes the round; with nothing left to resume, the one
+  // after starts from the beginning.
+  listed.length = 0;
+  await sweepNightPhotos({db, bucket, now: NOW});
+  assert.deepEqual(order, [3, 4, 5, 1, 2]);
+  assert.deepEqual(db.data["sweeps/night_photos"], {after: null});
+  listed.length = 0;
+  await sweepNightPhotos({db, bucket, now: NOW});
+  assert.deepEqual(ranges(), [[undefined, undefined]]);
+});
+
 test("sweep drops a post report's copied fields with its 30-day-old files",
     async () => {
       const DAY = 24 * HOUR;
       const post = {photo_id: PID, main_copy: "reports/photos/old/main.jpg"};
       const db = cleanupDb({
         reports: [
-          ["old", {kind: "post", created_at: NOW - 31 * DAY, post}],
-          ["new", {kind: "post", created_at: NOW - 29 * DAY, post}],
+          ["old", {kind: "post", created_at: NOW - 31 * DAY, post,
+            post_copy_expires_at: NOW - DAY}],
+          ["new", {kind: "post", created_at: NOW - 29 * DAY, post,
+            post_copy_expires_at: NOW + DAY}],
           ["done", {kind: "post", created_at: NOW - 40 * DAY}],
           ["talk", {kind: "comment", created_at: NOW - 31 * DAY,
             comment: {text: "hi"}}],
@@ -1360,17 +1432,18 @@ test("sweep drops a post report's copied fields with its 30-day-old files",
       });
       const bucket = {getFiles: async () => [[]]};
       await sweepNightPhotos({db, bucket, now: NOW});
-      // Only reports old enough are read, not every report ever made.
+      // Only reports with copies due are read; a cleared one never again.
       assert.deepEqual(db.queries.map((q) => [q.name, q.filters]), [
-        ["reports", [["kind", "==", "post"],
-          ["created_at", "<", NOW - 30 * DAY]]],
+        ["reports", [["post_copy_expires_at", "<", NOW]]],
       ]);
-      assert.deepEqual(db.calls.map((c) => [c.op, c.path]), [
-        ["update", "reports/old"],
-      ]);
-      const {value} = db.calls[0];
-      assert.deepEqual(Object.keys(value), ["post"]);
-      assert.ok(value.post.isEqual(FieldValue.delete()));
+      const updates = db.calls.filter((c) => c.op === "update");
+      assert.deepEqual(updates.map((c) => c.path), ["reports/old"]);
+      const {value} = updates[0];
+      assert.deepEqual(Object.keys(value).sort(),
+          ["post", "post_copy_expires_at"]);
+      for (const field of Object.values(value)) {
+        assert.ok(field.isEqual(FieldValue.delete()));
+      }
     });
 
 // --- reporting a post ---------------------------------------------------
@@ -1503,6 +1576,9 @@ test("a repeated post report copies and alerts once", async () => {
     assert.equal(db.docs[`reports/${id}`].post.main_copy,
         `reports/photos/${id}/main.jpg`);
     assert.equal(db.docs[`reports/${id}`].reporter, "r");
+    // When the sweep deletes the copies and the copied fields.
+    assert.equal(db.docs[`reports/${id}`].post_copy_expires_at,
+        NOW + 30 * 24 * HOUR);
     assert.deepEqual(bucket.copies.map((c) => c[1]), [
       `reports/photos/${id}/main.jpg`, `reports/photos/${id}/inset.jpg`,
     ]);

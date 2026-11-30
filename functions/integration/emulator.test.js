@@ -2851,6 +2851,8 @@ test("reportUser: a post report keeps a copy of the photo files", async () => {
     `reports/photos/${reports.docs[0].id}/main.jpg`,
     {metadata: {firebaseStorageDownloadTokens: null}},
   ]]);
+  assert.equal(stored.post_copy_expires_at,
+      stored.created_at + 30 * 24 * 3600 * 1000);
   // One report per reporter and photo: a repeat copies nothing again.
   assert.equal(reports.docs[0].id, `B_A_${T}_${P1}`);
   assert.deepEqual(await reportUser({db, bucket, uid: "B",
@@ -2866,20 +2868,24 @@ test("night photos: the sweep drops a post report's fields after 30 days", async
   const DAY = 24 * 3600 * 1000;
   const now = Date.now();
   const post = {photo_id: P1, main_copy: "reports/photos/r/main.jpg"};
-  await db.doc("reports/old").set(
-      {kind: "post", created_at: now - 31 * DAY, target_uid: "A", post});
-  await db.doc("reports/new").set(
-      {kind: "post", created_at: now - 29 * DAY, target_uid: "A", post});
+  await db.doc("reports/old").set({kind: "post", created_at: now - 31 * DAY,
+    target_uid: "A", post, post_copy_expires_at: now - DAY});
+  await db.doc("reports/new").set({kind: "post", created_at: now - 29 * DAY,
+    target_uid: "A", post, post_copy_expires_at: now + DAY});
   await db.doc("reports/talk").set({kind: "comment",
     created_at: now - 31 * DAY, target_uid: "A", comment: {text: "hi"}});
   await nightPhotos.sweepNightPhotos({
     db, bucket: {getFiles: async () => [[]]}, now,
   });
   const read = async (id) => (await db.doc(`reports/${id}`).get()).data();
+  // Both go, so the cleared report never matches the sweep's query again.
   assert.deepEqual(await read("old"),
       {kind: "post", created_at: now - 31 * DAY, target_uid: "A"});
   assert.deepEqual((await read("new")).post, post);
   assert.deepEqual((await read("talk")).comment, {text: "hi"});
+  // The sweep left its cursor: nothing to resume.
+  assert.deepEqual((await db.doc("sweeps/night_photos").get()).data(),
+      {after: null});
 });
 
 test("night photos: the sweep deletes the files of a night no longer visible", async () => {

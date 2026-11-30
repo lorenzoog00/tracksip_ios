@@ -529,13 +529,16 @@ async function reportUser({db, bucket, uid, data}) {
   }
   if (kind === "post") {
     // Required here: night-photos.js requires this module at load time.
-    const {postReportId, reportedPost} = require("./night-photos");
+    const {REPORT_COPY_TTL_MS, postReportId, reportedPost} =
+      require("./night-photos");
     const reportRef =
       db.doc(`reports/${postReportId({uid, targetUid, data})}`);
     if ((await reportRef.get()).exists) return {status: "reported"};
     report.post = await reportedPost({
       db, bucket, uid, targetUid, data, reportId: reportRef.id,
     });
+    // When the daily sweep deletes the copies and these fields.
+    report.post_copy_expires_at = report.created_at + REPORT_COPY_TTL_MS;
     try {
       await reportRef.create(report);
     } catch (error) {

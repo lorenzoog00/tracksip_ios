@@ -30,11 +30,12 @@ const MAX_DRINK_ICON = 40;
 const ORPHAN_AFTER_MS = 24 * 60 * 60 * 1000;
 const REPORT_COPY_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 // One sweep run lists this many files a page and stops after this many files
-// or this long (its timeout is 540 s); the next day's run goes on, as every
-// step is idempotent.
+// worked on or this long (its timeout is 540 s); the next day's run goes on
+// from the cursor doc (server-only), as every step is idempotent.
 const SWEEP_PAGE_SIZE = 500;
 const SWEEP_MAX_FILES = 5000;
 const SWEEP_MAX_MS = 400 * 1000;
+const SWEEP_CURSOR = "sweeps/night_photos";
 // The app makes each photo's id like a Firestore auto id; it names the post
 // doc and the files, so a retried post finds the first one.
 const PHOTO_ID_LENGTH = 20;
@@ -620,27 +621,32 @@ async function deleteAllPhotos({db, bucket, uid}) {
 }
 
 /**
- * Calls visit on each file under a prefix, listing a page at a time, until
- * the listing ends or the run's budget is spent.
+ * Calls visit on each file under a prefix (and within range, if given),
+ * listing a page at a time, until the listing ends, time is up or visit
+ * returns false (the run has had its share of work).
  * @param {object} params
  * @param {object} params.bucket Cloud Storage bucket
  * @param {string} params.prefix
- * @param {{take: Function, spent: Function}} params.budget the run's budget
- * @param {Function} params.visit (file) => Promise
- * @return {Promise<void>}
+ * @param {{startOffset: ?string, endOffset: ?string}} [params.range]
+ *     names from startOffset (inclusive) to endOffset (exclusive)
+ * @param {Function} params.outOfTime () => boolean
+ * @param {Function} params.visit (file) => Promise<boolean>
+ * @return {Promise<?string>} the name of the first file not visited, or null
+ *     once the listing ended
  */
-async function eachFile({bucket, prefix, budget, visit}) {
+async function eachFile({bucket, prefix, range = {}, outOfTime, visit}) {
   let pageToken;
   do {
     const [files, next] = await bucket.getFiles({
-      prefix, maxResults: SWEEP_PAGE_SIZE, pageToken, autoPaginate: false,
+      prefix, ...range, maxResults: SWEEP_PAGE_SIZE, pageToken,
+      autoPaginate: false,
     });
     for (const file of files) {
-      if (!budget.take()) return;
-      await visit(file);
+      if (outOfTime() || !(await visit(file))) return file.name;
     }
     pageToken = next ? next.pageToken : undefined;
-  } while (pageToken && !budget.spent());
+  } while (pageToken);
+  return null;
 }
 
 /**
@@ -648,79 +654,97 @@ async function eachFile({bucket, prefix, budget, visit}) {
  * holding it unexpired, no unexpired ended copy), or older than a day whose
  * post doc is gone (an upload that failed after the file was written, a
  * deletion that missed); report copies older than 30 days, with the post
- * fields their report copied. Names that do not parse are left. A run stops
- * after maxFiles files or maxMs (report copies go first, as there are few
- * and they are due); the next run picks up what is left.
+ * fields their report copied. Names that do not parse are left.
+ * A run does at most maxFiles files' worth of work (a lookup or a delete; a
+ * file whose answers are cached costs nothing) and stops after maxMs.
+ * Report copies go first, as there are few and they are due. night_photos/
+ * goes on where the last run stopped (the cursor in sweeps/night_photos,
+ * the first name not visited) and wraps around: from the cursor to the end,
+ * then from the start up to the cursor.
  * @param {object} params
  * @param {object} params.db Firestore
  * @param {object} params.bucket Cloud Storage bucket
  * @param {number} [params.now] current time in ms
  * @param {Function} [params.clock] () => ms, for the run's time budget
- * @param {number} [params.maxFiles] files one run looks at
+ * @param {number} [params.maxFiles] files one run may work on
  * @param {number} [params.maxMs] how long one run goes on
  * @return {Promise<void>}
  */
 async function sweepNightPhotos({db, bucket, now = Date.now(),
   clock = Date.now, maxFiles = SWEEP_MAX_FILES, maxMs = SWEEP_MAX_MS}) {
   const start = clock();
-  let seen = 0;
   const outOfTime = () => clock() - start >= maxMs;
-  const budget = {
-    spent: () => seen >= maxFiles || outOfTime(),
-    take: () => {
-      if (budget.spent()) return false;
-      seen += 1;
-      return true;
-    },
+  let worked = 0;
+  // A file about to cost a lookup or a delete: false once the run is done.
+  const takeWork = () => {
+    if (worked >= maxFiles) return false;
+    worked += 1;
+    return true;
   };
   const age = (file) => now - Date.parse(file.metadata.timeCreated);
 
-  await eachFile({bucket, prefix: "reports/photos/", budget,
+  await eachFile({bucket, prefix: "reports/photos/", outOfTime,
     visit: async (file) => {
-      if (age(file) > REPORT_COPY_TTL_MS) {
-        await file.delete({ignoreNotFound: true});
-      }
+      if (!(age(file) > REPORT_COPY_TTL_MS)) return true;
+      if (!takeWork()) return false;
+      await file.delete({ignoreNotFound: true});
+      return true;
     }});
   // A post report's copied fields (drink, BAC, time) go with its files.
   if (!outOfTime()) {
-    const postReports = await db.collection("reports")
-        .where("kind", "==", "post")
-        .where("created_at", "<", now - REPORT_COPY_TTL_MS)
-        .get();
-    for (const report of postReports.docs) {
-      const {created_at: createdAt, post} = report.data();
-      if (post === undefined || !(now - createdAt > REPORT_COPY_TTL_MS)) {
-        continue;
-      }
-      await report.ref.update({post: FieldValue.delete()});
+    const due = await db.collection("reports")
+        .where("post_copy_expires_at", "<", now).get();
+    for (const report of due.docs) {
+      await report.ref.update({
+        post: FieldValue.delete(), post_copy_expires_at: FieldValue.delete(),
+      });
     }
   }
 
   // Lookups are cached: a night has many files, a photo two.
   const shown = new Map();
   const exists = new Map();
-  const once = (cache, key, lookup) => {
-    if (!cache.has(key)) cache.set(key, lookup());
-    return cache.get(key);
-  };
-  await eachFile({bucket, prefix: "night_photos/", budget,
-    visit: async (file) => {
-      const match = FILE_NAME.exec(file.name);
-      if (!match) return;
-      const [, uid, startedAt, photoId] = match;
-      const visible = await once(shown, `${uid}/${startedAt}`, async () =>
-        (await visibleNight({
-          db, owner: uid, startedAt: Number(startedAt), now,
-        })) !== null);
-      let orphan = !visible;
-      if (!orphan && age(file) > ORPHAN_AFTER_MS) {
-        const path =
-          `night_photos/${uid}/nights/${startedAt}/photos/${photoId}`;
-        orphan = !(await once(exists, path, async () =>
-          (await db.doc(path).get()).exists));
+  const visit = async (file) => {
+    const match = FILE_NAME.exec(file.name);
+    if (!match) return true;
+    const [, uid, startedAt, photoId] = match;
+    let taken = false;
+    const work = () => taken || (taken = takeWork());
+    const nightKey = `${uid}/${startedAt}`;
+    if (!shown.has(nightKey)) {
+      if (!work()) return false;
+      shown.set(nightKey, visibleNight({
+        db, owner: uid, startedAt: Number(startedAt), now,
+      }).then((night) => night !== null));
+    }
+    let orphan = !(await shown.get(nightKey));
+    if (!orphan && age(file) > ORPHAN_AFTER_MS) {
+      const path = `night_photos/${uid}/nights/${startedAt}/photos/${photoId}`;
+      if (!exists.has(path)) {
+        if (!work()) return false;
+        exists.set(path, db.doc(path).get().then((snap) => snap.exists));
       }
-      if (orphan) await file.delete({ignoreNotFound: true});
-    }});
+      orphan = !(await exists.get(path));
+    }
+    if (orphan) {
+      if (!work()) return false;
+      await file.delete({ignoreNotFound: true});
+    }
+    return true;
+  };
+  const cursorRef = db.doc(SWEEP_CURSOR);
+  const cursor = await cursorRef.get();
+  const after = cursor.exists ? cursor.data().after || null : null;
+  const ranges = after === null ? [{}] :
+    [{startOffset: after}, {endOffset: after}];
+  let stoppedAt = null;
+  for (const range of ranges) {
+    stoppedAt = await eachFile({
+      bucket, prefix: "night_photos/", range, outOfTime, visit,
+    });
+    if (stoppedAt !== null) break;
+  }
+  await cursorRef.set({after: stoppedAt});
 }
 
 /**
@@ -803,7 +827,7 @@ async function reportedPost({db, bucket, uid, targetUid, data, reportId}) {
 }
 
 module.exports = {
-  reportedPost, postReportId,
+  REPORT_COPY_TTL_MS, reportedPost, postReportId,
   postNightPhoto, deleteNightPhoto, deletePhotosOfNight,
   deletePhotosOfDeletedNight, deletePhotosOfDeletedEndedCopy,
   deleteAllPhotos, sweepNightPhotos,
