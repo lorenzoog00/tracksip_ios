@@ -47,7 +47,7 @@ final class AppState: ObservableObject {
     /// Social or Nights (`.home`), switched by AppTabSwitcher at the top of both root screens.
     @Published var selectedTab: AppTab = .launch
     /// Bumped each time Social is tapped in AppTabSwitcher while it is already showing;
-    /// the hub feed answers by going back to its top, the night card.
+    /// the hub feed answers by going back to its top.
     @Published var socialReselect = 0
     @Published var failedReportEventIds: Set<String> = []
     @Published var coachReports: [CoachReport] = []
@@ -2131,19 +2131,6 @@ final class AppState: ObservableObject {
             undoEntry = nil
             Haptics.shared.play(.light)
         }
-    }
-
-    /// Takes back one particular drink just added: the toast's undo while that drink's
-    /// toast is up, otherwise the same removal. The hub's photo invitation offers it for
-    /// longer than the toast's five seconds. Does nothing once the drink is gone.
-    func undoDrink(_ id: String) {
-        if undoEntry?.id == id {
-            undoLastEntry()
-            return
-        }
-        guard entries.contains(where: { $0.id == id }) else { return }
-        deleteEntry(id)
-        Haptics.shared.play(.light)
     }
 
     private func scheduleUndo(_ entry: DrinkEntry) {

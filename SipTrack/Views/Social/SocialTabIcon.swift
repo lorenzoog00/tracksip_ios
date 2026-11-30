@@ -15,7 +15,7 @@ func showSocialNotice(title: String, message: String) {
 /// What a tap on a segment of the Social | Nights switch does besides switching.
 enum AppTabTap {
     /// Social tapped while Social is already showing: the hub goes back to its top, the
-    /// night card, like a tab bar item tapped again. Nights tapped again does nothing.
+    /// newest photos, like a tab bar item tapped again. Nights tapped again does nothing.
     static func returnsToTop(tapped: AppTab, selected: AppTab) -> Bool {
         tapped == .social && selected == .social
     }
