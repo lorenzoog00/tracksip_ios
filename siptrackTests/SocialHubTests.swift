@@ -204,4 +204,71 @@ struct SocialHubTests {
                 == "Pick a username to post · photos stay on your phone")
         #expect(HubPostControlState.caption(isIncognito: false, hasUsername: true) == nil)
     }
+
+    // MARK: - Settings
+
+    @Test func accountRowSaysWhetherAPhoneIsAdded() {
+        #expect(SettingsCopy.accountDetail(isSignedIn: true, hasPhone: true) == "Phone added")
+        #expect(SettingsCopy.accountDetail(isSignedIn: true, hasPhone: false) == "Add phone")
+        #expect(SettingsCopy.accountDetail(isSignedIn: false, hasPhone: false) == "Sign in")
+    }
+
+    @Test func proRowSaysUpgradeUntilMember() {
+        #expect(SettingsCopy.proDetail(isPro: false) == "Upgrade")
+        #expect(SettingsCopy.proDetail(isPro: true) == "Member")
+    }
+
+    @Test func aiRowIsOffUntilTurnedOn() {
+        #expect(SettingsCopy.aiDetail(enabled: nil) == "Off")
+        #expect(SettingsCopy.aiDetail(enabled: false) == "Off")
+        #expect(SettingsCopy.aiDetail(enabled: true) == "On")
+    }
+
+    @Test func bodyRowShowsTheWeightAndTheLimitInUse() {
+        var profile = UserProfile()
+        profile.weightKg = 62
+        profile.bacLimit = 0.08
+        #expect(SettingsCopy.bodyDetail(profile) == "62 kg · 0.08%")
+        // With a country set, its limit for the driver type, not the manual one.
+        profile.countryCode = "AR"
+        profile.driverType = .novice
+        #expect(SettingsCopy.bodyDetail(profile) == "62 kg · 0.02%")
+    }
+
+    @Test func profileCardShowsTheUsernameOnlyUnderAName() {
+        #expect(SettingsCopy.headerSubtitle(username: "lorenzo", hasName: true) == "@lorenzo · Edit profile")
+        #expect(SettingsCopy.headerSubtitle(username: "lorenzo", hasName: false) == "Edit profile")
+    }
+
+    @Test func aHalfTypedWeightIsNeverSaved() {
+        #expect(BodyFieldRules.weight("7") == nil)
+        #expect(BodyFieldRules.weight("") == nil)
+        #expect(BodyFieldRules.weight("301") == nil)
+        #expect(BodyFieldRules.weight("30") == 30)
+        #expect(BodyFieldRules.weight("75") == 75)
+        #expect(BodyFieldRules.weight("300") == 300)
+    }
+
+    @Test func optionalBodyFieldsClearWhenEmptiedAndRejectTheRest() {
+        #expect(BodyFieldRules.height("") == .cleared)
+        #expect(BodyFieldRules.height("17") == .rejected)
+        #expect(BodyFieldRules.height("175") == .value(175))
+        #expect(BodyFieldRules.birthYear("", currentYear: 2026) == .cleared)
+        #expect(BodyFieldRules.birthYear("199", currentYear: 2026) == .rejected)
+        #expect(BodyFieldRules.birthYear("2026", currentYear: 2026) == .rejected)
+        #expect(BodyFieldRules.birthYear("1995", currentYear: 2026) == .value(1995))
+    }
+
+    @Test func guideAndAILinksLandOnTheirSettingsPage() {
+        #expect(ProfileGuideTarget.water.settingsPage == .notifications)
+        #expect(ProfileGuideTarget.calories.settingsPage == .notifications)
+        #expect(ProfileGuideTarget.analysis.settingsPage == .aiFeatures)
+        #expect(Route.enableAIReports == .settings(.aiFeatures))
+    }
+
+    @Test func settingsFooterNamesTheAppAndTheBuild() {
+        #expect(AppVersion.footer(shortVersion: "1.0.12", build: "202611300618") == "Tracksip 1.0.12 (202611300618)")
+        #expect(AppVersion.footer(shortVersion: "1.0.12", build: nil) == "Tracksip 1.0.12")
+        #expect(AppVersion.footer(shortVersion: nil, build: "42") == "Tracksip — (42)")
+    }
 }
