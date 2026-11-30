@@ -957,13 +957,14 @@ struct PhotoStampLabel: View {
     }
 }
 
-/// One of a post's two photos: a spinner while it loads, and if it can't, a quiet
-/// placeholder that loads it again on a tap. The card keeps the reload count and hears
-/// when it fails, so VoiceOver (which can't reach "Tap to retry" inside the photo's one
-/// element) gets a "Reload photo" action.
+/// One of a post's two photos: while it loads, the soft surface with the loading sweep
+/// across it (like `PostSkeletonCard`; the inset's at its own size), the photo fading in
+/// over it once it has; and if it can't, a quiet placeholder that loads it again on a tap.
+/// The card keeps the reload count and hears when it fails, so VoiceOver (which can't
+/// reach "Tap to retry" inside the photo's one element) gets a "Reload photo" action.
 private struct PostPhotoImage: View {
     let url: URL
-    /// The inset: a smaller spinner and placeholder.
+    /// The inset: a smaller retry placeholder.
     let small: Bool
     /// Bumped by a retry: a new identity makes AsyncImage load again.
     let reload: Int
@@ -971,11 +972,22 @@ private struct PostPhotoImage: View {
     /// True when the failure placeholder comes up, false when it goes.
     let onFailedChange: (Bool) -> Void
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
     var body: some View {
-        AsyncImage(url: url, transaction: Transaction(animation: .easeOut(duration: 0.2))) { phase in
+        AsyncImage(url: url, transaction: transaction) { phase in
             content(phase)
         }
+        // The whole frame in every phase, on the surface, which stays put: the sweep
+        // crosses it while the photo loads, and the photo fades in over it.
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(AppColors.surface)
         .id(reload)
+    }
+
+    /// The photo fades in over 0.2 s; under Reduce Motion it is simply there.
+    private var transaction: Transaction {
+        Transaction(animation: reduceMotion ? nil : .easeOut(duration: 0.2))
     }
 
     @ViewBuilder
@@ -985,17 +997,14 @@ private struct PostPhotoImage: View {
             image
                 .resizable()
                 .scaledToFill()
+                .transition(.opacity)
         case .failure:
             failurePlaceholder
                 .onAppear { onFailedChange(true) }
                 .onDisappear { onFailedChange(false) }
         case .empty:
-            ZStack {
-                AppColors.surface
-                ProgressView()
-                    .controlSize(small ? .small : .regular)
-                    .tint(AppColors.textSecondary)
-            }
+            // Nothing under Reduce Motion: the surface alone, still.
+            SkeletonSweepBand()
         @unknown default:
             AppColors.surface
         }
