@@ -165,13 +165,7 @@ struct FeedView: View {
                         } else if photoFeed.friendPhotosLoaded, !posts.contains(where: { !$0.isMine }) {
                             // Only once friends' nights and their photos have answered, so it
                             // never flashes up before the first photos arrive.
-                            Text("No photos from your friends yet. They'll show up here as their nights get going.")
-                                .font(.subheadline)
-                                .foregroundStyle(AppColors.textSecondary)
-                                .multilineTextAlignment(.center)
-                                .frame(maxWidth: .infinity)
-                                .padding(.horizontal, 16)
-                                .padding(.top, 40)
+                            noFriendPhotos(proxy)
                         }
                     }
                     .padding(.horizontal, 16)
@@ -355,24 +349,11 @@ struct FeedView: View {
     /// hub is for, who sees what, and the way to start.
     private var emptyFriends: some View {
         VStack(spacing: 0) {
-            Image(systemName: "person.2.fill")
-                .font(.system(size: 26, weight: .semibold))
-                .foregroundStyle(AppColors.textSecondary)
-                .frame(width: 64, height: 64)
-                .background(Circle().fill(Color.white.opacity(0.06)))
-                .accessibilityHidden(true)
-            Text("See your friends' nights")
-                .font(.title3.weight(.semibold))
-                .foregroundStyle(AppColors.text)
-                .multilineTextAlignment(.center)
-                .padding(.top, 16)
-                .accessibilityAddTraits(.isHeader)
-            Text("Add friends to see their photos while they're out. Only friends ever see yours.")
-                .font(.subheadline)
-                .foregroundStyle(AppColors.textSecondary)
-                .multilineTextAlignment(.center)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.top, 6)
+            emptyStateHeader(
+                icon: "person.2.fill",
+                title: "See your friends' nights",
+                message: "Add friends to see their photos while they're out. Only friends ever see yours."
+            )
             // Secondary, so it never competes with the night card's gold Start night.
             Button(action: onAddFriend) {
                 Text("Add a friend")
@@ -383,6 +364,56 @@ struct FeedView: View {
         .padding(.horizontal, 24)
         .frame(maxWidth: .infinity)
         .padding(.top, 36)
+    }
+
+    /// Friends, but no photos from them yet. While my night is on and posting, a way up to
+    /// the night card's camera, so the first photo can be mine.
+    private func noFriendPhotos(_ proxy: ScrollViewProxy) -> some View {
+        VStack(spacing: 0) {
+            emptyStateHeader(
+                icon: "photo.on.rectangle.angled",
+                title: "No photos yet",
+                message: "Your friends' photos show up here as their nights get going."
+            )
+            if let night = appState.activeEvent, !night.isIncognito {
+                Button {
+                    Haptics.shared.play(.light)
+                    scrollToNightCard(proxy)
+                } label: {
+                    Text("Post a photo")
+                }
+                .buttonStyle(GoldOutlineButtonStyle())
+                .accessibilityHint("Goes up to your night's camera")
+                .padding(.top, 20)
+            }
+        }
+        .padding(.horizontal, 24)
+        .frame(maxWidth: .infinity)
+        .padding(.top, 36)
+    }
+
+    /// An empty state's icon in a soft circle, its title and the short line under it.
+    private func emptyStateHeader(icon: String, title: String, message: String) -> some View {
+        VStack(spacing: 0) {
+            Image(systemName: icon)
+                .font(.system(size: 26, weight: .semibold))
+                .foregroundStyle(AppColors.textSecondary)
+                .frame(width: 64, height: 64)
+                .background(Circle().fill(Color.white.opacity(0.06)))
+                .accessibilityHidden(true)
+            Text(title)
+                .font(.title3.weight(.semibold))
+                .foregroundStyle(AppColors.text)
+                .multilineTextAlignment(.center)
+                .padding(.top, 16)
+                .accessibilityAddTraits(.isHeader)
+            Text(message)
+                .font(.subheadline)
+                .foregroundStyle(AppColors.textSecondary)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.top, 6)
+        }
     }
 }
 

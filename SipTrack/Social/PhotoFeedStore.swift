@@ -80,7 +80,7 @@ nonisolated enum PhotoFeedOrdering {
         return (live + ended).filter { seen.insert($0.profile.uid).inserted }
     }
 
-    /// Whether the feed may say "No photos from your friends yet": friends' nights are
+    /// Whether the feed may say "No photos yet" (from friends): friends' nights are
     /// known, and the photo listener of every friend night shown has answered at least once
     /// (a failure counts). Until then an empty feed may just be still loading.
     static func friendPhotosLoaded(nightsKnown: Bool, friendNights: Set<String>, answered: Set<String>) -> Bool {
