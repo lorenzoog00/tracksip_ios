@@ -7,8 +7,10 @@ import UIKit
 /// header and `Route.profile` open it. Each row pushes its own page, and every switch
 /// saves as it flips: there is no Save button anywhere in Settings.
 struct SettingsView: View {
+    @EnvironmentObject private var firebase: FirebaseManager
     /// Social's stack has no `Route` table of its own, so Settings brings one when it
-    /// is pushed there: Getting Started and its "Show me" links are `Route`s.
+    /// is pushed there: Getting Started and its "Show me" links are `Route`s. The night
+    /// routes in it open on Nights (`RouteHost`).
     private let registersRoutes: Bool
 
     init(registersRoutes: Bool = false) {
@@ -28,6 +30,9 @@ struct SettingsView: View {
         .navigationTitle("Settings")
         .navigationBarTitleDisplayMode(.large)
         .modifier(RouteDestinations(isEnabled: registersRoutes))
+        // The Account row says whether a phone is added: a number added or removed on
+        // another phone shows here too, not only once Account is opened.
+        .task { await firebase.refreshPhoneNumber() }
     }
 }
 
@@ -56,6 +61,8 @@ struct SettingsPageView: View {
     }
 }
 
+/// Social's copy of the `Route` table. Settings, its pages and Getting Started push here;
+/// a night screen never does (`RouteHost.opensOnNights`): it opens on Nights.
 private struct RouteDestinations: ViewModifier {
     let isEnabled: Bool
 
@@ -63,7 +70,11 @@ private struct RouteDestinations: ViewModifier {
     func body(content: Content) -> some View {
         if isEnabled {
             content.navigationDestination(for: Route.self) { route in
-                RouteDestinationView(route: route)
+                if RouteHost.social.pushes(route) {
+                    RouteDestinationView(route: route, host: .social)
+                } else {
+                    OpenOnNights(route: route)
+                }
             }
         } else {
             content
@@ -71,10 +82,32 @@ private struct RouteDestinations: ViewModifier {
     }
 }
 
+/// A night route that reached Social's stack anyway (links on Social send it straight to
+/// Nights; this is the backstop): hands it to Nights, which switches tabs, then pops
+/// itself once the push has finished and Social is out of sight.
+private struct OpenOnNights: View {
+    @EnvironmentObject private var appState: AppState
+    @Environment(\.dismiss) private var dismiss
+    let route: Route
+
+    var body: some View {
+        AppColors.background
+            .ignoresSafeArea()
+            .task {
+                appState.pendingEventRoute = route
+                // A pop during the push animation can be dropped.
+                try? await Task.sleep(for: .milliseconds(600))
+                guard !Task.isCancelled else { return }
+                dismiss()
+            }
+    }
+}
+
 // MARK: - Root sections
 
 /// The profile card. Before a username exists it says so and opens Social, whose
-/// first screen is the username form.
+/// first screen is the username form. Before the profile has loaded (offline at a cold
+/// start, say), a plain row: a missing profile is not "no username" yet.
 private struct SettingsHeaderSection: View {
     @EnvironmentObject var appState: AppState
     @EnvironmentObject var friends: FriendsStore
@@ -87,11 +120,13 @@ private struct SettingsHeaderSection: View {
                 } label: {
                     SettingsProfileHeader(profile: me)
                 }
+            } else if !friends.profileLoaded {
+                SettingsPlaceholderHeader(title: "Your profile", subtitle: "Connecting…", showsChevron: false)
             } else {
                 Button {
                     appState.selectedTab = .social
                 } label: {
-                    SettingsChooseUsernameHeader()
+                    SettingsPlaceholderHeader(title: "Choose a username", subtitle: "So friends can find you")
                 }
             }
         }
@@ -120,7 +155,13 @@ private struct SettingsProfileHeader: View {
     }
 }
 
-private struct SettingsChooseUsernameHeader: View {
+/// The profile card without a profile: "Choose a username", or a plain "Connecting…"
+/// before the profile has loaded.
+private struct SettingsPlaceholderHeader: View {
+    let title: LocalizedStringKey
+    let subtitle: LocalizedStringKey
+    var showsChevron = true
+
     var body: some View {
         HStack(spacing: 14) {
             Image(systemName: "person.fill")
@@ -130,15 +171,17 @@ private struct SettingsChooseUsernameHeader: View {
                 .background(SettingsStyle.tile, in: Circle())
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 3) {
-                Text("Choose a username")
+                Text(title)
                     .font(.headline)
                     .foregroundStyle(AppColors.text)
-                Text("So friends can find you")
+                Text(subtitle)
                     .font(.subheadline)
                     .foregroundStyle(AppColors.textSecondary)
             }
             Spacer(minLength: 8)
-            SettingsChevron()
+            if showsChevron {
+                SettingsChevron()
+            }
         }
         .padding(.vertical, 4)
         .accessibilityElement(children: .combine)
@@ -379,6 +422,13 @@ enum FieldCommit<Value: Equatable>: Equatable {
 /// The same limits the old Save Changes applied, now checked when a field is left, so
 /// a half-typed number is never saved.
 enum BodyFieldRules {
+    /// Whether leaving a field saves it: only when it was typed in since it was tapped, and
+    /// now differs from what's saved. Settings is open on both tabs at once, so a page's
+    /// copy can be older than the saved value; tapping in and out must not write it back.
+    static func shouldCommit(text: String, atFocus: String, saved: String) -> Bool {
+        text != atFocus && text != saved
+    }
+
     static func weight(_ text: String) -> Double? {
         guard let weight = Double(text), weight >= 30, weight <= 300 else { return nil }
         return weight

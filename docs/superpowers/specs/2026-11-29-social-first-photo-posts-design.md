@@ -46,6 +46,8 @@ posting photos, not adding drinks. The hub becomes:
 - **One floating control, bottom centre:**
   - During a night: a clean round camera button that opens the night camera directly.
   - With no night: "Start a night to post", which opens CreateEventView and stays on the hub.
+  - As built (PR #87, approved mock): during a night the control is a dock that also has
+    "Your night ›", which opens the night screen on Nights; with no night it reads "Start a night".
 - **No drinks on the hub:** the night card goes, with its status line, + Drink, the hub safety
   rows and the photo invitation. Drinks are added on the night screen, which keeps its own
   driving-limit and ceiling warnings (DrinkGate).

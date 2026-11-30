@@ -12,12 +12,15 @@ import AuthenticationServices
 struct BodyLimitsSettingsView: View {
     @EnvironmentObject var appState: AppState
 
-    enum Field: Hashable { case weight, height, birthYear }
+    enum Field: Hashable, CaseIterable { case weight, height, birthYear }
 
     @FocusState private var focused: Field?
     @State private var weightStr = ""
     @State private var heightStr = ""
     @State private var birthYearStr = ""
+    /// The focused field's text when it was tapped. Leaving it saves only if it was typed
+    /// in since (`BodyFieldRules.shouldCommit`).
+    @State private var textAtFocus = ""
     /// Why the last number typed wasn't saved.
     @State private var fieldError: String?
 
@@ -39,12 +42,18 @@ struct BodyLimitsSettingsView: View {
         }
         .onAppear { loadFields() }
         // Leaving a field (Done, another field, a scroll) saves it.
-        .onChange(of: focused) { left, _ in
+        .onChange(of: focused) { left, entered in
             if let left { commit(left) }
+            if let entered { textAtFocus = text(entered) }
         }
         .onDisappear {
             if let field = focused { commit(field) }
         }
+        // Settings is on both tabs, and each keeps its page: a value saved on the other
+        // one shows here too, unless that field is being typed in.
+        .onChange(of: appState.userProfile.weightKg) { _, _ in reload(.weight) }
+        .onChange(of: appState.userProfile.heightCm) { _, _ in reload(.height) }
+        .onChange(of: appState.userProfile.birthYear) { _, _ in reload(.birthYear) }
     }
 
     private var bodySection: some View {
@@ -107,14 +116,49 @@ struct BodyLimitsSettingsView: View {
 
     private static func wholeText(_ value: Double) -> String { "\(Int(value))" }
 
-    private func loadFields() {
+    /// The saved value as its field shows it.
+    private func savedText(_ field: Field) -> String {
         let p = appState.userProfile
-        weightStr = Self.wholeText(p.weightKg)
-        heightStr = p.heightCm.map { Self.wholeText($0) } ?? ""
-        birthYearStr = p.birthYear.map { "\($0)" } ?? ""
+        switch field {
+        case .weight: return Self.wholeText(p.weightKg)
+        case .height: return p.heightCm.map { Self.wholeText($0) } ?? ""
+        case .birthYear: return p.birthYear.map { "\($0)" } ?? ""
+        }
+    }
+
+    private func text(_ field: Field) -> String {
+        switch field {
+        case .weight: return weightStr
+        case .height: return heightStr
+        case .birthYear: return birthYearStr
+        }
+    }
+
+    private func setText(_ text: String, for field: Field) {
+        switch field {
+        case .weight: weightStr = text
+        case .height: heightStr = text
+        case .birthYear: birthYearStr = text
+        }
+    }
+
+    private func loadFields() {
+        for field in Field.allCases {
+            setText(savedText(field), for: field)
+        }
+    }
+
+    /// The saved value changed: show it, unless the field is being typed in.
+    private func reload(_ field: Field) {
+        guard focused != field else { return }
+        setText(savedText(field), for: field)
     }
 
     private func commit(_ field: Field) {
+        // Left as it was tapped, or as it is saved: nothing to save, even when the saved
+        // weight has decimals, or the page's copy is older than the saved value.
+        guard BodyFieldRules.shouldCommit(text: text(field), atFocus: textAtFocus,
+                                          saved: savedText(field)) else { return }
         switch field {
         case .weight: commitWeight()
         case .height: commitHeight()
@@ -124,8 +168,6 @@ struct BodyLimitsSettingsView: View {
 
     private func commitWeight() {
         let saved = appState.userProfile.weightKg
-        // Left as it was shown: nothing to save, even when the saved weight has decimals.
-        guard weightStr != Self.wholeText(saved) else { return }
         guard let weight = BodyFieldRules.weight(weightStr) else {
             fieldError = "Weight must be between 30 and 300 kg."
             weightStr = Self.wholeText(saved)
@@ -137,8 +179,6 @@ struct BodyLimitsSettingsView: View {
     }
 
     private func commitHeight() {
-        let savedText = appState.userProfile.heightCm.map { Self.wholeText($0) } ?? ""
-        guard heightStr != savedText else { return }
         switch BodyFieldRules.height(heightStr) {
         case .value(let height):
             fieldError = nil
@@ -148,13 +188,11 @@ struct BodyLimitsSettingsView: View {
             appState.updateSetting { $0.heightCm = nil }
         case .rejected:
             fieldError = "Height must be between 100 and 250 cm."
-            heightStr = savedText
+            heightStr = savedText(.height)
         }
     }
 
     private func commitBirthYear() {
-        let savedText = appState.userProfile.birthYear.map { "\($0)" } ?? ""
-        guard birthYearStr != savedText else { return }
         let currentYear = Calendar.current.component(.year, from: Date())
         switch BodyFieldRules.birthYear(birthYearStr, currentYear: currentYear) {
         case .value(let year):
@@ -165,7 +203,7 @@ struct BodyLimitsSettingsView: View {
             appState.updateSetting { $0.birthYear = nil }
         case .rejected:
             fieldError = "Birth year must be between 1901 and \(currentYear - 1)."
-            birthYearStr = savedText
+            birthYearStr = savedText(.birthYear)
         }
     }
 }
@@ -373,6 +411,11 @@ struct NotificationsSettingsView: View {
     @State private var waterReminderInterval = 25
     /// The numbers' save, waiting for the steppers and the slider to settle.
     @State private var pendingNumbersSave: Task<Void, Never>?
+    /// The numbers moved since the last save. Only those are written, so this page's copy
+    /// of the others (older, if they were changed on the other tab) is never written back.
+    @State private var movedNumbers: Set<NotificationNumber> = []
+
+    enum NotificationNumber: Hashable { case drinksPerHour, caloriesPerNight, waterInterval }
 
     @State private var checkingWaterPermission = false
     @State private var waterPermissionDenied = false
@@ -403,6 +446,10 @@ struct NotificationsSettingsView: View {
             }
             .onAppear { loadNumbers() }
             .onDisappear { flushNumbers() }
+            // A number saved elsewhere (this page on the other tab) shows here too.
+            .onChange(of: appState.userProfile.notifications.drinksPerHour) { _, _ in reloadNumbers() }
+            .onChange(of: appState.userProfile.notifications.caloriesPerNight) { _, _ in reloadNumbers() }
+            .onChange(of: appState.userProfile.waterReminderIntervalMinutes) { _, _ in reloadNumbers() }
         }
     }
 
@@ -492,14 +539,14 @@ struct NotificationsSettingsView: View {
     private var drinksPerHourBinding: Binding<Int> {
         Binding(
             get: { drinksPerHour },
-            set: { drinksPerHour = $0; scheduleNumbersSave() }
+            set: { drinksPerHour = $0; scheduleNumbersSave(.drinksPerHour) }
         )
     }
 
     private var caloriesPerNightBinding: Binding<Int> {
         Binding(
             get: { caloriesPerNight },
-            set: { caloriesPerNight = $0; scheduleNumbersSave() }
+            set: { caloriesPerNight = $0; scheduleNumbersSave(.caloriesPerNight) }
         )
     }
 
@@ -606,7 +653,7 @@ struct NotificationsSettingsView: View {
     private var intervalBinding: Binding<Double> {
         Binding(
             get: { Double(waterReminderInterval) },
-            set: { waterReminderInterval = Int($0); scheduleNumbersSave() }
+            set: { waterReminderInterval = Int($0); scheduleNumbersSave(.waterInterval) }
         )
     }
 
@@ -636,7 +683,20 @@ struct NotificationsSettingsView: View {
         waterReminderInterval = min(p.waterReminderIntervalMinutes ?? 25, 60)
     }
 
-    private func scheduleNumbersSave() {
+    /// Shows a number saved elsewhere, unless this page has its own change waiting.
+    /// Push reminders off leave the slider where it was, for turning them back on.
+    private func reloadNumbers() {
+        guard pendingNumbersSave == nil else { return }
+        let p = appState.userProfile
+        drinksPerHour = p.notifications.drinksPerHour
+        caloriesPerNight = p.notifications.caloriesPerNight
+        if let minutes = p.waterReminderIntervalMinutes {
+            waterReminderInterval = min(minutes, 60)
+        }
+    }
+
+    private func scheduleNumbersSave(_ moved: NotificationNumber) {
+        movedNumbers.insert(moved)
         pendingNumbersSave?.cancel()
         pendingNumbersSave = Task {
             try? await Task.sleep(for: .milliseconds(600))
@@ -654,18 +714,22 @@ struct NotificationsSettingsView: View {
 
     private func saveNumbers() {
         pendingNumbersSave = nil
+        let moved = movedNumbers
+        movedNumbers = []
         let p = appState.userProfile
-        // The interval is only kept while push reminders are on.
-        let interval: Int? = p.waterReminderIntervalMinutes == nil ? nil : waterReminderInterval
-        guard p.notifications.drinksPerHour != drinksPerHour
-                || p.notifications.caloriesPerNight != caloriesPerNight
-                || p.waterReminderIntervalMinutes != interval else { return }
         let drinks = drinksPerHour
         let calories = caloriesPerNight
-        appState.updateSetting {
-            $0.notifications.drinksPerHour = drinks
-            $0.notifications.caloriesPerNight = calories
-            $0.waterReminderIntervalMinutes = interval
+        let interval = waterReminderInterval
+        let savesDrinks = moved.contains(.drinksPerHour) && p.notifications.drinksPerHour != drinks
+        let savesCalories = moved.contains(.caloriesPerNight) && p.notifications.caloriesPerNight != calories
+        // The interval is only kept while push reminders are on.
+        let savesInterval = moved.contains(.waterInterval)
+            && p.waterReminderIntervalMinutes != nil && p.waterReminderIntervalMinutes != interval
+        guard savesDrinks || savesCalories || savesInterval else { return }
+        appState.updateSetting { profile in
+            if savesDrinks { profile.notifications.drinksPerHour = drinks }
+            if savesCalories { profile.notifications.caloriesPerNight = calories }
+            if savesInterval { profile.waterReminderIntervalMinutes = interval }
         }
     }
 }

@@ -487,6 +487,15 @@ struct AccountSettingsView: View {
             showDeletePasswordPrompt = true
         case .failed(let message):
             deleteError = message
+            // A notice too: a delete that failed part-way can have taken the social
+            // profile, and on Social this page goes with it once the call returns.
+            NoticeCenter.shared.show(Notice(
+                icon: "exclamationmark.triangle.fill",
+                tone: .danger,
+                title: "Couldn't delete your account",
+                message: message,
+                actions: [NoticeAction("OK")]
+            ))
         }
     }
 }

@@ -334,6 +334,20 @@ struct SocialHubTests {
         #expect(BodyFieldRules.birthYear("1995", currentYear: 2026) == .value(1995))
     }
 
+    @Test func aFieldSavesOnlyWhatWasTypedSinceItWasTapped() {
+        // Typed 75 over the 70 shown and saved.
+        #expect(BodyFieldRules.shouldCommit(text: "75", atFocus: "70", saved: "70"))
+        // Tapped in and out of a page left open while the other tab saved 75: its old
+        // 70 is not written back.
+        #expect(!BodyFieldRules.shouldCommit(text: "70", atFocus: "70", saved: "75"))
+        // Typed, then typed back to what it was.
+        #expect(!BodyFieldRules.shouldCommit(text: "70", atFocus: "70", saved: "70"))
+        // Typed what is already saved.
+        #expect(!BodyFieldRules.shouldCommit(text: "75", atFocus: "70", saved: "75"))
+        // Emptied an optional field.
+        #expect(BodyFieldRules.shouldCommit(text: "", atFocus: "175", saved: "175"))
+    }
+
     @Test func guideAndAILinksLandOnTheirSettingsPage() {
         #expect(ProfileGuideTarget.water.settingsPage == .notifications)
         #expect(ProfileGuideTarget.calories.settingsPage == .notifications)
@@ -345,5 +359,38 @@ struct SocialHubTests {
         #expect(AppVersion.footer(shortVersion: "1.0.12", build: "202611300618") == "Tracksip 1.0.12 (202611300618)")
         #expect(AppVersion.footer(shortVersion: "1.0.12", build: nil) == "Tracksip 1.0.12")
         #expect(AppVersion.footer(shortVersion: nil, build: "42") == "Tracksip — (42)")
+    }
+
+    // MARK: - Which stack a route opens on
+
+    @Test func nightScreensOpenOnNights() {
+        #expect(RouteHost.opensOnNights(.event("n1")))
+        #expect(RouteHost.opensOnNights(.guidedEvent("n1", .drinks)))
+        #expect(RouteHost.opensOnNights(.guidedEvent("n1", .water)))
+        #expect(RouteHost.opensOnNights(.summary("n1")))
+        #expect(RouteHost.opensOnNights(.stories("n1")))
+        // The calendar's rows push summaries and stories.
+        #expect(RouteHost.opensOnNights(.calendar))
+    }
+
+    @Test func settingsAndItsGuidesOpenWhereverTheyAre() {
+        #expect(!RouteHost.opensOnNights(.profile))
+        #expect(!RouteHost.opensOnNights(.settings(.account)))
+        #expect(!RouteHost.opensOnNights(.guidedProfile(.water)))
+        #expect(!RouteHost.opensOnNights(.gettingStarted))
+        #expect(!RouteHost.opensOnNights(.guidedDrinkCalories))
+        #expect(!RouteHost.opensOnNights(.enableAIReports))
+        #expect(!RouteHost.opensOnNights(.coach))
+    }
+
+    @Test func socialNeverPushesANightButNightsPushesEverything() {
+        // Getting Started's "Show me where to log a drink", opened from Social's Settings.
+        #expect(!RouteHost.social.pushes(.guidedEvent("n1", .drinks)))
+        #expect(!RouteHost.social.pushes(.event("n1")))
+        #expect(RouteHost.social.pushes(.gettingStarted))
+        #expect(RouteHost.social.pushes(.guidedProfile(.calories)))
+        #expect(RouteHost.nights.pushes(.guidedEvent("n1", .drinks)))
+        #expect(RouteHost.nights.pushes(.summary("n1")))
+        #expect(RouteHost.nights.pushes(.gettingStarted))
     }
 }
