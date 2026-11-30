@@ -413,8 +413,9 @@ private struct NoticeOverlay: View {
 // A toast is the light cousin of a notice: one line at the bottom of the screen, like
 // "Posted" with Undo, that dims nothing, blocks nothing outside itself and goes by
 // itself. It has a centre of its own, so a toast never replaces a notice (a safety
-// warning above all) and a notice never replaces a toast; RootView hosts toasts under
-// its notice host, so a notice always draws over one.
+// warning above all) and a notice never replaces a toast. Toasts draw in a window of
+// their own over the app's (`ToastWindow`), so one shows over any sheet or cover; no
+// toast draws while a notice is up (`ToastLayering`), so a notice always covers one.
 
 /// A toast's one button, like "Undo".
 struct ToastAction {
@@ -532,29 +533,127 @@ nonisolated struct ToastInsets: Equatable {
     }
 }
 
+/// When a screen's toast claim goes after the screen has left. A full-screen cover going over
+/// a screen counts as leaving it, and the night camera's cover closes the moment a shot is
+/// taken, with "Posted · Undo" coming up as it slides away. A claim given up under the camera
+/// only came back once the cover had gone, so the toast started at the bottom, over End Night,
+/// and jumped up. So the claim stays while a night camera is on screen, and for `grace` after
+/// its screen left or a camera was last seen, which outlasts the cover's closing slide. The
+/// screen coming back claims again before then; only a screen that really went loses it.
+nonisolated struct ToastClaimRelease: Equatable {
+    /// How long a claim outlives its screen, or the camera that covered it.
+    static let grace: TimeInterval = 1
+
+    /// The last time the claim was known to be needed: its screen leaving, or a night camera
+    /// seen on screen since.
+    private(set) var lastNeeded: Date
+
+    init(leftAt: Date) {
+        lastNeeded = leftAt
+    }
+
+    /// Whether the claim goes at `now`. A night camera on screen holds it, and starts the
+    /// grace again.
+    mutating func isOver(cameraShowing: Bool, now: Date) -> Bool {
+        if cameraShowing {
+            lastNeeded = now
+            return false
+        }
+        return now.timeIntervalSince(lastNeeded) >= Self.grace
+    }
+}
+
+/// Whether the toast up draws. Toasts draw in a window over the app's own, and notices and
+/// the update wall draw in the app's window, under it, where a toast would sit on top of
+/// them. So no toast draws while a notice (a safety warning above all) or the update wall is
+/// up; one still up when it goes comes back. Nor over a full-screen ad: nothing of the app's
+/// may cover one.
+nonisolated enum ToastLayering {
+    static func draws(noticeUp: Bool, walled: Bool, adUp: Bool = false) -> Bool {
+        !noticeUp && !walled && !adUp
+    }
+}
+
+/// Which touches the toast window takes: only those on the toast's card, so End Night, a
+/// sheet or the camera's shutter under the rest of the window keep working. Anything
+/// presented from the window itself, by code that went looking for the topmost window,
+/// takes them all, so it is never left on screen and untouchable.
+nonisolated enum ToastTouches {
+    static func taken(at point: CGPoint, card: CGRect?, presenting: Bool) -> Bool {
+        if presenting { return true }
+        guard let card else { return false }
+        return card.contains(point)
+    }
+}
+
 @MainActor
 final class ToastCenter: ObservableObject {
     static let shared = ToastCenter()
-    private init() {}
 
-    /// The toast on screen.
+    private init() {
+        noticeWatch = NoticeCenter.shared.$current
+            .map { $0 != nil }
+            .removeDuplicates()
+            .sink { [weak self] up in
+                self?.noticeUp = up
+                self?.publishDrawn()
+            }
+    }
+
+    /// The toast on screen: the one up, unless a notice or the update wall covers it.
     @Published private(set) var current: Toast?
     /// How far up the toast sits: above the bar of the screen on top, if it has one.
     @Published private(set) var bottomInset: CGFloat = 0
+    /// The toast up, drawn or not.
+    private var up: Toast?
+    private var noticeUp = false
+    private var walled = false
+    private var adUp = false
+    private var noticeWatch: AnyCancellable?
     private var queue = ToastQueue()
     private var insets = ToastInsets()
     private var expiry: Task<Void, Never>?
+    /// Claims whose screens have left, each waiting to go (`release`).
+    private var releases: [String: Task<Void, Never>] = [:]
 
     /// A screen with a bar `height` tall along the bottom is on screen (`raisesToasts`).
     func raise(_ key: String, by height: CGFloat) {
+        cancelRelease(key)
         insets.raise(key, by: height)
         publishInset()
     }
 
     /// That screen has gone.
     func lower(_ key: String) {
+        cancelRelease(key)
         insets.lower(key)
         publishInset()
+    }
+
+    /// That screen has left the screen, which a full-screen cover going over it counts as.
+    /// Its claim stays while a night camera is on screen and a moment after
+    /// (`ToastClaimRelease`), so the toast a shot brings up as the camera closes is already
+    /// above the bar; the screen coming back claims again, and one that really went gives
+    /// the claim up then.
+    func release(_ key: String) {
+        cancelRelease(key)
+        let leftAt = Date()
+        releases[key] = Task { @MainActor [weak self] in
+            var release = ToastClaimRelease(leftAt: leftAt)
+            while !release.isOver(cameraShowing: NightCameraPresence.isShowing, now: Date()) {
+                try? await Task.sleep(for: .milliseconds(200))
+                if Task.isCancelled { return }
+            }
+            guard let self else { return }
+            self.releases[key] = nil
+            self.insets.lower(key)
+            self.publishInset()
+        }
+    }
+
+    private func cancelRelease(_ key: String) {
+        releases[key]?.cancel()
+        releases[key] = nil
     }
 
     private func publishInset() {
@@ -567,7 +666,8 @@ final class ToastCenter: ObservableObject {
     func show(_ toast: Toast, for seconds: TimeInterval = Toast.defaultSeconds) {
         let duration = ToastQueue.duration(seconds, voiceOverRunning: UIAccessibility.isVoiceOverRunning)
         queue.show(toast.id, duration: duration, now: Date())
-        current = toast
+        up = toast
+        publishDrawn()
         scheduleExpiry()
         // Queued behind what VoiceOver is already saying, such as the screen a closing
         // camera lands on, rather than cutting it off.
@@ -590,6 +690,18 @@ final class ToastCenter: ObservableObject {
     func dismissAll() {
         if let id = queue.current?.id { queue.dismiss(id) }
         publish()
+    }
+
+    /// The update wall is up, or has gone (RootView). No toast draws over it.
+    func setWalled(_ walled: Bool) {
+        self.walled = walled
+        publishDrawn()
+    }
+
+    /// A full-screen ad is up, or has gone (AdManager). No toast draws over it.
+    func setFullScreenAd(_ up: Bool) {
+        adUp = up
+        publishDrawn()
     }
 
     /// The toast's button: the toast goes first, then the handler runs.
@@ -628,36 +740,200 @@ final class ToastCenter: ObservableObject {
     }
 
     private func publish() {
-        if queue.current == nil && current != nil { current = nil }
+        if queue.current == nil { up = nil }
+        publishDrawn()
+    }
+
+    /// Puts on screen the toast that draws now (`ToastLayering`). The window comes up first,
+    /// so a toast comes in on a window already on screen.
+    private func publishDrawn() {
+        let drawn = ToastLayering.draws(noticeUp: noticeUp, walled: walled, adUp: adUp) ? up : nil
+        guard drawn?.id != current?.id else { return }
+        ToastWindow.setDrawing(drawn != nil)
+        current = drawn
     }
 }
 
 extension View {
-    /// RootView's toast host: the toast at the bottom, above the home indicator, over the
-    /// app but under the notice host, so a notice always covers it.
+    /// RootView's toast host: puts the toast window (`ToastWindow`) on RootView's window
+    /// scene, so toasts draw at the bottom, above the home indicator, over the whole app,
+    /// sheets and covers included, and never over a notice (`ToastLayering`).
     func toastHost() -> some View {
-        modifier(ToastHost())
+        background {
+            ToastWindowAnchor()
+                .accessibilityHidden(true)
+        }
     }
 
     /// Holds toasts above a bar `height` tall along the bottom of this screen, with their
-    /// usual 8 pt gap, while this screen is on screen and `active`.
+    /// usual 8 pt gap, while this screen is on screen and `active`. A night camera covering
+    /// the screen keeps the claim (`ToastClaimRelease`).
     func raisesToasts(by height: CGFloat, active: Bool = true) -> some View {
         modifier(ToastRaiser(height: active ? height : 0))
     }
 }
 
-private struct ToastHost: ViewModifier {
+// MARK: - Toast window
+
+/// The window toasts draw in, over the app's own window, so a toast shows over whatever is
+/// presented: a sheet, a full-screen cover such as the night camera, or a controller UIKit
+/// presented (the lock-screen camera). Hosted in RootView, a toast raised while a sheet or
+/// cover was up drew under it and was gone by the time it closed: photo 1 turned down while
+/// the camera was open for photo 2, or "Couldn't post" behind a comment sheet.
+///
+/// Chosen over a host in every sheet and cover with only the newest drawing, the way notices
+/// work: that needs a host added to each sheet and cover, now and in future, cannot reach a
+/// controller UIKit presents, and leaves the toast a shot brings up in the closing camera's
+/// host, sliding away with it, until that host has gone.
+///
+/// The window passes every touch outside the toast's card through to the app
+/// (`ToastTouches`), never becomes key, so the app's window stays the one things are
+/// presented from (`PresentationAnchor`), and is hidden whenever no toast is drawn, so with
+/// no toast up the app works exactly as it would without it.
+@MainActor
+private enum ToastWindow {
+    private static var window: ToastPassthroughWindow?
+    private static var hiding: Task<Void, Never>?
+
+    /// How long the window stays up after its toast goes: its way out plays first.
+    private static let hideDelay: Duration = .milliseconds(800)
+
+    /// Puts the window on `scene` (RootView's `toastHost`); once per scene.
+    static func install(on scene: UIWindowScene) {
+        if let window, window.windowScene === scene { return }
+        window?.isHidden = true
+        let fresh = ToastPassthroughWindow(windowScene: scene)
+        // Over the app's window, under the status bar, alerts and the keyboard.
+        fresh.windowLevel = UIWindow.Level(rawValue: UIWindow.Level.normal.rawValue + 1)
+        fresh.backgroundColor = .clear
+        fresh.overrideUserInterfaceStyle = .dark
+        let controller = ToastHostingController(rootView: ToastLayer())
+        controller.view.backgroundColor = .clear
+        fresh.rootViewController = controller
+        // Not `makeKeyAndVisible`: the app's window stays key. Shown for a moment even with
+        // no toast up, so the layer has drawn once with none and the first toast comes in
+        // with its transition rather than popping up.
+        fresh.isHidden = false
+        window = fresh
+        setDrawing(ToastCenter.shared.current != nil)
+    }
+
+    /// A toast is drawn, or none is. Up at once for one; down a moment after the last goes.
+    static func setDrawing(_ drawing: Bool) {
+        hiding?.cancel()
+        hiding = nil
+        guard let window else { return }
+        if drawing {
+            if window.isHidden {
+                window.isHidden = false
+                window.rootViewController?.setNeedsStatusBarAppearanceUpdate()
+            }
+            return
+        }
+        window.cardFrame = nil
+        hiding = Task { @MainActor in
+            try? await Task.sleep(for: ToastWindow.hideDelay)
+            guard !Task.isCancelled, let window = ToastWindow.window else { return }
+            // Something presented from this window stays where it can be used.
+            guard window.rootViewController?.presentedViewController == nil else { return }
+            window.isHidden = true
+        }
+    }
+
+    /// Toast `id`'s card is at `frame`, in window coordinates: the only place the window
+    /// takes touches.
+    static func cardMoved(to frame: CGRect, of id: UUID) {
+        guard ToastCenter.shared.current?.id == id else { return }
+        window?.cardFrame = frame
+    }
+}
+
+/// Takes touches only on the toast's card (`ToastTouches`), and never becomes key.
+private final class ToastPassthroughWindow: UIWindow {
+    /// The toast's card, in this window's coordinates; nil with none drawn.
+    var cardFrame: CGRect?
+
+    override var canBecomeKey: Bool { false }
+
+    override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+        let presenting = rootViewController?.presentedViewController != nil
+        guard ToastTouches.taken(at: point, card: cardFrame, presenting: presenting) else { return nil }
+        return super.hitTest(point, with: event)
+    }
+}
+
+/// The toast window's controller. A window shown over the app's can take the status bar
+/// over, so this one answers with what the app's own window would: hidden under the night
+/// camera, shown and light everywhere else.
+private final class ToastHostingController: UIHostingController<ToastLayer> {
+    override var prefersStatusBarHidden: Bool {
+        guard var owner = appStatusBarOwner else { return false }
+        while let child = owner.childForStatusBarHidden { owner = child }
+        return owner.prefersStatusBarHidden
+    }
+
+    override var preferredStatusBarStyle: UIStatusBarStyle {
+        guard var owner = appStatusBarOwner else { return .lightContent }
+        while let child = owner.childForStatusBarStyle { owner = child }
+        return owner.preferredStatusBarStyle
+    }
+
+    /// The controller in the app's window that decides the status bar: the topmost one
+    /// presented full screen (a sheet leaves it to the one under it), or the root. One on its
+    /// way out no longer counts, so the status bar comes back as the camera closes.
+    private var appStatusBarOwner: UIViewController? {
+        guard let scene = view.window?.windowScene else { return nil }
+        let appWindows = scene.windows.filter { !($0 is ToastPassthroughWindow) }
+        let appWindow = appWindows.first { $0.isKeyWindow }
+            ?? appWindows.first { $0.windowLevel == .normal }
+        guard let root = appWindow?.rootViewController else { return nil }
+        var owner = root
+        var top = root
+        while let presented = top.presentedViewController, !presented.isBeingDismissed {
+            top = presented
+            let fullScreen = presented.modalPresentationStyle == .fullScreen
+                || presented.modalPresentationStyle == .overFullScreen
+            if fullScreen || presented.modalPresentationCapturesStatusBarAppearance {
+                owner = presented
+            }
+        }
+        return owner
+    }
+}
+
+/// An empty view in RootView that finds RootView's window scene and puts the toast window
+/// on it.
+private struct ToastWindowAnchor: UIViewRepresentable {
+    func makeUIView(context: Context) -> ToastWindowAnchorView {
+        let view = ToastWindowAnchorView()
+        view.isUserInteractionEnabled = false
+        return view
+    }
+
+    func updateUIView(_ uiView: ToastWindowAnchorView, context: Context) {}
+}
+
+private final class ToastWindowAnchorView: UIView {
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        guard let scene = window?.windowScene else { return }
+        ToastWindow.install(on: scene)
+    }
+}
+
+/// What the toast window draws: the toast on screen at the bottom, above the home indicator
+/// and above the bar of the screen under it, if that screen has one.
+private struct ToastLayer: View {
     @ObservedObject private var center = ToastCenter.shared
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    func body(content: Content) -> some View {
-        content
-            .overlay(alignment: .bottom) {
-                toastLayer
-            }
+    var body: some View {
+        toastStack
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+            .environment(\.colorScheme, .dark)
     }
 
-    private var toastLayer: some View {
+    private var toastStack: some View {
         let raised = center.bottomInset > 0
         return ZStack {
             if let toast = center.current {
@@ -669,10 +945,17 @@ private struct ToastHost: ViewModifier {
         }
         .padding(.bottom, center.bottomInset)
         .animation(appearAnimation, value: center.current?.id)
+        // A bar coming or going under a toast that is up (the night screen coming back,
+        // Nights and Social switching) moves it there rather than making it jump.
+        .animation(moveAnimation, value: center.bottomInset)
     }
 
     private var appearAnimation: Animation {
         reduceMotion ? .easeOut(duration: 0.2) : .spring(response: 0.36, dampingFraction: 0.86)
+    }
+
+    private var moveAnimation: Animation {
+        reduceMotion ? .easeOut(duration: 0.2) : .spring(response: 0.4, dampingFraction: 0.9)
     }
 
     /// From the bottom edge; above a bar it rises a little and fades in instead, so it never
@@ -697,8 +980,11 @@ private struct ToastRaiser: ViewModifier {
             .onChange(of: height) { _, now in
                 ToastCenter.shared.raise(key, by: now)
             }
+            // Not lowered at once: the night camera's full-screen cover going over this
+            // screen counts as leaving it, and the toast its shot brings up must start
+            // above the bar, not jump up from over it once the cover has gone.
             .onDisappear {
-                ToastCenter.shared.lower(key)
+                ToastCenter.shared.release(key)
             }
     }
 }
@@ -715,9 +1001,17 @@ private struct ToastView: View {
     }
 
     @AccessibilityFocusState private var focus: Focus?
+    /// Where the card is in the toast window: the only place the window takes touches.
+    @State private var cardFrame: CGRect = .zero
 
     var body: some View {
         card
+            .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .global) }) { frame in
+                cardFrame = frame
+            }
+            .onChange(of: cardFrame, initial: true) { _, frame in
+                ToastWindow.cardMoved(to: frame, of: toast.id)
+            }
             .padding(.horizontal, 16)
             .padding(.bottom, 8)
             // Up for as long as VoiceOver is on it.

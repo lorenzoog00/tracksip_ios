@@ -1826,3 +1826,62 @@ private final class PostHarness {
         }
     }
 }
+
+// MARK: - Toast claims under the night camera
+
+extension PhotoPostsTests {
+    @Test func aToastClaimOutlivesItsScreenForAMoment() {
+        let left = Date(timeIntervalSince1970: 1_800_000_000)
+        var release = ToastClaimRelease(leftAt: left)
+        // Just left: the screen may be on its way back, under a closing cover.
+        let justLeft = release.isOver(cameraShowing: false, now: left.addingTimeInterval(0.4))
+        #expect(!justLeft)
+        // It never came back: the claim goes.
+        let afterGrace = release.isOver(cameraShowing: false, now: left.addingTimeInterval(ToastClaimRelease.grace))
+        #expect(afterGrace)
+    }
+
+    @Test func theNightCameraHoldsTheNightScreensToastClaim() {
+        let left = Date(timeIntervalSince1970: 1_800_000_000)
+        var release = ToastClaimRelease(leftAt: left)
+        // The camera covers the night screen: the claim stays however long it is up.
+        let underCamera = release.isOver(cameraShowing: true, now: left.addingTimeInterval(0.2))
+        #expect(!underCamera)
+        let longUnderCamera = release.isOver(cameraShowing: true, now: left.addingTimeInterval(60))
+        #expect(!longUnderCamera)
+        // A shot closes it and "Posted · Undo" comes up as it slides away: still above the
+        // bar while the night screen comes back.
+        let closing = release.isOver(cameraShowing: false, now: left.addingTimeInterval(60.2))
+        #expect(!closing)
+        let nearlyBack = release.isOver(cameraShowing: false,
+                                        now: left.addingTimeInterval(60 + ToastClaimRelease.grace - 0.1))
+        #expect(!nearlyBack)
+        // The night screen never came back (the night ended under the camera): it goes.
+        let gone = release.isOver(cameraShowing: false, now: left.addingTimeInterval(60 + ToastClaimRelease.grace))
+        #expect(gone)
+    }
+
+    // MARK: - Toast window
+
+    @Test func noToastDrawsOverANoticeOrTheUpdateWall() {
+        #expect(ToastLayering.draws(noticeUp: false, walled: false))
+        // A notice, a safety warning above all, always covers a toast.
+        #expect(!ToastLayering.draws(noticeUp: true, walled: false))
+        #expect(!ToastLayering.draws(noticeUp: false, walled: true))
+        #expect(!ToastLayering.draws(noticeUp: true, walled: true))
+        // Nothing of the app's may cover a full-screen ad.
+        #expect(!ToastLayering.draws(noticeUp: false, walled: false, adUp: true))
+    }
+
+    @Test func onlyTheToastsCardTakesTouches() {
+        let card = CGRect(x: 16, y: 700, width: 343, height: 52)
+        #expect(ToastTouches.taken(at: CGPoint(x: 300, y: 720), card: card, presenting: false))
+        // Everywhere else goes through to the app: End Night, a sheet, the camera's shutter.
+        #expect(!ToastTouches.taken(at: CGPoint(x: 300, y: 790), card: card, presenting: false))
+        #expect(!ToastTouches.taken(at: CGPoint(x: 8, y: 720), card: card, presenting: false))
+        // No toast drawn: the window takes nothing.
+        #expect(!ToastTouches.taken(at: CGPoint(x: 300, y: 720), card: nil, presenting: false))
+        // Something presented from the window itself takes every touch.
+        #expect(ToastTouches.taken(at: CGPoint(x: 10, y: 10), card: nil, presenting: true))
+    }
+}
