@@ -41,7 +41,7 @@ struct CoachView: View {
             VStack(spacing: 0) {
                 coachHeader
                 if appState.userProfile.aiReportsEnabled != true {
-                    NavigationLink(value: Route.profile) {
+                    NavigationLink(value: Route.enableAIReports) {
                         Text("Enable AI reports in Profile to share your night data with Anthropic.")
                             .font(.footnote)
                             .padding()

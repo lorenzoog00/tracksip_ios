@@ -41,7 +41,7 @@ struct MorningCheckInCard: View {
                 .accessibilityHint("Opens the morning check-in")
             } else {
                 card(event) {
-                    NavigationLink(value: Route.profile) {
+                    NavigationLink(value: Route.enableAIReports) {
                         Text(MorningPlanDisplay.enableAILine)
                             .font(.footnote)
                             .foregroundStyle(AppColors.accent)

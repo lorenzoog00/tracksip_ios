@@ -47,9 +47,9 @@ struct RouteDestinationView: View {
             case .guidedDrinkCalories:
                 DrinksView(highlightsCalories: true)
             case .profile:
-                ProfileView()
+                SettingsView()
             case .guidedProfile(let target):
-                ProfileView(guideTarget: target)
+                SettingsPageView(page: target.settingsPage, guideTarget: target)
             case .settings(let page):
                 SettingsPageView(page: page)
             case .gettingStarted:

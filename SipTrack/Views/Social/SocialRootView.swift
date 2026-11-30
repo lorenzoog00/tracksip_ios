@@ -298,7 +298,7 @@ struct SocialRootView: View {
         // pop every one of them (and whatever they pushed) by clearing these.
         .navigationDestination(isPresented: $showSearch) { searchDestination }
         .navigationDestination(isPresented: $showFriends) { MyFriendsView() }
-        .navigationDestination(isPresented: $showProfile) { SocialProfileView() }
+        .navigationDestination(isPresented: $showProfile) { SettingsView(registersRoutes: true) }
         .onAppear(perform: openFriendsIfRequested)
         .onChange(of: appState.pendingOpenFriends) { _, _ in openFriendsIfRequested() }
         .navigationTitle("Social")
@@ -313,15 +313,18 @@ struct SocialRootView: View {
                 .accessibilityLabel("Find friends")
             }
             ToolbarItem(placement: .topBarTrailing) {
-                if let me = friends.myProfile {
-                    Button {
-                        showProfile = true
-                    } label: {
+                Button {
+                    showProfile = true
+                } label: {
+                    if let me = friends.myProfile {
                         AvatarView(profile: me, size: 30)
+                    } else {
+                        Image(systemName: "person.crop.circle")
+                            .font(.system(size: 24))
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Your profile")
                 }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Settings")
             }
         }
     }
