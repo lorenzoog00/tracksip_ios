@@ -7,7 +7,7 @@ enum FriendNightFormat {
     }
 
     /// "42m" or "3h 12m".
-    static func duration(_ interval: TimeInterval) -> String {
+    nonisolated static func duration(_ interval: TimeInterval) -> String {
         let minutes = wholeMinutes(interval)
         if minutes < 60 { return "\(minutes)m" }
         return "\(minutes / 60)h \(minutes % 60)m"
@@ -83,9 +83,9 @@ struct LiveDot: View {
 }
 
 /// The hub, photos first: the Live now row of friends out tonight, my photos still on
-/// their way, then every photo from friends' nights and mine, newest first. One control
-/// floats at the bottom whatever the scroll: the camera while my night runs, Start a night
-/// to post otherwise. Friends' nights open from the Live now row.
+/// their way, then every photo from friends' nights and mine, newest first. One dock
+/// floats at the bottom whatever the scroll: my night and the camera while it runs, Start a
+/// night otherwise. Friends' nights open from the Live now row.
 struct FeedView: View {
     @EnvironmentObject var friends: FriendsStore
     @EnvironmentObject var appState: AppState
