@@ -50,6 +50,7 @@ struct HubScreenshotTests {
     private static let variants = [
         Variant(phone: .small, text: .large),
         Variant(phone: .large, text: .large),
+        Variant(phone: .small, text: .accessibility3),
         Variant(phone: .full(375, 2600), text: .large),
         Variant(phone: .full(375, 5200), text: .accessibility3),
     ]
@@ -90,6 +91,64 @@ struct HubScreenshotTests {
                 print("HUB-SHOT \(name) \(Int(image.size.width))x\(Int(image.size.height))")
                 #expect(!png.isEmpty)
             }
+        }
+    }
+
+    /// The night screen with the "Posted · Undo" toast up, as right after a shot: the
+    /// toast must sit clear of the Water / Food / End Night bar.
+    @Test func rendersNightScreenWithPostedToast() async throws {
+        let connected = await Self.windowScene()
+        let scene = try #require(connected, "Tests must run hosted in the app")
+        let directory = Self.outputDirectory()
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+
+        let variants = [Variant(phone: .small, text: .large), Variant(phone: .large, text: .large),
+                        Variant(phone: .small, text: .accessibility3)]
+        for variant in variants {
+            let state = Self.appState(for: .live)
+            let friends = FriendsStore(appState: state)
+            let content = NavigationStack { ActiveEventView(eventId: "shot-night") }
+                .toastHost()
+                .environmentObject(state)
+                .environmentObject(friends)
+                .environment(\.dynamicTypeSize, variant.text)
+                .preferredColorScheme(.dark)
+            ToastCenter.shared.show(
+                Toast(icon: "checkmark.circle.fill", message: "Posted", action: ToastAction("Undo") {}),
+                for: 30)
+            let image = try await Self.render(content, phone: variant.phone, in: scene)
+            ToastCenter.shared.dismissAll()
+            let name = "night-screen-posted-toast-\(variant.label).png"
+            let png = try #require(image.pngData(), "\(name): no PNG")
+            try png.write(to: directory.appendingPathComponent(name), options: .atomic)
+            print("HUB-SHOT \(name)")
+            #expect(!png.isEmpty)
+        }
+    }
+
+    /// The night camera as the simulator shows it: no camera access asked yet, so the
+    /// screen that explains where photos go, then its button.
+    @Test func rendersNightCamera() async throws {
+        let connected = await Self.windowScene()
+        let scene = try #require(connected, "Tests must run hosted in the app")
+        let directory = Self.outputDirectory()
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+
+        let variants = [Variant(phone: .small, text: .large), Variant(phone: .large, text: .large),
+                        Variant(phone: .small, text: .accessibility5)]
+        for variant in variants {
+            let state = Self.appState(for: .live)
+            let event = try #require(state.events.first)
+            let content = NightCameraView(event: event, onCaptured: { _, _ in }, onClose: {})
+                .environmentObject(state)
+                .environment(\.dynamicTypeSize, variant.text)
+                .preferredColorScheme(.dark)
+            let image = try await Self.render(content, phone: variant.phone, in: scene)
+            let name = "night-camera-\(variant.label).png"
+            let png = try #require(image.pngData(), "\(name): no PNG")
+            try png.write(to: directory.appendingPathComponent(name), options: .atomic)
+            print("HUB-SHOT \(name)")
+            #expect(!png.isEmpty)
         }
     }
 
