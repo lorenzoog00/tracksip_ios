@@ -158,19 +158,6 @@ final class NoticeCenter: ObservableObject {
         current = notice
     }
 
-    /// Shows `notice`, then takes it down after `seconds` if it is still the one up. Left
-    /// up while VoiceOver runs: reaching its buttons takes longer than that.
-    func show(_ notice: Notice, dismissAfter seconds: Double) {
-        show(notice)
-        guard !UIAccessibility.isVoiceOverRunning else { return }
-        let id = notice.id
-        Task { @MainActor [weak self] in
-            try? await Task.sleep(for: .seconds(seconds))
-            guard let self, self.current?.id == id else { return }
-            self.dismiss()
-        }
-    }
-
     func dismiss() {
         current = nil
     }
