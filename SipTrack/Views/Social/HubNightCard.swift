@@ -1,0 +1,513 @@
+import SwiftUI
+
+/// The card at the top of the Social hub. With no night on: start one. With a night
+/// on: the camera, a line on how the night is going (tap it for the night screen),
+/// and + Drink. An incognito night says its photos stay on the phone.
+struct HubNightCard: View {
+    /// Called once this card's + Drink sheet has closed after adding a drink (straight
+    /// away or with "Drink anyway"), as the photo invitation opens. Drinks added anywhere
+    /// else never call it.
+    let onDrinkLogged: (DrinkType) -> Void
+    /// True while one of this card's sheets or the camera is up, so the hub knows a
+    /// pushed thread can't present over it directly.
+    var onCoveredChange: (Bool) -> Void = { _ in }
+
+    @EnvironmentObject var appState: AppState
+    @ObservedObject private var notices = NoticeCenter.shared
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// The camera button and the invitation morph into each other in this namespace.
+    @Namespace private var morph
+
+    @State private var showCreateEvent = false
+    /// The night the + Drink sheet adds to.
+    @State private var drinkSheetEvent: NightEvent?
+    /// Which night the open camera saves to.
+    @State private var cameraRequest: CameraRequest?
+    /// The drink that sheet just added, handed on once the sheet has gone.
+    @State private var loggedDrink: (drink: DrinkType, eventId: String, entryId: String)? = nil
+    /// The open photo invitation. Cleared by its buttons or countdown, by any of this
+    /// card's sheets or the camera, by leaving Social, by the night ending, or by the card
+    /// leaving the screen.
+    @State private var photoPrompt: PhotoPromptRequest?
+    /// The invitation on screen in place of the camera button: `photoPrompt`, but only
+    /// while no notice is up, so it never hides or races a safety warning (usually the
+    /// "Heads up" for this very drink) and its countdown starts only once nothing is in
+    /// front of it. Changed only by `syncInvitation`, inside one animation, so the feed
+    /// below moves with the card.
+    @State private var shownPrompt: PhotoPromptRequest?
+    /// The last invitation that buzzed, so one coming back after a notice doesn't buzz
+    /// again.
+    @State private var buzzedPromptID: UUID?
+
+    private static let radius: CGFloat = 16
+    private static let cameraSize: CGFloat = 62
+
+    private var isCovering: Bool {
+        showCreateEvent || drinkSheetEvent != nil || cameraRequest != nil
+    }
+
+    /// No morph under Reduce Motion: the button and the invitation cross-fade.
+    private var morphNamespace: Namespace.ID? {
+        reduceMotion ? nil : morph
+    }
+
+    /// One spring for growing out of the camera button and folding back into it; a
+    /// short fade under Reduce Motion.
+    private var invitationAnimation: Animation {
+        reduceMotion ? .easeInOut(duration: 0.2) : .spring(response: 0.42, dampingFraction: 0.8)
+    }
+
+    var body: some View {
+        let active = appState.activeEvent
+        Group {
+            if let event = active {
+                live(event)
+            } else {
+                noNight
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 20)
+        .frame(maxWidth: .infinity)
+        .background(AppColors.surface, in: RoundedRectangle(cornerRadius: Self.radius))
+        .overlay {
+            RoundedRectangle(cornerRadius: Self.radius)
+                .strokeBorder(AppColors.border, lineWidth: 1)
+                .allowsHitTesting(false)
+        }
+        .animation(.easeInOut(duration: 0.25), value: stateKey(active))
+        .sheet(isPresented: $showCreateEvent) {
+            CreateEventView(staysOnHub: true)
+        }
+        .sheet(item: $drinkSheetEvent, onDismiss: { handOnLoggedDrink() }) { event in
+            HubDrinkSheet(event: event) { drink, entryId in
+                loggedDrink = (drink: drink, eventId: event.id, entryId: entryId)
+            }
+        }
+        .fullScreenCover(item: $cameraRequest) { request in
+            NightCameraPicker { image in
+                savePhoto(image, eventId: request.eventId)
+            }
+            .ignoresSafeArea()
+        }
+        .onChange(of: isCovering) { _, covering in
+            // The camera or another + Drink replaces the invitation; a new drink brings
+            // a new one.
+            if covering { closeInvitation() }
+            onCoveredChange(covering)
+        }
+        .onChange(of: photoPrompt?.id) { _, _ in syncInvitation() }
+        .onChange(of: notices.current?.id) { _, _ in syncInvitation() }
+        // A photo can only go to a running night.
+        .onChange(of: appState.activeEvent?.id) { _, id in
+            if let open = photoPrompt, open.eventId != id { photoPrompt = nil }
+        }
+        // Social stays alive behind Nights; don't leave an old invitation waiting there.
+        .onChange(of: appState.selectedTab) { _, tab in
+            if tab != .social { closeInvitation() }
+        }
+        // Scrolled away, or a pushed screen took over: the moment has passed.
+        .onDisappear { closeInvitation() }
+    }
+
+    /// Runs once the + Drink sheet is fully closed, so the invitation never lands on a
+    /// closing sheet. Skipped if the night has ended.
+    private func handOnLoggedDrink() {
+        guard let logged = loggedDrink else { return }
+        loggedDrink = nil
+        guard let night = appState.activeEvent, night.id == logged.eventId else { return }
+        photoPrompt = PhotoPromptRequest(
+            drinkName: logged.drink.name,
+            eventId: night.id,
+            entryId: logged.entryId,
+            incognito: night.isIncognito
+        )
+        onDrinkLogged(logged.drink)
+    }
+
+    // MARK: - Photo invitation
+
+    /// Puts `photoPrompt` on screen, or takes it off, once no notice is up.
+    private func syncInvitation() {
+        let next = notices.current == nil ? photoPrompt : nil
+        guard next?.id != shownPrompt?.id else { return }
+        withAnimation(invitationAnimation) { shownPrompt = next }
+        // Once per invitation, not each time it comes back after a notice.
+        if let next, next.id != buzzedPromptID {
+            buzzedPromptID = next.id
+            Haptics.shared.play(.light)
+        }
+    }
+
+    private func closeInvitation() {
+        if photoPrompt != nil { photoPrompt = nil }
+    }
+
+    /// The camera button grown into the invitation: its circle becomes the card's,
+    /// its outline the card's, and both fold back on Not now, Take photo, Undo or the
+    /// timeout.
+    private func invitation(_ prompt: PhotoPromptRequest) -> some View {
+        let copy = PhotoPrompt.copy(drinkName: prompt.drinkName, incognito: prompt.incognito)
+        // The hub has no undo toast (that is the night screen's), so the invitation
+        // carries it: the same undo, then the card folds back. None once the drink is
+        // gone (taken back on the night screen or the watch).
+        var undo: (() -> Void)? = nil
+        if appState.entries.contains(where: { $0.id == prompt.entryId }) {
+            undo = {
+                appState.undoDrink(prompt.entryId)
+                if photoPrompt?.id == prompt.id { photoPrompt = nil }
+            }
+        }
+        return PhotoPromptCard(
+            title: copy.title,
+            message: copy.message,
+            morphNamespace: morphNamespace,
+            onTakePhoto: {
+                photoPrompt = nil
+                cameraRequest = CameraRequest(eventId: prompt.eventId)
+            },
+            // Only this card's own invitation: never one for a newer drink.
+            onDismiss: {
+                if photoPrompt?.id == prompt.id { photoPrompt = nil }
+            },
+            onUndo: undo
+        )
+        // A newer drink is a new card, so its countdown starts over.
+        .id(prompt.id)
+        .transition(.opacity)
+    }
+
+    private func stateKey(_ event: NightEvent?) -> String {
+        guard let event else { return "none" }
+        return event.isIncognito ? "incognito-\(event.id)" : "live-\(event.id)"
+    }
+
+    // MARK: - No night
+
+    private var noNight: some View {
+        VStack(spacing: 0) {
+            Image(systemName: "camera.fill")
+                .font(.system(size: 24, weight: .semibold))
+                .foregroundStyle(AppColors.textSecondary)
+                .frame(width: Self.cameraSize, height: Self.cameraSize)
+                .background(Circle().fill(Color.white.opacity(0.06)))
+                .accessibilityHidden(true)
+
+            VStack(spacing: 4) {
+                Text("Start a night to post")
+                    .font(.headline)
+                    .foregroundStyle(AppColors.text)
+                Text("Your photos go to friends while your night is on.")
+                    .font(.footnote)
+                    .foregroundStyle(AppColors.textSecondary)
+            }
+            .multilineTextAlignment(.center)
+            .padding(.top, 12)
+            .accessibilityElement(children: .combine)
+
+            Button { showCreateEvent = true } label: {
+                Text("Start night")
+                    .font(.headline)
+                    .foregroundStyle(.black)
+                    .padding(.horizontal, 28)
+                    .padding(.vertical, 12)
+                    .frame(minHeight: 44)
+                    .background(
+                        LinearGradient(
+                            colors: [AppColors.accentWarm, AppColors.accent],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        ),
+                        in: Capsule()
+                    )
+                    .contentShape(Capsule())
+            }
+            .buttonStyle(HubCardPressStyle())
+            .padding(.top, 16)
+        }
+    }
+
+    // MARK: - Live night
+
+    private func live(_ event: NightEvent) -> some View {
+        let bac = currentBAC(event.id)
+        let limit = event.bacLimit ?? appState.userProfile.resolvedBACLimit
+        let showsDrive = HubSafetyRows.showsDriveWarning(drivingMode: event.drivingMode, bac: bac, limit: limit)
+        let showsCeiling = HubSafetyRows.showsCeiling(target: event.targetBAC, bac: bac)
+
+        return VStack(spacing: 0) {
+            // The night screen's safety lines, first: never behind the invitation.
+            if showsDrive {
+                driveRow(bac: bac, limit: limit)
+                    .padding(.bottom, showsCeiling ? 8 : 16)
+            }
+            if showsCeiling {
+                ceilingRow
+                    .padding(.bottom, 16)
+            }
+
+            // After a drink from + Drink, the camera button grows into the photo
+            // invitation right here.
+            if let prompt = shownPrompt, prompt.eventId == event.id {
+                invitation(prompt)
+            } else {
+                cameraButton(event)
+                    .transition(.opacity)
+            }
+
+            statusLine(event, bac: bac)
+                .padding(.top, 6)
+
+            Button { drinkSheetEvent = event } label: {
+                Text("+ Drink")
+                    .font(.headline)
+                    .foregroundStyle(AppColors.accent)
+                    .padding(.horizontal, 28)
+                    .padding(.vertical, 10)
+                    .frame(minHeight: 44)
+                    .overlay {
+                        Capsule().strokeBorder(AppColors.accent, lineWidth: 1.5)
+                    }
+                    .contentShape(Capsule())
+            }
+            .buttonStyle(HubCardPressStyle())
+            .accessibilityLabel("Add a drink")
+            // Voice Control: "Tap Drink" as well as the full label.
+            .accessibilityInputLabels(["Drink", "Add a drink"])
+            .padding(.top, 8)
+        }
+    }
+
+    /// The big camera. Its circle and outline are what grow into the photo invitation.
+    private func cameraButton(_ event: NightEvent) -> some View {
+        Button { cameraRequest = CameraRequest(eventId: event.id) } label: {
+            VStack(spacing: 10) {
+                Image(systemName: "camera.fill")
+                    .font(.system(size: 24, weight: .semibold))
+                    .foregroundStyle(.black)
+                    .frame(width: Self.cameraSize, height: Self.cameraSize)
+                    .background(AppColors.accent, in: Circle())
+                    .photoPromptMorph(PhotoPromptCard.cameraMorphID, in: morphNamespace)
+                Text(event.isIncognito ? "Incognito · photos stay on your phone" : "Post a photo")
+                    .font(.headline)
+                    .foregroundStyle(AppColors.text)
+                    .multilineTextAlignment(.center)
+            }
+            .contentShape(Rectangle())
+            .photoPromptMorph(PhotoPromptCard.cardMorphID, in: morphNamespace)
+        }
+        .buttonStyle(HubCardPressStyle())
+        .accessibilityLabel(event.isIncognito ? "Take photo" : "Post a photo")
+        .accessibilityHint(event.isIncognito ? "Incognito. Photos stay on your phone." : "")
+        // Voice Control: the incognito camera's visible text isn't its name, so give it
+        // short ones to say.
+        .accessibilityInputLabels(event.isIncognito ? Self.incognitoCameraInputLabels : Self.cameraInputLabels)
+    }
+
+    private static let incognitoCameraInputLabels: [String] = ["Take photo", "Camera"]
+    private static let cameraInputLabels: [String] = ["Post a photo", "Camera"]
+
+    /// The night screen's "DO NOT DRIVE", compact: the car, "Don't drive", and about how
+    /// long until the BAC is below the limit, by the same countdown.
+    private func driveRow(bac: Double, limit: Double) -> some View {
+        let countdown = HubSafetyRows.driveCountdown(
+            bac: bac,
+            limit: limit,
+            beta: BACCalculator.eliminationRate(profile: appState.userProfile)
+        )
+        let title = HStack(spacing: 8) {
+            Image(systemName: "car.fill")
+            Text("Don't drive")
+        }
+        .font(.subheadline.weight(.bold))
+
+        return ViewThatFits(in: .horizontal) {
+            HStack(spacing: 8) {
+                title
+                Spacer(minLength: 8)
+                if let countdown {
+                    Text(countdown.compactText)
+                        .monospacedDigit()
+                }
+            }
+            // At large text sizes the time drops under the title.
+            VStack(alignment: .leading, spacing: 4) {
+                title
+                if let countdown {
+                    Text(countdown.compactText)
+                        .monospacedDigit()
+                }
+            }
+        }
+        .font(.subheadline.weight(.semibold))
+        .foregroundStyle(AppColors.danger)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 10)
+        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+        .background(AppColors.dangerDim, in: RoundedRectangle(cornerRadius: 12))
+        .overlay {
+            RoundedRectangle(cornerRadius: 12)
+                .strokeBorder(AppColors.danger.opacity(0.35), lineWidth: 1)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(HubSafetyRows.driveSpokenLabel(countdown))
+    }
+
+    /// The night screen's ceiling line, compact.
+    private var ceilingRow: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "target")
+                .foregroundStyle(AppColors.accent)
+            Text("You've reached your ceiling")
+                .foregroundStyle(AppColors.text)
+            Spacer(minLength: 0)
+        }
+        .font(.subheadline.weight(.semibold))
+        .padding(.horizontal, 12)
+        .padding(.vertical, 10)
+        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+        .background(AppColors.accent.opacity(0.1), in: RoundedRectangle(cornerRadius: 12))
+        .overlay {
+            RoundedRectangle(cornerRadius: 12)
+                .strokeBorder(AppColors.accent.opacity(0.3), lineWidth: 1)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("You've reached your ceiling")
+    }
+
+    /// "Beer · drink 3 · 0.045%" with the BAC in its stage colour, then the live dot
+    /// and how long the night has run. Opens the night screen.
+    private func statusLine(_ event: NightEvent, bac: Double) -> some View {
+        let stamp = PhotoStamp.make(
+            eventId: event.id,
+            entries: appState.entries,
+            drinkTypes: appState.allDrinkTypes,
+            bac: bac,
+            showBAC: true
+        )
+        let elapsed = appState.bacTick.timeIntervalSince(event.startTime)
+        let stampLine = Text(Self.stampText(stamp, bac: bac))
+            .font(.footnote)
+            .monospacedDigit()
+        let running = HStack(spacing: 5) {
+            LiveDot()
+            Text(FriendNightFormat.duration(elapsed))
+                .font(.footnote)
+                .monospacedDigit()
+                .foregroundStyle(AppColors.success)
+        }
+        .fixedSize()
+
+        return Button { appState.pendingEventRoute = .event(event.id) } label: {
+            // One line when it fits, otherwise the time drops under the stamp.
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 8) {
+                    stampLine
+                    running
+                }
+                VStack(spacing: 4) {
+                    stampLine
+                    running
+                }
+            }
+            .multilineTextAlignment(.center)
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(HubCardPressStyle())
+        // "Margarita, drink 3, BAC 0.061 percent, 1 hour 20 minutes".
+        .accessibilityLabel("\(stamp.spokenText), \(Self.spokenDuration(elapsed))")
+        .accessibilityHint("Opens your night")
+    }
+
+    private func currentBAC(_ eventId: String) -> Double {
+        _ = appState.bacTick
+        return appState.currentBAC(for: eventId)
+    }
+
+    /// The stamp's text in the secondary colour, its BAC part in the stage colour.
+    private static func stampText(_ stamp: PhotoStamp, bac: Double) -> AttributedString {
+        let full = stamp.text
+        let value = String(format: "%.3f%%", bac)
+        guard stamp.bac != nil, full.hasSuffix(value) else {
+            var plain = AttributedString(full)
+            plain.foregroundColor = AppColors.textSecondary
+            return plain
+        }
+        var result = AttributedString(String(full.dropLast(value.count)))
+        result.foregroundColor = AppColors.textSecondary
+        var bacPart = AttributedString(value)
+        bacPart.foregroundColor = IntoxicationStage.stage(for: bac).color
+        result += bacPart
+        return result
+    }
+
+    /// "1 hour 20 minutes" for VoiceOver, which reads "1h 20m" letter by letter.
+    private static func spokenDuration(_ interval: TimeInterval) -> String {
+        let minutes = FriendNightFormat.wholeMinutes(interval)
+        let h = minutes / 60
+        let m = minutes % 60
+        let mins = m == 1 ? "1 minute" : "\(m) minutes"
+        guard h > 0 else { return mins }
+        let hours = h == 1 ? "1 hour" : "\(h) hours"
+        return "\(hours) \(mins)"
+    }
+
+    // MARK: - Camera
+
+    /// Kept on the phone for now, like the night screen's camera.
+    private func savePhoto(_ image: UIImage, eventId: String) {
+        guard NightPhotoStore.save(image, eventId: eventId) != nil else { return }
+        // An open night screen recounts its photos.
+        appState.nightPhotoRevision += 1
+        Haptics.shared.play(.success)
+    }
+}
+
+/// When the hub card shows the night screen's safety lines, and what they say. Same
+/// rules as the night screen: "Don't drive" from the driving warning line, the ceiling
+/// line once the BAC reaches the night's ceiling (`TargetBACBanner`).
+enum HubSafetyRows {
+    /// A driving night at or over the driving warning line, the line the pre-drink
+    /// warning uses. `limit` is the night's (or the profile's) legal limit.
+    static func showsDriveWarning(drivingMode: Bool, bac: Double, limit: Double) -> Bool {
+        drivingMode && bac >= BACCalculator.drivingWarningThreshold(limit: limit)
+    }
+
+    /// The night screen's countdown to below the driving limit, or nil when there is
+    /// nothing to count down: at the warning line but not over the limit, or under a
+    /// minute to go. The row then says "Don't drive" alone.
+    static func driveCountdown(bac: Double, limit: Double, beta: Double) -> DriveCountdown? {
+        let countdown = DriveCountdown(
+            bac: bac,
+            bacLimit: BACCalculator.drivingThreshold(limit: limit),
+            beta: beta
+        )
+        return countdown.isZero ? nil : countdown
+    }
+
+    /// "Don't drive, about 1 hour 20 minutes until below your limit".
+    static func driveSpokenLabel(_ countdown: DriveCountdown?) -> String {
+        guard let countdown else { return "Don't drive" }
+        return "Don't drive, about \(countdown.spokenText) until below your limit"
+    }
+
+    /// The night has a ceiling and the BAC has reached it.
+    static func showsCeiling(target: Double?, bac: Double) -> Bool {
+        guard let target else { return false }
+        return bac >= target
+    }
+}
+
+/// A light press: dims and shrinks a touch, without the shrink under Reduce Motion.
+/// Shared by the hub card and the photo invitation.
+struct HubCardPressStyle: ButtonStyle {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .opacity(configuration.isPressed ? 0.8 : 1)
+            .scaleEffect(configuration.isPressed && !reduceMotion ? 0.96 : 1)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: configuration.isPressed)
+    }
+}

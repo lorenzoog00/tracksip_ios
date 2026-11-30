@@ -7,6 +7,8 @@ struct ChooseUsernameView: View {
     enum Mode { case create, rename }
 
     var mode: Mode = .create
+    /// Shown above the form, inside its scroll: Social's night card while a night runs.
+    var header: AnyView? = nil
 
     @EnvironmentObject var friends: FriendsStore
     @Environment(\.dismiss) private var dismiss
@@ -45,11 +47,16 @@ struct ChooseUsernameView: View {
 
             ScrollView {
                 VStack(spacing: 24) {
+                    if let header {
+                        header
+                            .padding(.top, 12)
+                    }
+
                     VStack(spacing: 8) {
                         Text(mode == .create ? "Choose a username" : "Change username")
                             .font(.system(size: 26, weight: .bold))
                             .foregroundStyle(AppColors.text)
-                        Text("Friends find you by this name.")
+                        Text("Friends see your posts by this name.")
                             .font(.system(size: 16))
                             .foregroundStyle(AppColors.textSecondary)
                     }

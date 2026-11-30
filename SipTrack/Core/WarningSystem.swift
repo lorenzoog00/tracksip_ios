@@ -88,3 +88,21 @@ func buildWarnings(context: WarningContext) -> [DrinkWarning] {
 
     return warnings
 }
+
+/// One drink can raise both the "Heads up" and the water nudge, and only one notice shows
+/// at a time. The safety warning goes first; the nudge waits until it is dismissed, so it
+/// can never replace a warning nobody has read.
+enum WarningQueue {
+    static func shouldShowWaterNudge(activeWarnings: [DrinkWarning]) -> Bool {
+        activeWarnings.isEmpty
+    }
+
+    /// The nudge is still owed but off screen (a warning went first, or another notice
+    /// took its place and has gone): bring it back only once no warning is pending and
+    /// nothing else is showing, so it never covers a notice someone is reading.
+    static func shouldRepresentWaterNudge(
+        showWaterNudge: Bool, activeWarnings: [DrinkWarning], noticeShowing: Bool
+    ) -> Bool {
+        showWaterNudge && !noticeShowing && shouldShowWaterNudge(activeWarnings: activeWarnings)
+    }
+}

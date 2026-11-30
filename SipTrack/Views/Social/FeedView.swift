@@ -72,14 +72,15 @@ struct LiveDot: View {
     }
 }
 
-/// My own night on top ("You"), then friends' live nights and the last 24 hours of
-/// finished ones, each as a post card.
+/// The night card (start a night, or the camera and + Drink), my own nights ("You"),
+/// then friends' live nights and the last 24 hours of finished ones, each as a post card.
 struct FeedView: View {
     @EnvironmentObject var friends: FriendsStore
     /// Opens the same search destination as the toolbar magnifier.
     let onAddFriend: () -> Void
-    /// True while this feed has its own thread sheet up or a night or profile pushed,
-    /// so SocialRootView knows a pushed thread can't present over it directly.
+    /// True while this feed has its own thread sheet up, a night or profile pushed, or
+    /// the night card's sheet or camera up, so SocialRootView knows a pushed thread
+    /// can't present over it directly.
     @Binding var isCovered: Bool
 
     /// The night whose comment sheet is up.
@@ -90,9 +91,14 @@ struct FeedView: View {
     @State private var openedNight: FeedItem?
     /// The friend whose profile was pushed by tapping a card's avatar or name.
     @State private var openedProfile: FriendProfile?
+    /// The night card has its new-night sheet, + Drink sheet or camera up.
+    @State private var hubCardCovered = false
     /// Any open reaction picker; closed by a scroll or a tap elsewhere in the feed.
     @ObservedObject private var pickerFocus = ReactionPickerFocus.shared
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    /// The night card's scroll id.
+    private static let hubCardID = "hubNightCard"
 
     init(isCovered: Binding<Bool>, onAddFriend: @escaping () -> Void) {
         self._isCovered = isCovered
@@ -106,48 +112,62 @@ struct FeedView: View {
             // My nights on top: live first, then ended, newest end first.
             let mySections = FeedOrdering.sections(friends.myNights, now: now)
             let mine = mySections.live + mySections.recent
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 14) {
-                    ForEach(mine) { item in
-                        card(item, now: now, isMine: true)
-                    }
-                    if friends.friends.isEmpty {
-                        emptyFriends
-                    } else if sections.live.isEmpty && sections.recent.isEmpty {
-                        Text("No nights from your friends in the last 24 hours.")
-                            .font(.subheadline)
-                            .foregroundStyle(AppColors.textSecondary)
-                            .multilineTextAlignment(.center)
-                            .frame(maxWidth: .infinity)
-                            .padding(.top, 60)
-                    } else {
-                        if !sections.live.isEmpty {
-                            header("Live now")
-                            ForEach(sections.live) { item in
-                                card(item, now: now, isMine: false)
+            ScrollViewReader { proxy in
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 14) {
+                        // Start a night, or once one is on: the camera and + Drink.
+                        HubNightCard(
+                            // Its photo invitation grows in the card's top half: bring the
+                            // card fully into view if the feed was scrolled past it.
+                            onDrinkLogged: { _ in
+                                withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.3)) {
+                                    proxy.scrollTo(Self.hubCardID)
+                                }
+                            },
+                            onCoveredChange: { hubCardCovered = $0 }
+                        )
+                        .id(Self.hubCardID)
+                        ForEach(mine) { item in
+                            card(item, now: now, isMine: true)
+                        }
+                        if friends.friends.isEmpty {
+                            emptyFriends
+                        } else if sections.live.isEmpty && sections.recent.isEmpty {
+                            Text("No nights from your friends in the last 24 hours.")
+                                .font(.subheadline)
+                                .foregroundStyle(AppColors.textSecondary)
+                                .multilineTextAlignment(.center)
+                                .frame(maxWidth: .infinity)
+                                .padding(.top, 60)
+                        } else {
+                            if !sections.live.isEmpty {
+                                header("Live now")
+                                ForEach(sections.live) { item in
+                                    card(item, now: now, isMine: false)
+                                }
+                            }
+                            if !sections.recent.isEmpty {
+                                header("Last 24 hours")
+                                ForEach(sections.recent) { item in
+                                    card(item, now: now, isMine: false)
+                                }
                             }
                         }
-                        if !sections.recent.isEmpty {
-                            header("Last 24 hours")
-                            ForEach(sections.recent) { item in
-                                card(item, now: now, isMine: false)
-                            }
-                        }
                     }
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 12)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
+                    // Only while a picker is open, so normal taps are untouched. Buttons and the
+                    // reaction gestures inside the cards take precedence over this one.
+                    .gesture(
+                        TapGesture().onEnded { ReactionPickerFocus.dismiss(reduceMotion: reduceMotion) },
+                        including: pickerFocus.isOpen ? .all : .subviews
+                    )
                 }
-                .padding(.horizontal, 16)
-                .padding(.vertical, 12)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .contentShape(Rectangle())
-                // Only while a picker is open, so normal taps are untouched. Buttons and the
-                // reaction gestures inside the cards take precedence over this one.
-                .gesture(
-                    TapGesture().onEnded { ReactionPickerFocus.dismiss(reduceMotion: reduceMotion) },
-                    including: pickerFocus.isOpen ? .all : .subviews
-                )
-            }
-            .onScrollPhaseChange { _, phase in
-                if phase.isScrolling { ReactionPickerFocus.dismiss(reduceMotion: reduceMotion) }
+                .onScrollPhaseChange { _, phase in
+                    if phase.isScrolling { ReactionPickerFocus.dismiss(reduceMotion: reduceMotion) }
+                }
             }
         }
         .navigationDestination(isPresented: openedNightBinding) {
@@ -167,10 +187,11 @@ struct FeedView: View {
         .onChange(of: thread) { _, _ in reportCovered() }
         .onChange(of: openedNight?.id) { _, _ in reportCovered() }
         .onChange(of: openedProfile?.uid) { _, _ in reportCovered() }
+        .onChange(of: hubCardCovered) { _, _ in reportCovered() }
     }
 
     private func reportCovered() {
-        let covered = thread != nil || openedNight != nil || openedProfile != nil
+        let covered = thread != nil || openedNight != nil || openedProfile != nil || hubCardCovered
         if isCovered != covered { isCovered = covered }
     }
 

@@ -217,32 +217,8 @@ struct ActiveEventView: View {
                 ]
             ))
         }
-        .onChange(of: appState.activeWarnings.count) { _, count in
-            guard count > 0 else { return }
-            NoticeCenter.shared.show(Notice(
-                icon: "exclamationmark.triangle.fill",
-                tone: .danger,
-                title: "Heads up",
-                message: appState.activeWarnings.map(\.message).joined(separator: "\n\n"),
-                actions: [NoticeAction("Got it") { appState.dismissWarnings() }]
-            ))
-        }
-        .onChange(of: appState.showWaterNudge) { _, nudging in
-            guard nudging else { return }
-            NoticeCenter.shared.show(Notice(
-                icon: "drop.fill",
-                tone: .water,
-                title: "Water break",
-                message: "You're falling behind on water. A glass now paces the rest of the night.",
-                actions: [
-                    NoticeAction("Add a glass") {
-                        appState.addWater(eventId: eventId)
-                        appState.dismissWaterNudge()
-                    },
-                    NoticeAction("Not now", kind: .quiet) { appState.dismissWaterNudge() }
-                ]
-            ))
-        }
+        // The "Heads up" and "Water break" notices after a drink are shown by RootView,
+        // so they appear wherever the drink was added, not only on this screen.
         .sheet(item: $pendingDrink) { warning in
             OverLimitWarningSheet(
                 warning: warning,
@@ -340,53 +316,11 @@ struct ActiveEventView: View {
     ) {
         guard appState.activeEvent?.id == event.id else { return }
         let sizeOverride: ServingSizeOption? = size.flatMap { $0.volumeMl == dt.defaultVolumeMl ? nil : $0 }
-        // Compare where the curve is heading, not where it is: a drink logged now
-        // shows up in the BAC over the next 30-90 minutes, so the BAC at this
-        // instant would let the user drink straight past the line.
-        let pBAC = appState.projectedPeakBAC(
-            forEventId: event.id, addingDrinkTypeId: dt.id, volumeOverrideMl: sizeOverride?.volumeMl
-        )
-        let nowBAC = appState.currentBAC(for: eventId)
-        let peakWithout = appState.projectedPeakBAC(forEventId: event.id)
-        let beta = BACCalculator.eliminationRate(profile: appState.userProfile)
-        let driveWarnAt = BACCalculator.drivingWarningThreshold(
-            limit: event.bacLimit ?? appState.userProfile.resolvedBACLimit
-        )
-
-        var threshold: Double? = nil
-        var thresholdLabel: String = ""
-        if event.drivingMode, pBAC >= driveWarnAt {
-            // Every drink that keeps a driver at or over the warning line gets the
-            // sheet, not only the one that first crosses it.
-            threshold = driveWarnAt
-            thresholdLabel = "driving limit"
-        } else if let ceiling = event.targetBAC, pBAC >= ceiling, peakWithout < ceiling {
-            threshold = ceiling
-            thresholdLabel = "your ceiling"
-        }
-
-        guard let t = threshold else {
+        guard let warning = appState.drinkWarning(for: dt, size: sizeOverride, event: event) else {
             logDrink(dt, size: sizeOverride, eventId: event.id)
             return
         }
-
-        // Minutes until current BAC has fallen far enough that adding this drink
-        // wouldn't cross `t`. Floored because a zero-tolerance threshold has no
-        // finite solution under Michaelis-Menten elimination.
-        let hours = BACCalculator.hoursToReduceBAC(
-            from: pBAC, to: max(t, BACCalculator.bacFloor), beta: beta
-        )
-        let waitMinutes = max(1, Int(ceil(hours * 60)))
-
-        pendingDrink = PendingDrinkWarning(
-            drinkType: dt,
-            size: sizeOverride,
-            currentBAC: nowBAC,
-            projectedBAC: pBAC,
-            threshold: t,
-            thresholdLabel: thresholdLabel,
-            waitMinutes: waitMinutes
-        )
+        pendingDrink = warning
         Haptics.shared.play(.warning)
     }
 
@@ -419,18 +353,51 @@ struct PendingDrinkWarning: Identifiable {
 
 // MARK: - DO NOT DRIVE
 
+/// How long until the BAC is below the driving limit, in whole hours and minutes
+/// (rounded down). The night screen's "DO NOT DRIVE" banner and the Social hub card's
+/// "Don't drive" row both read it, so the two never disagree.
+nonisolated struct DriveCountdown: Equatable {
+    let hours: Int
+    let minutes: Int
+
+    init(hoursRemaining: Double) {
+        let h = Int(hoursRemaining)
+        hours = h
+        minutes = Int((hoursRemaining - Double(h)) * 60)
+    }
+
+    /// `bacLimit` is the driving threshold itself (`BACCalculator.drivingThreshold`).
+    @MainActor
+    init(bac: Double, bacLimit: Double, beta: Double) {
+        self.init(hoursRemaining: BACCalculator.hoursToReduceBAC(from: bac, to: bacLimit, beta: beta))
+    }
+
+    /// Nothing left to count down: already below the limit, or under a minute to go.
+    var isZero: Bool { hours == 0 && minutes == 0 }
+
+    /// "~1h 20m", or "~20m" under an hour.
+    var compactText: String {
+        hours > 0 ? "~\(hours)h \(minutes)m" : "~\(minutes)m"
+    }
+
+    /// "1 hour 20 minutes" for VoiceOver, which reads "1h 20m" letter by letter.
+    var spokenText: String {
+        let mins = minutes == 1 ? "1 minute" : "\(minutes) minutes"
+        guard hours > 0 else { return mins }
+        let hrs = hours == 1 ? "1 hour" : "\(hours) hours"
+        return minutes == 0 ? hrs : "\(hrs) \(mins)"
+    }
+}
+
 private struct DriveWarningBanner: View {
     let bac: Double
     let bacLimit: Double
     let beta: Double
 
-    private var hoursRemaining: Double {
-        BACCalculator.hoursToReduceBAC(from: bac, to: bacLimit, beta: beta)
-    }
-
     var body: some View {
-        let h = Int(hoursRemaining)
-        let m = Int((hoursRemaining - Double(h)) * 60)
+        let countdown = DriveCountdown(bac: bac, bacLimit: bacLimit, beta: beta)
+        let h = countdown.hours
+        let m = countdown.minutes
 
         VStack(alignment: .leading, spacing: 14) {
             HStack(spacing: 8) {

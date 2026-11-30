@@ -2,6 +2,8 @@ import SwiftUI
 
 struct CreateEventView: View {
     var guideTarget: EventGuideTarget? = nil
+    /// Started from the Social hub: stay there instead of opening the night screen.
+    var staysOnHub = false
     @EnvironmentObject var appState: AppState
     @Environment(\.dismiss) private var dismiss
 
@@ -196,7 +198,9 @@ struct CreateEventView: View {
                             stomachState: stomachState,
                             incognito: incognito
                         )
-                        appState.pendingEventRoute = guideTarget.map { .guidedEvent(event.id, $0) } ?? .event(event.id)
+                        if !staysOnHub {
+                            appState.pendingEventRoute = guideTarget.map { .guidedEvent(event.id, $0) } ?? .event(event.id)
+                        }
                         dismiss()
                     } label: {
                         Text("Start Night")
