@@ -730,10 +730,17 @@ private struct ToastHost: ViewModifier {
         }
         .padding(.bottom, center.bottomInset)
         .animation(appearAnimation, value: center.current?.id)
+        // A bar coming or going under a toast that is up (the night screen coming back,
+        // Nights and Social switching) moves it there rather than making it jump.
+        .animation(moveAnimation, value: center.bottomInset)
     }
 
     private var appearAnimation: Animation {
         reduceMotion ? .easeOut(duration: 0.2) : .spring(response: 0.36, dampingFraction: 0.86)
+    }
+
+    private var moveAnimation: Animation {
+        reduceMotion ? .easeOut(duration: 0.2) : .spring(response: 0.4, dampingFraction: 0.9)
     }
 
     /// From the bottom edge; above a bar it rises a little and fades in instead, so it never
