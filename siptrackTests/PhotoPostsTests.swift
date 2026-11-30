@@ -458,7 +458,7 @@ struct PhotoPostsTests {
         let back = PostHarness.image(width: 300, height: 400)
         let front = PostHarness.image(width: 90, height: 120)
         let stamp = PhotoStamp(drinkName: "IPA", drinkIcon: "beer-outline", drinkNumber: 1, bac: 0.02)
-        let outcome = await harness.center.postCapture(back: back, front: front, event: harness.event, stamp: stamp)
+        let outcome = await harness.center.postCapture(main: back, inset: front, event: harness.event, stamp: stamp)
         guard case .queued(let saved) = outcome else {
             Issue.record("The shot wasn't queued")
             return
@@ -472,7 +472,7 @@ struct PhotoPostsTests {
 
         // Incognito: saved on the phone, never queued.
         harness.event.incognito = true
-        let hidden = await harness.center.postCapture(back: back, front: nil, event: harness.event, stamp: stamp)
+        let hidden = await harness.center.postCapture(main: back, inset: nil, event: harness.event, stamp: stamp)
         guard case .savedPrivately = hidden else {
             Issue.record("An incognito shot wasn't kept private")
             return
@@ -488,7 +488,7 @@ struct PhotoPostsTests {
         #expect(FileManager.default.createFile(atPath: harness.folder.path, contents: Data()))
         let stamp = PhotoStamp(drinkName: "IPA", drinkIcon: "beer-outline", drinkNumber: 1, bac: 0.02)
         let outcome = await harness.center.postCapture(
-            back: PostHarness.image(width: 300, height: 400), front: nil, event: harness.event, stamp: stamp
+            main: PostHarness.image(width: 300, height: 400), inset: nil, event: harness.event, stamp: stamp
         )
         guard case .savedNotQueued = outcome else {
             Issue.record("A shot that couldn't be queued didn't say so")
@@ -504,7 +504,7 @@ struct PhotoPostsTests {
         harness.saveFails = true
         let stamp = PhotoStamp(drinkName: "IPA", drinkIcon: "beer-outline", drinkNumber: 1, bac: 0.02)
         let outcome = await harness.center.postCapture(
-            back: PostHarness.image(width: 300, height: 400), front: nil, event: harness.event, stamp: stamp
+            main: PostHarness.image(width: 300, height: 400), inset: nil, event: harness.event, stamp: stamp
         )
         guard case .notSaved = outcome else {
             Issue.record("A shot that couldn't be saved didn't say so")
@@ -517,7 +517,7 @@ struct PhotoPostsTests {
 
     @Test func aCaptureIsShrunkToTheNightsSizeBeforeItIsSaved() {
         let back = PostHarness.image(width: 1800, height: 2400)
-        let made = CapturedJPEGs.make(back: back, front: PostHarness.image(width: 90, height: 120), uploads: false)
+        let made = CapturedJPEGs.make(main: back, inset: PostHarness.image(width: 90, height: 120), uploads: false)
         #expect(made.composite.size.width * made.composite.scale == 1620)
         #expect(made.composite.size.height * made.composite.scale == NightPhotoStore.maxSide)
         #expect(made.main == nil)
@@ -861,18 +861,18 @@ struct PhotoPostsTests {
         #expect(rect.origin == CGPoint(x: 64, y: 64))
     }
 
-    @Test func compositeKeepsBackSize() {
+    @Test func compositeKeepsTheBigPhotosSize() {
         let back = PostHarness.image(width: 360, height: 480)
         let front = PostHarness.image(width: 90, height: 120)
-        let composite = DualCaptureLayout.composite(back: back, front: front)
+        let composite = DualCaptureLayout.composite(main: back, inset: front)
         #expect(composite !== back)
         #expect(composite.size == back.size)
         #expect(composite.scale == back.scale)
     }
 
-    @Test func compositeWithoutFrontReturnsBack() {
+    @Test func compositeWithoutASmallPhotoIsTheBigOne() {
         let back = PostHarness.image(width: 360, height: 480)
-        #expect(DualCaptureLayout.composite(back: back, front: nil) === back)
+        #expect(DualCaptureLayout.composite(main: back, inset: nil) === back)
     }
 
     // MARK: - Photo feed ordering
@@ -1163,7 +1163,7 @@ struct PhotoPostsTests {
         harness.identity = .noUsername
         let stamp = PhotoStamp(drinkName: "IPA", drinkIcon: "beer-outline", drinkNumber: 1, bac: 0.02)
         let outcome = await harness.center.postCapture(
-            back: PostHarness.image(width: 300, height: 400), front: nil, event: harness.event, stamp: stamp
+            main: PostHarness.image(width: 300, height: 400), inset: nil, event: harness.event, stamp: stamp
         )
         guard case .savedPrivately = outcome else {
             Issue.record("A shot without a username wasn't kept private")
@@ -1219,7 +1219,7 @@ struct PhotoPostsTests {
         harness.identity = .unknown
         let stamp = PhotoStamp(drinkName: "IPA", drinkIcon: "beer-outline", drinkNumber: 1, bac: 0.02)
         let outcome = await harness.center.postCapture(
-            back: PostHarness.image(width: 300, height: 400), front: nil, event: harness.event, stamp: stamp
+            main: PostHarness.image(width: 300, height: 400), inset: nil, event: harness.event, stamp: stamp
         )
         guard case .queued(let saved) = outcome else {
             Issue.record("A shot before the profile answered wasn't queued")
@@ -1800,7 +1800,7 @@ private final class PostHarness {
               stamp: PhotoStamp = PhotoStamp(drinkName: "Beer", drinkIcon: "beer-outline", drinkNumber: 1, bac: 0.02)
     ) -> StoryAsset? {
         let photo = Self.image(width: 60, height: 80)
-        return center.post(image: photo, back: photo, front: withFront ? photo : nil, event: event, stamp: stamp)
+        return center.post(image: photo, main: photo, inset: withFront ? photo : nil, event: event, stamp: stamp)
     }
 
     func queuedJPEGs() -> [String] {
@@ -1994,5 +1994,35 @@ extension PhotoPostsTests {
         #expect(SkeletonSweep.bandWidth(for: -10) == 0)
         #expect(SkeletonSweep.bandWidth(for: .nan) == 0)
         #expect(SkeletonSweep.bandWidth(for: .infinity) == 0)
+    }
+}
+
+// MARK: - Big and small photos
+
+extension PhotoPostsTests {
+    @Test func theShotPostsWhicheverCameraWasBigAtTheShutter() {
+        let backBig = CapturePair.ordered(back: "back", front: "front", frontIsMain: false)
+        #expect(backBig.main == "back")
+        #expect(backBig.inset == "front")
+        let frontBig = CapturePair.ordered(back: "back", front: "front", frontIsMain: true)
+        #expect(frontBig.main == "front")
+        #expect(frontBig.inset == "back")
+        // Without a front photo the back one is big, alone, whatever the live view showed.
+        let alone = CapturePair.ordered(back: "back", front: nil, frontIsMain: true)
+        #expect(alone.main == "back")
+        #expect(alone.inset == nil)
+    }
+
+    @Test func aSelfieTakenBigPostsAndSavesBig() throws {
+        let back = PostHarness.image(width: 300, height: 400)
+        let front = PostHarness.image(width: 90, height: 120)
+        let pair = CapturePair.ordered(back: back, front: front, frontIsMain: true)
+        let made = CapturedJPEGs.make(main: pair.main, inset: pair.inset, uploads: true)
+        // The night's copy is drawn on the selfie, the back photo in its corner.
+        #expect(made.composite.size == CGSize(width: 90, height: 120))
+        let main = try #require(made.main.flatMap { UIImage(data: $0) })
+        let inset = try #require(made.inset.flatMap { UIImage(data: $0) })
+        #expect(main.size == CGSize(width: 90, height: 120))
+        #expect(inset.size == CGSize(width: 300, height: 400))
     }
 }

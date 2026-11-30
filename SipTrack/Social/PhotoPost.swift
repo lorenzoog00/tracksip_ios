@@ -1,7 +1,9 @@
 import Foundation
 
 /// One photo posted to a night: `night_photos/{owner}/nights/{startedAt}/photos/{id}`.
-/// `mainURL` is the back camera's photo, `insetURL` the front camera's when there was one.
+/// `mainURL` is the big photo as posted and `insetURL` the small one, when there was one.
+/// Either camera can be either: the one big in the camera when the shutter fired is the
+/// main photo. A viewer can swap them on their own screen.
 nonisolated struct PhotoPost: Identifiable, Equatable {
     var id: String
     var owner: String
@@ -58,7 +60,9 @@ nonisolated struct PostPayload: Equatable {
     var photoId: String
     var startedAt: Int64
     var takenAt: Date
+    /// The big photo as posted (`PostJPEG.mainJPEG`).
     var mainJpeg: Data
+    /// The small photo (`PostJPEG.insetJPEG`), when there is one.
     var insetJpeg: Data?
     var drinkName: String?
     var drinkIcon: String?
