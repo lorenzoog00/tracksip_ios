@@ -778,6 +778,118 @@ private struct PillLabel: View {
     }
 }
 
+// MARK: - Loading
+
+/// The slow highlight that crosses a post while it loads: a soft band, brightest in its
+/// middle, from just off the left edge to just off the right once every `period`, every
+/// placeholder on screen in step.
+nonisolated enum SkeletonSweep {
+    /// One crossing, in seconds.
+    static let period: TimeInterval = 1.4
+    /// The band's width, as a share of what it crosses.
+    static let bandShare: CGFloat = 0.6
+    /// The white at the band's middle: a hint of light, never a flash.
+    static let highlightOpacity: Double = 0.06
+
+    /// How far through its crossing the sweep is at `time` (seconds on any clock), from 0
+    /// up to but never 1. Times before the clock's start still run forward; a time that
+    /// isn't a number is the start.
+    static func phase(at time: TimeInterval) -> Double {
+        guard time.isFinite else { return 0 }
+        let phase = time.truncatingRemainder(dividingBy: period) / period
+        let wrapped = phase < 0 ? phase + 1 : phase
+        return wrapped < 1 ? wrapped : 0
+    }
+
+    /// The band's width across `width`; none across nothing or a width that isn't a number.
+    static func bandWidth(for width: CGFloat) -> CGFloat {
+        guard width.isFinite, width > 0 else { return 0 }
+        return width * bandShare
+    }
+
+    /// The band's leading edge at `phase`: fully off the left at 0, fully off the right at
+    /// 1. A phase outside that is held to it.
+    static func bandOffset(phase: Double, width: CGFloat, band: CGFloat) -> CGFloat {
+        let held = min(max(phase.isFinite ? phase : 0, 0), 1)
+        return -band + CGFloat(held) * (width + band)
+    }
+}
+
+/// A post still loading, in a post's shape: the avatar's circle left in its 44 pt slot, a
+/// bar for the name, and the 3:4 photo with the posts' corners, in the soft surface tones
+/// with one slow sweep across them all (still under Reduce Motion). One "Loading" for
+/// VoiceOver wherever it shows.
+struct PostSkeletonCard: View {
+    init() {}
+
+    var body: some View {
+        bones
+            .overlay {
+                // One sweep across the whole card, lighting only the shapes.
+                SkeletonSweepBand()
+                    .mask { bones }
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Loading")
+    }
+
+    /// The same layout as a post's header and photo (`PhotoPostCard`).
+    private var bones: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 8) {
+                Circle()
+                    .fill(AppColors.surfaceElevated)
+                    .frame(width: PhotoPostCard.avatarSize, height: PhotoPostCard.avatarSize)
+                    // Left in its 44 pt slot, like a post's avatar, in line with the photo.
+                    .frame(width: 44, height: 44, alignment: .leading)
+                    .accessibilityHidden(true)
+                Capsule()
+                    .fill(AppColors.surfaceElevated)
+                    .frame(width: 110, height: 12)
+                    .accessibilityHidden(true)
+                Spacer(minLength: 0)
+            }
+            // The same surface as a posted photo still loading, so one becomes the other
+            // without a change of tone.
+            RoundedRectangle(cornerRadius: PhotoPostCard.photoRadius, style: .continuous)
+                .fill(AppColors.surface)
+                .aspectRatio(3 / 4, contentMode: .fit)
+                .frame(maxWidth: .infinity)
+                .accessibilityHidden(true)
+        }
+    }
+}
+
+/// The loading sweep's band, filling what it is laid over and running past its edges, so
+/// mask or clip it to the shapes it lights. Left out under Reduce Motion, which leaves the
+/// surface still.
+private struct SkeletonSweepBand: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        if !reduceMotion {
+            GeometryReader { geometry in
+                let width = geometry.size.width
+                let band = SkeletonSweep.bandWidth(for: width)
+                TimelineView(.animation(minimumInterval: 1.0 / 60)) { context in
+                    let phase = SkeletonSweep.phase(at: context.date.timeIntervalSinceReferenceDate)
+                    gradient
+                        .frame(width: band, height: geometry.size.height)
+                        .offset(x: SkeletonSweep.bandOffset(phase: phase, width: width, band: band))
+                }
+            }
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+        }
+    }
+
+    private var gradient: LinearGradient {
+        let clear = Color.white.opacity(0)
+        let light = Color.white.opacity(SkeletonSweep.highlightOpacity)
+        return LinearGradient(colors: [clear, light, clear], startPoint: .leading, endPoint: .trailing)
+    }
+}
+
 // MARK: - Pieces
 
 /// The stamp on a post, bottom-left on a dark frosted chip, the BAC in its stage colour:
