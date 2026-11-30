@@ -988,6 +988,22 @@ struct PhotoPostsTests {
         #expect(queue.current == nil)
     }
 
+    @Test func voiceOverGetsLongerToReachAToast() {
+        #expect(ToastQueue.duration(5, voiceOverRunning: false) == 5)
+        #expect(ToastQueue.duration(5, voiceOverRunning: true) == 20)
+        // A toast asked to stay longer keeps its own time.
+        #expect(ToastQueue.duration(30, voiceOverRunning: true) == 30)
+
+        // "Posted" with VoiceOver on: still up after its usual 5 s, gone at 20.
+        var queue = ToastQueue()
+        queue.show(UUID(), duration: ToastQueue.duration(NightPhotoCapture.undoSeconds, voiceOverRunning: true),
+                   now: toastStart)
+        let atUsualEnd = expires(&queue, at: 5)
+        #expect(!atUsualEnd)
+        let atVoiceOverEnd = expires(&queue, at: 20)
+        #expect(atVoiceOverEnd)
+    }
+
     @Test func aToastSaysItsButtonToVoiceOver() {
         #expect(Toast(icon: "checkmark.circle.fill", message: "Posted", action: ToastAction("Undo") {}).spokenText
                 == "Posted. Undo is at the bottom of the screen.")
@@ -1002,8 +1018,10 @@ struct PhotoPostsTests {
         #expect(PhotoDeleteCopy.message(isLocal: true, isPending: false)
                 == "It's removed for your friends and from your night.")
         #expect(PhotoDeleteCopy.message(isLocal: false, isPending: false) == "It's removed for your friends.")
-        #expect(PhotoDeleteCopy.message(isLocal: true, isPending: true) == "It won't be posted.")
-        #expect(PhotoDeleteCopy.message(isLocal: false, isPending: true) == "It won't be posted.")
+        #expect(PhotoDeleteCopy.message(isLocal: true, isPending: true)
+                == "It won't be posted, and it's removed from your night.")
+        #expect(PhotoDeleteCopy.message(isLocal: false, isPending: true)
+                == "It won't be posted, and it's removed from your night.")
     }
 
     @Test func onlyAPostTakenHereIsOnThisPhone() async throws {

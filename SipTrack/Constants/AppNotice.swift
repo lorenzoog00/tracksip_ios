@@ -479,6 +479,16 @@ nonisolated struct ToastQueue: Equatable {
 
     private(set) var current: Entry?
 
+    /// The least time a toast stays up while VoiceOver runs. A toast never takes focus,
+    /// so reaching its button means swiping to the end of the screen.
+    static let voiceOverSeconds: TimeInterval = 20
+
+    /// How long a toast asked to stay up `seconds` stays: at least `voiceOverSeconds`
+    /// while VoiceOver runs.
+    static func duration(_ seconds: TimeInterval, voiceOverRunning: Bool) -> TimeInterval {
+        voiceOverRunning ? max(seconds, voiceOverSeconds) : seconds
+    }
+
     /// Puts toast `id` up for `duration`, in place of any toast already up.
     mutating func show(_ id: UUID, duration: TimeInterval, now: Date) {
         current = Entry(id: id, duration: duration, expiresAt: now.addingTimeInterval(duration))
@@ -520,10 +530,11 @@ final class ToastCenter: ObservableObject {
     private var queue = ToastQueue()
     private var expiry: Task<Void, Never>?
 
-    /// Puts `toast` up for `seconds`, in place of any toast already up, and has VoiceOver
-    /// say it.
+    /// Puts `toast` up for `seconds` (longer while VoiceOver runs), in place of any toast
+    /// already up, and has VoiceOver say it.
     func show(_ toast: Toast, for seconds: TimeInterval = Toast.defaultSeconds) {
-        queue.show(toast.id, duration: seconds, now: Date())
+        let duration = ToastQueue.duration(seconds, voiceOverRunning: UIAccessibility.isVoiceOverRunning)
+        queue.show(toast.id, duration: duration, now: Date())
         current = toast
         scheduleExpiry()
         // Queued behind what VoiceOver is already saying, such as the screen a closing
@@ -641,10 +652,9 @@ private struct ToastView: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .accessibilityFocused($focus, equals: .message)
+                .modifier(ToastMagicTap(perform: toast.action == nil ? nil : runAction))
             if let action = toast.action {
-                Button {
-                    ToastCenter.shared.run(action, of: toast.id)
-                } label: {
+                Button(action: runAction) {
                     Text(action.title)
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(AppColors.accent)
@@ -654,6 +664,7 @@ private struct ToastView: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityFocused($focus, equals: .action)
+                .modifier(ToastMagicTap(perform: runAction))
             }
         }
         .padding(.leading, 16)
@@ -675,6 +686,29 @@ private struct ToastView: View {
         // Up for as long as VoiceOver is on it.
         .onChange(of: focus) { _, now in
             ToastCenter.shared.setFocused(now != nil, on: toast.id)
+        }
+    }
+
+    /// The toast's button: a tap, or a magic tap (two-finger double tap) with VoiceOver
+    /// anywhere on the toast.
+    private func runAction() {
+        guard let action = toast.action else { return }
+        ToastCenter.shared.run(action, of: toast.id)
+    }
+}
+
+/// Magic tap runs `perform` on this element; without one, nothing is added, so a magic
+/// tap there keeps its system meaning (play or pause audio). A toast's button never
+/// changes, so the branch is fixed for the life of the view.
+private struct ToastMagicTap: ViewModifier {
+    let perform: (() -> Void)?
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if let perform {
+            content.accessibilityAction(.magicTap) { perform() }
+        } else {
+            content
         }
     }
 }

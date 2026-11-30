@@ -44,9 +44,9 @@ enum FriendNightFormat {
 /// The line under "Delete photo?", saying what deleting does to this photo.
 nonisolated enum PhotoDeleteCopy {
     /// `isLocal`: taken on this phone, so its copy in my night here goes too. `isPending`:
-    /// still on its way, so nobody has it yet.
+    /// still on its way, so nobody has it yet (and it is always on this phone).
     static func message(isLocal: Bool, isPending: Bool) -> String {
-        if isPending { return "It won't be posted." }
+        if isPending { return "It won't be posted, and it's removed from your night." }
         return isLocal ? "It's removed for your friends and from your night." : "It's removed for your friends."
     }
 }
