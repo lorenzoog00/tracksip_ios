@@ -79,6 +79,23 @@ nonisolated enum PhotoFeedOrdering {
         var seen = Set<String>()
         return (live + ended).filter { seen.insert($0.profile.uid).inserted }
     }
+
+    /// Whether the feed may say "No photos from your friends yet": friends' nights are
+    /// known, and the photo listener of every friend night shown has answered at least once
+    /// (a failure counts). Until then an empty feed may just be still loading.
+    static func friendPhotosLoaded(nightsKnown: Bool, friendNights: Set<String>, answered: Set<String>) -> Bool {
+        nightsKnown && friendNights.isSubset(of: answered)
+    }
+
+    /// My posts on their way, oldest first: the queue's, then those posted but not yet
+    /// delivered by the feed (`PhotoPostCenter.awaitingFeed`), each once.
+    static func onTheirWay(pending: [QueuedPost], awaitingFeed: [QueuedPost]) -> [QueuedPost] {
+        let queued = Set(pending.map(\.photoId))
+        return (pending + awaitingFeed.filter { !queued.contains($0.photoId) }).sorted { a, b in
+            if a.takenAt != b.takenAt { return a.takenAt < b.takenAt }
+            return a.photoId < b.photoId
+        }
+    }
 }
 
 /// One night whose photos are listened to.
@@ -121,15 +138,20 @@ private nonisolated final class PhotoListenerBag {
 /// listener per night (`night_photos/{uid}/nights/{startedAt}/photos`, the newest 50);
 /// the rules allow it only while that night is visible, so the nights come from
 /// FriendsStore and a listener goes when its night leaves. Owned by `SocialRootView`,
-/// which calls `start(friends:)`; from then on FriendsStore's `$feed`, `$myNights` and
-/// `$myProfile` drive it through Combine.
+/// which calls `start(friends:)`; from then on FriendsStore's `$feed`, `$myNights`,
+/// `$myProfile` and `$nightsKnown` drive it through Combine.
 @MainActor
 final class PhotoFeedStore: ObservableObject {
     /// Posted photos, newest first. Never includes my queued posts.
     @Published private(set) var items: [PhotoFeedItem] = []
     /// My posts still waiting, uploading or failed ("Posting…", "Couldn't post"), oldest
-    /// first, without any the listeners already show as posted. Empty while signed out.
+    /// first, without any the listeners already show as posted. Includes posts that went
+    /// through but haven't been delivered yet, so a card never blinks out before its posted
+    /// one shows. Empty while signed out.
     @Published private(set) var myPending: [QueuedPost] = []
+    /// Friends' nights are known and every one's photos have answered once: only then may
+    /// the feed say it has no photos from friends. Stays true until the account changes.
+    @Published private(set) var friendPhotosLoaded = false
 
     /// Newest posts listened to per night.
     private static let pageSize = 50
@@ -152,8 +174,12 @@ final class PhotoFeedStore: ObservableObject {
     private var blocked: Set<String> = []
     /// Reported posts, kept per uid.
     private var hidden: Set<String> = []
-    /// `PhotoPostCenter.pending` as last published.
+    /// `PhotoPostCenter.pending` with its `awaitingFeed`, as last published.
     private var centerPending: [QueuedPost] = []
+    /// FriendsStore's `nightsKnown` as last published.
+    private var nightsKnown = false
+    /// Nights whose photo listener has answered at least once (posts or a failure).
+    private var answered: Set<String> = []
 
     /// The nights listened to now, by night key.
     private var watched: [String: PhotoNightTarget] = [:]
@@ -180,18 +206,20 @@ final class PhotoFeedStore: ObservableObject {
 
         // @Published sends the new values before they are stored, so the uid and the
         // blocks are read off FriendsStore, which has set them by then.
-        Publishers.CombineLatest3(friends.$feed, friends.$myNights, friends.$myProfile)
-            .sink { [weak self] feed, mine, _ in
+        Publishers.CombineLatest4(friends.$feed, friends.$myNights, friends.$myProfile, friends.$nightsKnown)
+            .sink { [weak self] feed, mine, _, nightsKnown in
                 guard let self, let store = self.friends else { return }
+                self.nightsKnown = nightsKnown
                 self.update(uid: store.currentUid, nights: feed, mine: mine,
                             blocked: store.blockedUidSet)
             }
             .store(in: &cancellables)
 
-        PhotoPostCenter.shared.$pending
-            .sink { [weak self] pending in
+        let center = PhotoPostCenter.shared
+        Publishers.CombineLatest(center.$pending, center.$awaitingFeed)
+            .sink { [weak self] pending, awaiting in
                 guard let self else { return }
-                self.centerPending = pending
+                self.centerPending = PhotoFeedOrdering.onTheirWay(pending: pending, awaitingFeed: awaiting)
                 self.rebuild()
             }
             .store(in: &cancellables)
@@ -200,6 +228,13 @@ final class PhotoFeedStore: ObservableObject {
             .publisher(for: UIApplication.willEnterForegroundNotification)
             .sink { [weak self] _ in self?.reattachDeadListeners() }
             .store(in: &cancellables)
+    }
+
+    /// Pull to refresh: every dead photo listener is attached again now instead of waiting
+    /// out its back-off, and my waiting posts go now.
+    func refresh() {
+        reattachDeadListeners()
+        PhotoPostCenter.shared.makeDueNow()
     }
 
     /// Hides a reported post at once, and on this phone for this account from now on.
@@ -233,6 +268,8 @@ final class PhotoFeedStore: ObservableObject {
         failures = [:]
         watched = [:]
         posts = [:]
+        answered = []
+        friendPhotosLoaded = false
         nights = []
         mine = []
         uid = newUid
@@ -254,6 +291,14 @@ final class PhotoFeedStore: ObservableObject {
         let posted = Set(posts.values.joined().map(\.id))
         let queued: [QueuedPost] = uid == nil ? [] : centerPending.filter { !posted.contains($0.photoId) }
         if queued != myPending { myPending = queued }
+        if !friendPhotosLoaded, uid != nil {
+            let mineKeys = Set(mine.map(\.id))
+            let friendNights = Set(watched.keys).subtracting(mineKeys)
+            if PhotoFeedOrdering.friendPhotosLoaded(nightsKnown: nightsKnown, friendNights: friendNights,
+                                                    answered: answered) {
+                friendPhotosLoaded = true
+            }
+        }
     }
 
     // MARK: - Listeners
@@ -278,6 +323,7 @@ final class PhotoFeedStore: ObservableObject {
         }
         failures = failures.filter { wanted[$0.key] != nil }
         posts = posts.filter { wanted[$0.key] != nil }
+        answered = answered.filter { wanted[$0] != nil }
         watched = wanted
         let s = session
         for (key, target) in wanted where !listeners.contains(key) && retries[key] == nil {
@@ -310,6 +356,7 @@ final class PhotoFeedStore: ObservableObject {
 
     private func apply(_ delivered: [PhotoPost], failed: Bool, key: String,
                        target: PhotoNightTarget, session s: Int) {
+        answered.insert(key)
         if failed {
             // Unreadable means the night isn't visible (just expired, or hidden): nothing
             // to show, like FriendsStore's night listener. The dead listener is tried

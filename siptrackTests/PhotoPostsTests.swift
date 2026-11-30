@@ -564,6 +564,103 @@ struct PhotoPostsTests {
         #expect(harness.queuedJPEGs().isEmpty)
     }
 
+    @Test func comingBackOnlineSendsWaitingPostsNowButLeavesFailedOnes() async throws {
+        let harness = PostHarness()
+        // One that ran out of retries: "Couldn't post", which only Retry sends again.
+        harness.uploader.postError = callableError("FAILED_PRECONDITION")
+        let failedAsset = try #require(harness.post())
+        harness.now = harness.now.addingTimeInterval(601)
+        await harness.center.waitUntilIdle()
+        let failed = try #require(harness.center.pending.first)
+        #expect(failed.state == .failed)
+
+        // One waiting out a back-off after the network dropped.
+        harness.uploader.postError = callableError("UNAVAILABLE")
+        harness.now = harness.now.addingTimeInterval(6)
+        let waitingAsset = try #require(harness.post())
+        await harness.center.waitUntilIdle()
+        let waiting = try #require(harness.center.pending.first { $0.localAssetId == waitingAsset.id })
+        #expect(waiting.state == .waiting)
+        #expect(waiting.nextAttemptAt == harness.now.addingTimeInterval(15))
+        #expect(harness.uploader.posted.count == 2)
+
+        // Still inside the spacing: due now, but not sent before the 5 s are up.
+        harness.uploader.postError = nil
+        harness.now = harness.now.addingTimeInterval(2)
+        harness.center.makeDueNow()
+        await harness.center.waitUntilIdle()
+        #expect(harness.uploader.posted.count == 2)
+        #expect(harness.center.pending.first { $0.localAssetId == waitingAsset.id }?.nextAttemptAt == harness.now)
+        #expect(harness.center.nextWakeAt == harness.now.addingTimeInterval(3))
+
+        // The network is back 6 s after the failure: well before the 15 s back-off ends.
+        harness.now = harness.now.addingTimeInterval(4)
+        harness.center.makeDueNow()
+        await harness.center.waitUntilIdle()
+        #expect(harness.uploader.posted.count == 3)
+        #expect(harness.uploader.posted.last?.photoId == waiting.photoId)
+        // The failed one is untouched: still failed, never sent again.
+        #expect(harness.center.pending == [failed])
+        #expect(harness.center.pending.first?.localAssetId == failedAsset.id)
+        #expect(harness.uploader.posted.filter { $0.photoId == failed.photoId }.count == 1)
+    }
+
+    @Test func aPostedPhotoStaysOnItsWayUntilTheFeedShowsIt() async throws {
+        let harness = PostHarness()
+        let asset = try #require(harness.post())
+        await harness.center.waitUntilIdle()
+        let sent = try #require(harness.uploader.posted.first)
+        // Out of the queue, but still shown as on its way: the card never blinks out.
+        #expect(harness.center.pending.isEmpty)
+        #expect(harness.center.awaitingFeed.map(\.localAssetId) == [asset.id])
+        #expect(PhotoFeedOrdering.onTheirWay(pending: harness.center.pending,
+                                             awaitingFeed: harness.center.awaitingFeed).map(\.photoId)
+                == [sent.photoId])
+
+        // My night's listener brings it: the posted card takes over.
+        harness.center.reconcile(with: [PhotoPost(
+            id: sent.photoId, owner: "me", startedAt: sent.startedAt, takenAt: sent.takenAt,
+            mainURL: URL(string: "https://storage.example.com/m.jpg")!, insetURL: nil,
+            drinkName: nil, drinkIcon: nil, drinkNumber: 1, bac: nil
+        )])
+        #expect(harness.center.awaitingFeed.isEmpty)
+    }
+
+    @Test func deletingAPostedPhotoStopsShowingItOnItsWay() async throws {
+        let harness = PostHarness()
+        let asset = try #require(harness.post())
+        await harness.center.waitUntilIdle()
+        #expect(harness.center.awaitingFeed.count == 1)
+        await harness.center.delete(localAssetId: asset.id)
+        #expect(harness.center.awaitingFeed.isEmpty)
+        #expect(harness.uploader.deleted.count == 1)
+    }
+
+    @Test func onTheirWayListsEachPostOnceOldestFirst() {
+        func entry(_ id: String, _ seconds: TimeInterval, _ state: QueuedPost.State) -> QueuedPost {
+            QueuedPost(photoId: id, localAssetId: "f00d/\(id).jpg", eventId: "night-1", startedAt: postStart,
+                       takenAt: takenAt.addingTimeInterval(seconds), drinkName: nil, drinkIcon: nil,
+                       drinkNumber: 1, bac: nil, attempts: 1, nextAttemptAt: takenAt, state: state)
+        }
+        let posted = entry("A", 0, .uploading)
+        let waiting = entry("B", 10, .waiting)
+        let both = entry("C", 20, .uploading)
+        let merged = PhotoFeedOrdering.onTheirWay(pending: [waiting, both], awaitingFeed: [both, posted])
+        #expect(merged.map(\.photoId) == ["A", "B", "C"])
+    }
+
+    @Test func theEmptyFeedWaitsForFriendsPhotosToAnswer() {
+        // Friends' nights not known yet: an empty feed may just be loading.
+        #expect(!PhotoFeedOrdering.friendPhotosLoaded(nightsKnown: false, friendNights: [], answered: []))
+        // Known, but one night's photos haven't answered yet.
+        #expect(!PhotoFeedOrdering.friendPhotosLoaded(nightsKnown: true, friendNights: ["a_1", "b_2"], answered: ["a_1"]))
+        // Every one has (mine among them or not).
+        #expect(PhotoFeedOrdering.friendPhotosLoaded(nightsKnown: true, friendNights: ["a_1", "b_2"],
+                                                     answered: ["a_1", "b_2", "me_3"]))
+        // No friend is out tonight: nothing to wait for.
+        #expect(PhotoFeedOrdering.friendPhotosLoaded(nightsKnown: true, friendNights: [], answered: []))
+    }
+
     @Test func aPostSeenOnMyNightLeavesTheQueue() async throws {
         let harness = PostHarness()
         harness.uploader.postError = callableError("UNAVAILABLE")
