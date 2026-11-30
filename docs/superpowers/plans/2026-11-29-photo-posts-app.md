@@ -138,3 +138,23 @@
 - [ ] Step 1: failing tests — `defaultsAreNotWritten`, `changedValuesAreWritten`, `profileDecodesMissingKeysToDefaults`.
 - [ ] Step 2: implement; the notice sheet: "Your night photos now post to your friends. Incognito nights stay on your phone." + "Got it", shown once when `photoPostsNoticeSeen` is false and the night is not incognito, then sets the flag and syncs.
 - [ ] Step 3: commit `Add Show BAC on my photos and a one-time notice that night photos now post`
+
+### Task 7: Posting polish (from Task 5's review)
+
+**Files:**
+- Modify: `SipTrack/Constants/AppNotice.swift` or a new small toast in `SipTrack/Views/RootView.swift` (+ pbxproj if a new file)
+- Modify: `SipTrack/Views/Camera/NightCameraView.swift` (`NightPhotoCapture`), `SipTrack/Views/Social/PhotoPostCard.swift`, `SipTrack/Views/Social/FeedView.swift`, `SipTrack/Views/Social/HubNightCard.swift`, `SipTrack/Views/Social/FriendActionDialogs.swift`, `SipTrack/SipTrackApp.swift`
+- Test: `siptrackTests/PhotoPostsTests.swift`
+
+**Interfaces / behaviour:**
+- "Posted" with "Undo" is a non-modal toast (bottom, above the home indicator, no backdrop, 5 s, stays while VoiceOver is focused on it, never replaces or is replaced by a notice); rapid shots each show their own toast (newest wins). Safety notices are unaffected.
+- A photo that saved locally but couldn't be queued shows "Couldn't post this photo. It's saved in your night." (toast).
+- `URLCache.shared` sized for photo posts at launch (≈ 50 MB memory, 300 MB disk); a failed `AsyncImage` load offers "Tap to retry".
+- Photo thread stores stop their listeners when their card disappears (or an LRU of ~20 stores), so a long feed doesn't hold 100 listeners.
+- Reporting a second photo of the same friend while the first report is in flight is queued, not dropped.
+- Delete confirmation copy matches the case: own post taken on this phone ("It's removed for your friends and from your night."), taken on another phone ("It's removed for your friends."), pending post ("It won't be posted.").
+- The hub camera cover never strands a black screen: if the night is gone when it appears, it closes after presentation completes (or shows a Close button).
+
+- [ ] **Step 1: Write failing tests** for the pure parts (toast queue: newest wins, expiry; delete-copy chooser; report queue per friend).
+- [ ] **Step 2: Implement.**
+- [ ] **Step 3: Commit** `git commit -m "Polish posting: a non-modal Posted toast, image caching, fewer listeners and exact delete copy"`
