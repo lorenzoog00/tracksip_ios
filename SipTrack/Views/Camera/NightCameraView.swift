@@ -191,14 +191,15 @@ struct NightCameraView: View {
         onClose()
     }
 
-    /// Over the whole camera, Close included, until "Got it" or "Not now": nothing behind
-    /// it can be used.
+    /// Over the whole camera until "Got it", the notice's only answer (owner decision): the
+    /// shutter and flash behind it can't be used. Close stays on top of it, so leaving the
+    /// camera without agreeing is still one tap; the notice is owed again next time.
     private var postingNotice: some View {
         ZStack {
             Color.black.opacity(0.75)
                 .ignoresSafeArea()
                 .contentShape(Rectangle())
-                // Swallows taps: only the notice's own buttons answer it.
+                // Swallows taps: only "Got it" and Close answer it.
                 .onTapGesture {}
                 .accessibilityHidden(true)
             ViewThatFits(in: .vertical) {
@@ -209,6 +210,12 @@ struct NightCameraView: View {
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 24)
                 }
+            }
+            // Clear of Close.
+            .padding(.top, 52)
+            VStack {
+                topBar(showsFlash: false)
+                Spacer()
             }
         }
         .accessibilityElement(children: .contain)
@@ -222,26 +229,10 @@ struct NightCameraView: View {
                 .foregroundStyle(AppColors.text)
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
-            VStack(spacing: 4) {
-                primaryButton("Got it") {
-                    var profile = appState.userProfile
-                    profile.photoPostsNoticeSeen = true
-                    appState.updateUserProfile(profile)
-                }
-                // Leaves without agreeing: the camera closes, nothing was taken, and the
-                // notice is still owed next time.
-                Button {
-                    close()
-                } label: {
-                    Text("Not now")
-                        .font(.body.weight(.medium))
-                        .foregroundStyle(AppColors.textSecondary)
-                        .padding(.horizontal, 16)
-                        .frame(minWidth: 44, minHeight: 44)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityHint("Closes the camera")
+            primaryButton("Got it") {
+                var profile = appState.userProfile
+                profile.photoPostsNoticeSeen = true
+                appState.updateUserProfile(profile)
             }
         }
         .padding(24)
