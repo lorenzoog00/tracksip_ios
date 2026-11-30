@@ -53,12 +53,71 @@ nonisolated enum PhotoDoubleTap {
     static let actionName = "React"
 }
 
+/// Which top corner of a post the small photo sits in. It starts top-left, where the camera
+/// put it (`DualCaptureLayout`); dragged sideways it follows the finger, held between the
+/// two corners, and settles in the one its middle is heading for.
+nonisolated enum PostInsetCorner: Equatable {
+    case topLeading
+    case topTrailing
+
+    var opposite: PostInsetCorner {
+        self == .topLeading ? .topTrailing : .topLeading
+    }
+
+    /// The small photo's frame here: `topLeft` (`DualCaptureLayout.insetRect`), or its mirror
+    /// image in the top right, as far in from that edge.
+    func rect(from topLeft: CGRect, in size: CGSize) -> CGRect {
+        switch self {
+        case .topLeading:
+            return topLeft
+        case .topTrailing:
+            return CGRect(x: size.width - topLeft.maxX, y: topLeft.minY,
+                          width: topLeft.width, height: topLeft.height)
+        }
+    }
+
+    /// How far a sideways drag of `translationX` moves the small photo from this corner:
+    /// with the finger, but never past the other corner nor back past this one.
+    func dragOffset(_ translationX: CGFloat, from topLeft: CGRect, in size: CGSize) -> CGFloat {
+        let travel = max(0, size.width - topLeft.maxX - topLeft.minX)
+        switch self {
+        case .topLeading:
+            return min(max(translationX, 0), travel)
+        case .topTrailing:
+            return min(max(translationX, -travel), 0)
+        }
+    }
+
+    /// Where the small photo settles once a drag ends: the corner on the side its middle is
+    /// heading for. `projectedX` is where the drag was going (its predicted end), so a flick
+    /// carries it across.
+    func settled(projectedX: CGFloat, from topLeft: CGRect, in size: CGSize) -> PostInsetCorner {
+        let middle = rect(from: topLeft, in: size).midX + projectedX
+        return middle > size.width / 2 ? .topTrailing : .topLeading
+    }
+
+    /// A drag that has just started moves the small photo only when it runs more sideways
+    /// than up or down; anything steeper is the feed scrolling.
+    static func isSideways(_ translation: CGSize) -> Bool {
+        abs(translation.width) > abs(translation.height)
+    }
+}
+
+/// A drag on a post's small photo: where it started, so a new drag is told from the last;
+/// whether it runs sideways, moving the photo; and how far it has.
+nonisolated struct PostInsetDrag: Equatable {
+    var start: CGPoint
+    var sideways: Bool
+    var offset: CGFloat = 0
+}
+
 // MARK: - Post
 
 /// One photo on the hub: who posted it and how long ago (green "● Live" while their night
 /// is on; tap it for the night), the photo with the other camera inset top-left (tap the
-/// inset to swap the two; double tap the photo to react), the stamp, reactions and
-/// comments, and ⋯ (Delete on mine; Report and Block on a friend's).
+/// inset to swap the two, drag it sideways to move it to the other top corner; double tap
+/// the photo to react), the stamp, reactions and comments, and ⋯ (Delete on mine; Report
+/// and Block on a friend's).
 struct PhotoPostCard: View {
     let item: PhotoFeedItem
     let now: Date
@@ -82,6 +141,12 @@ struct PhotoPostCard: View {
     @State private var heldStore: NightThreadStore?
     /// The front camera fills the frame and the back one is the inset.
     @State private var swapped = false
+    /// Which top corner the inset sits in.
+    @State private var insetCorner: PostInsetCorner = .topLeading
+    /// The drag on the inset under way, if any.
+    @State private var insetDrag: PostInsetDrag?
+    /// When a drag last moved the inset, so the lift that ends it isn't taken for a tap.
+    @State private var insetDragEndedAt: Date?
     /// The last double tap, which pulses its reaction's pill.
     @State private var reactionBump: ReactionBump?
     /// Reloads asked for per photo ("Tap to retry", or VoiceOver's "Reload photo").
@@ -89,9 +154,9 @@ struct PhotoPostCard: View {
     /// The photos that couldn't load, so VoiceOver can say so and offer a reload.
     @State private var failedPhotos: Set<URL> = []
 
-    /// The posts' corners, the same as the camera's frame.
-    static let photoRadius: CGFloat = 16
-    static let avatarSize: CGFloat = 32
+    /// The posts' corners.
+    static let photoRadius: CGFloat = 22
+    static let avatarSize: CGFloat = 30
     /// How far the stacked name's and status's tap areas reach past their words, away from
     /// each other, at accessibility text sizes: with the 1 pt each takes of the gap between
     /// them, 44 pt even at the smallest of those sizes (a status line of about 26 pt, a
@@ -136,7 +201,11 @@ struct PhotoPostCard: View {
                 .zIndex(1)
         }
         .onAppear { holdStore() }
-        .onDisappear { releaseStore() }
+        .onDisappear {
+            releaseStore()
+            // A drag cut off without ending never leaves the inset stranded between corners.
+            insetDrag = nil
+        }
         .onChange(of: store.key) { _, _ in holdStore() }
     }
 
@@ -223,6 +292,54 @@ struct PhotoPostCard: View {
             swapped.toggle()
         } else {
             withAnimation(.spring(response: 0.4, dampingFraction: 0.8)) { swapped.toggle() }
+        }
+    }
+
+    /// A tap on the inset swaps the two photos; the lift that ends a drag of it doesn't.
+    private func tapInset() {
+        if insetDrag?.sideways == true { return }
+        if let ended = insetDragEndedAt, Date().timeIntervalSince(ended) < 0.5 { return }
+        swap()
+    }
+
+    /// Sideways, the inset follows the finger between the two top corners and settles in the
+    /// one it is heading for. Measured on the screen, since the inset moves under the finger;
+    /// a drag up or down leaves it be and scrolls the feed.
+    private func insetDragGesture(from topLeft: CGRect, in size: CGSize) -> some Gesture {
+        DragGesture(minimumDistance: 10, coordinateSpace: .global)
+            .onChanged { value in
+                if insetDrag?.start != value.startLocation {
+                    // A new drag: which way it first runs decides what it does.
+                    let sideways = PostInsetCorner.isSideways(value.translation)
+                    insetDrag = PostInsetDrag(start: value.startLocation, sideways: sideways)
+                    if sideways { ReactionPickerFocus.dismiss(reduceMotion: reduceMotion) }
+                }
+                guard insetDrag?.sideways == true else { return }
+                insetDrag?.offset = insetCorner.dragOffset(value.translation.width, from: topLeft, in: size)
+            }
+            .onEnded { value in
+                guard let drag = insetDrag, drag.start == value.startLocation, drag.sideways else {
+                    insetDrag = nil
+                    return
+                }
+                insetDragEndedAt = Date()
+                settleInset(in: insetCorner.settled(projectedX: value.predictedEndTranslation.width,
+                                                    from: topLeft, in: size))
+            }
+    }
+
+    /// The inset into `corner`, springing there from wherever the finger left it; straight
+    /// there under Reduce Motion. A light tick when it changes corner.
+    private func settleInset(in corner: PostInsetCorner) {
+        if corner != insetCorner { Haptics.shared.play(.selection) }
+        if reduceMotion {
+            insetCorner = corner
+            insetDrag = nil
+        } else {
+            withAnimation(.spring(response: 0.35, dampingFraction: 0.78)) {
+                insetCorner = corner
+                insetDrag = nil
+            }
         }
     }
 
@@ -403,6 +520,10 @@ struct PhotoPostCard: View {
             Button("Swap photos") {
                 swap()
             }
+            // What dragging the small photo does.
+            Button("Move small photo") {
+                settleInset(in: insetCorner.opposite)
+            }
         }
         if !failedPhotos.isEmpty {
             Button("Reload photo") {
@@ -413,11 +534,13 @@ struct PhotoPostCard: View {
 
     /// Both photos stay loaded and trade frames on a swap, so neither reloads; the small
     /// one is always on top. Placed by `DualCaptureLayout`, like the camera and the saved
-    /// photo.
+    /// photo, or mirrored into the top-right corner it was dragged to.
     @ViewBuilder
     private func photoLayers(in size: CGSize) -> some View {
         let full = CGRect(origin: .zero, size: size)
-        let inset = DualCaptureLayout.insetRect(in: size)
+        let topLeft = DualCaptureLayout.insetRect(in: size)
+        let dragX = insetDrag?.offset ?? 0
+        let inset = insetCorner.rect(from: topLeft, in: size).offsetBy(dx: dragX, dy: 0)
         let scale = DualCaptureLayout.scale(for: size)
         let insetRadius = DualCaptureLayout.cornerRadius * scale
         let edge = DualCaptureLayout.borderWidth * scale
@@ -429,15 +552,18 @@ struct PhotoPostCard: View {
             if let front {
                 layer(front, frame: swapped ? full : inset, small: !swapped,
                       insetRadius: insetRadius, edge: edge)
-                // Tapping the inset, whichever photo it holds, swaps the two.
+                // Tapping the inset, whichever photo it holds, swaps the two; dragging it
+                // sideways moves it to the other top corner.
                 Button {
-                    swap()
+                    tapInset()
                 } label: {
                     Color.clear
                         .frame(width: inset.width, height: inset.height)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                // Alongside the feed's own scrolling, which keeps every drag up or down.
+                .simultaneousGesture(insetDragGesture(from: topLeft, in: size))
                 .offset(x: inset.minX, y: inset.minY)
                 .zIndex(2)
             }

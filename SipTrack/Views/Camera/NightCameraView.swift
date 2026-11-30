@@ -720,7 +720,7 @@ enum NightPhotoCapture {
 
     private static func showPosted(_ asset: StoryAsset, appState: AppState) {
         let toast = Toast(
-            icon: "checkmark.circle.fill",
+            icon: "checkmark",
             tone: .success,
             message: "Posted",
             action: ToastAction("Undo") {

@@ -5,6 +5,7 @@
 
 import Testing
 import Foundation
+import CoreGraphics
 @testable import siptrack
 
 @MainActor
@@ -203,5 +204,193 @@ struct SocialHubTests {
         #expect(HubPostControlState.caption(isIncognito: false, hasUsername: false)
                 == "Pick a username to post · photos stay on your phone")
         #expect(HubPostControlState.caption(isIncognito: false, hasUsername: true) == nil)
+    }
+
+    // MARK: - Hub dock
+
+    @Test func dockNamesTheNight() {
+        #expect(HubPostControlState.nightTitle(isIncognito: false) == "Your night")
+        #expect(HubPostControlState.nightTitle(isIncognito: true) == "Incognito night")
+    }
+
+    @Test func dockShowsHowLongTheNightHasRun() {
+        let start = Date(timeIntervalSince1970: 1_000_000)
+        #expect(HubPostControlState.elapsedText(since: start, now: start.addingTimeInterval(95 * 60 + 30)) == "1h 35m")
+        #expect(HubPostControlState.elapsedText(since: start, now: start.addingTimeInterval(35 * 60)) == "35m")
+        #expect(HubPostControlState.elapsedText(since: start, now: start.addingTimeInterval(59)) == "0m")
+        // A start still ahead: the phone's clock moved back.
+        #expect(HubPostControlState.elapsedText(since: start, now: start.addingTimeInterval(-600)) == "0m")
+    }
+
+    @Test func dockSaysHowLongInWordsForVoiceOver() {
+        let start = Date(timeIntervalSince1970: 1_000_000)
+        #expect(HubPostControlState.spokenElapsed(since: start, now: start.addingTimeInterval(95 * 60)) == "1 hour 35 minutes")
+        #expect(HubPostControlState.spokenElapsed(since: start, now: start.addingTimeInterval(61 * 60)) == "1 hour 1 minute")
+        #expect(HubPostControlState.spokenElapsed(since: start, now: start.addingTimeInterval(120 * 60)) == "2 hours")
+        #expect(HubPostControlState.spokenElapsed(since: start, now: start.addingTimeInterval(60)) == "1 minute")
+        #expect(HubPostControlState.nightLabel(isIncognito: false, since: start, now: start.addingTimeInterval(95 * 60))
+                == "Your night, 1 hour 35 minutes")
+        #expect(HubPostControlState.nightLabel(isIncognito: true, since: start, now: start.addingTimeInterval(35 * 60))
+                == "Incognito night, 35 minutes")
+    }
+
+    @Test func dockSitsJustClearOfAHomeIndicator() {
+        #expect(HubPostControlState.bottomMargin(overHomeIndicator: true) == 4)
+        #expect(HubPostControlState.bottomMargin(overHomeIndicator: false) == 12)
+    }
+
+    // MARK: - Post inset corner
+
+    /// A post 360 pt wide with its small photo 16 pt in from the top left.
+    private let postSize = CGSize(width: 360, height: 480)
+    private let topLeftInset = CGRect(x: 16, y: 16, width: 100, height: 133)
+
+    @Test func insetMirrorsIntoTheTopRight() {
+        #expect(PostInsetCorner.topLeading.rect(from: topLeftInset, in: postSize) == topLeftInset)
+        #expect(PostInsetCorner.topTrailing.rect(from: topLeftInset, in: postSize)
+                == CGRect(x: 244, y: 16, width: 100, height: 133))
+        #expect(PostInsetCorner.topLeading.opposite == .topTrailing)
+        #expect(PostInsetCorner.topTrailing.opposite == .topLeading)
+    }
+
+    @Test func insetDragStaysBetweenTheCorners() {
+        // From the left: rightwards only, at most to the other corner, 228 pt across.
+        #expect(PostInsetCorner.topLeading.dragOffset(50, from: topLeftInset, in: postSize) == 50)
+        #expect(PostInsetCorner.topLeading.dragOffset(-20, from: topLeftInset, in: postSize) == 0)
+        #expect(PostInsetCorner.topLeading.dragOffset(500, from: topLeftInset, in: postSize) == 228)
+        // From the right: leftwards only.
+        #expect(PostInsetCorner.topTrailing.dragOffset(-50, from: topLeftInset, in: postSize) == -50)
+        #expect(PostInsetCorner.topTrailing.dragOffset(20, from: topLeftInset, in: postSize) == 0)
+        #expect(PostInsetCorner.topTrailing.dragOffset(-500, from: topLeftInset, in: postSize) == -228)
+    }
+
+    @Test func insetSettlesInTheCornerItIsHeadingFor() {
+        // Its middle starts 66 pt in; the post's middle is at 180.
+        #expect(PostInsetCorner.topLeading.settled(projectedX: 40, from: topLeftInset, in: postSize) == .topLeading)
+        #expect(PostInsetCorner.topLeading.settled(projectedX: 150, from: topLeftInset, in: postSize) == .topTrailing)
+        // From the right, its middle at 294: back past the post's middle, or not far enough.
+        #expect(PostInsetCorner.topTrailing.settled(projectedX: -150, from: topLeftInset, in: postSize) == .topLeading)
+        #expect(PostInsetCorner.topTrailing.settled(projectedX: -100, from: topLeftInset, in: postSize) == .topTrailing)
+    }
+
+    @Test func onlyASidewaysDragMovesTheInset() {
+        #expect(PostInsetCorner.isSideways(CGSize(width: 30, height: 5)))
+        #expect(PostInsetCorner.isSideways(CGSize(width: -30, height: 10)))
+        #expect(!PostInsetCorner.isSideways(CGSize(width: 5, height: 30)))
+        #expect(!PostInsetCorner.isSideways(CGSize(width: 10, height: -30)))
+    }
+
+    // MARK: - Settings
+
+    @Test func accountRowSaysWhetherAPhoneIsAdded() {
+        #expect(SettingsCopy.accountDetail(isSignedIn: true, hasPhone: true) == "Phone added")
+        #expect(SettingsCopy.accountDetail(isSignedIn: true, hasPhone: false) == "Add phone")
+        #expect(SettingsCopy.accountDetail(isSignedIn: false, hasPhone: false) == "Sign in")
+    }
+
+    @Test func proRowSaysUpgradeUntilMember() {
+        #expect(SettingsCopy.proDetail(isPro: false) == "Upgrade")
+        #expect(SettingsCopy.proDetail(isPro: true) == "Member")
+    }
+
+    @Test func aiRowIsOffUntilTurnedOn() {
+        #expect(SettingsCopy.aiDetail(enabled: nil) == "Off")
+        #expect(SettingsCopy.aiDetail(enabled: false) == "Off")
+        #expect(SettingsCopy.aiDetail(enabled: true) == "On")
+    }
+
+    @Test func bodyRowShowsTheWeightAndTheLimitInUse() {
+        var profile = UserProfile()
+        profile.weightKg = 62
+        profile.bacLimit = 0.08
+        #expect(SettingsCopy.bodyDetail(profile) == "62 kg · 0.08%")
+        // With a country set, its limit for the driver type, not the manual one.
+        profile.countryCode = "AR"
+        profile.driverType = .novice
+        #expect(SettingsCopy.bodyDetail(profile) == "62 kg · 0.02%")
+    }
+
+    @Test func profileCardShowsTheUsernameOnlyUnderAName() {
+        #expect(SettingsCopy.headerSubtitle(username: "lorenzo", hasName: true) == "@lorenzo · Edit profile")
+        #expect(SettingsCopy.headerSubtitle(username: "lorenzo", hasName: false) == "Edit profile")
+    }
+
+    @Test func aHalfTypedWeightIsNeverSaved() {
+        #expect(BodyFieldRules.weight("7") == nil)
+        #expect(BodyFieldRules.weight("") == nil)
+        #expect(BodyFieldRules.weight("301") == nil)
+        #expect(BodyFieldRules.weight("30") == 30)
+        #expect(BodyFieldRules.weight("75") == 75)
+        #expect(BodyFieldRules.weight("300") == 300)
+    }
+
+    @Test func optionalBodyFieldsClearWhenEmptiedAndRejectTheRest() {
+        #expect(BodyFieldRules.height("") == .cleared)
+        #expect(BodyFieldRules.height("17") == .rejected)
+        #expect(BodyFieldRules.height("175") == .value(175))
+        #expect(BodyFieldRules.birthYear("", currentYear: 2026) == .cleared)
+        #expect(BodyFieldRules.birthYear("199", currentYear: 2026) == .rejected)
+        #expect(BodyFieldRules.birthYear("2026", currentYear: 2026) == .rejected)
+        #expect(BodyFieldRules.birthYear("1995", currentYear: 2026) == .value(1995))
+    }
+
+    @Test func aFieldSavesOnlyWhatWasTypedSinceItWasTapped() {
+        // Typed 75 over the 70 shown and saved.
+        #expect(BodyFieldRules.shouldCommit(text: "75", atFocus: "70", saved: "70"))
+        // Tapped in and out of a page left open while the other tab saved 75: its old
+        // 70 is not written back.
+        #expect(!BodyFieldRules.shouldCommit(text: "70", atFocus: "70", saved: "75"))
+        // Typed, then typed back to what it was.
+        #expect(!BodyFieldRules.shouldCommit(text: "70", atFocus: "70", saved: "70"))
+        // Typed what is already saved.
+        #expect(!BodyFieldRules.shouldCommit(text: "75", atFocus: "70", saved: "75"))
+        // Emptied an optional field.
+        #expect(BodyFieldRules.shouldCommit(text: "", atFocus: "175", saved: "175"))
+    }
+
+    @Test func guideAndAILinksLandOnTheirSettingsPage() {
+        #expect(ProfileGuideTarget.water.settingsPage == .notifications)
+        #expect(ProfileGuideTarget.calories.settingsPage == .notifications)
+        #expect(ProfileGuideTarget.analysis.settingsPage == .aiFeatures)
+        #expect(Route.enableAIReports == .settings(.aiFeatures))
+    }
+
+    @Test func settingsFooterNamesTheAppAndTheBuild() {
+        #expect(AppVersion.footer(shortVersion: "1.0.12", build: "202611300618") == "Tracksip 1.0.12 (202611300618)")
+        #expect(AppVersion.footer(shortVersion: "1.0.12", build: nil) == "Tracksip 1.0.12")
+        #expect(AppVersion.footer(shortVersion: nil, build: "42") == "Tracksip — (42)")
+    }
+
+    // MARK: - Which stack a route opens on
+
+    @Test func nightScreensOpenOnNights() {
+        #expect(RouteHost.opensOnNights(.event("n1")))
+        #expect(RouteHost.opensOnNights(.guidedEvent("n1", .drinks)))
+        #expect(RouteHost.opensOnNights(.guidedEvent("n1", .water)))
+        #expect(RouteHost.opensOnNights(.summary("n1")))
+        #expect(RouteHost.opensOnNights(.stories("n1")))
+        // The calendar's rows push summaries and stories.
+        #expect(RouteHost.opensOnNights(.calendar))
+    }
+
+    @Test func settingsAndItsGuidesOpenWhereverTheyAre() {
+        #expect(!RouteHost.opensOnNights(.profile))
+        #expect(!RouteHost.opensOnNights(.settings(.account)))
+        #expect(!RouteHost.opensOnNights(.guidedProfile(.water)))
+        #expect(!RouteHost.opensOnNights(.gettingStarted))
+        #expect(!RouteHost.opensOnNights(.guidedDrinkCalories))
+        #expect(!RouteHost.opensOnNights(.enableAIReports))
+        #expect(!RouteHost.opensOnNights(.coach))
+    }
+
+    @Test func socialNeverPushesANightButNightsPushesEverything() {
+        // Getting Started's "Show me where to log a drink", opened from Social's Settings.
+        #expect(!RouteHost.social.pushes(.guidedEvent("n1", .drinks)))
+        #expect(!RouteHost.social.pushes(.event("n1")))
+        #expect(RouteHost.social.pushes(.gettingStarted))
+        #expect(RouteHost.social.pushes(.guidedProfile(.calories)))
+        #expect(RouteHost.nights.pushes(.guidedEvent("n1", .drinks)))
+        #expect(RouteHost.nights.pushes(.summary("n1")))
+        #expect(RouteHost.nights.pushes(.gettingStarted))
     }
 }

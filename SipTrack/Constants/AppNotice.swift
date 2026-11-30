@@ -1097,29 +1097,33 @@ private struct ToastView: View {
         return false
     }
 
+    /// A compact pill as tall as its button, 44 pt; a message that wraps keeps its round ends.
     private var cardShape: RoundedRectangle {
-        RoundedRectangle(cornerRadius: 16, style: .continuous)
+        RoundedRectangle(cornerRadius: 22, style: .continuous)
     }
 
+    /// The card's fill, the hub dock's dark grey.
+    private static let fill = Color(hex: "#1C1C26")
+
+    /// Just as wide as what it says, centred, rather than across the screen.
     private var card: some View {
         row
-            .padding(.leading, 16)
-            .padding(.trailing, hasAction ? 4 : 16)
-            .padding(.vertical, 6)
-            .frame(minHeight: 52)
-            .background { cardShape.fill(AppColors.surface) }
+            .padding(.leading, 14)
+            .padding(.trailing, hasAction ? 6 : 16)
+            .frame(minHeight: 44)
+            .background { cardShape.fill(Self.fill) }
             .overlay { cardBorder }
-            .shadow(color: .black.opacity(0.4), radius: 16, y: 6)
+            .shadow(color: .black.opacity(0.4), radius: 12, y: 8)
     }
 
     private var cardBorder: some View {
         cardShape
-            .strokeBorder(AppColors.border, lineWidth: 1)
+            .strokeBorder(Color.white.opacity(0.08), lineWidth: 1)
             .allowsHitTesting(false)
     }
 
     private var row: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: 12) {
             icon
             messageText
             actionButton
@@ -1128,7 +1132,7 @@ private struct ToastView: View {
 
     private var icon: some View {
         Image(systemName: toast.icon)
-            .font(.system(size: 18, weight: .semibold))
+            .font(.system(size: 16, weight: .bold))
             .foregroundStyle(toast.tone.color)
             .accessibilityHidden(true)
     }
@@ -1138,7 +1142,8 @@ private struct ToastView: View {
             .font(.subheadline.weight(.semibold))
             .foregroundStyle(AppColors.text)
             .fixedSize(horizontal: false, vertical: true)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            // Room above and below a message that wraps; one line sits in the 44 pt pill.
+            .padding(.vertical, 11)
             .accessibilityFocused($focus, equals: Focus.message)
             .modifier(ToastMagicTap(perform: magicTap))
     }

@@ -19,6 +19,55 @@ struct RestoringProfileView: View {
     }
 }
 
+/// The screen for each `Route`. Registered at the root of the Nights stack, and by
+/// Settings when it is pushed on Social's stack, which has no table of its own. There
+/// `host` is `.social`, and the night routes never get here (`RouteHost.pushes`).
+struct RouteDestinationView: View {
+    @EnvironmentObject var appState: AppState
+    let route: Route
+    var host: RouteHost = .nights
+
+    var body: some View {
+        Group {
+            switch route {
+            case .event(let id):
+                ActiveEventView(eventId: id)
+            case .guidedEvent(let id, let target):
+                ActiveEventView(eventId: id, guideTarget: target)
+            case .summary(let id):
+                SummaryView(eventId: id)
+            case .stories(let id):
+                StoriesView(eventId: id)
+            case .calendar:
+                CalendarView()
+            case .dashboard:
+                DashboardView()
+            case .challenges:
+                ChallengesView()
+            case .drinks:
+                DrinksView()
+            case .guidedDrinkCalories:
+                DrinksView(highlightsCalories: true)
+            case .profile:
+                SettingsView()
+            case .guidedProfile(let target):
+                SettingsPageView(page: target.settingsPage, guideTarget: target)
+            case .settings(let page):
+                SettingsPageView(page: page)
+            case .gettingStarted:
+                if let userID = appState.currentUserId {
+                    GettingStartedView(userID: userID, host: host)
+                        .id(userID)
+                }
+            case .auth(let signUp):
+                AuthView(startOnSignUp: signUp)
+            case .coach:
+                CoachView()
+            }
+        }
+    }
+}
+
 enum AppTab: Hashable {
     /// The Nights screen (the old Home); the case name stays `home`.
     case home, social
@@ -281,43 +330,7 @@ struct RootView: View {
                                 }
                             }
                             .navigationDestination(for: Route.self) { route in
-                                Group {
-                                switch route {
-                                case .event(let id):
-                                    ActiveEventView(eventId: id)
-                                case .guidedEvent(let id, let target):
-                                    ActiveEventView(eventId: id, guideTarget: target)
-                                case .summary(let id):
-                                    SummaryView(eventId: id)
-                                case .stories(let id):
-                                    StoriesView(eventId: id)
-                                case .calendar:
-                                    CalendarView()
-                                case .dashboard:
-                                    DashboardView()
-                                case .challenges:
-                                    ChallengesView()
-                                case .drinks:
-                                    DrinksView()
-                                case .guidedDrinkCalories:
-                                    DrinksView(highlightsCalories: true)
-                                case .profile:
-                                    ProfileView()
-                                case .guidedProfile(let target):
-                                    ProfileView(guideTarget: target)
-                                case .gettingStarted:
-                                    if let userID = appState.currentUserId {
-                                        GettingStartedView(userID: userID)
-                                            .id(userID)
-                                    }
-                                case .subscription:
-                                    ProView(presentation: .pushed)
-                                case .auth(let signUp):
-                                    AuthView(startOnSignUp: signUp)
-                                case .coach:
-                                    CoachView()
-                                }
-                                }
+                                RouteDestinationView(route: route)
                             }
                     }
                     .onChange(of: appState.pendingSummaryEventId) { _, newValue in

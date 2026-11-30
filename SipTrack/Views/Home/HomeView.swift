@@ -1,5 +1,28 @@
 import SwiftUI
 
+/// The header's Settings button: the avatar, or a person glyph before a username. A view
+/// of its own so only it, not all of HomeView, redraws on every friends or feed change.
+private struct HomeHeaderAvatar: View {
+    @EnvironmentObject var friends: FriendsStore
+
+    var body: some View {
+        if let me = friends.myProfile {
+            AvatarView(profile: me, size: 40)
+                .overlay(Circle().stroke(AppColors.border, lineWidth: 1))
+        } else {
+            ZStack {
+                Circle()
+                    .fill(AppColors.surfaceTop)
+                    .frame(width: 40, height: 40)
+                    .overlay(Circle().stroke(AppColors.border, lineWidth: 1))
+                Image(systemName: "person.fill")
+                    .font(.system(size: 19))
+                    .foregroundStyle(AppColors.textSecondary)
+            }
+        }
+    }
+}
+
 struct HomeView: View {
     @EnvironmentObject var appState: AppState
     @EnvironmentObject var firebase: FirebaseManager
@@ -161,17 +184,10 @@ struct HomeView: View {
             }
             Spacer()
             NavigationLink(value: Route.profile) {
-                ZStack {
-                    Circle()
-                        .fill(AppColors.surfaceTop)
-                        .frame(width: 40, height: 40)
-                        .overlay(Circle().stroke(AppColors.border, lineWidth: 1))
-                    Image(systemName: "person.fill")
-                        .font(.system(size: 19))
-                        .foregroundStyle(AppColors.textSecondary)
-                }
+                HomeHeaderAvatar()
             }
             .buttonStyle(.plain)
+            .accessibilityLabel("Settings")
             .padding(.top, 4)
         }
         .padding(.horizontal)

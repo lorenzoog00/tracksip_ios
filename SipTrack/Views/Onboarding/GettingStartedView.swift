@@ -87,8 +87,12 @@ struct GettingStartedView: View {
     @State private var newNightGuide: EventGuideTarget?
     @State private var showCelebration = false
     @AccessibilityFocusState private var celebrationFocused: Bool
+    /// The stack this page is on. On Social, "Show me where to log…" opens the night on
+    /// Nights instead of pushing it here.
+    private let host: RouteHost
 
-    init(userID: String) {
+    init(userID: String, host: RouteHost = .nights) {
+        self.host = host
         let key = SetupStep.progressKey(userID: userID)
         _progress = AppStorage(wrappedValue: 0, key)
         _expandedStep = State(initialValue: SetupStep.remaining(in: UserDefaults.standard.integer(forKey: key)).first)
@@ -211,11 +215,23 @@ struct GettingStartedView: View {
         .tint(AppColors.accent)
     }
 
+    @ViewBuilder
     private func guideLink(_ title: LocalizedStringKey, to route: Route) -> some View {
-        NavigationLink(value: route) {
-            Label(title, systemImage: "arrow.up.right")
+        if host.pushes(route) {
+            NavigationLink(value: route) {
+                Label(title, systemImage: "arrow.up.right")
+            }
+            .tint(AppColors.accent)
+        } else {
+            // The night screen from Social: switch to Nights and open it there, as the
+            // dock's "Your night" does.
+            Button {
+                appState.pendingEventRoute = route
+            } label: {
+                Label(title, systemImage: "arrow.up.right")
+            }
+            .tint(AppColors.accent)
         }
-        .tint(AppColors.accent)
     }
 
     private var celebration: some View {
