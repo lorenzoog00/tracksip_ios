@@ -329,7 +329,10 @@ struct HubNightCard: View {
             statusLine(event, bac: bac)
                 .padding(.top, 6)
 
-            Button { drinkSheetEvent = event } label: {
+            Button {
+                Haptics.shared.play(.light)
+                drinkSheetEvent = event
+            } label: {
                 Text("+ Drink")
                     .font(.headline)
                     .foregroundStyle(AppColors.accent)
@@ -356,7 +359,10 @@ struct HubNightCard: View {
         let privateLine = PhotoPosting.privateLine(isIncognito: event.isIncognito,
                                                    hasUsername: appState.postingIdentity.mayPost)
         let staysPrivate = privateLine != nil
-        return Button { cameraRequest = CameraRequest(eventId: event.id) } label: {
+        return Button {
+            Haptics.shared.play(.light)
+            cameraRequest = CameraRequest(eventId: event.id)
+        } label: {
             VStack(spacing: 10) {
                 Image(systemName: "camera.fill")
                     .font(.system(size: 24, weight: .semibold))
