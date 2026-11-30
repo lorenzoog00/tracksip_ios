@@ -5,6 +5,7 @@
 
 import Testing
 import Foundation
+import CoreGraphics
 @testable import siptrack
 
 @MainActor
@@ -236,5 +237,46 @@ struct SocialHubTests {
     @Test func dockSitsJustClearOfAHomeIndicator() {
         #expect(HubPostControlState.bottomMargin(overHomeIndicator: true) == 4)
         #expect(HubPostControlState.bottomMargin(overHomeIndicator: false) == 12)
+    }
+
+    // MARK: - Post inset corner
+
+    /// A post 360 pt wide with its small photo 16 pt in from the top left.
+    private let postSize = CGSize(width: 360, height: 480)
+    private let topLeftInset = CGRect(x: 16, y: 16, width: 100, height: 133)
+
+    @Test func insetMirrorsIntoTheTopRight() {
+        #expect(PostInsetCorner.topLeading.rect(from: topLeftInset, in: postSize) == topLeftInset)
+        #expect(PostInsetCorner.topTrailing.rect(from: topLeftInset, in: postSize)
+                == CGRect(x: 244, y: 16, width: 100, height: 133))
+        #expect(PostInsetCorner.topLeading.opposite == .topTrailing)
+        #expect(PostInsetCorner.topTrailing.opposite == .topLeading)
+    }
+
+    @Test func insetDragStaysBetweenTheCorners() {
+        // From the left: rightwards only, at most to the other corner, 228 pt across.
+        #expect(PostInsetCorner.topLeading.dragOffset(50, from: topLeftInset, in: postSize) == 50)
+        #expect(PostInsetCorner.topLeading.dragOffset(-20, from: topLeftInset, in: postSize) == 0)
+        #expect(PostInsetCorner.topLeading.dragOffset(500, from: topLeftInset, in: postSize) == 228)
+        // From the right: leftwards only.
+        #expect(PostInsetCorner.topTrailing.dragOffset(-50, from: topLeftInset, in: postSize) == -50)
+        #expect(PostInsetCorner.topTrailing.dragOffset(20, from: topLeftInset, in: postSize) == 0)
+        #expect(PostInsetCorner.topTrailing.dragOffset(-500, from: topLeftInset, in: postSize) == -228)
+    }
+
+    @Test func insetSettlesInTheCornerItIsHeadingFor() {
+        // Its middle starts 66 pt in; the post's middle is at 180.
+        #expect(PostInsetCorner.topLeading.settled(projectedX: 40, from: topLeftInset, in: postSize) == .topLeading)
+        #expect(PostInsetCorner.topLeading.settled(projectedX: 150, from: topLeftInset, in: postSize) == .topTrailing)
+        // From the right, its middle at 294: back past the post's middle, or not far enough.
+        #expect(PostInsetCorner.topTrailing.settled(projectedX: -150, from: topLeftInset, in: postSize) == .topLeading)
+        #expect(PostInsetCorner.topTrailing.settled(projectedX: -100, from: topLeftInset, in: postSize) == .topTrailing)
+    }
+
+    @Test func onlyASidewaysDragMovesTheInset() {
+        #expect(PostInsetCorner.isSideways(CGSize(width: 30, height: 5)))
+        #expect(PostInsetCorner.isSideways(CGSize(width: -30, height: 10)))
+        #expect(!PostInsetCorner.isSideways(CGSize(width: 5, height: 30)))
+        #expect(!PostInsetCorner.isSideways(CGSize(width: 10, height: -30)))
     }
 }
