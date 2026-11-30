@@ -50,7 +50,8 @@ const liveActivity = require("./live-activity");
 const social = require("./social");
 const interactions = require("./interactions");
 const nightStart = require("./night-start");
-const {setAvatar} = require("./avatar");
+const {setAvatar, verdictOf} = require("./avatar");
+const nightPhotos = require("./night-photos");
 const {
   requireAdmin,
   listPendingPhotos,
@@ -411,7 +412,20 @@ exports.cancelFriendRequest = socialCallable("cancelFriendRequest");
 exports.removeFriend = socialCallable("removeFriend");
 exports.blockUser = socialCallable("blockUser");
 exports.unblockUser = socialCallable("unblockUser");
-exports.reportUser = socialCallable("reportUser");
+exports.reportUser = onCall(
+    {timeoutSeconds: 30, enforceAppCheck: true},
+    async (request) => {
+      if (!request.auth) {
+        throw new HttpsError("unauthenticated", "Please sign in.");
+      }
+      return social.reportUser({
+        db: getFirestore(),
+        bucket: getStorage().bucket(),
+        uid: request.auth.uid,
+        data: request.data,
+      });
+    },
+);
 exports.registerPushToken = socialCallable("registerPushToken");
 exports.unregisterPushToken = socialCallable("unregisterPushToken");
 exports.sendFriendRequest = pushingCallable("sendFriendRequest");
@@ -462,23 +476,58 @@ exports.notifyFriendsOfNight = onDocumentWritten(
 // feeds through their ended copies. A TTL delete fires
 // this too, which is harmless: the rules hide a thread once its night has
 // expired, and its own docs would be collected by TTL two days later.
+// Retried on failure (both cleanups are idempotent), so a transient Storage
+// or Firestore error does not leave an incognito night's photos for days.
 exports.cleanupThreads = onDocumentDeleted(
-    {document: "shared_nights/{uid}", timeoutSeconds: 120},
-    (event) => interactions.deleteThreadOfNight({
-      db: getFirestore(),
-      uid: event.params.uid,
-      night: event.data && event.data.data(),
-    }),
+    {document: "shared_nights/{uid}", timeoutSeconds: 120, retry: true},
+    (event) => {
+      const args = {
+        db: getFirestore(),
+        uid: event.params.uid,
+        night: event.data && event.data.data(),
+      };
+      return Promise.all([
+        interactions.deleteThreadOfNight(args),
+        nightPhotos.deletePhotosOfDeletedNight({
+          ...args, bucket: getStorage().bucket(),
+        }),
+      ]);
+    },
 );
 
 // Deleting an ended copy (that night deleted or made incognito, TTL, account
 // deletion) takes its thread, unless the main doc still holds that night.
+// Retried on failure, like cleanupThreads.
 exports.cleanupEndedThread = onDocumentDeleted(
-    {document: "shared_nights/{uid}/ended/{started}", timeoutSeconds: 120},
-    (event) => interactions.deleteThreadOfEndedCopy({
+    {
+      document: "shared_nights/{uid}/ended/{started}",
+      timeoutSeconds: 120,
+      retry: true,
+    },
+    (event) => {
+      const args = {
+        db: getFirestore(),
+        uid: event.params.uid,
+        started: event.params.started,
+      };
+      return Promise.all([
+        interactions.deleteThreadOfEndedCopy(args),
+        nightPhotos.deletePhotosOfDeletedEndedCopy({
+          ...args, bucket: getStorage().bucket(),
+        }),
+      ]);
+    },
+);
+
+// Daily: delete night photo files whose night is no longer visible, or whose
+// post is gone (older than a day, so an upload in flight is safe), and report
+// copies older than 30 days. A run works on at most 5,000 files or for
+// 400 s; the next one goes on from its cursor (sweeps/night_photos).
+exports.sweepNightPhotos = onSchedule(
+    {schedule: "every 24 hours", timeoutSeconds: 540},
+    () => nightPhotos.sweepNightPhotos({
       db: getFirestore(),
-      uid: event.params.uid,
-      started: event.params.started,
+      bucket: getStorage().bucket(),
     }),
 );
 
@@ -537,15 +586,10 @@ const safeSearch = async (buffer) => {
   const [result] = await visionClient.safeSearchDetection({
     image: {content: buffer},
   });
-  // A per-image failure comes back as result.error, not a throw. Throwing
-  // here lands in setAvatar's fail-closed "unavailable" path.
-  if (!result || result.error || !result.safeSearchAnnotation) {
-    throw new Error(
-        `SafeSearch returned no verdict: ${result && result.error ?
-          result.error.message : "missing annotation"}`);
-  }
-  const {adult, violence, racy} = result.safeSearchAnnotation;
-  return {adult, violence, racy};
+  // A per-image failure comes back as result.error, not a throw; verdictOf
+  // throws a "bad-image" error for it. setAvatar fails closed on any throw
+  // ("unavailable"); a night photo treats it as final.
+  return verdictOf(result);
 };
 
 exports.setAvatar = onCall(
@@ -560,6 +604,42 @@ exports.setAvatar = onCall(
         uid: request.auth.uid,
         data: request.data,
         safeSearch,
+      });
+    },
+);
+
+// Each request holds ~10 MB (the JSON body, decoded images, Vision payloads),
+// so an instance takes 16 at once rather than the default 80.
+exports.postNightPhoto = onCall(
+    {
+      timeoutSeconds: 60, memory: "512MiB", concurrency: 16,
+      enforceAppCheck: true,
+    },
+    async (request) => {
+      if (!request.auth) {
+        throw new HttpsError("unauthenticated", "Please sign in.");
+      }
+      return nightPhotos.postNightPhoto({
+        db: getFirestore(),
+        bucket: getStorage().bucket(),
+        uid: request.auth.uid,
+        data: request.data,
+        safeSearch,
+      });
+    },
+);
+
+exports.deleteNightPhoto = onCall(
+    {timeoutSeconds: 30, enforceAppCheck: true},
+    async (request) => {
+      if (!request.auth) {
+        throw new HttpsError("unauthenticated", "Please sign in.");
+      }
+      return nightPhotos.deleteNightPhoto({
+        db: getFirestore(),
+        bucket: getStorage().bucket(),
+        uid: request.auth.uid,
+        data: request.data,
       });
     },
 );

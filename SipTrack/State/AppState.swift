@@ -1557,7 +1557,7 @@ final class AppState: ObservableObject {
 
     func generateComparisonReport(eventA: NightEvent, eventB: NightEvent) {
         guard userProfile.aiReportsEnabled == true else {
-            reportErrorMessage = "Enable AI reports in Profile to share your night data with Anthropic."
+            reportErrorMessage = "Enable AI reports in Settings to share your night data with Anthropic."
             return
         }
         guard currentUserId != nil else { return }

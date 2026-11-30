@@ -513,7 +513,7 @@ private struct DrivingLimitSection: View {
             }
 
             Text(country == nil
-                 ? "Set your country in Profile so we can auto-apply the local drink-drive limit."
+                 ? "Set your country in Settings so we can auto-apply the local drink-drive limit."
                  : (useCountryLimit
                     ? "Auto-applied from your country and driver tier."
                     : "Manual override — used only for this night."))

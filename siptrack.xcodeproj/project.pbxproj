@@ -145,6 +145,7 @@
 		B101B4F82F9CD648009F7DDD /* OnboardingView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B101B4BD2F9C2F32009F7DDD /* OnboardingView.swift */; };
 		D317628791554B1180EF8C30 /* GettingStartedView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D317628791554B1180EF8C31 /* GettingStartedView.swift */; };
 		B101B4F92F9CD648009F7DDD /* ProfileView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B101B4BF2F9C2F32009F7DDD /* ProfileView.swift */; };
+		B1C5E7A02FB0A00100D1E5A1 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1C5E7A02FB0A00100D1E5A0 /* SettingsView.swift */; };
 		B101B4FA2F9CD648009F7DDD /* ProView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B101B4C12F9C2F32009F7DDD /* ProView.swift */; };
 		4D0E9A120000000000000002 /* PaywallScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4D0E9A120000000000000001 /* PaywallScreen.swift */; };
 		B101B4FC2F9CD648009F7DDD /* SummaryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B101B4C42F9C2F32009F7DDD /* SummaryView.swift */; };
@@ -419,6 +420,7 @@
 		D317628791554B1180EF8C31 /* GettingStartedView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GettingStartedView.swift; sourceTree = "<group>"; };
 		B1CC10062FA1000000001006 /* CountryDetectedSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CountryDetectedSheet.swift; sourceTree = "<group>"; };
 		B101B4BF2F9C2F32009F7DDD /* ProfileView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProfileView.swift; sourceTree = "<group>"; };
+		B1C5E7A02FB0A00100D1E5A0 /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
 		B101B4C12F9C2F32009F7DDD /* ProView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProView.swift; sourceTree = "<group>"; };
 		4D0E9A120000000000000001 /* PaywallScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PaywallScreen.swift; sourceTree = "<group>"; };
 		B101B4C42F9C2F32009F7DDD /* SummaryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SummaryView.swift; sourceTree = "<group>"; };
@@ -839,6 +841,7 @@
 				B15DA9AB2FAC184E00345F64 /* ForgotPasswordView.swift */,
 				B15DA9A92FAC149800345F64 /* EmailVerificationView.swift */,
 				B101B4BF2F9C2F32009F7DDD /* ProfileView.swift */,
+				B1C5E7A02FB0A00100D1E5A0 /* SettingsView.swift */,
 				4D0E9A110000000000000C03 /* PhotoReviewView.swift */,
 				CC1A2B3D4E5F6A7B8C9D0E10 /* LearnView.swift */,
 			);
@@ -1434,6 +1437,7 @@
 				B101B4F82F9CD648009F7DDD /* OnboardingView.swift in Sources */,
 				D317628791554B1180EF8C30 /* GettingStartedView.swift in Sources */,
 				B101B4F92F9CD648009F7DDD /* ProfileView.swift in Sources */,
+				B1C5E7A02FB0A00100D1E5A1 /* SettingsView.swift in Sources */,
 				B15DA9492FA9733900345F64 /* WaterReminderManager.swift in Sources */,
 				6B8D2F4E0C3A5B71D9E2F8C1 /* PushRegistration.swift in Sources */,
 				B15DA9AE2FAC1A1600345F64 /* GoogleGLogo.swift in Sources */,

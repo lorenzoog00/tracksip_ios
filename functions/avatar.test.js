@@ -128,6 +128,34 @@ test("a safeSearch failure fails closed with nothing saved", async () => {
   assert.equal(db.calls.length, 0);
 });
 
+test("a per-image Vision error or a missing verdict is a bad image", () => {
+  const {verdictOf, BAD_IMAGE} = require("./avatar");
+  for (const result of [
+    undefined, null, {}, {safeSearchAnnotation: null},
+    {error: {code: 3, message: "Bad image data."}},
+    {error: {code: 3, message: "Bad image data."},
+      safeSearchAnnotation: {adult: "UNLIKELY"}},
+  ]) {
+    assert.throws(() => verdictOf(result), (e) => e.code === BAD_IMAGE);
+  }
+  assert.deepEqual(verdictOf({safeSearchAnnotation: {adult: "UNLIKELY",
+    violence: "VERY_UNLIKELY", racy: "POSSIBLE", spoof: "LIKELY"}}),
+  {adult: "UNLIKELY", violence: "VERY_UNLIKELY", racy: "POSSIBLE"});
+});
+
+test("setAvatar still fails closed on a bad image, with the same copy",
+    async () => {
+      const {db, bucket, promise} = run({
+        safeSearch: async () => {
+          throw Object.assign(new Error("no verdict"), {code: "bad-image"});
+        },
+      });
+      await assert.rejects(promise, (e) => e.code === "unavailable" &&
+        e.message === "Couldn't check that photo. Try again.");
+      assert.equal(bucket.calls.length, 0);
+      assert.equal(db.calls.length, 0);
+    });
+
 test("a 600 KB photo is rejected before SafeSearch", async () => {
   let checked = false;
   const big = Buffer.concat([JPEG, Buffer.alloc(600 * 1024)]);
