@@ -1884,6 +1884,23 @@ extension PhotoPostsTests {
         // Something presented from the window itself takes every touch.
         #expect(ToastTouches.taken(at: CGPoint(x: 10, y: 10), card: nil, presenting: true))
     }
+
+    @Test func overASheetOrCoverTheToastTakesNoTouchAndHasNoButton() {
+        let card = CGRect(x: 16, y: 700, width: 343, height: 52)
+        // The camera reopened over "Posted · Undo", or the Food sheet: a tap on the card's
+        // spot is the camera's Swap or a Full meal tile, never Undo.
+        #expect(!ToastTouches.taken(at: CGPoint(x: 300, y: 720), card: card, presenting: false,
+                                    appPresenting: true))
+        // The toast window's own presentation still takes every touch.
+        #expect(ToastTouches.taken(at: CGPoint(x: 300, y: 720), card: card, presenting: true,
+                                   appPresenting: true))
+        // What draws there is the same toast without its button.
+        let posted = Toast(icon: "checkmark.circle.fill", message: "Posted", action: ToastAction("Undo") {})
+        let bare = posted.withoutAction()
+        #expect(bare.id == posted.id)
+        #expect(bare.action == nil)
+        #expect(bare.message == "Posted")
+    }
 }
 
 // MARK: - Social tapped again
