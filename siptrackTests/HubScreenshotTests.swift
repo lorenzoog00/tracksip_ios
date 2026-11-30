@@ -413,7 +413,8 @@ struct HubScreenshotTests {
             .frame(maxWidth: .infinity)
             .background(AppColors.surface, in: RoundedRectangle(cornerRadius: 20))
             .overlay {
-                RoundedRectangle(cornerRadius: 20).strokeBorder(AppColors.border, lineWidth: 1)
+                // As the night card draws itself while its invitation is up: its border lit.
+                RoundedRectangle(cornerRadius: 20).strokeBorder(AppColors.accent.opacity(0.7), lineWidth: 1)
             }
     }
 
