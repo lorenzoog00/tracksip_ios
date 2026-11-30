@@ -101,6 +101,8 @@ struct NightCameraView: View {
     @State private var access = CameraAccess.current
     /// The white flash over the screen as a photo is taken.
     @State private var flashOpacity = 0.0
+    /// The stamp line and the shutter row together: the height a toast clears.
+    @State private var controlsHeight: CGFloat = 0
     /// This camera in `NightCameraPresence`.
     @State private var presenceID = UUID()
 
@@ -261,13 +263,21 @@ struct NightCameraView: View {
                 preview(size: size)
                     .frame(width: geometry.size.width, height: geometry.size.height, alignment: .top)
             }
-            stampLine
-                .padding(.horizontal, 16)
-                .padding(.top, 16)
-            bottomBar
-                .padding(.top, 14)
-                .padding(.bottom, 12)
+            VStack(spacing: 0) {
+                stampLine
+                    .padding(.horizontal, 16)
+                    .padding(.top, 16)
+                bottomBar
+                    .padding(.top, 14)
+                    .padding(.bottom, 12)
+            }
+            .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { height in
+                controlsHeight = height
+            }
         }
+        // A toast up over the camera ("Posted" for the last shot, or one turned down) sits
+        // above the stamp and the shutter, never on them; the claim goes as the camera does.
+        .raisesToasts(by: controlsHeight, releaseAtOnce: true)
     }
 
     /// The biggest 3:4 portrait frame that fits.

@@ -89,6 +89,8 @@ struct LiveDot: View {
 struct FeedView: View {
     @EnvironmentObject var friends: FriendsStore
     @EnvironmentObject var appState: AppState
+    /// Where the capture bar asks the night card for its camera or + Drink.
+    @EnvironmentObject private var invitations: HubInvitationStore
     /// The photos, owned by SocialRootView.
     @ObservedObject var photoFeed: PhotoFeedStore
     /// Opens the same search destination as the toolbar magnifier.
@@ -108,6 +110,11 @@ struct FeedView: View {
     @State private var openedProfile: FriendProfile?
     /// The night card has its new-night sheet, + Drink sheet or camera up.
     @State private var hubCardCovered = false
+    /// The night card is in view (`CaptureBar.cardVisibleThreshold`); once it isn't, the
+    /// capture bar takes over its camera and + Drink.
+    @State private var cardVisible = true
+    /// The capture bar's height, for the room kept for it under the feed and above toasts.
+    @State private var captureBarHeight = CaptureBar.estimatedHeight
     /// My posts being deleted: gone from here at once, before the listener confirms it.
     @State private var deleting: Set<String> = []
     /// Report and block, with the existing thanks and offer to block.
@@ -158,6 +165,9 @@ struct FeedView: View {
                             },
                             onCoveredChange: { hubCardCovered = $0 }
                         )
+                        .onScrollVisibilityChange(threshold: CaptureBar.cardVisibleThreshold) { visible in
+                            cardVisible = visible
+                        }
                         .padding(.top, 12)
                         .padding(.bottom, Rhythm.afterNightCard)
                         .id(Self.hubCardID)
@@ -176,14 +186,19 @@ struct FeedView: View {
                         // start before the friends list has loaded.
                         if friends.nightsKnown && friends.friends.isEmpty {
                             emptyFriends
-                        } else if photoFeed.friendPhotosLoaded, !posts.contains(where: { !$0.isMine }) {
-                            // Only once friends' nights and their photos have answered, so it
-                            // never flashes up before the first photos arrive.
-                            noFriendPhotos(proxy)
+                        } else if !posts.contains(where: { !$0.isMine }) {
+                            if photoFeed.friendPhotosLoaded {
+                                // Only once friends' nights and their photos have answered, so
+                                // it never flashes up before the first photos arrive.
+                                noFriendPhotos(proxy, showsCameraButton: showsGoToCamera(posts))
+                            } else {
+                                loadingPlaceholders
+                            }
                         }
                     }
                     .padding(.horizontal, 16)
-                    .padding(.bottom, 12)
+                    // While a night is on, the last post can scroll clear of the capture bar.
+                    .padding(.bottom, 12 + captureBarRoom)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .contentShape(Rectangle())
                     // Only while a picker is open, so normal taps are untouched. Buttons and the
@@ -202,6 +217,10 @@ struct FeedView: View {
                 .refreshable {
                     await photoFeed.refresh()
                 }
+                // In thumb reach while the night card is scrolled away.
+                .overlay(alignment: .bottom) {
+                    captureBarLayer(proxy)
+                }
             }
         }
         .navigationDestination(isPresented: openedNightBinding) {
@@ -217,6 +236,13 @@ struct FeedView: View {
         .sheet(item: $thread) { key in
             NightThreadSheet(key: key, ownerName: threadOwnerName)
         }
+        // "Posted · Undo" sits above the capture bar, never on it.
+        .raisesToasts(by: captureBarHeight + CaptureBar.bottomMargin, active: showsCaptureBar)
+        // A capture-bar tap the night card hasn't opened yet goes with Social or its night.
+        .onChange(of: appState.selectedTab) { _, tab in
+            if tab != .social { invitations.cancelPendingAction() }
+        }
+        .onChange(of: appState.activeEvent?.id) { _, id in invitations.nightChanged(to: id) }
         .friendActionDialogs(actions)
         // A deleted post the listener no longer delivers needs no hiding any more.
         .onChange(of: photoFeed.items.map(\.id)) { _, ids in
@@ -252,11 +278,82 @@ struct FeedView: View {
         }
     }
 
-    private func reportCovered() {
+    /// The feed's own thread sheet, a night or profile pushed from it, the night card's sheet
+    /// or camera, or a report or block alert is up.
+    private var feedIsCovered: Bool {
         let alertUp = actions.blockTarget != nil || actions.thanksTarget != nil
             || actions.reportTarget != nil || actions.removeTarget != nil
-        let covered = thread != nil || openedNight != nil || openedProfile != nil || hubCardCovered || alertUp
+        return thread != nil || openedNight != nil || openedProfile != nil || hubCardCovered || alertUp
+    }
+
+    private func reportCovered() {
+        let covered = feedIsCovered
         if isCovered != covered { isCovered = covered }
+    }
+
+    // MARK: - Capture bar
+
+    /// A night is running, the night card is out of view, and Social is on screen with
+    /// nothing over the feed.
+    private var showsCaptureBar: Bool {
+        CaptureBar.shows(
+            nightRunning: appState.activeEvent != nil,
+            cardVisible: cardVisible,
+            covered: feedIsCovered || appState.selectedTab != .social
+        )
+    }
+
+    /// The room kept under the feed for the capture bar, for as long as a night is on, so
+    /// the feed doesn't change length as the bar comes and goes.
+    private var captureBarRoom: CGFloat {
+        appState.activeEvent == nil ? 0 : captureBarHeight + CaptureBar.bottomMargin
+    }
+
+    /// VoiceOver's hint on the bar's camera: why the photo stays on the phone, if it does.
+    private var captureCameraHint: String {
+        guard let night = appState.activeEvent else { return "" }
+        return PhotoPosting.spokenHint(isIncognito: night.isIncognito,
+                                       hasUsername: appState.postingIdentity.mayPost)
+    }
+
+    private var captureBarTransition: AnyTransition {
+        reduceMotion ? AnyTransition.opacity : AnyTransition.move(edge: .bottom).combined(with: .opacity)
+    }
+
+    private var captureBarAnimation: Animation {
+        reduceMotion ? .easeInOut(duration: 0.2) : .spring(response: 0.4, dampingFraction: 0.82)
+    }
+
+    /// The capture bar while it shows, centred at the bottom above the home indicator. It
+    /// slides up with a spring, or fades under Reduce Motion.
+    private func captureBarLayer(_ proxy: ScrollViewProxy) -> some View {
+        let shows = showsCaptureBar
+        let hint = captureCameraHint
+        return ZStack {
+            if shows {
+                HubCaptureBar(
+                    cameraHint: hint,
+                    onCamera: { captureTapped(.camera, proxy: proxy) },
+                    onDrink: { captureTapped(.drink, proxy: proxy) }
+                )
+                .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { height in
+                    captureBarHeight = height
+                }
+                .padding(.bottom, CaptureBar.bottomMargin)
+                .transition(captureBarTransition)
+            }
+        }
+        .animation(captureBarAnimation, value: shows)
+    }
+
+    /// The bar's camera or + Drink: the night card opens it, the one place that presents
+    /// them, as the feed goes back up to it.
+    private func captureTapped(_ action: HubCardAction, proxy: ScrollViewProxy) {
+        guard let night = appState.activeEvent else { return }
+        Haptics.shared.play(.light)
+        ReactionPickerFocus.dismiss(reduceMotion: reduceMotion)
+        invitations.requestAction(action, eventId: night.id)
+        scrollToNightCard(proxy)
     }
 
     /// My photos on their way, newest first like the photos under them: a card each while
@@ -382,21 +479,49 @@ struct FeedView: View {
         .padding(.top, Rhythm.aboveEmptyState)
     }
 
-    /// Friends, but no photos from them yet. While my night is on and posting, a way up to
-    /// the night card's camera, so the first photo can be mine.
-    private func noFriendPhotos(_ proxy: ScrollViewProxy) -> some View {
+    /// Friends' photos haven't answered yet: two placeholder posts where they will land, not
+    /// a blank under the night card.
+    private var loadingPlaceholders: some View {
+        VStack(alignment: .leading, spacing: Rhythm.betweenPosts) {
+            PostSkeletonCard()
+            PostSkeletonCard()
+        }
+        .padding(.bottom, Rhythm.betweenPosts)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Loading photos")
+    }
+
+    /// "Go to camera" under "No photos from friends yet": my night is on and posting, and has
+    /// no photo of mine yet, on the feed or on its way.
+    private func showsGoToCamera(_ posts: [PhotoFeedItem]) -> Bool {
+        guard let night = appState.activeEvent else { return false }
+        return NoFriendPhotos.showsCameraButton(
+            nightId: night.id,
+            nightStartedAtMs: SharedNight.ms(night.startTime),
+            isIncognito: night.isIncognito,
+            myPostNights: posts.filter(\.isMine).map(\.post.startedAt),
+            pendingNights: photoFeed.myPending.map(\.eventId)
+        )
+    }
+
+    /// Friends, but no photos from them yet (mine may be here). While my night is on and
+    /// posting and has no photo yet, a way up to the night card's camera, so the first photo
+    /// can be mine.
+    private func noFriendPhotos(_ proxy: ScrollViewProxy, showsCameraButton: Bool) -> some View {
         VStack(spacing: 0) {
             emptyStateHeader(
                 icon: "photo.on.rectangle.angled",
-                title: "No photos yet",
+                title: "No photos from friends yet",
                 message: "Your friends' photos show up here as their nights get going."
             )
-            if let night = appState.activeEvent, !night.isIncognito {
+            if showsCameraButton {
                 Button {
                     Haptics.shared.play(.light)
                     scrollToNightCard(proxy)
                 } label: {
-                    Text("Post a photo")
+                    // Not "Post a photo", the night card's camera: Voice Control names on one
+                    // screen stay unique.
+                    Text("Go to camera")
                 }
                 .buttonStyle(GoldOutlineButtonStyle())
                 .accessibilityHint("Goes up to your night's camera")
@@ -454,5 +579,114 @@ struct GoldOutlineButtonStyle: ButtonStyle {
             .opacity(configuration.isPressed ? 0.8 : 1)
             .scaleEffect(configuration.isPressed && !reduceMotion ? 0.96 : 1)
             .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: configuration.isPressed)
+    }
+}
+
+/// The hub's "No photos from friends yet" state.
+nonisolated enum NoFriendPhotos {
+    /// Its "Go to camera": while my night is on and posting (not incognito), until that
+    /// night has a photo of mine, posted (`myPostNights`, the `startedAt` of each of my
+    /// photos on the feed) or on its way (`pendingNights`, the night of each one queued).
+    static func showsCameraButton(nightId: String?, nightStartedAtMs: Int64, isIncognito: Bool,
+                                  myPostNights: [Int64], pendingNights: [String]) -> Bool {
+        guard let nightId, !isIncognito else { return false }
+        return !myPostNights.contains(nightStartedAtMs) && !pendingNights.contains(nightId)
+    }
+}
+
+// MARK: - Capture bar
+
+/// When the hub's floating capture bar shows, and its measurements.
+nonisolated enum CaptureBar {
+    /// How much of the night card must be in the feed's view to count as on screen: about
+    /// its bottom edge. Below that the bar shows; once the card is back over it, it goes.
+    static let cardVisibleThreshold: Double = 0.1
+    /// Between the bar and the home indicator.
+    static let bottomMargin: CGFloat = 12
+    /// The bar's height until it has been measured: its 48 pt shutter in a 6 pt inset.
+    static let estimatedHeight: CGFloat = 60
+
+    /// A night is running (incognito too: its camera still saves to the night), the night
+    /// card is out of view, and nothing covers the feed.
+    static func shows(nightRunning: Bool, cardVisible: Bool, covered: Bool) -> Bool {
+        nightRunning && !cardVisible && !covered
+    }
+}
+
+/// The hub's camera and + Drink in thumb reach while the night card is scrolled away: a
+/// small shutter like the night card's camera and an outline + Drink, on a dark glass
+/// capsule. The taps only ask; the night card opens them.
+private struct HubCaptureBar: View {
+    /// VoiceOver's hint on the shutter: why the photo stays on the phone, or empty.
+    let cameraHint: String
+    let onCamera: () -> Void
+    let onDrink: () -> Void
+
+    /// The night card's shutter, smaller: a gold disc, a small gap, a thin white ring,
+    /// 48 pt across.
+    private static let disc: CGFloat = 40
+    private static let gap: CGFloat = 2
+    private static let ring: CGFloat = 2
+    /// Around the shutter, so it sits centred in the capsule's round end.
+    private static let inset: CGFloat = 6
+
+    var body: some View {
+        HStack(spacing: 10) {
+            shutter
+            drinkButton
+        }
+        .padding(.leading, Self.inset)
+        .padding(.trailing, Self.inset + 2)
+        .padding(.vertical, Self.inset)
+        .background { glass }
+        .dynamicTypeSize(...DynamicTypeSize.accessibility2)
+    }
+
+    private var shutter: some View {
+        Button(action: onCamera) {
+            Image(systemName: "camera.fill")
+                .font(.system(size: 17, weight: .semibold))
+                .foregroundStyle(.black)
+                .frame(width: Self.disc, height: Self.disc)
+                .background(AppColors.accent, in: Circle())
+                .padding(Self.gap + Self.ring)
+                .overlay {
+                    Circle().strokeBorder(Color.white, lineWidth: Self.ring)
+                }
+                .contentShape(Circle())
+        }
+        .buttonStyle(HubCardPressStyle())
+        // Not "Post a photo", the night card's name: Voice Control names stay unique.
+        .accessibilityLabel("Take a photo")
+        .accessibilityHint(cameraHint)
+    }
+
+    private var drinkButton: some View {
+        Button(action: onDrink) {
+            Text("+ Drink")
+                .font(.headline)
+                .foregroundStyle(AppColors.accent)
+                .padding(.horizontal, 20)
+                .frame(minHeight: 44)
+                .overlay {
+                    Capsule().strokeBorder(AppColors.accent, lineWidth: 1.5)
+                }
+                .contentShape(Capsule())
+        }
+        .buttonStyle(HubCardPressStyle())
+        .accessibilityLabel("Add a drink")
+        // Voice Control: "Tap Drink" as well as the full label.
+        .accessibilityInputLabels(["Drink", "Add a drink"])
+    }
+
+    /// Frosted glass with a dark tint, a faint edge and a soft shadow.
+    private var glass: some View {
+        ZStack {
+            Capsule().fill(.ultraThinMaterial)
+            Capsule().fill(Color.black.opacity(0.35))
+            Capsule().strokeBorder(Color.white.opacity(0.12), lineWidth: 1)
+        }
+        .compositingGroup()
+        .shadow(color: Color.black.opacity(0.45), radius: 16, x: 0, y: 6)
     }
 }

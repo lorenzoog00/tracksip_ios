@@ -1884,6 +1884,23 @@ extension PhotoPostsTests {
         // Something presented from the window itself takes every touch.
         #expect(ToastTouches.taken(at: CGPoint(x: 10, y: 10), card: nil, presenting: true))
     }
+
+    @Test func overASheetOrCoverTheToastTakesNoTouchAndHasNoButton() {
+        let card = CGRect(x: 16, y: 700, width: 343, height: 52)
+        // The camera reopened over "Posted · Undo", or the Food sheet: a tap on the card's
+        // spot is the camera's Swap or a Full meal tile, never Undo.
+        #expect(!ToastTouches.taken(at: CGPoint(x: 300, y: 720), card: card, presenting: false,
+                                    appPresenting: true))
+        // The toast window's own presentation still takes every touch.
+        #expect(ToastTouches.taken(at: CGPoint(x: 300, y: 720), card: card, presenting: true,
+                                   appPresenting: true))
+        // What draws there is the same toast without its button.
+        let posted = Toast(icon: "checkmark.circle.fill", message: "Posted", action: ToastAction("Undo") {})
+        let bare = posted.withoutAction()
+        #expect(bare.id == posted.id)
+        #expect(bare.action == nil)
+        #expect(bare.message == "Posted")
+    }
 }
 
 // MARK: - Social tapped again
@@ -1941,5 +1958,44 @@ extension PhotoPostsTests {
         #expect(fifthRingEnd <= 375)
         // At least a dozen points of the sixth ring show.
         #expect(sixthRingStart <= 375 - 12)
+    }
+}
+
+// MARK: - Loading sweep
+
+extension PhotoPostsTests {
+    @Test func loadingSweepCrossesOncePerPeriodOnAnyClock() {
+        #expect(SkeletonSweep.period == 1.4)
+        #expect(SkeletonSweep.phase(at: 0) == 0)
+        #expect(abs(SkeletonSweep.phase(at: 0.7) - 0.5) < 1e-9)
+        // A whole period on, it starts over.
+        #expect(abs(SkeletonSweep.phase(at: 1.4)) < 1e-9)
+        #expect(abs(SkeletonSweep.phase(at: 2.1) - 0.5) < 1e-9)
+        // Before the clock's start it still runs forward.
+        #expect(abs(SkeletonSweep.phase(at: -0.35) - 0.75) < 1e-9)
+        // Always within one crossing, today's clock and a hair before zero included.
+        for time in [0.01, 1.39, 3.3, -5.6, 786_000_000.3, -1e-20] {
+            let phase = SkeletonSweep.phase(at: time)
+            #expect(phase >= 0 && phase < 1)
+        }
+        // A clock that isn't a number is the start.
+        #expect(SkeletonSweep.phase(at: .nan) == 0)
+        #expect(SkeletonSweep.phase(at: .infinity) == 0)
+    }
+
+    @Test func loadingSweepBandStartsOffTheLeftAndEndsOffTheRight() {
+        #expect(abs(SkeletonSweep.bandWidth(for: 300) - 180) < 1e-9)
+        #expect(SkeletonSweep.bandOffset(phase: 0, width: 300, band: 180) == -180)
+        #expect(SkeletonSweep.bandOffset(phase: 0.5, width: 300, band: 180) == 60)
+        #expect(SkeletonSweep.bandOffset(phase: 1, width: 300, band: 180) == 300)
+        // A phase outside the crossing is held to it.
+        #expect(SkeletonSweep.bandOffset(phase: -2, width: 300, band: 180) == -180)
+        #expect(SkeletonSweep.bandOffset(phase: 3, width: 300, band: 180) == 300)
+        #expect(SkeletonSweep.bandOffset(phase: .nan, width: 300, band: 180) == -180)
+        // No band across nothing, or across a width that isn't a number.
+        #expect(SkeletonSweep.bandWidth(for: 0) == 0)
+        #expect(SkeletonSweep.bandWidth(for: -10) == 0)
+        #expect(SkeletonSweep.bandWidth(for: .nan) == 0)
+        #expect(SkeletonSweep.bandWidth(for: .infinity) == 0)
     }
 }
