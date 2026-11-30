@@ -535,7 +535,18 @@ enum NightPhotoCapture {
 
     static func post(back: UIImage, front: UIImage?, event: NightEvent, appState: AppState) {
         // The night as it is now: it may have turned incognito while the camera was up.
-        let night = appState.events.first { $0.id == event.id } ?? event
+        let current = appState.events.first { $0.id == event.id } ?? event
+        // The camera's shutter is off while the one-time notice is owed; a shot that was
+        // already out when the night stopped being incognito is kept on the phone too, so no
+        // photo ever posts before "Got it".
+        let night: NightEvent
+        if PhotoNoticeGate.mustShow(isIncognito: current.isIncognito, seen: appState.userProfile.photoPostsNoticeSeen) {
+            var kept = current
+            kept.incognito = true
+            night = kept
+        } else {
+            night = current
+        }
         // The stamp the camera showed, read at the shot rather than once the photo is made.
         let stamp = PhotoStamp.make(
             eventId: night.id,
