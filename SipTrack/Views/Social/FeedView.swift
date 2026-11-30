@@ -373,18 +373,39 @@ struct FeedView: View {
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.top, 6)
+            // Secondary, so it never competes with the night card's gold Start night.
             Button(action: onAddFriend) {
                 Text("Add a friend")
-                    .font(.headline)
-                    .foregroundStyle(.black)
-                    .padding(.horizontal, 32)
-                    .padding(.vertical, 16)
-                    .background(AppColors.accent, in: Capsule())
             }
+            .buttonStyle(GoldOutlineButtonStyle())
             .padding(.top, 20)
         }
         .padding(.horizontal, 24)
         .frame(maxWidth: .infinity)
         .padding(.top, 36)
+    }
+}
+
+/// The secondary button beside a gold-gradient primary one (the night card's Start night):
+/// a gold outline capsule with gold text, at least 50 pt tall, like the hub's "+ Drink".
+/// Dims and shrinks a touch when pressed, without the shrink under Reduce Motion.
+struct GoldOutlineButtonStyle: ButtonStyle {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.headline)
+            .foregroundStyle(AppColors.accent)
+            .multilineTextAlignment(.center)
+            .padding(.horizontal, 28)
+            .padding(.vertical, 12)
+            .frame(minHeight: 50)
+            .overlay {
+                Capsule().strokeBorder(AppColors.accent, lineWidth: 1.5)
+            }
+            .contentShape(Capsule())
+            .opacity(configuration.isPressed ? 0.8 : 1)
+            .scaleEffect(configuration.isPressed && !reduceMotion ? 0.96 : 1)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: configuration.isPressed)
     }
 }
