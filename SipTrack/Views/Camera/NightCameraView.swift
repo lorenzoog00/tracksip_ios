@@ -22,6 +22,20 @@ nonisolated enum CameraAccess: Equatable {
     }
 }
 
+/// The one-time "Your night photos now post to your friends" notice stands between the
+/// first posting shot and the shutter: no photo can post before it is answered.
+nonisolated enum PhotoNoticeGate {
+    /// Owed on a night that posts (not incognito) until "Got it".
+    static func mustShow(isIncognito: Bool, seen: Bool) -> Bool {
+        !isIncognito && !seen
+    }
+
+    /// The shutter works once the camera is ready and no notice is owed.
+    static func shutterEnabled(cameraReady: Bool, isIncognito: Bool, seen: Bool) -> Bool {
+        cameraReady && !mustShow(isIncognito: isIncognito, seen: seen)
+    }
+}
+
 /// The night camera, BeReal-style: one press takes the back and front cameras together.
 /// The back camera fills a 3:4 frame rounded like a post, the front sits top-left as a
 /// small inset with a white edge (tap it, or Swap, to make it the big one), and the stamp
@@ -37,18 +51,23 @@ struct NightCameraView: View {
     @StateObject private var camera = DualCameraController()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.openURL) private var openURL
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var access = CameraAccess.current
     /// The white flash over the screen as a photo is taken.
     @State private var flashOpacity = 0.0
-    /// The one-time "photos now post" notice, up until "Got it".
-    @State private var showsNotice = false
 
     var body: some View {
         ZStack {
             Color.black.ignoresSafeArea()
             content
+            // Drawn in the camera itself, not presented: a sheet can fail to come up when
+            // UIKit hosts the camera (the lock-screen button), and the shutter stays off
+            // until "Got it" either way.
+            if noticeOwed {
+                postingNotice
+                    .transition(.opacity)
+            }
         }
+        .animation(.easeOut(duration: 0.2), value: noticeOwed)
         .overlay {
             Color.white
                 .opacity(flashOpacity)
@@ -59,11 +78,7 @@ struct NightCameraView: View {
         .onAppear {
             access = CameraAccess.current
             if access == .authorized { camera.start() }
-            // Up as the camera opens, so the first shutter press is never lost to it.
-            let night = appState.events.first { $0.id == event.id } ?? event
-            if !night.isIncognito && !appState.userProfile.photoPostsNoticeSeen { showsNotice = true }
         }
-        .sheet(isPresented: $showsNotice) { postingNotice }
         .onDisappear { camera.stop() }
         .onChange(of: access) { _, now in
             if now == .authorized { camera.start() }
@@ -99,30 +114,68 @@ struct NightCameraView: View {
 
     // MARK: - First-post notice
 
+    /// The night as it is now: it may turn incognito (or back) while the camera is up.
+    private var liveNight: NightEvent {
+        appState.events.first { $0.id == event.id } ?? event
+    }
+
+    /// The one-time "photos now post" notice is owed: up over the camera, shutter off.
+    private var noticeOwed: Bool {
+        PhotoNoticeGate.mustShow(isIncognito: liveNight.isIncognito,
+                                 seen: appState.userProfile.photoPostsNoticeSeen)
+    }
+
+    /// Over the whole camera, Close included, until "Got it": nothing behind it can be used.
     private var postingNotice: some View {
+        ZStack {
+            Color.black.opacity(0.75)
+                .ignoresSafeArea()
+                .contentShape(Rectangle())
+                // Swallows taps: only "Got it" answers it.
+                .onTapGesture {}
+                .accessibilityHidden(true)
+            ViewThatFits(in: .vertical) {
+                noticeCard
+                // The largest text sizes.
+                ScrollView {
+                    noticeCard
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 24)
+                }
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityAddTraits(.isModal)
+    }
+
+    private var noticeCard: some View {
         VStack(spacing: 20) {
             Text("Your night photos now post to your friends. Incognito nights stay on your phone.")
-                .font(.system(size: 17, weight: .semibold))
+                .font(.headline)
                 .foregroundStyle(AppColors.text)
                 .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
             primaryButton("Got it") {
                 var profile = appState.userProfile
                 profile.photoPostsNoticeSeen = true
                 appState.updateUserProfile(profile)
-                showsNotice = false
             }
         }
         .padding(24)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(AppColors.background.ignoresSafeArea())
-        .presentationDetents(dynamicTypeSize.isAccessibilitySize ? [.large] : [.medium])
-        .interactiveDismissDisabled()
+        .frame(maxWidth: 360)
+        .premiumCard(radius: 22)
+        .padding(.horizontal, 24)
     }
 
     // MARK: - Camera
 
+    /// Off while the one-time notice is owed, so no photo posts before it is answered.
     private var canShoot: Bool {
-        camera.status == .running && !camera.isInterrupted && !camera.isCapturing
+        PhotoNoticeGate.shutterEnabled(
+            cameraReady: camera.status == .running && !camera.isInterrupted && !camera.isCapturing,
+            isIncognito: liveNight.isIncognito,
+            seen: appState.userProfile.photoPostsNoticeSeen
+        )
     }
 
     private var cameraScreen: some View {
@@ -265,7 +318,9 @@ struct NightCameraView: View {
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(stamp.spokenText)
 
-            if event.isIncognito {
+            // The live night, like the notice and the shot: it may have turned incognito
+            // (or back) since the camera opened.
+            if liveNight.isIncognito {
                 Text("Incognito · photos stay on your phone")
                     .font(.caption)
                     .foregroundStyle(AppColors.textSecondary)

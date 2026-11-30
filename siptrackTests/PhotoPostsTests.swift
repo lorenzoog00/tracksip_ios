@@ -987,6 +987,26 @@ struct PhotoPostsTests {
         #expect(stored.noticeSeen)
     }
 
+    // MARK: - One-time notice
+
+    @Test func theNoticeIsOwedOnlyOnAPostingNightUntilAnswered() {
+        #expect(PhotoNoticeGate.mustShow(isIncognito: false, seen: false))
+        #expect(!PhotoNoticeGate.mustShow(isIncognito: false, seen: true))
+        // An incognito night posts nothing, so nothing needs saying yet.
+        #expect(!PhotoNoticeGate.mustShow(isIncognito: true, seen: false))
+        #expect(!PhotoNoticeGate.mustShow(isIncognito: true, seen: true))
+    }
+
+    @Test func theShutterIsOffWhileTheNoticeIsOwed() {
+        // A ready camera still can't shoot before "Got it": the first photo can't post unseen.
+        #expect(!PhotoNoticeGate.shutterEnabled(cameraReady: true, isIncognito: false, seen: false))
+        #expect(PhotoNoticeGate.shutterEnabled(cameraReady: true, isIncognito: false, seen: true))
+        #expect(PhotoNoticeGate.shutterEnabled(cameraReady: true, isIncognito: true, seen: false))
+        // Nor can a camera that isn't ready, notice or not.
+        #expect(!PhotoNoticeGate.shutterEnabled(cameraReady: false, isIncognito: true, seen: true))
+        #expect(!PhotoNoticeGate.shutterEnabled(cameraReady: false, isIncognito: false, seen: true))
+    }
+
     // MARK: - Toasts
 
     private let toastStart = Date(timeIntervalSince1970: 1_800_000_000)
