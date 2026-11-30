@@ -107,6 +107,7 @@ struct HubScreenshotTests {
                         Variant(phone: .small, text: .accessibility3)]
         for variant in variants {
             let state = Self.appState(for: .live)
+            state.selectedTab = .home
             let friends = FriendsStore(appState: state)
             let content = NavigationStack { ActiveEventView(eventId: "shot-night") }
                 .toastHost()
@@ -140,6 +141,8 @@ struct HubScreenshotTests {
         let phone = Phone(name: "\(Int(size.width))", size: size, safeArea: appWindow?.safeAreaInsets ?? .zero)
 
         let state = Self.appState(for: .live)
+        // The night screen raises toasts only while Nights is the tab on screen.
+        state.selectedTab = .home
         let friends = FriendsStore(appState: state)
         let content = NavigationStack { ActiveEventView(eventId: "shot-night") }
             .toastHost()
