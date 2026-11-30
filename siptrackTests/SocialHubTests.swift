@@ -334,6 +334,20 @@ struct SocialHubTests {
         #expect(BodyFieldRules.birthYear("1995", currentYear: 2026) == .value(1995))
     }
 
+    @Test func aFieldSavesOnlyWhatWasTypedSinceItWasTapped() {
+        // Typed 75 over the 70 shown and saved.
+        #expect(BodyFieldRules.shouldCommit(text: "75", atFocus: "70", saved: "70"))
+        // Tapped in and out of a page left open while the other tab saved 75: its old
+        // 70 is not written back.
+        #expect(!BodyFieldRules.shouldCommit(text: "70", atFocus: "70", saved: "75"))
+        // Typed, then typed back to what it was.
+        #expect(!BodyFieldRules.shouldCommit(text: "70", atFocus: "70", saved: "70"))
+        // Typed what is already saved.
+        #expect(!BodyFieldRules.shouldCommit(text: "75", atFocus: "70", saved: "75"))
+        // Emptied an optional field.
+        #expect(BodyFieldRules.shouldCommit(text: "", atFocus: "175", saved: "175"))
+    }
+
     @Test func guideAndAILinksLandOnTheirSettingsPage() {
         #expect(ProfileGuideTarget.water.settingsPage == .notifications)
         #expect(ProfileGuideTarget.calories.settingsPage == .notifications)

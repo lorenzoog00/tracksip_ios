@@ -407,6 +407,13 @@ enum FieldCommit<Value: Equatable>: Equatable {
 /// The same limits the old Save Changes applied, now checked when a field is left, so
 /// a half-typed number is never saved.
 enum BodyFieldRules {
+    /// Whether leaving a field saves it: only when it was typed in since it was tapped, and
+    /// now differs from what's saved. Settings is open on both tabs at once, so a page's
+    /// copy can be older than the saved value; tapping in and out must not write it back.
+    static func shouldCommit(text: String, atFocus: String, saved: String) -> Bool {
+        text != atFocus && text != saved
+    }
+
     static func weight(_ text: String) -> Double? {
         guard let weight = Double(text), weight >= 30, weight <= 300 else { return nil }
         return weight
