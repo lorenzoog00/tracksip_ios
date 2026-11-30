@@ -413,7 +413,7 @@ async function removePost({db, bucket, uid, startedAt, photoId}) {
  * files and the photo's comment thread. Idempotent. The post counter is not
  * decremented. The tombstone lives as long as a post of that night would
  * (night expiry + TTL_GRACE_MS), or TTL_GRACE_MS from now once the night is
- * no longer visible.
+ * no longer visible. Refused once the account is being deleted.
  * @param {object} params
  * @param {object} params.db Firestore
  * @param {object} params.bucket Cloud Storage bucket
@@ -426,6 +426,8 @@ async function deleteNightPhoto({db, bucket, uid, data, now = Date.now()}) {
   const {startedAt, photoId} = data || {};
   if (!isNightStart(startedAt)) throw invalid("Invalid night.");
   if (!isValidId(photoId)) throw invalid("Invalid photo.");
+  // Account deletion removes every photo itself.
+  assertMayPost(await db.doc(`account_deletions/${uid}`).get());
 
   const night = await visibleNight({db, owner: uid, startedAt, now});
   const from = night ? night.expires_at.toMillis() : now;

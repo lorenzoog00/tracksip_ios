@@ -731,6 +731,16 @@ test("a delete landing during the upload wins: the post is taken back",
           ]);
     });
 
+test("delete is refused once the account is being deleted", async () => {
+  const db = fakeDb({night: liveNight(), deleting: true});
+  const bucket = fakeBucket();
+  await rejectsWith(deleteNightPhoto({
+    db, bucket, uid: "u", data: {startedAt: S, photoId: PID}, now: NOW,
+  }), "permission-denied", "This account is being deleted.");
+  assert.deepEqual(db.calls, []);
+  assert.deepEqual(bucket.calls, []);
+});
+
 test("delete rejects a bad photo id or start time", async () => {
   const db = fakeDb({night: liveNight()});
   for (const data of [
