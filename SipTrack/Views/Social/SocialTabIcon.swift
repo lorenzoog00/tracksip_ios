@@ -44,6 +44,10 @@ struct AppTabSwitcher: View {
                     .font(.system(size: 13, weight: .semibold))
                 Text(title)
                     .font(.system(size: 15, weight: .semibold))
+                    // The navigation bar's centre can propose less than the word needs,
+                    // which broke "Social" over two lines; the switch keeps its size.
+                    .lineLimit(1)
+                    .fixedSize()
                 if tab == .social { socialIndicator(selected: selected) }
             }
             .foregroundStyle(selected ? Color.black : AppColors.textSecondary)

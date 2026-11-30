@@ -310,8 +310,28 @@ struct FeedView: View {
         )
     }
 
+    /// No friends yet, the first thing a new account sees under its night card: what the
+    /// hub is for, who sees what, and the way to start.
     private var emptyFriends: some View {
-        VStack {
+        VStack(spacing: 0) {
+            Image(systemName: "person.2.fill")
+                .font(.system(size: 26, weight: .semibold))
+                .foregroundStyle(AppColors.textSecondary)
+                .frame(width: 64, height: 64)
+                .background(Circle().fill(Color.white.opacity(0.06)))
+                .accessibilityHidden(true)
+            Text("See your friends' nights")
+                .font(.title3.weight(.semibold))
+                .foregroundStyle(AppColors.text)
+                .multilineTextAlignment(.center)
+                .padding(.top, 16)
+                .accessibilityAddTraits(.isHeader)
+            Text("Add friends to see their photos while they're out. Only friends ever see yours.")
+                .font(.subheadline)
+                .foregroundStyle(AppColors.textSecondary)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.top, 6)
             Button(action: onAddFriend) {
                 Text("Add a friend")
                     .font(.headline)
@@ -320,8 +340,10 @@ struct FeedView: View {
                     .padding(.vertical, 16)
                     .background(AppColors.accent, in: Capsule())
             }
+            .padding(.top, 20)
         }
+        .padding(.horizontal, 24)
         .frame(maxWidth: .infinity)
-        .padding(.top, 80)
+        .padding(.top, 36)
     }
 }
