@@ -82,4 +82,21 @@ enum RouteHost: Hashable {
     func pushes(_ route: Route) -> Bool {
         self == .nights || !Self.opensOnNights(route)
     }
+
+    /// Whether `pendingEventRoute` swaps the Nights stack for just `route` instead of
+    /// pushing it. A night never sits on an earlier copy of itself: the hub's status
+    /// line can open the same night again and again. A guided night pushes when Nights'
+    /// own Getting Started sent it, so Back returns there. Sent from another tab, there's
+    /// nothing on Nights to return to, and a push could stack a second copy of the night
+    /// Nights already shows.
+    static func replacesNightsStack(with route: Route, fromAnotherTab: Bool) -> Bool {
+        switch route {
+        case .event:
+            return true
+        case .guidedEvent:
+            return fromAnotherTab
+        default:
+            return false
+        }
+    }
 }

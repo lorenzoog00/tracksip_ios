@@ -393,4 +393,16 @@ struct SocialHubTests {
         #expect(RouteHost.nights.pushes(.summary("n1")))
         #expect(RouteHost.nights.pushes(.gettingStarted))
     }
+
+    @Test func aNightFromAnotherTabReplacesTheNightsStack() {
+        // The hub's dock opens the same night again and again: never a second copy.
+        #expect(RouteHost.replacesNightsStack(with: .event("n1"), fromAnotherTab: true))
+        #expect(RouteHost.replacesNightsStack(with: .event("n1"), fromAnotherTab: false))
+        // Getting Started on Social: Nights may already show that night.
+        #expect(RouteHost.replacesNightsStack(with: .guidedEvent("n1", .drinks), fromAnotherTab: true))
+        // Getting Started on Nights: pushed, so Back returns to it.
+        #expect(!RouteHost.replacesNightsStack(with: .guidedEvent("n1", .water), fromAnotherTab: false))
+        #expect(!RouteHost.replacesNightsStack(with: .summary("n1"), fromAnotherTab: true))
+        #expect(!RouteHost.replacesNightsStack(with: .stories("n1"), fromAnotherTab: false))
+    }
 }
