@@ -24,17 +24,16 @@ struct SocialRootView: View {
     /// Changing this rebuilds the navigation stack: every pushed screen pops and
     /// every sheet presented inside it closes.
     @State private var stackID = UUID()
-    /// The screen kept while the night card on the connecting or choose-username screen
-    /// has its new-night sheet, + Drink sheet or camera up, so the profile landing never
-    /// tears them down mid-use. Cleared once they have fully closed (their onDismiss has
-    /// run), not as they start to, so the + Drink sheet hands its drink on first.
+    /// The screen kept while the floating control on the connecting or choose-username
+    /// screen has its new-night sheet or camera up, so the profile landing never tears them
+    /// down mid-use. Cleared once they have fully closed (their onDismiss has run), not as
+    /// they start to.
     @State private var heldStage: RootStage?
+    /// The room the floating control takes at the bottom of the connecting or
+    /// choose-username screen, kept under their scroll.
+    @State private var interimControlRoom = HubPostControl.estimatedHeight + HubPostControl.bottomMargin
     /// Photos posted to every night FriendsStore shows; follows FriendsStore once started.
     @StateObject private var photoFeed = PhotoFeedStore()
-    /// The hub's photo invitation, above every night card here: the drink the connecting or
-    /// choose-username screen's card just added, or the invitation it is showing, carries
-    /// on in the feed's card when the profile lands.
-    @StateObject private var hubInvitations = HubInvitationStore()
 
     /// Which of Social's root screens shows.
     private enum RootStage {
@@ -59,7 +58,14 @@ struct SocialRootView: View {
             case .connecting:
                 connecting
             case .chooseUsername:
-                ChooseUsernameView(mode: .create, header: usernameHeader)
+                // The camera only while a night runs: without a username nothing posts, so
+                // there is no "Start a night to post" here.
+                ChooseUsernameView(mode: .create, bottomRoom: usernameControlShown ? interimControlRoom : 0)
+                    .overlay(alignment: .bottom) {
+                        interimPostControl(shown: usernameControlShown)
+                            // Stays down behind the keyboard while the username is typed.
+                            .ignoresSafeArea(.keyboard, edges: .bottom)
+                    }
             case .feed:
                 feed
                     .sheet(isPresented: friendLinkBinding) {
@@ -114,26 +120,22 @@ struct SocialRootView: View {
                 ToolbarItem(placement: .principal) { AppTabSwitcher() }
             }
         }
-        // Every HubNightCard reads it, the feed's included.
-        .environmentObject(hubInvitations)
         .id(stackID)
         // Once; later calls are ignored.
         .onAppear { photoFeed.start(friends: friends) }
         .modifier(PhotoRejectionNotice())
     }
 
-    /// Before the profile has loaded: the night card (tracking needs no social profile),
-    /// then "Connecting…" over two posts still loading, never a bare spinner or a blank,
-    /// so the hub looks like itself while it connects and a night can be started, a drink
-    /// added and a photo taken offline.
+    /// Before the profile has loaded: "Connecting…" over two posts still loading, never a
+    /// bare spinner or a blank, with the hub's floating control (tracking needs no social
+    /// profile), so the hub looks like itself while it connects and a night can be started
+    /// and a photo taken offline.
     private var connecting: some View {
         ZStack {
             AppColors.background.ignoresSafeArea()
             ScrollView {
-                // The feed's own spacing: 24 pt under the night card, 28 between posts.
+                // The feed's own spacing: 28 pt between posts.
                 VStack(alignment: .leading, spacing: 0) {
-                    interimNightCard
-                        .padding(.bottom, 24)
                     Text("Connecting…")
                         .font(.caption)
                         .foregroundStyle(AppColors.textSecondary)
@@ -143,27 +145,29 @@ struct SocialRootView: View {
                     PostSkeletonCard()
                 }
                 .padding(.horizontal, 16)
-                .padding(.vertical, 12)
+                .padding(.top, 12)
+                .padding(.bottom, 12 + interimControlRoom)
                 .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .overlay(alignment: .bottom) {
+                interimPostControl(shown: true)
             }
         }
     }
 
-    /// The night card above the username form while a night is running, so + Drink and
-    /// the camera are reachable from the launch screen. Kept while its own sheet or the
-    /// camera is still up, even if the night ends meanwhile.
-    private var usernameHeader: AnyView? {
-        guard appState.activeEvent != nil || heldStage != nil else { return nil }
-        return AnyView(interimNightCard)
+    /// The camera over the username form while a night is running, so it is reachable from
+    /// the launch screen.
+    private var usernameControlShown: Bool {
+        appState.activeEvent != nil
     }
 
-    /// The hub's night card on the connecting and choose-username screens. The feed has
-    /// its own; while this one is covered or a sheet of its is still closing, the screen it
-    /// is on stays (`heldStage`). Its photo invitation lives in `hubInvitations`, so the
-    /// card that replaces it shows it.
-    private var interimNightCard: some View {
-        HubNightCard(
-            onDrinkLogged: { _ in },
+    /// The hub's floating control on the connecting and choose-username screens. The feed has
+    /// its own; while this one's sheet or camera is up or still closing, the screen it is on
+    /// stays (`heldStage`), even if the night ends meanwhile.
+    private func interimPostControl(shown: Bool) -> some View {
+        HubPostControl(
+            isShown: shown && appState.selectedTab == .social,
+            room: $interimControlRoom,
             onCoveredChange: { covered in heldStage = covered ? stage : nil }
         )
     }
