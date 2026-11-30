@@ -131,8 +131,6 @@ struct FeedView: View {
             let liveRow = PhotoFeedOrdering.liveRow(nights: friends.feed, now: now)
             // A photo shows exactly as long as its night does.
             let posts = photoFeed.items.filter { $0.night.expiresAt > now && !deleting.contains($0.id) }
-            // Newest first, like the photos under them.
-            let pending = Array(photoFeed.myPending.reversed())
             ScrollViewReader { proxy in
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 18) {
@@ -153,17 +151,13 @@ struct FeedView: View {
                                 openedNight = item
                             }
                         }
-                        ForEach(pending) { queued in
-                            PendingPostCard(
-                                post: queued,
-                                profile: friends.myProfile,
-                                onDelete: { confirmDelete(localAssetId: queued.localAssetId) }
-                            )
-                        }
+                        myPendingRows(now: now)
                         ForEach(posts) { item in
                             postCard(item, now: now)
                         }
-                        if friends.friends.isEmpty {
+                        // Only once friends are known, so it never flashes up at a cold
+                        // start before the friends list has loaded.
+                        if friends.nightsKnown && friends.friends.isEmpty {
                             emptyFriends
                         } else if photoFeed.friendPhotosLoaded, !posts.contains(where: { !$0.isMine }) {
                             // Only once friends' nights and their photos have answered, so it
@@ -236,6 +230,29 @@ struct FeedView: View {
         if isCovered != covered { isCovered = covered }
     }
 
+    /// My photos on their way, newest first like the photos under them: a card each while
+    /// posting, or after failing on the night still running; failures of nights that are
+    /// over fold into one compact row.
+    @ViewBuilder
+    private func myPendingRows(now: Date) -> some View {
+        let newestFirst: [QueuedPost] = Array(photoFeed.myPending.reversed())
+        let split = PhotoFeedOrdering.splitPending(newestFirst, activeEventId: appState.activeEvent?.id, now: now)
+        ForEach(split.cards) { queued in
+            pendingCard(queued)
+        }
+        if !split.collapsed.isEmpty {
+            FailedPostsRow(posts: split.collapsed)
+        }
+    }
+
+    private func pendingCard(_ queued: QueuedPost) -> some View {
+        PendingPostCard(
+            post: queued,
+            profile: friends.myProfile,
+            onDelete: { confirmDelete(localAssetId: queued.localAssetId) }
+        )
+    }
+
     private func postCard(_ item: PhotoFeedItem, now: Date) -> some View {
         PhotoPostCard(
             item: item,
@@ -272,9 +289,12 @@ struct FeedView: View {
         }
     }
 
-    /// One of my photos still on its way: it leaves the queue and this phone.
+    /// One of my photos still on its way: it leaves the queue and this phone. One that has
+    /// already posted and only waits for the feed to show it may be live for friends, so
+    /// it says so.
     private func confirmDelete(localAssetId: String) {
-        askToDelete(message: PhotoDeleteCopy.message(isLocal: true, isPending: true)) {
+        let alreadyPosted = PhotoPostCenter.shared.awaitingFeed.contains { $0.localAssetId == localAssetId }
+        askToDelete(message: PhotoDeleteCopy.message(isLocal: true, isPending: !alreadyPosted)) {
             Task {
                 await PhotoPostCenter.shared.delete(localAssetId: localAssetId)
                 appState.nightPhotoRevision += 1

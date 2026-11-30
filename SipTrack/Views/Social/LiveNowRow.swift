@@ -15,10 +15,20 @@ struct LiveNowRow: View {
     private static let ringGap: CGFloat = 2
     /// The feed's side margin; the row scrolls edge to edge across it.
     private static let margin: CGFloat = 16
+    /// How wide a name may run, growing with the text size (capped below).
+    @ScaledMetric(relativeTo: .caption2) private var nameWidth: CGFloat = 72
+    /// The names stop growing at xxxLarge, so their room does too.
+    private static let maxNameWidth: CGFloat = 96
+
+    /// "Live now" only while someone in the row is live; when every night shown has
+    /// ended, "Earlier tonight".
+    private var heading: String {
+        LiveNowHeading.title(anyLive: items.contains { $0.night.isLive(now: now) })
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text("Live now")
+            Text(heading)
                 .font(.footnote.weight(.semibold))
                 .foregroundStyle(AppColors.textSecondary)
                 .textCase(.uppercase)
@@ -46,12 +56,15 @@ struct LiveNowRow: View {
                             .strokeBorder(live ? AppColors.success : AppColors.textTertiary,
                                           lineWidth: Self.ringWidth)
                     }
+                // Capped at xxxLarge so a name stays readable in the row; the full
+                // @username is in the button's VoiceOver label.
                 Text(item.profile.username)
                     .font(.caption2)
                     .foregroundStyle(live ? AppColors.text : AppColors.textSecondary)
                     .lineLimit(1)
                     .truncationMode(.tail)
-                    .frame(maxWidth: 60)
+                    .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+                    .frame(maxWidth: min(nameWidth, Self.maxNameWidth))
             }
             .frame(minWidth: 56, minHeight: 44)
             .contentShape(Rectangle())

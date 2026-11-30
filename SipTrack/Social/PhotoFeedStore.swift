@@ -96,6 +96,51 @@ nonisolated enum PhotoFeedOrdering {
             return a.photoId < b.photoId
         }
     }
+
+    /// How long a failed post of the running night keeps its full "Couldn't post" card.
+    static let failedCardWindow: TimeInterval = 12 * 3600
+
+    /// Whether a post that couldn't post folds into the compact "N photos didn't post" row
+    /// instead of keeping a full card at the top of the hub: its night is no longer the
+    /// running one, or it is more than 12 hours old. Posting ones never fold.
+    static func collapses(_ post: QueuedPost, activeEventId: String?, now: Date) -> Bool {
+        guard post.state == .failed else { return false }
+        guard post.eventId == activeEventId else { return true }
+        return now.timeIntervalSince(post.takenAt) > failedCardWindow
+    }
+
+    /// My posts on their way split into full cards (in their order) and the failures that
+    /// fold into the compact row.
+    static func splitPending(_ pending: [QueuedPost], activeEventId: String?,
+                             now: Date) -> (cards: [QueuedPost], collapsed: [QueuedPost]) {
+        var cards: [QueuedPost] = []
+        var collapsed: [QueuedPost] = []
+        for post in pending {
+            if collapses(post, activeEventId: activeEventId, now: now) {
+                collapsed.append(post)
+            } else {
+                cards.append(post)
+            }
+        }
+        return (cards: cards, collapsed: collapsed)
+    }
+}
+
+/// What the compact row of photos that didn't post says.
+nonisolated enum FailedPostsCopy {
+    /// "1 photo didn't post", "3 photos didn't post".
+    static func title(count: Int) -> String {
+        count == 1 ? "1 photo didn't post" : "\(count) photos didn't post"
+    }
+}
+
+/// The heading over the row of friends' nights.
+nonisolated enum LiveNowHeading {
+    /// "Live now" while at least one night in the row is live; "Earlier tonight" when every
+    /// night shown has ended.
+    static func title(anyLive: Bool) -> String {
+        anyLive ? "Live now" : "Earlier tonight"
+    }
 }
 
 /// One night whose photos are listened to.

@@ -570,13 +570,23 @@ struct PhotoPostsTests {
         #expect(harness.queuedJPEGs().isEmpty)
     }
 
+    /// Runs `harness`'s one queued post out of its retries: the server says "not live yet"
+    /// now, and again once its 10-minute window (from that first answer) is over.
+    private func runOutOfRetries(_ harness: PostHarness) async {
+        harness.uploader.postError = callableError("FAILED_PRECONDITION")
+        await harness.center.waitUntilIdle()
+        harness.now = harness.now.addingTimeInterval(601)   // the night never synced in time
+        harness.center.makeDueNow()
+        await harness.center.waitUntilIdle()
+    }
+
     @Test func aPostThatCouldntGoIsSentAgainOnRetry() async throws {
         let harness = PostHarness()
         harness.uploader.postError = callableError("FAILED_PRECONDITION")
         let asset = try #require(harness.post())
-        harness.now = harness.now.addingTimeInterval(601)   // the night never synced in time
-        await harness.center.waitUntilIdle()
+        await runOutOfRetries(harness)
         #expect(harness.center.pending.first?.state == .failed)
+        #expect(harness.uploader.posted.count == 2)
         // "Couldn't post" with Retry, not "That photo can't be posted."
         #expect(harness.center.lastRejection == nil)
         #expect(harness.queuedJPEGs().count == 2)
@@ -585,7 +595,7 @@ struct PhotoPostsTests {
         harness.now = harness.now.addingTimeInterval(6)
         harness.center.retry(asset.id)
         await harness.center.waitUntilIdle()
-        #expect(harness.uploader.posted.count == 2)
+        #expect(harness.uploader.posted.count == 3)
         #expect(harness.center.pending.isEmpty)
         #expect(harness.queuedJPEGs().isEmpty)
     }
@@ -595,10 +605,10 @@ struct PhotoPostsTests {
         // One that ran out of retries: "Couldn't post", which only Retry sends again.
         harness.uploader.postError = callableError("FAILED_PRECONDITION")
         let failedAsset = try #require(harness.post())
-        harness.now = harness.now.addingTimeInterval(601)
-        await harness.center.waitUntilIdle()
+        await runOutOfRetries(harness)
         let failed = try #require(harness.center.pending.first)
         #expect(failed.state == .failed)
+        #expect(harness.uploader.posted.count == 2)
 
         // One waiting out a back-off after the network dropped.
         harness.uploader.postError = callableError("UNAVAILABLE")
@@ -608,14 +618,14 @@ struct PhotoPostsTests {
         let waiting = try #require(harness.center.pending.first { $0.localAssetId == waitingAsset.id })
         #expect(waiting.state == .waiting)
         #expect(waiting.nextAttemptAt == harness.now.addingTimeInterval(15))
-        #expect(harness.uploader.posted.count == 2)
+        #expect(harness.uploader.posted.count == 3)
 
         // Still inside the spacing: due now, but not sent before the 5 s are up.
         harness.uploader.postError = nil
         harness.now = harness.now.addingTimeInterval(2)
         harness.center.makeDueNow()
         await harness.center.waitUntilIdle()
-        #expect(harness.uploader.posted.count == 2)
+        #expect(harness.uploader.posted.count == 3)
         #expect(harness.center.pending.first { $0.localAssetId == waitingAsset.id }?.nextAttemptAt == harness.now)
         #expect(harness.center.nextWakeAt == harness.now.addingTimeInterval(3))
 
@@ -623,12 +633,12 @@ struct PhotoPostsTests {
         harness.now = harness.now.addingTimeInterval(4)
         harness.center.makeDueNow()
         await harness.center.waitUntilIdle()
-        #expect(harness.uploader.posted.count == 3)
+        #expect(harness.uploader.posted.count == 4)
         #expect(harness.uploader.posted.last?.photoId == waiting.photoId)
         // The failed one is untouched: still failed, never sent again.
         #expect(harness.center.pending == [failed])
         #expect(harness.center.pending.first?.localAssetId == failedAsset.id)
-        #expect(harness.uploader.posted.filter { $0.photoId == failed.photoId }.count == 1)
+        #expect(harness.uploader.posted.filter { $0.photoId == failed.photoId }.count == 2)
     }
 
     @Test func aPostedPhotoStaysOnItsWayUntilTheFeedShowsIt() async throws {
@@ -1113,21 +1123,324 @@ struct PhotoPostsTests {
     // MARK: - One-time notice
 
     @Test func theNoticeIsOwedOnlyOnAPostingNightUntilAnswered() {
-        #expect(PhotoNoticeGate.mustShow(isIncognito: false, seen: false))
-        #expect(!PhotoNoticeGate.mustShow(isIncognito: false, seen: true))
+        #expect(PhotoNoticeGate.mustShow(isIncognito: false, hasUsername: true, seen: false))
+        #expect(!PhotoNoticeGate.mustShow(isIncognito: false, hasUsername: true, seen: true))
         // An incognito night posts nothing, so nothing needs saying yet.
-        #expect(!PhotoNoticeGate.mustShow(isIncognito: true, seen: false))
-        #expect(!PhotoNoticeGate.mustShow(isIncognito: true, seen: true))
+        #expect(!PhotoNoticeGate.mustShow(isIncognito: true, hasUsername: true, seen: false))
+        #expect(!PhotoNoticeGate.mustShow(isIncognito: true, hasUsername: true, seen: true))
+        // Nor does an account without a username: its photos stay on the phone.
+        #expect(!PhotoNoticeGate.mustShow(isIncognito: false, hasUsername: false, seen: false))
     }
 
     @Test func theShutterIsOffWhileTheNoticeIsOwed() {
         // A ready camera still can't shoot before "Got it": the first photo can't post unseen.
-        #expect(!PhotoNoticeGate.shutterEnabled(cameraReady: true, isIncognito: false, seen: false))
-        #expect(PhotoNoticeGate.shutterEnabled(cameraReady: true, isIncognito: false, seen: true))
-        #expect(PhotoNoticeGate.shutterEnabled(cameraReady: true, isIncognito: true, seen: false))
+        #expect(!PhotoNoticeGate.shutterEnabled(cameraReady: true, isIncognito: false, hasUsername: true, seen: false))
+        #expect(PhotoNoticeGate.shutterEnabled(cameraReady: true, isIncognito: false, hasUsername: true, seen: true))
+        #expect(PhotoNoticeGate.shutterEnabled(cameraReady: true, isIncognito: true, hasUsername: true, seen: false))
+        // No username: nothing posts, so no notice stands in the way.
+        #expect(PhotoNoticeGate.shutterEnabled(cameraReady: true, isIncognito: false, hasUsername: false, seen: false))
         // Nor can a camera that isn't ready, notice or not.
-        #expect(!PhotoNoticeGate.shutterEnabled(cameraReady: false, isIncognito: true, seen: true))
-        #expect(!PhotoNoticeGate.shutterEnabled(cameraReady: false, isIncognito: false, seen: true))
+        #expect(!PhotoNoticeGate.shutterEnabled(cameraReady: false, isIncognito: true, hasUsername: true, seen: true))
+        #expect(!PhotoNoticeGate.shutterEnabled(cameraReady: false, isIncognito: false, hasUsername: true, seen: true))
+    }
+
+    // MARK: - No username
+
+    @Test func withoutAUsernameNothingPostsAndTheCameraSaysSo() {
+        #expect(PhotoPosting.posts(isIncognito: false, hasUsername: true))
+        #expect(!PhotoPosting.posts(isIncognito: false, hasUsername: false))
+        #expect(!PhotoPosting.posts(isIncognito: true, hasUsername: true))
+        #expect(PhotoPosting.privateLine(isIncognito: false, hasUsername: true) == nil)
+        #expect(PhotoPosting.privateLine(isIncognito: false, hasUsername: false)
+                == "Pick a username to post · photos stay on your phone")
+        #expect(PhotoPosting.privateLine(isIncognito: true, hasUsername: false)
+                == "Incognito · photos stay on your phone")
+        #expect(PhotoPosting.spokenHint(isIncognito: false, hasUsername: true).isEmpty)
+        // The hub's invitation for a shot that stays on the phone.
+        #expect(PhotoPrompt.copy(drinkName: "IPA", incognito: !PhotoPosting.posts(isIncognito: false, hasUsername: false))
+                .message == "Snap the moment? It stays on your phone.")
+    }
+
+    @Test func aShotWithoutAUsernameStaysOnThePhone() async {
+        let harness = PostHarness()
+        harness.identity = .noUsername
+        let stamp = PhotoStamp(drinkName: "IPA", drinkIcon: "beer-outline", drinkNumber: 1, bac: 0.02)
+        let outcome = await harness.center.postCapture(
+            back: PostHarness.image(width: 300, height: 400), front: nil, event: harness.event, stamp: stamp
+        )
+        guard case .savedPrivately = outcome else {
+            Issue.record("A shot without a username wasn't kept private")
+            return
+        }
+        #expect(harness.savedLocal.count == 1)
+        #expect(harness.center.pending.isEmpty)
+        #expect(harness.queuedJPEGs().isEmpty)
+        // The other way in, too.
+        #expect(harness.post() == nil)
+        #expect(harness.center.pending.isEmpty)
+
+        // A profile that hasn't answered yet never posts on a guess either.
+        harness.identity = .unknown
+        #expect(harness.post() == nil)
+        await harness.center.waitUntilIdle()
+        #expect(harness.uploader.posted.isEmpty)
+    }
+
+    @Test func photosQueuedBeforeAUsernameNeverPost() async throws {
+        let harness = PostHarness()
+        // Queued while the account looked able to post, before the queue had a turn.
+        let asset = try #require(harness.post())
+        harness.identity = .noUsername
+        await harness.center.waitUntilIdle()
+        #expect(harness.uploader.posted.isEmpty)
+        #expect(harness.center.pending.isEmpty)
+        #expect(harness.queuedJPEGs().isEmpty)
+        // Without a word, and the photo stays in the night.
+        #expect(harness.center.lastRejection == nil)
+        #expect(harness.deletedLocal.isEmpty)
+        #expect(harness.savedLocal == [asset.id])
+
+        // Picking a username later posts none of it.
+        harness.identity = .username
+        harness.center.resume()
+        await harness.center.waitUntilIdle()
+        #expect(harness.uploader.posted.isEmpty)
+        #expect(harness.makeCenter().pending.isEmpty)
+    }
+
+    @Test func anUnansweredProfileHoldsTheQueueWithoutDroppingIt() async throws {
+        let harness = PostHarness()
+        let asset = try #require(harness.post())
+        // Cold start: my profile hasn't answered yet.
+        harness.identity = .unknown
+        await harness.center.waitUntilIdle()
+        #expect(harness.uploader.posted.isEmpty)
+        #expect(harness.center.pending.map(\.localAssetId) == [asset.id])
+        // No wake that would only spin until the profile answers.
+        #expect(harness.center.nextWakeAt == nil)
+
+        // It answers with a username: the queue runs.
+        harness.identity = .username
+        harness.center.resume()
+        await harness.center.waitUntilIdle()
+        #expect(harness.uploader.posted.count == 1)
+        #expect(harness.center.pending.isEmpty)
+    }
+
+    @Test func theServerAskingForAUsernameDropsThePostQuietly() async throws {
+        #expect(PostRetryPolicy.classify(callableError("PERMISSION_DENIED", message: "Pick a username first."))
+                == .noUsername)
+        // The backend before it answered failed-precondition with the same words.
+        #expect(PostRetryPolicy.classify(callableError("FAILED_PRECONDITION", message: "Pick a username first."))
+                == .noUsername)
+        #expect(PostRetryPolicy.next(after: .noUsername, attempts: 1, takenAt: takenAt, now: takenAt) == nil)
+
+        let harness = PostHarness()
+        harness.uploader.postError = callableError("PERMISSION_DENIED", message: "Pick a username first.")
+        let asset = try #require(harness.post())
+        await harness.center.waitUntilIdle()
+        #expect(harness.uploader.posted.count == 1)
+        #expect(harness.center.pending.isEmpty)
+        #expect(harness.queuedJPEGs().isEmpty)
+        // No "That photo can't be posted." for a photo that was never going to post.
+        #expect(harness.center.lastRejection == nil)
+        #expect(harness.deletedLocal.isEmpty)
+        #expect(harness.savedLocal == [asset.id])
+    }
+
+    // MARK: - A post that lands after its night went
+
+    @Test func aPostThatLandsAfterItsNightTurnedIncognitoIsTakenDown() async throws {
+        let harness = PostHarness()
+        harness.uploader.holdPosts = true
+        let asset = try #require(harness.post())
+        await harness.waitForPostCalls(1)
+        // The night turns incognito while the call is out, and the call then goes through.
+        harness.event.incognito = true
+        harness.uploader.releasePosts()
+        await harness.center.waitUntilIdle()
+        let sent = try #require(harness.uploader.posted.first)
+        #expect(harness.uploader.deleted == [PendingDelete(startedAt: sent.startedAt, photoId: sent.photoId)])
+        #expect(harness.center.pending.isEmpty)
+        #expect(harness.center.awaitingFeed.isEmpty)
+        #expect(harness.queuedJPEGs().isEmpty)
+        // The photo stays on the phone, no longer linked to a post.
+        #expect(harness.deletedLocal.isEmpty)
+        let mine = PhotoPost(
+            id: sent.photoId, owner: "me", startedAt: sent.startedAt, takenAt: sent.takenAt,
+            mainURL: URL(string: "https://storage.example.com/m.jpg")!, insetURL: nil,
+            drinkName: nil, drinkIcon: nil, drinkNumber: 1, bac: nil
+        )
+        #expect(!harness.center.isOnThisPhone(mine))
+        #expect(harness.savedLocal == [asset.id])
+    }
+
+    @Test func aPostThatLandsAfterItsNightWasDeletedIsTakenDown() async throws {
+        let harness = PostHarness()
+        harness.uploader.holdPosts = true
+        try #require(harness.post() != nil)
+        await harness.waitForPostCalls(1)
+        harness.nightGone = true
+        harness.uploader.releasePosts()
+        await harness.center.waitUntilIdle()
+        let sent = try #require(harness.uploader.posted.first)
+        #expect(harness.uploader.deleted == [PendingDelete(startedAt: sent.startedAt, photoId: sent.photoId)])
+        #expect(harness.center.awaitingFeed.isEmpty)
+    }
+
+    // MARK: - Failed-precondition window
+
+    @Test func theNotLiveYetWindowCountsFromTheFirstAnswer() {
+        // Taken 15 minutes before the server first said "not live yet": still retried.
+        let firstAnswer = takenAt.addingTimeInterval(900)
+        #expect(PostRetryPolicy.next(after: .notLiveYet, attempts: 1, takenAt: takenAt,
+                                     notLiveYetSince: firstAnswer, now: firstAnswer)
+                == firstAnswer.addingTimeInterval(15))
+        let nearlyOver = firstAnswer.addingTimeInterval(599)
+        #expect(PostRetryPolicy.next(after: .notLiveYet, attempts: 2, takenAt: takenAt,
+                                     notLiveYetSince: firstAnswer, now: nearlyOver)
+                == nearlyOver.addingTimeInterval(30))
+        #expect(PostRetryPolicy.next(after: .notLiveYet, attempts: 3, takenAt: takenAt,
+                                     notLiveYetSince: firstAnswer, now: firstAnswer.addingTimeInterval(600)) == nil)
+    }
+
+    @Test func aPhotoTakenOfflineLongAgoStillGetsItsWindow() async throws {
+        let harness = PostHarness()
+        // Offline: the first call never reaches the server.
+        harness.uploader.postError = URLError(.notConnectedToInternet)
+        try #require(harness.post() != nil)
+        await harness.center.waitUntilIdle()
+        #expect(harness.center.pending.first?.state == .waiting)
+
+        // Back online 20 minutes later, before my shared night has synced.
+        harness.now = harness.now.addingTimeInterval(1200)
+        harness.uploader.postError = callableError("FAILED_PRECONDITION", message: "Start a night to post.")
+        harness.center.makeDueNow()
+        await harness.center.waitUntilIdle()
+        let entry = try #require(harness.center.pending.first)
+        #expect(entry.state == .waiting)
+        #expect(entry.notLiveYetSince == harness.now)
+        #expect(entry.nextAttemptAt == harness.now.addingTimeInterval(30))
+
+        // The night syncs: it posts.
+        harness.uploader.postError = nil
+        harness.now = harness.now.addingTimeInterval(30)
+        harness.center.resume()
+        await harness.center.waitUntilIdle()
+        #expect(harness.uploader.posted.count == 3)
+        #expect(harness.center.pending.isEmpty)
+    }
+
+    // MARK: - Photos that didn't post
+
+    private func queued(_ id: String, event: String = "night-1", hoursAgo: Double = 1,
+                        _ state: QueuedPost.State = .failed) -> QueuedPost {
+        QueuedPost(photoId: id, localAssetId: "f00d/\(id).jpg", eventId: event, startedAt: postStart,
+                   takenAt: takenAt.addingTimeInterval(-hoursAgo * 3600), drinkName: nil, drinkIcon: nil,
+                   drinkNumber: 1, bac: nil, attempts: 1, nextAttemptAt: takenAt, state: state)
+    }
+
+    @Test func failuresOfEndedNightsFoldIntoOneRow() {
+        let liveFailure = queued("A", event: "night-1", hoursAgo: 1)
+        let oldFailure = queued("B", event: "night-1", hoursAgo: 13)
+        let endedFailure = queued("C", event: "night-0", hoursAgo: 2)
+        let posting = queued("D", event: "night-0", hoursAgo: 2, .waiting)
+        let split = PhotoFeedOrdering.splitPending([liveFailure, oldFailure, endedFailure, posting],
+                                                   activeEventId: "night-1", now: takenAt)
+        // The running night's recent failure keeps its full card; a posting one always does.
+        #expect(split.cards.map(\.photoId) == ["A", "D"])
+        #expect(split.collapsed.map(\.photoId) == ["B", "C"])
+        // No night running: every failure folds.
+        let none = PhotoFeedOrdering.splitPending([liveFailure], activeEventId: nil, now: takenAt)
+        #expect(none.cards.isEmpty)
+        #expect(none.collapsed.map(\.photoId) == ["A"])
+        #expect(FailedPostsCopy.title(count: 1) == "1 photo didn't post")
+        #expect(FailedPostsCopy.title(count: 3) == "3 photos didn't post")
+    }
+
+    @Test func discardKeepsThePhotoAndNeverSendsAgain() async throws {
+        let harness = PostHarness()
+        harness.uploader.postError = callableError("FAILED_PRECONDITION")
+        let asset = try #require(harness.post())
+        await runOutOfRetries(harness)
+        #expect(harness.center.pending.first?.state == .failed)
+        #expect(harness.uploader.posted.count == 2)
+
+        harness.center.discard(localAssetIds: [asset.id])
+        #expect(harness.center.pending.isEmpty)
+        #expect(harness.queuedJPEGs().isEmpty)
+        // The photo stays in the night on this phone.
+        #expect(harness.deletedLocal.isEmpty)
+        harness.uploader.postError = nil
+        harness.now = harness.now.addingTimeInterval(60)
+        harness.center.retry(localAssetIds: [asset.id])
+        await harness.center.waitUntilIdle()
+        #expect(harness.uploader.posted.count == 2)
+        #expect(harness.makeCenter().pending.isEmpty)
+    }
+
+    @Test func retryingTheRowSendsEveryFailureAgain() async throws {
+        let harness = PostHarness()
+        let earlier = harness.now.addingTimeInterval(-3600)
+        let ids = ["AbCdEfGhIjKlMnOpQrSt", "ZyXwVuTsRqPoNmLkJiHg"]
+        // Two that ran out of retries, as an earlier run left them.
+        let stored = ids.map { id in
+            QueuedPost(photoId: id, localAssetId: "f00d/\(id).jpg", eventId: harness.event.id,
+                       startedAt: postStart, takenAt: earlier, drinkName: nil, drinkIcon: nil,
+                       drinkNumber: 1, bac: nil, attempts: 3, nextAttemptAt: earlier, state: .failed)
+        }
+        try harness.store(PhotoPostQueue(queue: stored))
+        harness.relaunch()
+        #expect(harness.center.pending.map(\.state) == [.failed, .failed])
+
+        harness.center.retry(localAssetIds: stored.map(\.localAssetId))
+        await harness.center.waitUntilIdle()
+        // One at a time, 5 s apart: the first goes now, the second once the spacing is up.
+        #expect(harness.uploader.posted.map(\.photoId) == [ids[0]])
+        #expect(harness.center.pending.count == 1)
+        harness.now = harness.now.addingTimeInterval(5)
+        harness.center.resume()
+        await harness.center.waitUntilIdle()
+        #expect(harness.uploader.posted.map(\.photoId) == ids)
+        #expect(harness.center.pending.isEmpty)
+    }
+
+    // MARK: - Live now heading
+
+    @Test func theRowSaysLiveNowOnlyWhenSomeoneIsLive() {
+        #expect(LiveNowHeading.title(anyLive: true) == "Live now")
+        #expect(LiveNowHeading.title(anyLive: false) == "Earlier tonight")
+    }
+
+    // MARK: - Double tap
+
+    @Test func aDoubleTapReactsQuietly() {
+        #expect(PhotoDoubleTap.reaction == .beer)
+        // Named for what it does, never "Cheers".
+        #expect(PhotoDoubleTap.actionName == "React")
+        #expect(!PhotoDoubleTap.actionName.localizedCaseInsensitiveContains("cheers"))
+        // Each double tap is a new nudge, so the same reaction pulses again.
+        let first = ReactionBump(reaction: PhotoDoubleTap.reaction, id: 1)
+        let second = ReactionBump(reaction: PhotoDoubleTap.reaction, id: 2)
+        #expect(first != second)
+    }
+
+    // MARK: - Toast inset
+
+    @Test func aBarAlongTheBottomRaisesTheToast() {
+        var insets = ToastInsets()
+        // No bar: the toast sits at the bottom as before.
+        #expect(insets.bottom == 0)
+        insets.raise("night", by: 86)
+        #expect(insets.bottom == 86)
+        // The tallest bar on screen wins.
+        insets.raise("other", by: 50)
+        #expect(insets.bottom == 86)
+        insets.lower("night")
+        #expect(insets.bottom == 50)
+        // A height of zero (the screen's tab hidden) withdraws the claim.
+        insets.raise("other", by: 0)
+        #expect(insets.bottom == 0)
     }
 
     // MARK: - Toasts
@@ -1351,6 +1664,10 @@ private final class PostHarness {
     var queueReadable = true
     /// True: saving the photo to the night fails, as with a full disk.
     var saveFails = false
+    /// Whether the account can post, as my profile last answered.
+    var identity: PostingIdentity = .username
+    /// True: the night is gone from this phone (deleted, or signed out).
+    var nightGone = false
     private(set) var savedLocal: [String] = []
     private(set) var deletedLocal: [String] = []
     private(set) var center: PhotoPostCenter!
@@ -1376,9 +1693,10 @@ private final class PostHarness {
             uploader: uploader,
             folder: folder,
             eventLookup: { [weak self] id in
-                guard let self, self.event.id == id else { return nil }
+                guard let self, !self.nightGone, self.event.id == id else { return nil }
                 return self.event
             },
+            identity: { [weak self] in self?.identity ?? .username },
             now: { [weak self] in self?.now ?? Date() },
             saveLocal: { [weak self] _, _, date in
                 guard let self, !self.saveFails else { return nil }

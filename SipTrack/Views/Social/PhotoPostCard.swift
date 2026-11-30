@@ -38,11 +38,20 @@ nonisolated enum PostStatusLabel {
     }
 }
 
+/// A double tap on a photo: the default reaction, with a haptic and a pulse on its pill in
+/// the reaction bar. Never a celebration over the photo (App Store 1.4.3: the moment, not
+/// the drink), and never named after a toast.
+nonisolated enum PhotoDoubleTap {
+    static let reaction: Reaction = .beer
+    /// The VoiceOver action that does the same.
+    static let actionName = "React"
+}
+
 // MARK: - Post
 
 /// One photo on the hub: who posted it and how long ago (green "● Live" while their night
 /// is on; tap it for the night), the photo with the other camera inset top-left (tap the
-/// inset to swap the two; double tap the photo to cheers), the stamp, reactions and
+/// inset to swap the two; double tap the photo to react), the stamp, reactions and
 /// comments, and ⋯ (Delete on mine; Report and Block on a friend's).
 struct PhotoPostCard: View {
     let item: PhotoFeedItem
@@ -66,9 +75,12 @@ struct PhotoPostCard: View {
     @State private var heldStore: NightThreadStore?
     /// The front camera fills the frame and the back one is the inset.
     @State private var swapped = false
-    /// The 🍻 popping over the photo after a double tap, and which pop is the latest.
-    @State private var cheersShown = false
-    @State private var cheersID = 0
+    /// The last double tap, which pulses its reaction's pill.
+    @State private var reactionBump: ReactionBump?
+    /// Reloads asked for per photo ("Tap to retry", or VoiceOver's "Reload photo").
+    @State private var reloads: [URL: Int] = [:]
+    /// The photos that couldn't load, so VoiceOver can say so and offer a reload.
+    @State private var failedPhotos: Set<URL> = []
 
     /// The posts' corners, the same as the camera's frame.
     static let photoRadius: CGFloat = 16
@@ -152,22 +164,36 @@ struct PhotoPostCard: View {
         onOpenThread()
     }
 
-    /// Double tap: the default reaction (never taking it back), a tap, and a 🍻.
-    private func cheer() {
+    /// Double tap: the default reaction (never taking it back), a light tap, and a pulse
+    /// on its pill below the photo.
+    private func doubleTapReact() {
         ReactionPickerFocus.dismiss(reduceMotion: reduceMotion)
         Haptics.shared.play(.light)
-        if store.myReaction != .beer {
-            Task { await store.react(.beer) }
+        let reaction = PhotoDoubleTap.reaction
+        if store.myReaction != reaction {
+            Task { await store.react(reaction) }
         }
-        cheersID &+= 1
-        let id = cheersID
-        withAnimation(reduceMotion ? .easeOut(duration: 0.15) : .spring(response: 0.3, dampingFraction: 0.55)) {
-            cheersShown = true
+        let next = (reactionBump?.id ?? 0) &+ 1
+        reactionBump = ReactionBump(reaction: reaction, id: next)
+    }
+
+    /// Loads a photo again.
+    private func reload(_ url: URL) {
+        reloads[url, default: 0] &+= 1
+    }
+
+    /// Every photo of this post that couldn't load, loaded again (VoiceOver's action).
+    private func reloadFailed() {
+        for url in failedPhotos {
+            reload(url)
         }
-        Task { @MainActor in
-            try? await Task.sleep(for: .milliseconds(650))
-            guard cheersID == id else { return }
-            withAnimation(.easeOut(duration: 0.25)) { cheersShown = false }
+    }
+
+    private func setFailed(_ url: URL, _ failed: Bool) {
+        if failed {
+            failedPhotos.insert(url)
+        } else {
+            failedPhotos.remove(url)
         }
     }
 
@@ -308,29 +334,38 @@ struct PhotoPostCard: View {
                     .padding(10)
                     .allowsHitTesting(false)
             }
-            .overlay {
-                if cheersShown {
-                    Text(Reaction.beer.emoji)
-                        .font(.system(size: 88))
-                        .shadow(color: .black.opacity(0.35), radius: 12, y: 4)
-                        .transition(reduceMotion ? .opacity : .scale(scale: 0.3).combined(with: .opacity))
-                        .allowsHitTesting(false)
-                }
-            }
             .clipShape(shape)
             .contentShape(shape)
-            .onTapGesture(count: 2, perform: cheer)
+            .onTapGesture(count: 2) {
+                doubleTapReact()
+            }
             // One element: who, the stamp and when, like
             // "@mariana's photo, Margarita, drink 3, BAC 0.061 percent, live, 4 minutes ago".
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(accessibilityText(live: live))
             .accessibilityAddTraits(.isImage)
-            .accessibilityAction(named: "Cheers", cheer)
             .accessibilityActions {
-                if item.post.insetURL != nil {
-                    Button("Swap photos", action: swap)
-                }
+                photoActions
             }
+    }
+
+    /// VoiceOver's actions on the photo: react, swap, and reload when a photo didn't load
+    /// ("Tap to retry" is inside the one element, out of VoiceOver's reach).
+    @ViewBuilder
+    private var photoActions: some View {
+        Button(PhotoDoubleTap.actionName) {
+            doubleTapReact()
+        }
+        if item.post.insetURL != nil {
+            Button("Swap photos") {
+                swap()
+            }
+        }
+        if !failedPhotos.isEmpty {
+            Button("Reload photo") {
+                reloadFailed()
+            }
+        }
     }
 
     /// Both photos stay loaded and trade frames on a swap, so neither reloads; the small
@@ -352,7 +387,9 @@ struct PhotoPostCard: View {
                 layer(front, frame: swapped ? full : inset, small: !swapped,
                       insetRadius: insetRadius, edge: edge)
                 // Tapping the inset, whichever photo it holds, swaps the two.
-                Button(action: swap) {
+                Button {
+                    swap()
+                } label: {
                     Color.clear
                         .frame(width: inset.width, height: inset.height)
                         .contentShape(Rectangle())
@@ -369,7 +406,13 @@ struct PhotoPostCard: View {
                        edge: CGFloat) -> some View {
         let radius = small ? insetRadius : Self.photoRadius
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
-        return PostPhotoImage(url: url, small: small)
+        return PostPhotoImage(
+            url: url,
+            small: small,
+            reload: reloads[url] ?? 0,
+            onRetry: { reload(url) },
+            onFailedChange: { failed in setFailed(url, failed) }
+        )
             .frame(width: rect.width, height: rect.height)
             .clipShape(shape)
             .overlay {
@@ -383,7 +426,8 @@ struct PhotoPostCard: View {
     private func accessibilityText(live: Bool) -> String {
         let who = item.isMine ? "Your photo" : "@\(item.profile.username)'s photo"
         let when = PostStatusLabel.spokenText(takenAt: item.post.takenAt, nightIsLive: live, now: now)
-        return "\(who), \(stamp.spokenText), \(when)"
+        let label = "\(who), \(stamp.spokenText), \(when)"
+        return failedPhotos.isEmpty ? label : label + ", photo didn't load"
     }
 
     // MARK: Footer
@@ -393,10 +437,12 @@ struct PhotoPostCard: View {
         let visible = store.summary.visibleCommentCount(blocked: friends.blockedUidSet)
         let count = visible ?? 0
         return HStack(alignment: .center, spacing: 8) {
-            ReactionBar(store: store, canReact: true)
+            ReactionBar(store: store, canReact: true, bump: reactionBump)
                 .layoutPriority(1)
             Spacer(minLength: 8)
-            Button(action: openThread) {
+            Button {
+                openThread()
+            } label: {
                 HStack(spacing: 5) {
                     Image(systemName: "bubble.left")
                         .font(.system(size: 14, weight: .semibold))
@@ -408,7 +454,9 @@ struct PhotoPostCard: View {
                 }
                 .foregroundStyle(AppColors.textSecondary)
                 .padding(.horizontal, 11)
-                .frame(height: 32)
+                // Grows with the text at large sizes instead of spilling out of the capsule.
+                .padding(.vertical, 6)
+                .frame(minHeight: 32)
                 .background { Capsule().fill(Color.white.opacity(0.06)) }
                 .overlay { Capsule().stroke(AppColors.border, lineWidth: 1) }
                 .fixedSize()
@@ -437,6 +485,7 @@ struct PendingPostCard: View {
     let onDelete: () -> Void
 
     @State private var photo: UIImage?
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     private var failed: Bool { post.state == .failed }
 
@@ -479,35 +528,47 @@ struct PendingPostCard: View {
         }
     }
 
+    /// At accessibility text sizes Retry drops under the name and status, so neither it
+    /// nor "Couldn't post" is ever squeezed.
     private var header: some View {
-        HStack(spacing: 8) {
-            Group {
-                if let profile {
-                    AvatarView(profile: profile, size: PhotoPostCard.avatarSize)
-                } else {
-                    Circle()
-                        .fill(AppColors.surface)
-                        .frame(width: PhotoPostCard.avatarSize, height: PhotoPostCard.avatarSize)
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 8) {
+                avatar
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 8) {
+                        nameLabel
+                        statusLabel
+                    }
+                    VStack(alignment: .leading, spacing: 2) {
+                        nameLabel
+                        statusLabel
+                    }
                 }
+                Spacer(minLength: 0)
+                if failed && !dynamicTypeSize.isAccessibilitySize {
+                    retryButton
+                }
+                menu
             }
-            .frame(width: 44, height: 44)
-            .accessibilityHidden(true)
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 8) {
-                    nameLabel
-                    statusLabel
-                }
-                VStack(alignment: .leading, spacing: 2) {
-                    nameLabel
-                    statusLabel
-                }
-            }
-            Spacer(minLength: 0)
-            if failed {
+            if failed && dynamicTypeSize.isAccessibilitySize {
                 retryButton
+                    .padding(.leading, 52)
             }
-            menu
         }
+    }
+
+    private var avatar: some View {
+        Group {
+            if let profile {
+                AvatarView(profile: profile, size: PhotoPostCard.avatarSize)
+            } else {
+                Circle()
+                    .fill(AppColors.surface)
+                    .frame(width: PhotoPostCard.avatarSize, height: PhotoPostCard.avatarSize)
+            }
+        }
+        .frame(width: 44, height: 44)
+        .accessibilityHidden(true)
     }
 
     private var nameLabel: some View {
@@ -545,14 +606,7 @@ struct PendingPostCard: View {
             Haptics.shared.play(.selection)
             PhotoPostCenter.shared.retry(post.localAssetId)
         } label: {
-            Text("Retry")
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(AppColors.accent)
-                .padding(.horizontal, 14)
-                .frame(height: 32)
-                .overlay { Capsule().strokeBorder(AppColors.accent, lineWidth: 1.5) }
-                .frame(minWidth: 44, minHeight: 44)
-                .contentShape(Rectangle())
+            PillLabel(title: "Retry", color: AppColors.accent)
         }
         .buttonStyle(PostPressStyle())
         .accessibilityHint("Tries posting this photo again")
@@ -560,7 +614,17 @@ struct PendingPostCard: View {
 
     private var menu: some View {
         Menu {
-            Button(role: .destructive, action: onDelete) {
+            if failed {
+                // Stops trying; the photo stays in the night on this phone.
+                Button {
+                    PhotoPostCenter.shared.discard(localAssetIds: [post.localAssetId])
+                } label: {
+                    Text("Don't post")
+                }
+            }
+            Button(role: .destructive) {
+                onDelete()
+            } label: {
                 Text("Delete photo")
             }
         } label: {
@@ -571,6 +635,109 @@ struct PendingPostCard: View {
                 .contentShape(Rectangle())
         }
         .accessibilityLabel("More options")
+    }
+}
+
+// MARK: - Photos that didn't post
+
+/// The photos of nights that are over (or older than 12 hours) that couldn't post, folded
+/// into one compact row so they never sit at the top of the hub as full cards: "2 photos
+/// didn't post", Retry, and Discard, which stops trying and keeps each photo in its night
+/// on this phone.
+struct FailedPostsRow: View {
+    let posts: [QueuedPost]
+
+    private var ids: [String] { posts.map(\.localAssetId) }
+
+    private var shape: RoundedRectangle {
+        RoundedRectangle(cornerRadius: 14, style: .continuous)
+    }
+
+    var body: some View {
+        // One line when it fits; at large text sizes the buttons go under the words.
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 8) {
+                title
+                Spacer(minLength: 8)
+                buttons
+            }
+            VStack(alignment: .leading, spacing: 4) {
+                title
+                buttons
+            }
+        }
+        .padding(.leading, 14)
+        .padding(.trailing, 6)
+        .padding(.vertical, 4)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background { shape.fill(AppColors.surface) }
+        .overlay { shape.strokeBorder(AppColors.border, lineWidth: 1).allowsHitTesting(false) }
+    }
+
+    private var title: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "exclamationmark.circle.fill")
+                .foregroundStyle(AppColors.danger)
+                .accessibilityHidden(true)
+            Text(FailedPostsCopy.title(count: posts.count))
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(AppColors.text)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(minHeight: 44)
+        .accessibilityElement(children: .combine)
+    }
+
+    private var buttons: some View {
+        HStack(spacing: 4) {
+            Button {
+                retryAll()
+            } label: {
+                PillLabel(title: "Retry", color: AppColors.accent)
+            }
+            .buttonStyle(PostPressStyle())
+            .accessibilityHint(posts.count == 1 ? "Tries posting it again" : "Tries posting them again")
+
+            Button {
+                discardAll()
+            } label: {
+                PillLabel(title: "Discard", color: AppColors.textSecondary)
+            }
+            .buttonStyle(PostPressStyle())
+            .accessibilityHint(posts.count == 1 ? "Stops trying. The photo stays in your night."
+                                                : "Stops trying. The photos stay in your nights.")
+        }
+    }
+
+    private func retryAll() {
+        Haptics.shared.play(.selection)
+        PhotoPostCenter.shared.retry(localAssetIds: ids)
+    }
+
+    private func discardAll() {
+        Haptics.shared.play(.selection)
+        PhotoPostCenter.shared.discard(localAssetIds: ids)
+    }
+}
+
+/// An outlined pill button's label: at least 32 pt tall to see and 44 pt to tap, growing
+/// with the text at large sizes rather than squeezing it (it never shrinks to "R").
+private struct PillLabel: View {
+    let title: String
+    let color: Color
+
+    var body: some View {
+        Text(title)
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(color)
+            .lineLimit(1)
+            .fixedSize()
+            .padding(.horizontal, 14)
+            .padding(.vertical, 6)
+            .frame(minHeight: 32)
+            .overlay { Capsule().strokeBorder(color, lineWidth: 1.5) }
+            .frame(minWidth: 44, minHeight: 44)
+            .contentShape(Rectangle())
     }
 }
 
@@ -643,57 +810,72 @@ struct PhotoStampLabel: View {
 }
 
 /// One of a post's two photos: a spinner while it loads, and if it can't, a quiet
-/// placeholder that loads it again on a tap.
+/// placeholder that loads it again on a tap. The card keeps the reload count and hears
+/// when it fails, so VoiceOver (which can't reach "Tap to retry" inside the photo's one
+/// element) gets a "Reload photo" action.
 private struct PostPhotoImage: View {
     let url: URL
     /// The inset: a smaller spinner and placeholder.
     let small: Bool
-
-    /// Bumped by "Tap to retry": a new identity makes AsyncImage load again.
-    @State private var attempt = 0
+    /// Bumped by a retry: a new identity makes AsyncImage load again.
+    let reload: Int
+    let onRetry: () -> Void
+    /// True when the failure placeholder comes up, false when it goes.
+    let onFailedChange: (Bool) -> Void
 
     var body: some View {
         AsyncImage(url: url, transaction: Transaction(animation: .easeOut(duration: 0.2))) { phase in
-            switch phase {
-            case .success(let image):
-                image
-                    .resizable()
-                    .scaledToFill()
-            case .failure:
-                // The inset is under the swap button: a tap there swaps, and the photo,
-                // big now, offers the retry.
-                Button {
-                    attempt &+= 1
-                } label: {
-                    ZStack {
-                        AppColors.surface
-                        VStack(spacing: 6) {
-                            Image(systemName: "arrow.clockwise")
-                                .font(.system(size: small ? 16 : 28, weight: .semibold))
-                            if !small {
-                                Text("Couldn't load this photo")
-                                    .font(.footnote)
-                                Text("Tap to retry")
-                                    .font(.footnote.weight(.semibold))
-                            }
-                        }
-                        .foregroundStyle(AppColors.textSecondary)
-                    }
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-            case .empty:
-                ZStack {
-                    AppColors.surface
-                    ProgressView()
-                        .controlSize(small ? .small : .regular)
-                        .tint(AppColors.textSecondary)
-                }
-            @unknown default:
-                AppColors.surface
-            }
+            content(phase)
         }
-        .id(attempt)
+        .id(reload)
+    }
+
+    @ViewBuilder
+    private func content(_ phase: AsyncImagePhase) -> some View {
+        switch phase {
+        case .success(let image):
+            image
+                .resizable()
+                .scaledToFill()
+        case .failure:
+            failurePlaceholder
+                .onAppear { onFailedChange(true) }
+                .onDisappear { onFailedChange(false) }
+        case .empty:
+            ZStack {
+                AppColors.surface
+                ProgressView()
+                    .controlSize(small ? .small : .regular)
+                    .tint(AppColors.textSecondary)
+            }
+        @unknown default:
+            AppColors.surface
+        }
+    }
+
+    /// The inset is under the swap button: a tap there swaps, and the photo, big now,
+    /// offers the retry.
+    private var failurePlaceholder: some View {
+        Button {
+            onRetry()
+        } label: {
+            ZStack {
+                AppColors.surface
+                VStack(spacing: 6) {
+                    Image(systemName: "arrow.clockwise")
+                        .font(.system(size: small ? 16 : 28, weight: .semibold))
+                    if !small {
+                        Text("Couldn't load this photo")
+                            .font(.footnote)
+                        Text("Tap to retry")
+                            .font(.footnote.weight(.semibold))
+                    }
+                }
+                .foregroundStyle(AppColors.textSecondary)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 }
 
