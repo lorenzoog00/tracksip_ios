@@ -7,6 +7,7 @@ import UIKit
 /// header and `Route.profile` open it. Each row pushes its own page, and every switch
 /// saves as it flips: there is no Save button anywhere in Settings.
 struct SettingsView: View {
+    @EnvironmentObject private var firebase: FirebaseManager
     /// Social's stack has no `Route` table of its own, so Settings brings one when it
     /// is pushed there: Getting Started and its "Show me" links are `Route`s. The night
     /// routes in it open on Nights (`RouteHost`).
@@ -29,6 +30,9 @@ struct SettingsView: View {
         .navigationTitle("Settings")
         .navigationBarTitleDisplayMode(.large)
         .modifier(RouteDestinations(isEnabled: registersRoutes))
+        // The Account row says whether a phone is added: a number added or removed on
+        // another phone shows here too, not only once Account is opened.
+        .task { await firebase.refreshPhoneNumber() }
     }
 }
 
@@ -102,7 +106,8 @@ private struct OpenOnNights: View {
 // MARK: - Root sections
 
 /// The profile card. Before a username exists it says so and opens Social, whose
-/// first screen is the username form.
+/// first screen is the username form. Before the profile has loaded (offline at a cold
+/// start, say), a plain row: a missing profile is not "no username" yet.
 private struct SettingsHeaderSection: View {
     @EnvironmentObject var appState: AppState
     @EnvironmentObject var friends: FriendsStore
@@ -115,11 +120,13 @@ private struct SettingsHeaderSection: View {
                 } label: {
                     SettingsProfileHeader(profile: me)
                 }
+            } else if !friends.profileLoaded {
+                SettingsPlaceholderHeader(title: "Your profile", subtitle: "Connecting…", showsChevron: false)
             } else {
                 Button {
                     appState.selectedTab = .social
                 } label: {
-                    SettingsChooseUsernameHeader()
+                    SettingsPlaceholderHeader(title: "Choose a username", subtitle: "So friends can find you")
                 }
             }
         }
@@ -148,7 +155,13 @@ private struct SettingsProfileHeader: View {
     }
 }
 
-private struct SettingsChooseUsernameHeader: View {
+/// The profile card without a profile: "Choose a username", or a plain "Connecting…"
+/// before the profile has loaded.
+private struct SettingsPlaceholderHeader: View {
+    let title: LocalizedStringKey
+    let subtitle: LocalizedStringKey
+    var showsChevron = true
+
     var body: some View {
         HStack(spacing: 14) {
             Image(systemName: "person.fill")
@@ -158,15 +171,17 @@ private struct SettingsChooseUsernameHeader: View {
                 .background(SettingsStyle.tile, in: Circle())
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 3) {
-                Text("Choose a username")
+                Text(title)
                     .font(.headline)
                     .foregroundStyle(AppColors.text)
-                Text("So friends can find you")
+                Text(subtitle)
                     .font(.subheadline)
                     .foregroundStyle(AppColors.textSecondary)
             }
             Spacer(minLength: 8)
-            SettingsChevron()
+            if showsChevron {
+                SettingsChevron()
+            }
         }
         .padding(.vertical, 4)
         .accessibilityElement(children: .combine)
