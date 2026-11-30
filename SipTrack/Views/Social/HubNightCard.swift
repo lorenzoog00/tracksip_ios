@@ -5,9 +5,9 @@ import SwiftUI
 /// Which control floats at the bottom of the Social hub, and what it says about where a
 /// photo goes.
 nonisolated enum HubPostControlState: Equatable {
-    /// A night is running, incognito included: the camera.
+    /// A night is running, incognito included: the dock, with the night and the camera.
     case camera
-    /// No night: "Start a night to post".
+    /// No night: "Start a night".
     case startNight
 
     static func `for`(nightRunning: Bool) -> HubPostControlState {
@@ -20,29 +20,66 @@ nonisolated enum HubPostControlState: Equatable {
         PhotoPosting.posts(isIncognito: isIncognito, hasUsername: hasUsername) ? "" : "Photos stay on your phone"
     }
 
-    /// The caption over the camera when its photos stay on the phone, saying why (the night
+    /// The caption over the dock when its photos stay on the phone, saying why (the night
     /// camera's own line); nil when they post.
     static func caption(isIncognito: Bool, hasUsername: Bool) -> String? {
         PhotoPosting.privateLine(isIncognito: isIncognito, hasUsername: hasUsername)
     }
+
+    /// The dock's name for the running night.
+    static func nightTitle(isIncognito: Bool) -> String {
+        isIncognito ? "Incognito night" : "Your night"
+    }
+
+    /// How long the night has run, as the dock shows it: "35m", "1h 35m". A start still
+    /// ahead (the phone's clock moved back) reads "0m".
+    static func elapsedText(since start: Date, now: Date) -> String {
+        FriendNightFormat.duration(now.timeIntervalSince(start))
+    }
+
+    /// The same for VoiceOver, which reads "1h 35m" letter by letter: "1 hour 35 minutes",
+    /// "35 minutes", "2 hours".
+    static func spokenElapsed(since start: Date, now: Date) -> String {
+        let total = FriendNightFormat.wholeMinutes(now.timeIntervalSince(start))
+        let hours = total / 60
+        let minutes = total % 60
+        let mins = minutes == 1 ? "1 minute" : "\(minutes) minutes"
+        guard hours > 0 else { return mins }
+        let hrs = hours == 1 ? "1 hour" : "\(hours) hours"
+        return minutes == 0 ? hrs : "\(hrs) \(mins)"
+    }
+
+    /// VoiceOver's label on the dock's night: "Your night, 1 hour 35 minutes".
+    static func nightLabel(isIncognito: Bool, since start: Date, now: Date) -> String {
+        "\(nightTitle(isIncognito: isIncognito)), \(spokenElapsed(since: start, now: now))"
+    }
+
+    /// Between the dock and the bottom of the safe area: just clear of a home indicator,
+    /// whose own room under it already lifts the dock off the edge; 12 pt on a phone with a
+    /// Home button, where the safe area ends at the edge of the screen.
+    static func bottomMargin(overHomeIndicator: Bool) -> CGFloat {
+        overHomeIndicator ? 4 : 12
+    }
 }
 
-/// The one control floating at the bottom centre of the Social hub, whatever the scroll.
-/// With a night running (incognito too): a round white camera that opens the night camera,
-/// with a small caption over it when its photos stay on the phone. With none: "Start a night
-/// to post", which opens the new-night sheet and turns into the camera once the night has
-/// started. It presents both itself, from a view that stays while the control hides, so
-/// hiding it never takes them down. Toasts sit above it while it shows.
+/// The dock floating at the bottom centre of the Social hub, whatever the scroll. With a
+/// night running (incognito too): one pill of glass holding the night (a live dot, "Your
+/// night" and how long it has run, opening the night screen) and a round white camera that
+/// opens the night camera, with a small caption over it when its photos stay on the phone.
+/// With none: "Start a night", which opens the new-night sheet and turns into the dock once
+/// the night has started. A soft fade behind it lets the photos pass under it calmly. It
+/// presents the sheet and the camera itself, from a view that stays while the dock hides,
+/// so hiding it never takes them down. Toasts sit above it while it shows.
 struct HubPostControl: View {
-    /// Social is on screen with nothing of the hub's own over it, so the control shows. Its
-    /// own sheet and camera don't hide it: it is still there, toasts above it, as they close.
+    /// Social is on screen with nothing of the hub's own over it, so the dock shows. Its own
+    /// sheet and camera don't hide it: it is still there, toasts above it, as they close.
     let isShown: Bool
-    /// The room the control takes along the bottom, its margin included, for the space kept
+    /// The room the dock takes along the bottom, its margin included, for the space kept
     /// under the scroll above it. The last height measured stays while it is hidden.
     @Binding var room: CGFloat
     /// True while the new-night sheet or the camera is up or still closing, so the hub knows
     /// a pushed thread can't present over it directly, and doesn't swap the screen holding
-    /// this control until its onDismiss has run.
+    /// this dock until its onDismiss has run.
     var onCoveredChange: (Bool) -> Void = { _ in }
 
     @EnvironmentObject var appState: AppState
@@ -52,17 +89,26 @@ struct HubPostControl: View {
     /// Which night the open camera saves to.
     @State private var cameraRequest: CameraRequest?
     /// The sheet and the camera from appearing until their onDismiss has run, a moment after
-    /// their binding clears. The hub hears the control is covered for all of it, so a sheet
+    /// their binding clears. The hub hears the dock is covered for all of it, so a sheet
     /// still on its way down is never torn down by the screen under it changing.
     @State private var unclosed: Set<HubCover> = []
-    /// The control as last laid out, its caption included.
+    /// The dock as last laid out, its caption included.
     @State private var height: CGFloat = HubPostControl.estimatedHeight
+    /// Between the dock and the bottom of the safe area (`HubPostControlState.bottomMargin`).
+    @State private var margin: CGFloat = HubPostControl.bottomMargin
 
-    /// Between the control and the home indicator.
+    /// Between the dock and the bottom of the safe area until the screen has been measured:
+    /// the margin over a Home button.
     nonisolated static let bottomMargin: CGFloat = 12
-    /// The control's height until it has been measured: the camera alone.
+    /// The dock's height until it has been measured: 48 pt buttons in 6 pt of glass.
     nonisolated static let estimatedHeight: CGFloat = 60
-    private static let cameraSize: CGFloat = 60
+    /// The fade behind the dock, above the safe area; with a home indicator's 34 pt under it,
+    /// 150 pt in all.
+    private static let fadeHeight: CGFloat = 116
+    /// The night's segment and the camera.
+    private static let buttonSize: CGFloat = 48
+    /// The glass around them, and between them.
+    private static let dockPadding: CGFloat = 6
 
     private var isCovering: Bool {
         showCreateEvent || cameraRequest != nil
@@ -74,20 +120,24 @@ struct HubPostControl: View {
     }
 
     var body: some View {
-        let state = HubPostControlState.for(nightRunning: appState.activeEvent != nil)
+        let night = appState.activeEvent
+        let state = HubPostControlState.for(nightRunning: night != nil)
         let caption = captionText
         ZStack(alignment: .bottom) {
             // Always here, so the sheet and the camera hang off a view that stays while the
-            // control hides.
+            // dock hides. It also finds out whether a home indicator is under the dock.
             Color.clear
                 .frame(height: 0)
+                .background { homeIndicatorProbe }
             if isShown {
-                control(state, caption: caption)
+                fade
+                    .transition(.opacity)
+                control(state, night: night, caption: caption)
                     .dynamicTypeSize(...DynamicTypeSize.accessibility2)
                     .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { measured in
                         height = measured
                     }
-                    .padding(.bottom, Self.bottomMargin)
+                    .padding(.bottom, margin)
                     .transition(showTransition)
             }
         }
@@ -95,10 +145,10 @@ struct HubPostControl: View {
         .animation(showAnimation, value: isShown)
         .animation(swapAnimation, value: state)
         .animation(swapAnimation, value: caption)
-        // "Posted · Undo" and the rest sit above the control, its caption included.
-        .raisesToasts(by: height + Self.bottomMargin, active: isShown)
-        .onChange(of: height, initial: true) { _, measured in
-            room = measured + Self.bottomMargin
+        // "Posted · Undo" and the rest sit above the dock, its caption included.
+        .raisesToasts(by: height + margin, active: isShown)
+        .onChange(of: height + margin, initial: true) { _, total in
+            room = total
         }
         // Each counts from appearing until its onDismiss (`unclosed`).
         .sheet(isPresented: $showCreateEvent, onDismiss: { closed(.newNight) }) {
@@ -142,20 +192,23 @@ struct HubPostControl: View {
         }
     }
 
-    /// The camera, under its caption when there is one, or Start a night.
+    /// The dock, under its caption when there is one, or Start a night.
     @ViewBuilder
-    private func control(_ state: HubPostControlState, caption: String?) -> some View {
+    private func control(_ state: HubPostControlState, night: NightEvent?,
+                         caption: String?) -> some View {
         switch state {
         case .camera:
-            VStack(spacing: 8) {
-                if let caption {
-                    captionPill(caption)
-                        .transition(.opacity)
+            if let night {
+                VStack(spacing: 8) {
+                    if let caption {
+                        captionPill(caption)
+                            .transition(.opacity)
+                    }
+                    nightDock(night)
                 }
-                cameraButton
+                .padding(.horizontal, 16)
+                .transition(swapTransition)
             }
-            .padding(.horizontal, 16)
-            .transition(swapTransition)
         case .startNight:
             startNightButton
                 .padding(.horizontal, 16)
@@ -163,17 +216,80 @@ struct HubPostControl: View {
         }
     }
 
-    /// A clean white disc with a black camera, on a soft shadow.
+    /// The running night and the camera on one pill of glass.
+    private func nightDock(_ night: NightEvent) -> some View {
+        HStack(spacing: Self.dockPadding) {
+            nightButton(night)
+            cameraButton
+        }
+        .padding(Self.dockPadding)
+        .background { HubFrostedCapsule() }
+    }
+
+    /// "● Your night 1h 35m ›", its time moving on each minute of the night, opening the
+    /// night screen. Each update lands a second past the minute, so the whole minutes counted
+    /// from it never come up one short by a rounding error.
+    private func nightButton(_ night: NightEvent) -> some View {
+        TimelineView(.periodic(from: night.startTime.addingTimeInterval(1), by: 60)) { context in
+            Button {
+                openNight(night)
+            } label: {
+                nightLabel(night, now: context.date)
+            }
+            .buttonStyle(HubCardPressStyle())
+            .accessibilityLabel(HubPostControlState.nightLabel(isIncognito: night.isIncognito,
+                                                               since: night.startTime,
+                                                               now: context.date))
+            .accessibilityHint("Opens your night")
+        }
+    }
+
+    private func nightLabel(_ night: NightEvent, now: Date) -> some View {
+        HStack(spacing: 9) {
+            liveDot(incognito: night.isIncognito)
+            Text(HubPostControlState.nightTitle(isIncognito: night.isIncognito))
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(AppColors.text)
+            Text(HubPostControlState.elapsedText(since: night.startTime, now: now))
+                .font(.subheadline.monospacedDigit())
+                .foregroundStyle(AppColors.textSecondary)
+            Image(systemName: "chevron.right")
+                .font(.caption.weight(.bold))
+                .imageScale(.small)
+                .foregroundStyle(AppColors.textSecondary)
+        }
+        // One line, a little smaller at the largest sizes rather than wrapping.
+        .lineLimit(1)
+        .minimumScaleFactor(0.7)
+        .padding(.leading, 16)
+        .padding(.trailing, 14)
+        .frame(minHeight: Self.buttonSize)
+        .contentShape(Capsule())
+    }
+
+    /// A still 7 pt dot in a soft 4 pt halo: green, or grey on an incognito night.
+    private func liveDot(incognito: Bool) -> some View {
+        let tint = incognito ? AppColors.textSecondary : HubDockStyle.live
+        return Circle()
+            .fill(tint)
+            .frame(width: 7, height: 7)
+            .background {
+                Circle()
+                    .fill(tint.opacity(0.18))
+                    .frame(width: 15, height: 15)
+            }
+    }
+
+    /// A clean white disc with a black camera.
     private var cameraButton: some View {
         Button {
             openCamera()
         } label: {
-            Image(systemName: "camera.fill")
-                .font(.system(size: 22, weight: .semibold))
+            Image(systemName: "camera")
+                .font(.system(size: 19, weight: .semibold))
                 .foregroundStyle(Color.black)
-                .frame(width: Self.cameraSize, height: Self.cameraSize)
+                .frame(width: Self.buttonSize, height: Self.buttonSize)
                 .background(Color.white, in: Circle())
-                .shadow(color: Color.black.opacity(0.35), radius: 12, x: 0, y: 4)
                 .contentShape(Circle())
         }
         .buttonStyle(HubCardPressStyle())
@@ -183,22 +299,25 @@ struct HubPostControl: View {
         .accessibilityInputLabels(["Take a photo", "Camera"])
     }
 
-    /// "Start a night to post" on dark frosted glass.
+    /// A gold moon and "Start a night" on the dock's glass.
     private var startNightButton: some View {
         Button {
             openNewNight()
         } label: {
-            HStack(spacing: 8) {
-                Image(systemName: "moon.stars.fill")
+            HStack(spacing: 10) {
+                Image(systemName: "moon")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(AppColors.accent)
                     .accessibilityHidden(true)
-                Text("Start a night to post")
+                Text("Start a night")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(AppColors.text)
             }
-            .font(.subheadline.weight(.semibold))
-            .foregroundStyle(Color.white)
-            .multilineTextAlignment(.center)
-            .padding(.horizontal, 20)
-            .padding(.vertical, 12)
-            .frame(minHeight: 48)
+            .lineLimit(1)
+            .minimumScaleFactor(0.7)
+            .padding(.leading, 18)
+            .padding(.trailing, 22)
+            .frame(minHeight: 52)
             .background { HubFrostedCapsule() }
             .contentShape(Capsule())
         }
@@ -219,6 +338,37 @@ struct HubPostControl: View {
             .allowsHitTesting(false)
     }
 
+    /// From the bottom of the screen up behind the dock: clear, then the background at 85%
+    /// by 70% of the way down, then the background itself, so the photos pass under the dock
+    /// calmly. Touches go through it.
+    private var fade: some View {
+        LinearGradient(
+            stops: [
+                Gradient.Stop(color: AppColors.background.opacity(0), location: 0),
+                Gradient.Stop(color: AppColors.background.opacity(0.85), location: 0.7),
+                Gradient.Stop(color: AppColors.background, location: 1)
+            ],
+            startPoint: .top,
+            endPoint: .bottom
+        )
+        .frame(height: Self.fadeHeight)
+        .frame(maxWidth: .infinity)
+        .ignoresSafeArea(.container, edges: .bottom)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+
+    /// Reaches down into the safe area under the dock: any room there is a home indicator's.
+    private var homeIndicatorProbe: some View {
+        Color.clear
+            .ignoresSafeArea(.container, edges: .bottom)
+            .onGeometryChange(for: Bool.self, of: { $0.safeAreaInsets.bottom > 0 }) { overIndicator in
+                margin = HubPostControlState.bottomMargin(overHomeIndicator: overIndicator)
+            }
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+    }
+
     /// VoiceOver's hint on the camera.
     private var cameraHint: String {
         guard let night = appState.activeEvent else { return "" }
@@ -226,11 +376,17 @@ struct HubPostControl: View {
                                               hasUsername: appState.postingIdentity.mayPost)
     }
 
-    /// The caption over the camera, or nil when the photo posts.
+    /// The caption over the dock, or nil when the photo posts.
     private var captionText: String? {
         guard let night = appState.activeEvent else { return nil }
         return HubPostControlState.caption(isIncognito: night.isIncognito,
                                            hasUsername: appState.postingIdentity.mayPost)
+    }
+
+    /// The night screen, the way the rest of the app opens it: Nights, with just the night.
+    private func openNight(_ night: NightEvent) {
+        guard !isHeld else { return }
+        appState.pendingEventRoute = .event(night.id)
     }
 
     /// Opens the camera on the running night. Not while the new-night sheet is still on its
@@ -264,7 +420,7 @@ struct HubPostControl: View {
         reduceMotion ? Animation.easeInOut(duration: 0.2) : Animation.spring(response: 0.4, dampingFraction: 0.82)
     }
 
-    /// Start a night becoming the camera once the night is on, and back once it ends.
+    /// Start a night becoming the dock once the night is on, and back once it ends.
     private var swapTransition: AnyTransition {
         reduceMotion ? AnyTransition.opacity : AnyTransition.scale(scale: 0.85).combined(with: .opacity)
     }
@@ -274,17 +430,24 @@ struct HubPostControl: View {
     }
 }
 
-/// The hub control's glass: dark frosted material with a dark tint, a faint 1 pt edge and
-/// a soft shadow.
+/// The dock's colours, from the approved mock.
+private enum HubDockStyle {
+    /// rgba(28, 28, 38, 0.82): the glass's tint over the blur.
+    static let glass = Color(red: 28 / 255, green: 28 / 255, blue: 38 / 255).opacity(0.82)
+    /// The live dot's green.
+    static let live = Color(hex: "#30D158")
+}
+
+/// The dock's glass: a blur under a dark tint, a faint 1 pt edge and a soft shadow.
 private struct HubFrostedCapsule: View {
     var body: some View {
         ZStack {
             Capsule().fill(.ultraThinMaterial)
-            Capsule().fill(Color.black.opacity(0.35))
-            Capsule().strokeBorder(Color.white.opacity(0.12), lineWidth: 1)
+            Capsule().fill(HubDockStyle.glass)
+            Capsule().strokeBorder(Color.white.opacity(0.08), lineWidth: 1)
         }
         .compositingGroup()
-        .shadow(color: Color.black.opacity(0.45), radius: 16, x: 0, y: 6)
+        .shadow(color: Color.black.opacity(0.45), radius: 15, x: 0, y: 10)
     }
 }
 
@@ -326,7 +489,7 @@ private struct NightGoneCover: View {
 }
 
 /// A light press: dims and shrinks a touch, without the shrink under Reduce Motion.
-/// Shared by the hub's floating control, the Live now row and the night camera.
+/// Shared by the hub's dock, the Live now row and the night camera.
 struct HubCardPressStyle: ButtonStyle {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
