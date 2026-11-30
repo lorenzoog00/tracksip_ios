@@ -1465,6 +1465,46 @@ test("sweep resumes from its cursor and wraps around at the end", async () => {
   assert.deepEqual(ranges(), [[undefined, undefined]]);
 });
 
+test("a sweep that fails midway keeps its progress", async () => {
+  let failing = true;
+  const files = [1, 2, 3, 4, 5].map((i) => {
+    const f = sweptFile(
+        `night_photos/u/${S}/P${String(i).padStart(19, "0")}_main.jpg`, HOUR);
+    const realDelete = f.delete;
+    f.delete = async () => {
+      if (i === 3 && failing) throw new Error("storage 503");
+      await realDelete();
+    };
+    return f;
+  });
+  const bucket = {getFiles: async (options) => [files.filter((f) =>
+    !f.deleted && f.name.startsWith(options.prefix) &&
+    (options.startOffset === undefined || f.name >= options.startOffset)),
+  null, {}]};
+  const db = cleanupDb({});
+  await assert.rejects(sweepNightPhotos({db, bucket, now: NOW}),
+      /storage 503/);
+  // The next run starts at the file it failed on.
+  assert.deepEqual(db.data["sweeps/night_photos"], {after: files[2].name});
+  assert.deepEqual(files.map((f) => f.deleted),
+      [true, true, false, false, false]);
+  failing = false;
+  await sweepNightPhotos({db, bucket, now: NOW});
+  assert.ok(files.every((f) => f.deleted));
+
+  // A listing that fails before any file keeps the cursor it had.
+  const broken = cleanupDb({});
+  broken.data["sweeps/night_photos"] = {after: files[1].name};
+  await assert.rejects(sweepNightPhotos({db: broken, now: NOW, bucket: {
+    getFiles: async (options) => {
+      if (options.prefix === "night_photos/") throw new Error("list failed");
+      return [[], null, {}];
+    },
+  }}), /list failed/);
+  assert.deepEqual(broken.data["sweeps/night_photos"],
+      {after: files[1].name});
+});
+
 test("sweep drops a post report's copied fields with its 30-day-old files",
     async () => {
       const DAY = 24 * HOUR;

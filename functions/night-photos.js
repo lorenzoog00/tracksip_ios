@@ -675,8 +675,8 @@ async function eachFile({bucket, prefix, range = {}, outOfTime, visit}) {
  * file whose answers are cached costs nothing) and stops after maxMs.
  * Report copies go first, as there are few and they are due. night_photos/
  * goes on where the last run stopped (the cursor in sweeps/night_photos,
- * the first name not visited) and wraps around: from the cursor to the end,
- * then from the start up to the cursor.
+ * the first name not visited, saved even when a run fails) and wraps
+ * around: from the cursor to the end, then from the start up to the cursor.
  * @param {object} params
  * @param {object} params.db Firestore
  * @param {object} params.bucket Cloud Storage bucket
@@ -753,14 +753,25 @@ async function sweepNightPhotos({db, bucket, now = Date.now(),
   const after = cursor.exists ? cursor.data().after || null : null;
   const ranges = after === null ? [{}] :
     [{startOffset: after}, {endOffset: after}];
-  let stoppedAt = null;
-  for (const range of ranges) {
-    stoppedAt = await eachFile({
-      bucket, prefix: "night_photos/", range, outOfTime, visit,
-    });
-    if (stoppedAt !== null) break;
+  // Saved however the run ends: a run that fails keeps its progress, and
+  // the next one starts at the file it was on.
+  let resumeAt = after;
+  try {
+    let stoppedAt = null;
+    for (const range of ranges) {
+      stoppedAt = await eachFile({
+        bucket, prefix: "night_photos/", range, outOfTime,
+        visit: (file) => {
+          resumeAt = file.name;
+          return visit(file);
+        },
+      });
+      if (stoppedAt !== null) break;
+    }
+    resumeAt = stoppedAt;
+  } finally {
+    await cursorRef.set({after: resumeAt});
   }
-  await cursorRef.set({after: stoppedAt});
 }
 
 /**
