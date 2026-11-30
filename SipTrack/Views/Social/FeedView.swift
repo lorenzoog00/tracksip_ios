@@ -134,7 +134,9 @@ struct FeedView: View {
             ScrollViewReader { proxy in
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 18) {
-                        // Start a night, or once one is on: the camera and + Drink.
+                        // Start a night, or once one is on: the camera and + Drink. The
+                        // feed's top margin is part of it, so scrolling to it lands on the
+                        // very top.
                         HubNightCard(
                             // Its photo invitation grows in the card's top half: bring the
                             // card fully into view if the feed was scrolled past it.
@@ -145,6 +147,7 @@ struct FeedView: View {
                             },
                             onCoveredChange: { hubCardCovered = $0 }
                         )
+                        .padding(.top, 12)
                         .id(Self.hubCardID)
                         if !liveRow.isEmpty {
                             LiveNowRow(items: liveRow, now: now) { item in
@@ -172,7 +175,7 @@ struct FeedView: View {
                         }
                     }
                     .padding(.horizontal, 16)
-                    .padding(.vertical, 12)
+                    .padding(.bottom, 12)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .contentShape(Rectangle())
                     // Only while a picker is open, so normal taps are untouched. Buttons and the
@@ -185,6 +188,8 @@ struct FeedView: View {
                 .onScrollPhaseChange { _, phase in
                     if phase.isScrolling { ReactionPickerFocus.dismiss(reduceMotion: reduceMotion) }
                 }
+                // Social tapped again in the switch at the top.
+                .onChange(of: appState.socialReselect) { _, _ in returnToTop(proxy) }
                 // Pull to refresh: dead photo listeners attach again and waiting posts go.
                 .refreshable {
                     await photoFeed.refresh()
@@ -221,6 +226,22 @@ struct FeedView: View {
         .onChange(of: actions.thanksTarget?.uid) { _, _ in reportCovered() }
         .onChange(of: actions.reportTarget?.uid) { _, _ in reportCovered() }
         .onChange(of: actions.removeTarget?.uid) { _, _ in reportCovered() }
+    }
+
+    /// Social tapped again: a night or profile pushed from here pops, an open reaction
+    /// picker closes, and the feed goes back to its top, the night card with the camera.
+    private func returnToTop(_ proxy: ScrollViewProxy) {
+        openedNight = nil
+        openedProfile = nil
+        ReactionPickerFocus.dismiss(reduceMotion: reduceMotion)
+        scrollToNightCard(proxy)
+    }
+
+    /// Scrolls the night card to the top of the feed; at once under Reduce Motion.
+    private func scrollToNightCard(_ proxy: ScrollViewProxy) {
+        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.35)) {
+            proxy.scrollTo(Self.hubCardID, anchor: .top)
+        }
     }
 
     private func reportCovered() {
