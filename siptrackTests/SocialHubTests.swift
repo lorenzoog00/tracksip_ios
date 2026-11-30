@@ -241,7 +241,7 @@ struct SocialHubTests {
         state.cardAppeared(card)
         state.drinkSheetOpened(by: card, sheet: UUID())
         state.drinkLogged("margarita", name: "Margarita", eventId: "n1", entryId: "e1")
-        state.drinkSheetClosed(by: card, runningNightId: "n1", posts: true)
+        state.drinkSheetClosed(by: card, runningNightId: "n1")
         return state
     }
 
@@ -252,11 +252,10 @@ struct SocialHubTests {
         state.drinkSheetOpened(by: card, sheet: UUID())
         state.drinkLogged("margarita", name: "Margarita", eventId: "n1", entryId: "e1")
         #expect(state.prompt?.id == nil)
-        let handed = state.drinkSheetClosed(by: card, runningNightId: "n1", posts: true)
+        let handed = state.drinkSheetClosed(by: card, runningNightId: "n1")
         #expect(handed?.drink == "margarita")
         #expect(state.prompt?.drinkName == "Margarita")
         #expect(state.prompt?.entryId == "e1")
-        #expect(state.prompt?.incognito == false)
     }
 
     @Test func invitationCarriesOnInTheCardThatReplacesItsOwn() {
@@ -264,7 +263,7 @@ struct SocialHubTests {
         let feed = UUID()
         var state = invitationAfterADrink(card: interim)
         let id = state.prompt?.id
-        state.cardDisappeared(interim, runningNightId: "n1", posts: true)
+        state.cardDisappeared(interim, runningNightId: "n1")
         state.cardAppeared(feed)
         state.closeIfNoCard()
         #expect(id != nil)
@@ -278,14 +277,13 @@ struct SocialHubTests {
         state.cardAppeared(interim)
         state.drinkSheetOpened(by: interim, sheet: UUID())
         state.drinkLogged("ipa", name: "IPA", eventId: "n1", entryId: "e2")
-        state.cardDisappeared(interim, runningNightId: "n1", posts: false)
+        state.cardDisappeared(interim, runningNightId: "n1")
         state.cardAppeared(feed)
         state.closeIfNoCard()
         let id = state.prompt?.id
         #expect(state.prompt?.drinkName == "IPA")
-        #expect(state.prompt?.incognito == true)
         // The torn-down card's late close neither repeats it nor replaces it.
-        let late = state.drinkSheetClosed(by: interim, runningNightId: "n1", posts: true)
+        let late = state.drinkSheetClosed(by: interim, runningNightId: "n1")
         #expect(late?.drink == nil)
         #expect(state.prompt?.id == id)
     }
@@ -302,7 +300,7 @@ struct SocialHubTests {
     @Test func scrollingTheOnlyCardAwayClosesTheInvitation() {
         let card = UUID()
         var state = invitationAfterADrink(card: card)
-        state.cardDisappeared(card, runningNightId: "n1", posts: true)
+        state.cardDisappeared(card, runningNightId: "n1")
         state.closeIfNoCard()
         #expect(state.prompt?.id == nil)
     }
@@ -312,7 +310,7 @@ struct SocialHubTests {
         var state = HubInvitationState<String>()
         state.drinkSheetOpened(by: card, sheet: UUID())
         state.drinkLogged("margarita", name: "Margarita", eventId: "n1", entryId: "e1")
-        let handed = state.drinkSheetClosed(by: card, runningNightId: nil, posts: true)
+        let handed = state.drinkSheetClosed(by: card, runningNightId: nil)
         #expect(handed?.drink == nil)
         #expect(state.prompt?.id == nil)
 
@@ -329,7 +327,7 @@ struct SocialHubTests {
         state.drinkSheetOpened(by: card, sheet: UUID())
         #expect(state.prompt?.id == nil)
         // Closed without adding anything: no invitation.
-        let handed = state.drinkSheetClosed(by: card, runningNightId: "n1", posts: true)
+        let handed = state.drinkSheetClosed(by: card, runningNightId: "n1")
         #expect(handed?.drink == nil)
         #expect(state.prompt?.id == nil)
     }
@@ -341,7 +339,7 @@ struct SocialHubTests {
         state.drinkSheetOpened(by: card, sheet: sheet)
         state.drinkLogged("margarita", name: "Margarita", eventId: "n1", entryId: "e1")
         state.drinkSheetOpened(by: card, sheet: sheet)
-        state.drinkSheetClosed(by: card, runningNightId: "n1", posts: true)
+        state.drinkSheetClosed(by: card, runningNightId: "n1")
         #expect(state.prompt?.drinkName == "Margarita")
     }
 
@@ -350,14 +348,14 @@ struct SocialHubTests {
         let feed = UUID()
         var state = HubInvitationState<String>()
         state.drinkSheetOpened(by: gone, sheet: UUID())
-        state.cardDisappeared(gone, runningNightId: "n1", posts: true)
+        state.cardDisappeared(gone, runningNightId: "n1")
         state.cardAppeared(feed)
         state.drinkSheetOpened(by: feed, sheet: UUID())
         state.drinkLogged("ipa", name: "IPA", eventId: "n1", entryId: "e3")
-        let late = state.drinkSheetClosed(by: gone, runningNightId: "n1", posts: true)
+        let late = state.drinkSheetClosed(by: gone, runningNightId: "n1")
         #expect(late?.drink == nil)
         #expect(state.prompt?.id == nil)
-        let handed = state.drinkSheetClosed(by: feed, runningNightId: "n1", posts: true)
+        let handed = state.drinkSheetClosed(by: feed, runningNightId: "n1")
         #expect(handed?.drink == "ipa")
         #expect(state.prompt?.drinkName == "IPA")
     }
@@ -368,7 +366,7 @@ struct SocialHubTests {
         let older = try #require(state.prompt?.id)
         state.drinkSheetOpened(by: card, sheet: UUID())
         state.drinkLogged("ipa", name: "IPA", eventId: "n1", entryId: "e2")
-        state.drinkSheetClosed(by: card, runningNightId: "n1", posts: true)
+        state.drinkSheetClosed(by: card, runningNightId: "n1")
         let newer = try #require(state.prompt?.id)
         state.close(older)
         #expect(state.prompt?.id == newer)
@@ -385,8 +383,20 @@ struct SocialHubTests {
         // That sheet's close is never reported; the same card puts up a new one, which adds
         // nothing before it closes.
         state.drinkSheetOpened(by: card, sheet: UUID())
-        let handed = state.drinkSheetClosed(by: card, runningNightId: "n1", posts: true)
+        let handed = state.drinkSheetClosed(by: card, runningNightId: "n1")
         #expect(handed?.drink == nil)
         #expect(state.prompt?.id == nil)
+    }
+
+    @Test func invitationSaysWhereThePhotoGoesNowNotWhenTheDrinkWasAdded() {
+        // Added before a username was picked: the photo would have stayed on the phone.
+        let before = HubInvitationCopy.copy(drinkName: "IPA", isIncognito: false, hasUsername: false)
+        #expect(before.message == "Snap the moment? It stays on your phone.")
+        // The same invitation, drawn again once one is picked, says it posts.
+        let after = HubInvitationCopy.copy(drinkName: "IPA", isIncognito: false, hasUsername: true)
+        #expect(after.title == "IPA added")
+        #expect(after.message == "Snap the moment? It posts to your friends.")
+        let incognito = HubInvitationCopy.copy(drinkName: "IPA", isIncognito: true, hasUsername: true)
+        #expect(incognito.message == "Snap the moment? It stays on your phone.")
     }
 }

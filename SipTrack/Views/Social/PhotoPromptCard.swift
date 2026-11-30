@@ -26,7 +26,6 @@ nonisolated struct PhotoPromptRequest: Identifiable {
     let eventId: String
     /// The drink's entry, which the invitation's Undo removes.
     let entryId: String
-    let incognito: Bool
 }
 
 // MARK: - Card
