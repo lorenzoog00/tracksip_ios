@@ -1682,6 +1682,10 @@ test("photo posts: strangers, anon, tombstoned owners and every client write fai
     await assertFails(deleteDoc(doc(fs, `${PHOTOS}/p1`)));
     await assertFails(setDoc(
         doc(fs, `night_photos/alice/nights/${S}`), {expires_at: futureTs()}));
+    // The attempt counters are server-only, the owner's own included.
+    await assertFails(setDoc(doc(fs, "night_photos/alice"), {last_at: 0}));
+    await assertFails(getDoc(doc(fs, "night_photos/alice")));
+    await assertFails(getDoc(doc(fs, `night_photos/alice/nights/${S}`)));
   }
   await assertSucceeds(getDoc(doc(bob, `${PHOTOS}/p1`)));
   await env.withSecurityRulesDisabled(async (ctx) => {

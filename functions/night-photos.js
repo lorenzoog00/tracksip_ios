@@ -13,6 +13,11 @@ const MAX_POSTS_PER_NIGHT = 50;
 // SafeSearch calls a night may make, rejected photos included: each costs
 // Vision whether or not it is stored.
 const MAX_ATTEMPTS_PER_NIGHT = 2 * MAX_POSTS_PER_NIGHT;
+// And per person, across nights (a client can start nights at will): this
+// many in a 24 h window that starts with its first attempt.
+const MAX_ATTEMPTS_PER_WINDOW = 200;
+const ATTEMPT_WINDOW_MS = 24 * 60 * 60 * 1000;
+// Between any two attempts of one person, whatever the night.
 const MIN_GAP_MS = 5000;
 const TAKEN_BEFORE_START_MS = 60 * 1000;
 const TAKEN_AHEAD_MS = 5 * 60 * 1000;
@@ -173,42 +178,62 @@ async function saveJpeg(bucket, path, buffer, now) {
 }
 
 /**
- * Reserves one SafeSearch attempt on the night's counter before Vision is
- * called, so rejected photos and parallel calls count too. Refuses once the
- * night holds MAX_POSTS_PER_NIGHT posts or has made MAX_ATTEMPTS_PER_NIGHT
- * attempts (final, out-of-range), or within MIN_GAP_MS of the last attempt
- * (worth a retry, resource-exhausted). The gap is reserved with the attempt
- * (last_at = now), so of calls made together only the first reaches Vision.
- * The deletion marker is re-read so a post racing account deletion does not
- * recreate the counter.
+ * Reserves one SafeSearch attempt before Vision is called, so rejected
+ * photos and parallel calls count too: on the night's counter, and on the
+ * caller's own night_photos/{uid} doc (server-only), which a new, replaced
+ * or incognito night can't reset. Refuses once the night holds
+ * MAX_POSTS_PER_NIGHT posts or has made MAX_ATTEMPTS_PER_NIGHT attempts, or
+ * the caller has made MAX_ATTEMPTS_PER_WINDOW in the current 24 h window
+ * (final, out-of-range); or within MIN_GAP_MS of the caller's last attempt
+ * on any night (worth a retry, resource-exhausted). The gap is reserved
+ * with the attempt (last_at = now), so of calls made together only the
+ * first reaches Vision. The deletion marker is re-read so a post racing
+ * account deletion does not recreate the docs.
  * @param {object} params
  * @param {object} params.db Firestore
  * @param {object} params.deletingRef account_deletions/{uid}
  * @param {object} params.counterRef the night's counter doc
+ * @param {object} params.userRef night_photos/{uid}
  * @param {number} params.now ms
  * @param {Timestamp} params.expiresAt the counter's TTL
- * @return {Promise<void>}
+ * @return {Promise<{lastAt: ?number, windowStart: number}>} what
+ *     refundAttempt needs to give the attempt back
  */
-async function reserveAttempt({db, deletingRef, counterRef, now, expiresAt}) {
-  await db.runTransaction(async (tx) => {
-    const [deleting, snap] = await Promise.all([
+async function reserveAttempt({db, deletingRef, counterRef, userRef, now,
+  expiresAt}) {
+  return db.runTransaction(async (tx) => {
+    const [deleting, snap, userSnap] = await Promise.all([
       tx.get(deletingRef),
       tx.get(counterRef),
+      tx.get(userRef),
     ]);
     assertMayPost(deleting);
     const counter = snap.exists ? snap.data() : {};
+    const user = userSnap.exists ? userSnap.data() : {};
     const attempts = counter.attempts || 0;
+    const newWindow = typeof user.window_start !== "number" ||
+      now - user.window_start >= ATTEMPT_WINDOW_MS;
+    const windowStart = newWindow ? now : user.window_start;
+    const windowAttempts = newWindow ? 0 : user.window_attempts || 0;
     if ((counter.count || 0) >= MAX_POSTS_PER_NIGHT ||
-        attempts >= MAX_ATTEMPTS_PER_NIGHT) {
+        attempts >= MAX_ATTEMPTS_PER_NIGHT ||
+        windowAttempts >= MAX_ATTEMPTS_PER_WINDOW) {
       throw new HttpsError("out-of-range", PHOTO_LIMIT);
     }
-    if (typeof counter.last_at === "number" &&
-        now - counter.last_at < MIN_GAP_MS) {
+    if (typeof user.last_at === "number" && now - user.last_at < MIN_GAP_MS) {
       throw new HttpsError("resource-exhausted", "Slow down a little.");
     }
-    tx.set(counterRef, {
-      attempts: attempts + 1, last_at: now, expires_at: expiresAt,
-    }, {merge: true});
+    tx.set(counterRef, {attempts: attempts + 1, expires_at: expiresAt},
+        {merge: true});
+    tx.set(userRef, {
+      last_at: now,
+      window_start: windowStart,
+      window_attempts: windowAttempts + 1,
+    });
+    return {
+      lastAt: typeof user.last_at === "number" ? user.last_at : null,
+      windowStart,
+    };
   });
 }
 
@@ -300,6 +325,7 @@ async function postNightPhoto({db, bucket, uid, data, safeSearch,
   const v = validateScalars(data || {}, now);
   const deletingRef = db.doc(`account_deletions/${uid}`);
   const counterRef = db.doc(`night_photos/${uid}/nights/${v.startedAt}`);
+  const userRef = db.doc(`night_photos/${uid}`);
   const photoRef = db.doc(
       `night_photos/${uid}/nights/${v.startedAt}/photos/${v.photoId}`);
   const tombRef = db.doc(tombstonePath(uid, v.startedAt, v.photoId));
@@ -330,7 +356,7 @@ async function postNightPhoto({db, bucket, uid, data, safeSearch,
   const inset = hasInset ?
     decodeJpeg(data.insetJpegBase64, INSET_MAX_BYTES, NOT_POSTABLE) : null;
   await reserveAttempt({
-    db, deletingRef, counterRef, now,
+    db, deletingRef, counterRef, userRef, now,
     expiresAt: Timestamp.fromMillis(
         shownBefore.expires_at.toMillis() + TTL_GRACE_MS),
   });
