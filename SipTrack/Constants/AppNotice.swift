@@ -507,6 +507,31 @@ nonisolated struct ToastQueue: Equatable {
     }
 }
 
+/// How far above the bottom of the screen a toast sits. A screen with a bar along the
+/// bottom (the night screen's Water / Food / End Night) claims its bar's height under a key
+/// of its own while it is on screen, so a toast never lies over the bar's buttons: a thumb
+/// meant for End Night must never land on Undo. The tallest claim wins; with none, the toast
+/// sits at the bottom as before.
+nonisolated struct ToastInsets: Equatable {
+    private var claims: [String: CGFloat] = [:]
+
+    /// The bottom inset toasts get, on top of their usual 8 pt gap.
+    var bottom: CGFloat { claims.values.max() ?? 0 }
+
+    /// `key`'s bar is `height` tall; zero or less withdraws the claim.
+    mutating func raise(_ key: String, by height: CGFloat) {
+        if height > 0 {
+            claims[key] = height
+        } else {
+            claims[key] = nil
+        }
+    }
+
+    mutating func lower(_ key: String) {
+        claims[key] = nil
+    }
+}
+
 @MainActor
 final class ToastCenter: ObservableObject {
     static let shared = ToastCenter()
@@ -514,8 +539,28 @@ final class ToastCenter: ObservableObject {
 
     /// The toast on screen.
     @Published private(set) var current: Toast?
+    /// How far up the toast sits: above the bar of the screen on top, if it has one.
+    @Published private(set) var bottomInset: CGFloat = 0
     private var queue = ToastQueue()
+    private var insets = ToastInsets()
     private var expiry: Task<Void, Never>?
+
+    /// A screen with a bar `height` tall along the bottom is on screen (`raisesToasts`).
+    func raise(_ key: String, by height: CGFloat) {
+        insets.raise(key, by: height)
+        publishInset()
+    }
+
+    /// That screen has gone.
+    func lower(_ key: String) {
+        insets.lower(key)
+        publishInset()
+    }
+
+    private func publishInset() {
+        let bottom = insets.bottom
+        if bottom != bottomInset { bottomInset = bottom }
+    }
 
     /// Puts `toast` up for `seconds` (longer while VoiceOver runs), in place of any toast
     /// already up, and has VoiceOver say it.
@@ -593,6 +638,12 @@ extension View {
     func toastHost() -> some View {
         modifier(ToastHost())
     }
+
+    /// Holds toasts above a bar `height` tall along the bottom of this screen, with their
+    /// usual 8 pt gap, while this screen is on screen and `active`.
+    func raisesToasts(by height: CGFloat, active: Bool = true) -> some View {
+        modifier(ToastRaiser(height: active ? height : 0))
+    }
 }
 
 private struct ToastHost: ViewModifier {
@@ -602,18 +653,52 @@ private struct ToastHost: ViewModifier {
     func body(content: Content) -> some View {
         content
             .overlay(alignment: .bottom) {
-                ZStack {
-                    if let toast = center.current {
-                        ToastView(toast: toast)
-                            // A new id per toast: the newest comes in as the one it replaces goes.
-                            .id(toast.id)
-                            .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
-                    }
-                }
-                .animation(
-                    reduceMotion ? .easeOut(duration: 0.2) : .spring(response: 0.36, dampingFraction: 0.86),
-                    value: center.current?.id
-                )
+                toastLayer
+            }
+    }
+
+    private var toastLayer: some View {
+        let raised = center.bottomInset > 0
+        return ZStack {
+            if let toast = center.current {
+                ToastView(toast: toast)
+                    // A new id per toast: the newest comes in as the one it replaces goes.
+                    .id(toast.id)
+                    .transition(transition(raised: raised))
+            }
+        }
+        .padding(.bottom, center.bottomInset)
+        .animation(appearAnimation, value: center.current?.id)
+    }
+
+    private var appearAnimation: Animation {
+        reduceMotion ? .easeOut(duration: 0.2) : .spring(response: 0.36, dampingFraction: 0.86)
+    }
+
+    /// From the bottom edge; above a bar it rises a little and fades in instead, so it never
+    /// slides across the bar's buttons.
+    private func transition(raised: Bool) -> AnyTransition {
+        if reduceMotion { return .opacity }
+        if raised { return AnyTransition.offset(y: 12).combined(with: .opacity) }
+        return AnyTransition.move(edge: .bottom).combined(with: .opacity)
+    }
+}
+
+/// Claims a bottom inset for toasts while the screen is on screen (`raisesToasts`).
+private struct ToastRaiser: ViewModifier {
+    let height: CGFloat
+    @State private var key = UUID().uuidString
+
+    func body(content: Content) -> some View {
+        content
+            .onAppear {
+                ToastCenter.shared.raise(key, by: height)
+            }
+            .onChange(of: height) { _, now in
+                ToastCenter.shared.raise(key, by: now)
+            }
+            .onDisappear {
+                ToastCenter.shared.lower(key)
             }
     }
 }
