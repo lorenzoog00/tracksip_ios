@@ -39,8 +39,8 @@ nonisolated struct PhotoPromptRequest: Identifiable {
 struct PhotoPromptCard: View {
     let title: String
     let message: String
-    /// Where the camera button's circle and outline morph into this card's; nil under
-    /// Reduce Motion.
+    /// Where the camera button's disc and area morph into this card's camera and
+    /// background; nil under Reduce Motion.
     var morphNamespace: Namespace.ID? = nil
     let onTakePhoto: () -> Void
     let onDismiss: () -> Void
@@ -57,7 +57,7 @@ struct PhotoPromptCard: View {
 
     /// The camera circles (the button's and this card's) morph into each other.
     static let cameraMorphID = "photoPrompt.camera"
-    /// The camera button's outline grows into this card's background.
+    /// The camera button's area grows into this card's faint background.
     static let cardMorphID = "photoPrompt.card"
 
     private static let cameraSize: CGFloat = 46
@@ -96,12 +96,11 @@ struct PhotoPromptCard: View {
         .padding(14)
         .frame(maxWidth: .infinity)
         .background {
+            // No outline of its own, so it is never a card inside the hub card: the hub
+            // card's own border lights up instead. Just a faint warm wash, which grows out
+            // of the camera button.
             RoundedRectangle(cornerRadius: Self.radius)
-                .fill(AppColors.surfaceElevated)
-                .overlay {
-                    RoundedRectangle(cornerRadius: Self.radius)
-                        .strokeBorder(AppColors.accent, lineWidth: 1)
-                }
+                .fill(AppColors.accent.opacity(0.06))
                 .photoPromptMorph(Self.cardMorphID, in: morphNamespace)
         }
         // One group for VoiceOver. Not modal: the rest of the hub stays reachable, and

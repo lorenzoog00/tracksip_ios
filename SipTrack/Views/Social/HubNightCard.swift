@@ -44,6 +44,11 @@ struct HubNightCard: View {
 
     private static let radius: CGFloat = 16
     private static let cameraSize: CGFloat = 62
+    /// The live camera reads as a shutter, like the night camera's 72 pt white one: the
+    /// gold disc, a small gap, then a thin white ring, 72 pt across.
+    private static let shutterDisc: CGFloat = 60
+    private static let shutterGap: CGFloat = 3
+    private static let shutterRing: CGFloat = 3
 
     private var isCovering: Bool {
         showCreateEvent || drinkSheetEvent != nil || cameraRequest != nil
@@ -52,6 +57,12 @@ struct HubNightCard: View {
     /// Covered, or a sheet or the camera is still closing.
     private var isHeld: Bool {
         isCovering || !unclosed.isEmpty
+    }
+
+    /// The invitation is up in this card, for the running night.
+    private var showsInvitation: Bool {
+        guard let prompt = shownPrompt, let event = appState.activeEvent else { return false }
+        return prompt.eventId == event.id
     }
 
     /// No morph under Reduce Motion: the button and the invitation cross-fade.
@@ -79,9 +90,18 @@ struct HubNightCard: View {
         .frame(maxWidth: .infinity)
         .background(AppColors.surface, in: RoundedRectangle(cornerRadius: Self.radius))
         .overlay {
-            RoundedRectangle(cornerRadius: Self.radius)
-                .strokeBorder(AppColors.border, lineWidth: 1)
-                .allowsHitTesting(false)
+            ZStack {
+                RoundedRectangle(cornerRadius: Self.radius)
+                    .strokeBorder(AppColors.border, lineWidth: 1)
+                // The invitation has no outline of its own: this card's border lights up
+                // with it, fading in and out on the invitation's own timing (a colour
+                // change alone under Reduce Motion).
+                RoundedRectangle(cornerRadius: Self.radius)
+                    .strokeBorder(AppColors.accent, lineWidth: 1)
+                    .opacity(showsInvitation ? 0.7 : 0)
+                    .animation(invitationAnimation, value: showsInvitation)
+            }
+            .allowsHitTesting(false)
         }
         .animation(.easeInOut(duration: 0.25), value: stateKey(active))
         // Each sheet and the camera counts from appearing until its onDismiss (`unclosed`).
@@ -209,9 +229,9 @@ struct HubNightCard: View {
         invitations.close()
     }
 
-    /// The camera button grown into the invitation: its circle becomes the card's,
-    /// its outline the card's, and both fold back on Not now, Take photo, Undo or the
-    /// timeout.
+    /// The camera button grown into the invitation: its disc becomes the invitation's
+    /// camera, its area the invitation's faint background, while this card's border
+    /// lights up; all of it folds back on Not now, Take photo, Undo or the timeout.
     private func invitation(_ prompt: PhotoPromptRequest) -> some View {
         let copy = PhotoPrompt.copy(drinkName: prompt.drinkName, incognito: prompt.incognito)
         // The hub has no undo toast (that is the night screen's), so the invitation
@@ -324,7 +344,10 @@ struct HubNightCard: View {
             statusLine(event, bac: bac)
                 .padding(.top, 6)
 
-            Button { drinkSheetEvent = event } label: {
+            Button {
+                Haptics.shared.play(.light)
+                drinkSheetEvent = event
+            } label: {
                 Text("+ Drink")
                     .font(.headline)
                     .foregroundStyle(AppColors.accent)
@@ -344,20 +367,28 @@ struct HubNightCard: View {
         }
     }
 
-    /// The big camera. Its circle and outline are what grow into the photo invitation.
+    /// The big camera, drawn as a shutter. Its gold disc and its area are what grow into
+    /// the photo invitation; the white ring fades.
     private func cameraButton(_ event: NightEvent) -> some View {
         // Incognito, or no username yet: the photo stays on the phone, and says why.
         let privateLine = PhotoPosting.privateLine(isIncognito: event.isIncognito,
                                                    hasUsername: appState.postingIdentity.mayPost)
         let staysPrivate = privateLine != nil
-        return Button { cameraRequest = CameraRequest(eventId: event.id) } label: {
+        return Button {
+            Haptics.shared.play(.light)
+            cameraRequest = CameraRequest(eventId: event.id)
+        } label: {
             VStack(spacing: 10) {
                 Image(systemName: "camera.fill")
                     .font(.system(size: 24, weight: .semibold))
                     .foregroundStyle(.black)
-                    .frame(width: Self.cameraSize, height: Self.cameraSize)
+                    .frame(width: Self.shutterDisc, height: Self.shutterDisc)
                     .background(AppColors.accent, in: Circle())
                     .photoPromptMorph(PhotoPromptCard.cameraMorphID, in: morphNamespace)
+                    .padding(Self.shutterGap + Self.shutterRing)
+                    .overlay {
+                        Circle().strokeBorder(Color.white, lineWidth: Self.shutterRing)
+                    }
                 Text(privateLine ?? "Post a photo")
                     .font(.headline)
                     .foregroundStyle(AppColors.text)
@@ -446,8 +477,8 @@ struct HubNightCard: View {
         .accessibilityLabel("You've reached your ceiling")
     }
 
-    /// "Beer · drink 3 · 0.045%" with the BAC in its stage colour, then the live dot
-    /// and how long the night has run. Opens the night screen.
+    /// "Beer · drink 3 · 0.045%" with the BAC in its stage colour, then the live dot,
+    /// how long the night has run and a chevron. Opens the night screen.
     private func statusLine(_ event: NightEvent, bac: Double) -> some View {
         let stamp = PhotoStamp.make(
             eventId: event.id,
@@ -460,12 +491,19 @@ struct HubNightCard: View {
         let stampLine = Text(Self.stampText(stamp, bac: bac))
             .font(.footnote)
             .monospacedDigit()
+        // The time ends with a chevron, so the line shows it opens the night. Kept in the
+        // time's unbreakable row, so it never wraps onto a line of its own.
         let running = HStack(spacing: 5) {
             LiveDot()
             Text(FriendNightFormat.duration(elapsed))
                 .font(.footnote)
                 .monospacedDigit()
                 .foregroundStyle(AppColors.success)
+            Image(systemName: "chevron.right")
+                .font(.caption2.weight(.semibold))
+                .foregroundStyle(AppColors.textSecondary)
+                .padding(.leading, 1)
+                .accessibilityHidden(true)
         }
         .fixedSize()
 
