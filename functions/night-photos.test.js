@@ -352,6 +352,37 @@ test("a post racing account deletion or going incognito stores nothing",
       }
     });
 
+test("a night gone incognito during the upload takes the post back",
+    async () => {
+      const db = fakeDb({night: liveNight()});
+      const bucket = fakeBucket();
+      const file = bucket.file;
+      // The incognito trigger ran before the doc existed, so it left it.
+      bucket.file = (name) => ({
+        ...file(name),
+        save: async (...args) => {
+          db.data["shared_nights/u"] = null;
+          return file(name).save(...args);
+        },
+      });
+      const {promise} = run({db, bucket});
+      // Retryable: the app drops it if the night is incognito on the phone.
+      await rejectsWith(promise, "failed-precondition", "Start a night to post.");
+      assert.equal(db.data[PHOTO], null);
+      const ops = db.calls.map((c) => [c.op, c.path]);
+      const set = ops.findIndex(([op, path]) => op === "set" && path === PHOTO);
+      assert.ok(set >= 0);
+      assert.deepEqual(ops.slice(set + 1), [
+        ["delete", PHOTO],
+        ["recursiveDelete", `night_threads/u_${S}_${PID}`],
+      ]);
+      assert.deepEqual(
+          bucket.calls.filter((c) => c.op === "delete").map((c) => c.name), [
+            `night_photos/u/${S}/${PID}_main.jpg`,
+            `night_photos/u/${S}/${PID}_inset.jpg`,
+          ]);
+    });
+
 test("a null ended_at still counts as live", async () => {
   const {promise} = run({
     db: fakeDb({night: {...liveNight(), ended_at: null}}),

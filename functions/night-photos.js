@@ -350,9 +350,10 @@ async function postableNight({db, read, uid, startedAt, takenAt, now}) {
  * slot transaction re-reads the deletion marker and the night, so a post
  * racing account deletion or going incognito
  * stores nothing. A photo deleted meanwhile (its tombstone) is refused
- * before SafeSearch and in the slot transaction, and checked once more
- * right after the doc is written: a delete that landed during the upload
- * found no doc, so the post takes itself back.
+ * before SafeSearch and in the slot transaction. Right after the doc is
+ * written the tombstone and the night are checked once more: a delete, or
+ * the incognito cleanup, that ran during the upload found no doc, so the
+ * post takes itself back.
  * @param {object} params
  * @param {object} params.db Firestore
  * @param {object} params.bucket Cloud Storage bucket
@@ -455,11 +456,19 @@ async function postNightPhoto({db, bucket, uid, data, safeSearch,
   if (v.drinkIcon !== null) doc.drink_icon = v.drinkIcon;
   if (v.bac !== null) doc.bac = v.bac;
   await photoRef.set(doc);
-  if ((await tombRef.get()).exists) {
+  const [tombLate, shownLate] = await Promise.all([
+    tombRef.get(),
+    visibleNight({db, owner: uid, startedAt: v.startedAt, now}),
+  ]);
+  if (tombLate.exists || shownLate === null) {
     await removePost({
       db, bucket, uid, startedAt: v.startedAt, photoId: v.photoId,
     });
-    throw new HttpsError("out-of-range", PHOTO_DELETED);
+    // A night gone meanwhile may come back (a night change, incognito off):
+    // worth a retry, which the app drops if the night is incognito.
+    throw tombLate.exists ?
+      new HttpsError("out-of-range", PHOTO_DELETED) :
+      new HttpsError("failed-precondition", "Start a night to post.");
   }
   return postOf(v.photoId, v.startedAt, doc);
 }
