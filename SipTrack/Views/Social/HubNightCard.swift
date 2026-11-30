@@ -26,6 +26,9 @@ struct HubNightCard: View {
     @State private var showCreateEvent = false
     /// The night the + Drink sheet adds to.
     @State private var drinkSheetEvent: NightEvent?
+    /// The + Drink sheet's presentation, new each time it is put up, so a drink left by an
+    /// earlier sheet whose close was never reported can't carry into the next one.
+    @State private var drinkSheetToken = UUID()
     /// Which night the open camera saves to.
     @State private var cameraRequest: CameraRequest?
     /// This card's sheets and the camera from appearing until their onDismiss has run, a
@@ -180,7 +183,13 @@ struct HubNightCard: View {
     /// hands its own drink on first.
     private func drinkSheetAppeared() {
         opened(.drink)
-        invitations.drinkSheetOpened(by: cardID)
+        invitations.drinkSheetOpened(by: cardID, sheet: drinkSheetToken)
+    }
+
+    /// Puts the + Drink sheet up for `event`, as a presentation of its own.
+    private func openDrinkSheet(_ event: NightEvent) {
+        drinkSheetToken = UUID()
+        drinkSheetEvent = event
     }
 
     /// Runs once the + Drink sheet is fully closed, so the invitation never lands on a
@@ -346,7 +355,7 @@ struct HubNightCard: View {
 
             Button {
                 Haptics.shared.play(.light)
-                drinkSheetEvent = event
+                openDrinkSheet(event)
             } label: {
                 Text("+ Drink")
                     .font(.headline)
@@ -684,6 +693,8 @@ nonisolated struct HubInvitationState<Drink> {
     private(set) var pending: LoggedDrink?
     /// The card whose + Drink sheet is up or still closing.
     private(set) var drinkSheetCard: UUID?
+    /// That sheet: a new id each time a card presents one.
+    private(set) var drinkSheet: UUID?
     /// The open invitation, whichever card shows it.
     private(set) var prompt: PhotoPromptRequest?
     /// The last invitation that buzzed, so a card taking it over doesn't buzz again.
@@ -693,14 +704,16 @@ nonisolated struct HubInvitationState<Drink> {
 
     init() {}
 
-    /// `card`'s + Drink sheet is up. A newer drink is coming, so the invitation goes, and a
-    /// drink left by a sheet that never reported closing is dropped so it can't bring one
+    /// `card`'s + Drink sheet `sheet` is up, `sheet` being new for each presentation. A newer
+    /// drink is coming, so the invitation goes, and a drink left by a sheet that never
+    /// reported closing, one of this same card's included, is dropped so it can't bring one
     /// up later. Nothing changes for the sheet already up appearing again.
-    mutating func drinkSheetOpened(by card: UUID) {
-        guard drinkSheetCard != card else { return }
+    mutating func drinkSheetOpened(by card: UUID, sheet: UUID) {
+        guard drinkSheet != sheet else { return }
         pending = nil
         prompt = nil
         drinkSheetCard = card
+        drinkSheet = sheet
     }
 
     /// The open sheet added a drink. A second one before it closes replaces the first.
@@ -716,6 +729,7 @@ nonisolated struct HubInvitationState<Drink> {
         // A late close from a card that has gone can't take a newer sheet's drink.
         guard drinkSheetCard == card else { return nil }
         drinkSheetCard = nil
+        drinkSheet = nil
         guard let logged = pending else { return nil }
         pending = nil
         guard logged.eventId == runningNightId else { return nil }
@@ -780,8 +794,8 @@ final class HubInvitationStore: ObservableObject {
     /// A moment after a card leaves, checks whether another took over.
     private var takeoverCheck: Task<Void, Never>?
 
-    func drinkSheetOpened(by card: UUID) {
-        update { $0.drinkSheetOpened(by: card) }
+    func drinkSheetOpened(by card: UUID, sheet: UUID) {
+        update { $0.drinkSheetOpened(by: card, sheet: sheet) }
     }
 
     func drinkLogged(_ drink: DrinkType, eventId: String, entryId: String) {
