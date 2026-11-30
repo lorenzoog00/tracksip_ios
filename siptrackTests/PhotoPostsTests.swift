@@ -1156,9 +1156,6 @@ struct PhotoPostsTests {
         #expect(PhotoPosting.privateLine(isIncognito: true, hasUsername: false)
                 == "Incognito · photos stay on your phone")
         #expect(PhotoPosting.spokenHint(isIncognito: false, hasUsername: true).isEmpty)
-        // The hub's invitation for a shot that stays on the phone.
-        #expect(PhotoPrompt.copy(drinkName: "IPA", incognito: !PhotoPosting.posts(isIncognito: false, hasUsername: false))
-                .message == "Snap the moment? It stays on your phone.")
     }
 
     @Test func aShotWithoutAUsernameStaysOnThePhone() async {

@@ -34,10 +34,6 @@ struct SocialRootView: View {
     @State private var interimControlRoom = HubPostControl.estimatedHeight + HubPostControl.bottomMargin
     /// Photos posted to every night FriendsStore shows; follows FriendsStore once started.
     @StateObject private var photoFeed = PhotoFeedStore()
-    /// The hub's photo invitation, above every night card here: the drink the connecting or
-    /// choose-username screen's card just added, or the invitation it is showing, carries
-    /// on in the feed's card when the profile lands.
-    @StateObject private var hubInvitations = HubInvitationStore()
 
     /// Which of Social's root screens shows.
     private enum RootStage {
@@ -124,8 +120,6 @@ struct SocialRootView: View {
                 ToolbarItem(placement: .principal) { AppTabSwitcher() }
             }
         }
-        // Every HubNightCard reads it, the feed's included.
-        .environmentObject(hubInvitations)
         .id(stackID)
         // Once; later calls are ignored.
         .onAppear { photoFeed.start(friends: friends) }
