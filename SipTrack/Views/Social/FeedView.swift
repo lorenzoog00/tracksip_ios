@@ -165,7 +165,9 @@ struct FeedView: View {
                         }
                         if friends.friends.isEmpty {
                             emptyFriends
-                        } else if !posts.contains(where: { !$0.isMine }) {
+                        } else if photoFeed.friendPhotosLoaded, !posts.contains(where: { !$0.isMine }) {
+                            // Only once friends' nights and their photos have answered, so it
+                            // never flashes up before the first photos arrive.
                             Text("No photos from your friends yet. They'll show up here as their nights get going.")
                                 .font(.subheadline)
                                 .foregroundStyle(AppColors.textSecondary)
@@ -189,6 +191,10 @@ struct FeedView: View {
                 .onScrollPhaseChange { _, phase in
                     if phase.isScrolling { ReactionPickerFocus.dismiss(reduceMotion: reduceMotion) }
                 }
+                // Pull to refresh: dead photo listeners attach again and waiting posts go.
+                .refreshable {
+                    photoFeed.refresh()
+                }
             }
         }
         .navigationDestination(isPresented: openedNightBinding) {
@@ -205,6 +211,12 @@ struct FeedView: View {
             NightThreadSheet(key: key, ownerName: threadOwnerName)
         }
         .friendActionDialogs(actions)
+        // A deleted post the listener no longer delivers needs no hiding any more.
+        .onChange(of: photoFeed.items.map(\.id)) { _, ids in
+            let present = Set(ids)
+            let gone = deleting.subtracting(present)
+            if !gone.isEmpty { deleting.subtract(gone) }
+        }
         .onAppear(perform: reportCovered)
         .onChange(of: thread) { _, _ in reportCovered() }
         .onChange(of: openedNight?.id) { _, _ in reportCovered() }

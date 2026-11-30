@@ -588,24 +588,57 @@ struct PhotoStampChip: View {
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(AppColors.text)
             }
-            Text(NightCameraView.stampText(stamp))
-                .font(.footnote.weight(.medium))
-                .monospacedDigit()
-                .lineLimit(1)
-                .minimumScaleFactor(0.75)
+            PhotoStampLabel(stamp: stamp, font: .footnote.weight(.medium))
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 6)
         .background {
+            // A pill on one line; still covers both lines when the BAC wraps.
+            let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
             ZStack {
-                Capsule().fill(.ultraThinMaterial)
+                shape.fill(.ultraThinMaterial)
                 // Darker still, so the stamp reads on a bright photo.
-                Capsule().fill(Color.black.opacity(0.25))
+                shape.fill(Color.black.opacity(0.25))
             }
         }
         .environment(\.colorScheme, .dark)
         // The photo's own label says it.
         .accessibilityHidden(true)
+    }
+}
+
+/// A stamp's words, its BAC in the stage colour. When the line doesn't fit (the largest
+/// text sizes, a long drink name), the BAC moves to a line of its own and only the drink
+/// name is cut: the BAC is never shrunk or cut.
+struct PhotoStampLabel: View {
+    let stamp: PhotoStamp
+    let font: Font
+
+    var body: some View {
+        let parts = stamp.parts
+        ViewThatFits(in: .horizontal) {
+            Text(NightCameraView.stampText(stamp))
+                .lineLimit(1)
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 0) {
+                    Text(parts.name)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                    Text(parts.count)
+                        .lineLimit(1)
+                        .fixedSize()
+                }
+                .foregroundStyle(AppColors.text)
+                if let bac = stamp.bac, let bacText = parts.bac {
+                    Text(bacText)
+                        .foregroundStyle(IntoxicationStage.stage(for: bac).color)
+                        .lineLimit(1)
+                        .fixedSize()
+                }
+            }
+        }
+        .font(font)
+        .monospacedDigit()
     }
 }
 

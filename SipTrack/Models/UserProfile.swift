@@ -178,7 +178,7 @@ extension UserProfile {
 /// deleting an absent field changes nothing. Deleting (rather than omitting) is what lets
 /// turning a switch back to its default clear an earlier override under `merge: true`.
 nonisolated enum ProfilePhotoKeys {
-    enum FieldIntent: Equatable {
+    nonisolated enum FieldIntent: Equatable {
         case set(Bool)
         case delete
     }

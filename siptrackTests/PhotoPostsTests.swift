@@ -20,6 +20,16 @@ struct PhotoPostsTests {
         #expect(NightKey(owner: "u", startedAt: 123, photoId: "abc").id == "u_123_abc")
     }
 
+    @Test func aPhotoThreadIsCalledAPhoto() {
+        #expect(NightThreadCopy.title(isPhoto: true, isOwn: false, ownerName: "beto") == "@beto's photo")
+        #expect(NightThreadCopy.title(isPhoto: true, isOwn: true, ownerName: "me") == "Your photo")
+        #expect(NightThreadCopy.title(isPhoto: false, isOwn: false, ownerName: "beto") == "@beto's night")
+        #expect(NightThreadCopy.title(isPhoto: false, isOwn: true, ownerName: "") == "Your night")
+        #expect(NightThreadCopy.title(isPhoto: true, isOwn: false, ownerName: "") == "Comments")
+        #expect(NightThreadCopy.unavailable(isPhoto: true) == "This photo is no longer available")
+        #expect(NightThreadCopy.unavailable(isPhoto: false) == "This night is no longer available")
+    }
+
     @Test func photoKeysAreDistinctFromTheNightKey() {
         let night = NightKey(owner: "u", startedAt: 123)
         let photo = NightKey(owner: "u", startedAt: 123, photoId: "abc")
@@ -184,6 +194,22 @@ struct PhotoPostsTests {
         #expect(data["bac"] == nil)
         #expect((data["drinkName"] as? String)?.utf16.count == 60)
         #expect(data["drinkNumber"] as? Int == 999)
+    }
+
+    @Test func stampPartsMakeUpTheStampText() {
+        let stamps = [
+            PhotoStamp(drinkName: "Margarita", drinkIcon: "cocktail", drinkNumber: 3, bac: 0.061),
+            PhotoStamp(drinkName: nil, drinkIcon: nil, drinkNumber: 2, bac: nil),
+            PhotoStamp(drinkName: "IPA", drinkIcon: nil, drinkNumber: 0, bac: 0.01)
+        ]
+        for stamp in stamps {
+            let parts = stamp.parts
+            #expect(parts.name + parts.count + (parts.bac.map { " · " + $0 } ?? "") == stamp.text)
+        }
+        #expect(stamps[0].parts.name == "Margarita")
+        #expect(stamps[0].parts.count == " · drink 3")
+        #expect(stamps[0].parts.bac == "0.061%")
+        #expect(stamps[2].parts.bac == nil)
     }
 
     @Test func aQueuedPostKeepsTheClampedStamp() async throws {
@@ -562,6 +588,103 @@ struct PhotoPostsTests {
         #expect(harness.uploader.posted.count == 2)
         #expect(harness.center.pending.isEmpty)
         #expect(harness.queuedJPEGs().isEmpty)
+    }
+
+    @Test func comingBackOnlineSendsWaitingPostsNowButLeavesFailedOnes() async throws {
+        let harness = PostHarness()
+        // One that ran out of retries: "Couldn't post", which only Retry sends again.
+        harness.uploader.postError = callableError("FAILED_PRECONDITION")
+        let failedAsset = try #require(harness.post())
+        harness.now = harness.now.addingTimeInterval(601)
+        await harness.center.waitUntilIdle()
+        let failed = try #require(harness.center.pending.first)
+        #expect(failed.state == .failed)
+
+        // One waiting out a back-off after the network dropped.
+        harness.uploader.postError = callableError("UNAVAILABLE")
+        harness.now = harness.now.addingTimeInterval(6)
+        let waitingAsset = try #require(harness.post())
+        await harness.center.waitUntilIdle()
+        let waiting = try #require(harness.center.pending.first { $0.localAssetId == waitingAsset.id })
+        #expect(waiting.state == .waiting)
+        #expect(waiting.nextAttemptAt == harness.now.addingTimeInterval(15))
+        #expect(harness.uploader.posted.count == 2)
+
+        // Still inside the spacing: due now, but not sent before the 5 s are up.
+        harness.uploader.postError = nil
+        harness.now = harness.now.addingTimeInterval(2)
+        harness.center.makeDueNow()
+        await harness.center.waitUntilIdle()
+        #expect(harness.uploader.posted.count == 2)
+        #expect(harness.center.pending.first { $0.localAssetId == waitingAsset.id }?.nextAttemptAt == harness.now)
+        #expect(harness.center.nextWakeAt == harness.now.addingTimeInterval(3))
+
+        // The network is back 6 s after the failure: well before the 15 s back-off ends.
+        harness.now = harness.now.addingTimeInterval(4)
+        harness.center.makeDueNow()
+        await harness.center.waitUntilIdle()
+        #expect(harness.uploader.posted.count == 3)
+        #expect(harness.uploader.posted.last?.photoId == waiting.photoId)
+        // The failed one is untouched: still failed, never sent again.
+        #expect(harness.center.pending == [failed])
+        #expect(harness.center.pending.first?.localAssetId == failedAsset.id)
+        #expect(harness.uploader.posted.filter { $0.photoId == failed.photoId }.count == 1)
+    }
+
+    @Test func aPostedPhotoStaysOnItsWayUntilTheFeedShowsIt() async throws {
+        let harness = PostHarness()
+        let asset = try #require(harness.post())
+        await harness.center.waitUntilIdle()
+        let sent = try #require(harness.uploader.posted.first)
+        // Out of the queue, but still shown as on its way: the card never blinks out.
+        #expect(harness.center.pending.isEmpty)
+        #expect(harness.center.awaitingFeed.map(\.localAssetId) == [asset.id])
+        #expect(PhotoFeedOrdering.onTheirWay(pending: harness.center.pending,
+                                             awaitingFeed: harness.center.awaitingFeed).map(\.photoId)
+                == [sent.photoId])
+
+        // My night's listener brings it: the posted card takes over.
+        harness.center.reconcile(with: [PhotoPost(
+            id: sent.photoId, owner: "me", startedAt: sent.startedAt, takenAt: sent.takenAt,
+            mainURL: URL(string: "https://storage.example.com/m.jpg")!, insetURL: nil,
+            drinkName: nil, drinkIcon: nil, drinkNumber: 1, bac: nil
+        )])
+        #expect(harness.center.awaitingFeed.isEmpty)
+    }
+
+    @Test func deletingAPostedPhotoStopsShowingItOnItsWay() async throws {
+        let harness = PostHarness()
+        let asset = try #require(harness.post())
+        await harness.center.waitUntilIdle()
+        #expect(harness.center.awaitingFeed.count == 1)
+        await harness.center.delete(localAssetId: asset.id)
+        #expect(harness.center.awaitingFeed.isEmpty)
+        #expect(harness.uploader.deleted.count == 1)
+    }
+
+    @Test func onTheirWayListsEachPostOnceOldestFirst() {
+        func entry(_ id: String, _ seconds: TimeInterval, _ state: QueuedPost.State) -> QueuedPost {
+            QueuedPost(photoId: id, localAssetId: "f00d/\(id).jpg", eventId: "night-1", startedAt: postStart,
+                       takenAt: takenAt.addingTimeInterval(seconds), drinkName: nil, drinkIcon: nil,
+                       drinkNumber: 1, bac: nil, attempts: 1, nextAttemptAt: takenAt, state: state)
+        }
+        let posted = entry("A", 0, .uploading)
+        let waiting = entry("B", 10, .waiting)
+        let both = entry("C", 20, .uploading)
+        let merged = PhotoFeedOrdering.onTheirWay(pending: [waiting, both], awaitingFeed: [both, posted])
+        #expect(merged.map(\.photoId) == ["A", "B", "C"])
+    }
+
+    @Test func theEmptyFeedWaitsForFriendsPhotosToAnswer() {
+        // Friends' nights not known yet: an empty feed may just be loading.
+        #expect(!PhotoFeedOrdering.friendPhotosLoaded(nightsKnown: false, friendNights: [], answered: []))
+        // Known, but one night's photos haven't answered yet.
+        #expect(!PhotoFeedOrdering.friendPhotosLoaded(nightsKnown: true, friendNights: ["a_1", "b_2"], answered: ["a_1"]))
+        // Every one has (mine among them or not).
+        #expect(PhotoFeedOrdering.friendPhotosLoaded(nightsKnown: true, friendNights: ["a_1", "b_2"],
+                                                     answered: ["a_1", "b_2", "me_3"]))
+        // No friend is out tonight: nothing to wait for.
+        #expect(PhotoFeedOrdering.friendPhotosLoaded(nightsKnown: true, friendNights: [], answered: []))
     }
 
     @Test func aPostSeenOnMyNightLeavesTheQueue() async throws {

@@ -1,6 +1,7 @@
 import Foundation
 import UIKit
 import Combine
+import Network
 
 // MARK: - Queue
 
@@ -257,6 +258,28 @@ enum CaptureOutcome {
     case notSaved
 }
 
+/// Keeps the app running after the screen locks until `end()`, so a call that is already
+/// out (a post, a delete) comes back instead of being frozen with the app: a shot followed
+/// by locking the phone still posts. If iOS runs out of time first, the hold just ends;
+/// the queue sends the post again by the same photoId later.
+@MainActor
+private final class BackgroundHold {
+    private var id = UIBackgroundTaskIdentifier.invalid
+
+    init(_ name: String) {
+        id = UIApplication.shared.beginBackgroundTask(withName: name) { [weak self] in
+            // iOS calls this on the main thread.
+            MainActor.assumeIsolated { self?.end() }
+        }
+    }
+
+    func end() {
+        guard id != .invalid else { return }
+        UIApplication.shared.endBackgroundTask(id)
+        id = .invalid
+    }
+}
+
 // MARK: - Center
 
 /// Posting for my nights. `post` saves the photo on the phone and queues the upload;
@@ -268,18 +291,30 @@ enum CaptureOutcome {
 /// Incognito nights never upload anything; the photo is still saved on the phone.
 @MainActor
 final class PhotoPostCenter: ObservableObject {
-    static let shared = PhotoPostCenter(
-        uploader: FirebasePhotoUploader(),
-        folder: FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("Photo Posts", isDirectory: true),
-        eventLookup: { id in AppServices.shared.appState.events.first { $0.id == id } }
-    )
+    static let shared: PhotoPostCenter = {
+        let center = PhotoPostCenter(
+            uploader: FirebasePhotoUploader(),
+            folder: FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+                .appendingPathComponent("Photo Posts", isDirectory: true),
+            eventLookup: { id in AppServices.shared.appState.events.first { $0.id == id } }
+        )
+        // Only the app's own center: test centers never watch the network.
+        center.watchConnectivity()
+        return center
+    }()
 
     /// The server refuses a post less than 5 s after my previous one.
     static let spacing: TimeInterval = 5
+    /// The longest a posted photo is kept as on its way, waiting for the feed to show it.
+    static let postedHold: TimeInterval = 30
 
     /// Waiting, uploading and failed posts, oldest first.
     @Published private(set) var pending: [QueuedPost] = []
+    /// Posts that went through but that my night's listener hasn't delivered yet, as they
+    /// last stood in the queue. The feed keeps showing them as on their way, so a card never
+    /// blinks out before the posted one takes its place. Each goes when `reconcile` sees it
+    /// posted, or after `postedHold` at the latest; never stored.
+    @Published private(set) var awaitingFeed: [QueuedPost] = []
     /// The last post given up as `.rejected`. The UI says its `title` ("That photo can't be
     /// posted.", or the server's reason) once and sets it back to nil.
     @Published var lastRejection: PostRejection?
@@ -314,6 +349,10 @@ final class PhotoPostCenter: ObservableObject {
     /// unlock). Nothing is saved over it and nothing is sent until `resume()` reads it.
     private var queueUnreadable = false
     private var folderReady = false
+    /// The network watch (`watchConnectivity`), and whether the network was there at its
+    /// last report (nil before the first).
+    private var pathMonitor: NWPathMonitor?
+    private var pathWasSatisfied: Bool?
 
     /// Readable once the phone has been unlocked after a restart, so a drain that runs on
     /// after the screen locks can still read and write. The JPEGs only wait here until
@@ -372,6 +411,15 @@ final class PhotoPostCenter: ObservableObject {
     func postCapture(back: UIImage, front: UIImage?, event: NightEvent, stamp: PhotoStamp) async -> CaptureOutcome {
         let takenAt = now()
         let uploads = !event.isIncognito
+        // Locking the phone right after the shot still saves it and posts it: held until
+        // the queue has had its turn, whose upload holds the app on its own from then on.
+        let hold = BackgroundHold("Saving a night photo")
+        defer {
+            Task { @MainActor [weak self] in
+                await self?.waitUntilIdle()
+                hold.end()
+            }
+        }
         let made = await Task.detached(priority: .userInitiated) {
             CapturedJPEGs.make(back: back, front: front, uploads: uploads)
         }.value
@@ -443,13 +491,29 @@ final class PhotoPostCenter: ObservableObject {
     }
 
     /// My own night's posts as Firestore delivers them. A queued or failed entry already
-    /// among them did post (its answer was lost, then a retry was refused), so it goes.
+    /// among them did post (its answer was lost, then a retry was refused), so it goes; a
+    /// posted one kept for the feed has been shown, so it goes too.
     func reconcile(with posts: [PhotoPost]) {
         let posted = Set(posts.map(\.id))
+        if awaitingFeed.contains(where: { posted.contains($0.photoId) }) {
+            awaitingFeed.removeAll { posted.contains($0.photoId) }
+        }
         let done = pending.filter { posted.contains($0.photoId) }
         guard !done.isEmpty else { return }
         done.forEach { removeEntry(photoId: $0.photoId) }
         save()
+    }
+
+    /// Keeps `entry`, which just posted, as on its way until the feed shows it.
+    private func holdForFeed(_ entry: QueuedPost) {
+        guard !awaitingFeed.contains(where: { $0.photoId == entry.photoId }) else { return }
+        awaitingFeed.append(entry)
+        let photoId = entry.photoId
+        let hold = Self.postedHold
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(hold))
+            self?.awaitingFeed.removeAll { $0.photoId == photoId }
+        }
     }
 
     // MARK: Deleting
@@ -459,6 +523,7 @@ final class PhotoPostCenter: ObservableObject {
     /// delete is idempotent). A photo that was never sent just leaves the queue.
     func delete(localAssetId: String) async {
         deleteLocal(localAssetId)
+        awaitingFeed.removeAll { $0.localAssetId == localAssetId }
         let link = links.first { $0.localAssetId == localAssetId }
         var target = link.map { PendingDelete(startedAt: $0.startedAt, photoId: $0.photoId) }
         var mayBeOnServer = link != nil
@@ -506,6 +571,7 @@ final class PhotoPostCenter: ObservableObject {
         wakeTask = nil
         nextWakeAt = nil
         pending = []
+        awaitingFeed = []
         links = []
         pendingDeletes = []
         deleteFailures = 0
@@ -525,13 +591,58 @@ final class PhotoPostCenter: ObservableObject {
     func resume() {
         if queueUnreadable { load() }
         // Until the stored queue can be read, nothing runs without what it holds.
-        guard !queueUnreadable, drainTask == nil else { return }
+        guard !queueUnreadable else { return }
+        guard drainTask == nil else {
+            // A drain is out on a call. Entries whose night just went (deleted, or turned
+            // incognito) leave "Posting…" now rather than once that call is back.
+            sweep()
+            return
+        }
         drainTask = Task { [weak self] in
             await self?.drain()
         }
     }
 
-    /// Returns once no drain is running. For tests.
+    /// The network came back, or the app came to the front: every waiting post is due now
+    /// instead of at the end of its back-off, and the queue runs. The 5 s spacing still
+    /// holds (`nextDue`, `scheduleWake`). Failed posts ("Couldn't post") wait for Retry.
+    func makeDueNow() {
+        let t = now()
+        var changed = false
+        for i in pending.indices where pending[i].state == .waiting && pending[i].nextAttemptAt > t {
+            pending[i].nextAttemptAt = t
+            changed = true
+        }
+        if changed { save() }
+        resume()
+    }
+
+    /// Calls `makeDueNow` each time the network comes back. The shared center only.
+    func watchConnectivity() {
+        guard pathMonitor == nil else { return }
+        let monitor = NWPathMonitor()
+        monitor.pathUpdateHandler = { [weak self] path in
+            let satisfied = path.status == .satisfied
+            // Delivered on the main queue; hop onto the main actor to touch the queue.
+            Task { @MainActor [weak self] in
+                self?.pathChanged(satisfied: satisfied)
+            }
+        }
+        monitor.start(queue: .main)
+        pathMonitor = monitor
+    }
+
+    private func pathChanged(satisfied: Bool) {
+        let wasSatisfied = pathWasSatisfied
+        pathWasSatisfied = satisfied
+        // Only a return: the first report says where the network stands, and launch and
+        // the foreground run the queue already.
+        guard satisfied, wasSatisfied == false else { return }
+        makeDueNow()
+    }
+
+    /// Returns once no drain is running: for tests, and for the background holds that
+    /// last until the queue has had its turn.
     func waitUntilIdle() async {
         while let task = drainTask {
             await task.value
@@ -557,6 +668,13 @@ final class PhotoPostCenter: ObservableObject {
     /// or signed out) or turned incognito. Entries that never went are forgotten after
     /// `forgetAfter`.
     private func sweep() {
+        // A posted photo kept for the feed stops showing as on its way with its night.
+        var nightGone: Set<String> = []
+        for entry in awaitingFeed {
+            if let event = eventLookup(entry.eventId), !event.isIncognito { continue }
+            nightGone.insert(entry.photoId)
+        }
+        if !nightGone.isEmpty { awaitingFeed.removeAll { nightGone.contains($0.photoId) } }
         let t = now()
         var changed = false
         for entry in pending where entry.state != .uploading {
@@ -614,12 +732,15 @@ final class PhotoPostCenter: ObservableObject {
         save()
 
         inFlightPhotoId = entry.photoId
+        // Locking the phone now doesn't freeze the call halfway.
+        let hold = BackgroundHold("Posting a night photo")
         var callError: Error?
         do {
             _ = try await uploader.post(payload)
         } catch {
             callError = error
         }
+        hold.end()
         inFlightPhotoId = nil
         lastCallAt = now()
         let waiters = inFlightWaiters
@@ -629,6 +750,9 @@ final class PhotoPostCenter: ObservableObject {
         // Deleted, or seen posted, while the call was out: nothing left to do here.
         guard let i = index(of: entry.photoId) else { return }
         guard let failure = callError else {
+            // Still "Posting…" on the feed until the listener brings the post: no gap.
+            // Added before the entry leaves, so no update ever has it in neither list.
+            holdForFeed(pending[i])
             removeEntry(photoId: entry.photoId)
             save()
             return
@@ -666,10 +790,16 @@ final class PhotoPostCenter: ObservableObject {
         guard let due = candidates.min() else { return }
         nextWakeAt = due
         let delay = max(due.timeIntervalSince(now()), 0.5)
-        wakeTask = Task { [weak self] in
+        // A short wait is the 5 s spacing (a second shot right after the first): the app is
+        // held through it and that drain, so both post even if the phone locks meanwhile.
+        let holdsThroughWait = delay <= Self.spacing + 1
+        wakeTask = Task { @MainActor [weak self] in
+            let hold = holdsThroughWait ? BackgroundHold("Waiting to post a night photo") : nil
+            defer { hold?.end() }
             try? await Task.sleep(for: .seconds(delay))
             guard !Task.isCancelled else { return }
             self?.resume()
+            await self?.waitUntilIdle()
         }
     }
 
@@ -694,6 +824,9 @@ final class PhotoPostCenter: ObservableObject {
     private func sendDelete(_ target: PendingDelete) async {
         guard pendingDeletes.contains(target), deletesInFlight.insert(target.photoId).inserted else { return }
         var kept = false
+        // An Undo just before locking the phone still takes the post down.
+        let hold = BackgroundHold("Deleting a night photo")
+        defer { hold.end() }
         do {
             try await uploader.delete(startedAt: target.startedAt, photoId: target.photoId)
             pendingDeletes.removeAll { $0 == target }

@@ -11,6 +11,14 @@ nonisolated struct PhotoStamp: Equatable {
         PhotoStamp.text(drinkName: drinkName, drinkNumber: drinkNumber, bac: bac)
     }
 
+    /// `text` in three parts, so a layout can cut the drink name first and never the BAC:
+    /// the name ("Margarita"), the rest of the drink part (" · drink 3") and the BAC
+    /// ("0.061%", nil when not shown). Before the first drink: "Night just started", "", nil.
+    var parts: (name: String, count: String, bac: String?) {
+        guard drinkNumber > 0 else { return ("Night just started", "", nil) }
+        return (drinkName ?? "Drink", " · drink \(drinkNumber)", bac.map { String(format: "%.3f%%", $0) })
+    }
+
     /// `text` as VoiceOver should say it.
     var spokenText: String {
         PhotoStamp.spokenText(drinkName: drinkName, drinkNumber: drinkNumber, bac: bac)
@@ -59,13 +67,13 @@ nonisolated struct PhotoStamp: Equatable {
         )
     }
 
-    /// `text` cut to at most `utf16Limit` UTF-16 code units, on whole characters; nil when
+    /// `value` cut to at most `utf16Limit` UTF-16 code units, on whole characters; nil when
     /// not even the first character fits.
-    static func truncated(_ text: String, utf16Limit: Int) -> String? {
-        guard text.utf16.count > utf16Limit else { return text }
+    static func truncated(_ value: String, utf16Limit: Int) -> String? {
+        guard value.utf16.count > utf16Limit else { return value }
         var result = ""
         var used = 0
-        for character in text {
+        for character in value {
             let units = String(character).utf16.count
             guard used + units <= utf16Limit else { break }
             result.append(character)
