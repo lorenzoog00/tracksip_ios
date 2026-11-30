@@ -58,11 +58,7 @@ struct HubScreenshotTests {
     private enum Scene: String, CaseIterable {
         case noNight = "hub-no-night"
         case live = "hub-live"
-        case driving = "hub-driving-over-limit"
         case incognito = "hub-incognito"
-        case invitation = "invitation"
-        /// Scrolled past the night card: friends' posts with the floating capture bar.
-        case captureBar = "hub-scrolled-capture-bar"
     }
 
     private final class PhoneWindow: UIWindow {
@@ -84,7 +80,6 @@ struct HubScreenshotTests {
                 let content = Self.content(for: hubScene, state: state, photos: photos, full: variant.phone.isFull)
                     .environmentObject(state)
                     .environmentObject(friends)
-                    .environmentObject(HubInvitationStore())
                     .environment(\.dynamicTypeSize, variant.text)
                     .preferredColorScheme(.dark)
                 let image = try await Self.render(content, phone: variant.phone, in: scene)
@@ -115,7 +110,6 @@ struct HubScreenshotTests {
                 .toastHost()
                 .environmentObject(state)
                 .environmentObject(friends)
-                .environmentObject(HubInvitationStore())
                 .environment(\.dynamicTypeSize, variant.text)
                 .preferredColorScheme(.dark)
             ToastCenter.shared.show(
@@ -150,7 +144,6 @@ struct HubScreenshotTests {
             .toastHost()
             .environmentObject(state)
             .environmentObject(friends)
-            .environmentObject(HubInvitationStore())
             .preferredColorScheme(.dark)
         ToastCenter.shared.show(
             Toast(icon: "checkmark.circle.fill", message: "Posted", action: ToastAction("Undo") {}),
@@ -209,7 +202,6 @@ struct HubScreenshotTests {
                 let root = SocialRootView()
                     .environmentObject(state)
                     .environmentObject(friends)
-                    .environmentObject(HubInvitationStore())
                     .environmentObject(FirebaseManager.shared)
                     .environment(\.dynamicTypeSize, variant.text)
                     .preferredColorScheme(.dark)
@@ -223,7 +215,6 @@ struct HubScreenshotTests {
                 }
                 .environmentObject(state)
                 .environmentObject(friends)
-                .environmentObject(HubInvitationStore())
                 .environmentObject(FirebaseManager.shared)
                 .environment(\.dynamicTypeSize, variant.text)
                 .preferredColorScheme(.dark)
@@ -256,10 +247,9 @@ struct HubScreenshotTests {
         let start = now.addingTimeInterval(-95 * 60)
         var event = NightEvent(
             id: "shot-night", userId: state.currentUserId, name: nil, startTime: start, endTime: nil,
-            drivingMode: scene == .driving, bacLimit: scene == .driving ? 0.03 : nil,
+            drivingMode: false, bacLimit: nil,
             notes: nil, aiReport: nil, createdAt: start
         )
-        if scene == .driving { event.targetBAC = 0.04 }
         if scene == .incognito { event.incognito = true }
         state.events = [event]
         state.entries = [
@@ -370,31 +360,18 @@ struct HubScreenshotTests {
     @ViewBuilder
     private static func content(for scene: Scene, state: AppState, photos: Photos, full: Bool) -> some View {
         let stack = LazyVStack(alignment: .leading, spacing: 18) {
-            switch scene {
-            case .invitation:
-                invitationCard(title: "Margarita added", incognito: false, undo: true)
-                invitationCard(title: "Espresso Martini with an extra shot added", incognito: true, undo: false)
-            case .captureBar:
-                ForEach(posts(photos, includeMine: false)) { item in
-                    PhotoPostCard(item: item, now: now, onOpenThread: {}, onOpenNight: {},
-                                  onOpenProfile: {}, onDelete: {}, onReport: {}, onBlock: {})
-                }
-            default:
-                HubNightCard(onDrinkLogged: { _ in })
-                // Incognito shows the row with every night over: "Out earlier".
-                LiveNowRow(items: scene == .incognito ? endedRow() : liveRow(), now: now, onOpen: { _ in })
-                if scene == .live {
-                    FailedPostsRow(posts: [pending(state: state, failed: true, id: "f1"),
-                                           pending(state: state, failed: true, id: "f2")])
-                    PendingPostCard(post: pending(state: state, failed: false),
-                                    profile: profile("me", "lorenzo", "#F0A830"), onDelete: {})
-                    PendingPostCard(post: pending(state: state, failed: true),
-                                    profile: profile("me", "lorenzo", "#F0A830"), onDelete: {})
-                }
-                ForEach(posts(photos, includeMine: scene == .live)) { item in
-                    PhotoPostCard(item: item, now: now, onOpenThread: {}, onOpenNight: {},
-                                  onOpenProfile: item.isMine ? nil : {}, onDelete: {}, onReport: {}, onBlock: {})
-                }
+            // Photos first: the night card is gone; the post control floats over the feed.
+            // Incognito shows the row with every night over: "Out earlier".
+            LiveNowRow(items: scene == .incognito ? endedRow() : liveRow(), now: now, onOpen: { _ in })
+            if scene == .live {
+                FailedPostsRow(posts: [pending(state: state, failed: true, id: "f1"),
+                                       pending(state: state, failed: true, id: "f2")])
+                PendingPostCard(post: pending(state: state, failed: false),
+                                profile: profile("me", "lorenzo", "#F0A830"), onDelete: {})
+            }
+            ForEach(posts(photos, includeMine: scene == .live)) { item in
+                PhotoPostCard(item: item, now: now, onOpenThread: {}, onOpenNight: {},
+                              onOpenProfile: item.isMine ? nil : {}, onDelete: {}, onReport: {}, onBlock: {})
             }
         }
         .padding(.horizontal, 16)
@@ -407,32 +384,15 @@ struct HubScreenshotTests {
                 Spacer(minLength: 0)
             }
             .background(AppColors.background)
-        } else if scene == .captureBar {
+        } else {
+            // As on the hub: the camera while a night runs ("Incognito · …" over it on an
+            // incognito night), "Start a night to post" with none.
             ScrollView { stack }
                 .background(AppColors.background)
                 .overlay(alignment: .bottom) {
-                    HubCaptureBar(cameraHint: "", onCamera: {}, onDrink: {})
-                        .padding(.bottom, CaptureBar.bottomMargin)
+                    HubPostControl(isShown: true, room: .constant(0))
                 }
-        } else {
-            ScrollView { stack }
-                .background(AppColors.background)
         }
-    }
-
-    /// The invitation as HubNightCard shows it: inside the card's surface and outline.
-    private static func invitationCard(title: String, incognito: Bool, undo: Bool) -> some View {
-        let copy = PhotoPrompt.copy(drinkName: String(title.dropLast(" added".count)), incognito: incognito)
-        return PhotoPromptCard(title: copy.title, message: copy.message,
-                               onTakePhoto: {}, onDismiss: {}, onUndo: undo ? {} : nil)
-            .padding(.horizontal, 16)
-            .padding(.vertical, 20)
-            .frame(maxWidth: .infinity)
-            .background(AppColors.surface, in: RoundedRectangle(cornerRadius: 20))
-            .overlay {
-                // As the night card draws itself while its invitation is up: its border lit.
-                RoundedRectangle(cornerRadius: 20).strokeBorder(AppColors.accent.opacity(0.7), lineWidth: 1)
-            }
     }
 
     // MARK: - Sample photos
