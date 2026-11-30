@@ -22,17 +22,61 @@ nonisolated enum CameraAccess: Equatable {
     }
 }
 
+/// Whether a night's photos post, and what the camera says when they don't. Nothing posts
+/// from an incognito night, and nothing posts without a username: the server has no shared
+/// night to post to, so a shot then is kept on the phone exactly like an incognito one.
+nonisolated enum PhotoPosting {
+    static let incognitoLine = "Incognito · photos stay on your phone"
+    static let noUsernameLine = "Pick a username to post · photos stay on your phone"
+
+    static func posts(isIncognito: Bool, hasUsername: Bool) -> Bool {
+        !isIncognito && hasUsername
+    }
+
+    /// The line under the camera's stamp (and on the hub's camera) when a shot stays on the
+    /// phone; nil when it posts.
+    static func privateLine(isIncognito: Bool, hasUsername: Bool) -> String? {
+        if isIncognito { return incognitoLine }
+        if !hasUsername { return noUsernameLine }
+        return nil
+    }
+
+    /// The same for VoiceOver, as a hint; empty when the photo posts.
+    static func spokenHint(isIncognito: Bool, hasUsername: Bool) -> String {
+        if isIncognito { return "Incognito. Photos stay on your phone." }
+        if !hasUsername { return "Pick a username to post. Photos stay on your phone." }
+        return ""
+    }
+}
+
 /// The one-time "Your night photos now post to your friends" notice stands between the
 /// first posting shot and the shutter: no photo can post before it is answered.
 nonisolated enum PhotoNoticeGate {
-    /// Owed on a night that posts (not incognito) until "Got it".
-    static func mustShow(isIncognito: Bool, seen: Bool) -> Bool {
-        !isIncognito && !seen
+    /// Owed on a night that posts (not incognito, and with a username) until "Got it".
+    static func mustShow(isIncognito: Bool, hasUsername: Bool, seen: Bool) -> Bool {
+        PhotoPosting.posts(isIncognito: isIncognito, hasUsername: hasUsername) && !seen
     }
 
     /// The shutter works once the camera is ready and no notice is owed.
-    static func shutterEnabled(cameraReady: Bool, isIncognito: Bool, seen: Bool) -> Bool {
-        cameraReady && !mustShow(isIncognito: isIncognito, seen: seen)
+    static func shutterEnabled(cameraReady: Bool, isIncognito: Bool, hasUsername: Bool, seen: Bool) -> Bool {
+        cameraReady && !mustShow(isIncognito: isIncognito, hasUsername: hasUsername, seen: seen)
+    }
+}
+
+/// How many night cameras are on screen, from any of the three ways in (the hub, the night
+/// screen, the lock-screen button), so the lock-screen button never opens a second camera
+/// over one already up: two capture sessions at once fail or keep pausing each other.
+enum NightCameraPresence {
+    private static var onScreen: Set<UUID> = []
+
+    static var isShowing: Bool { !onScreen.isEmpty }
+
+    static func appeared(_ id: UUID) {
+        onScreen.insert(id)
+    }
+
+    static func disappeared(_ id: UUID) {
+        onScreen.remove(id)
     }
 }
 
@@ -54,6 +98,8 @@ struct NightCameraView: View {
     @State private var access = CameraAccess.current
     /// The white flash over the screen as a photo is taken.
     @State private var flashOpacity = 0.0
+    /// This camera in `NightCameraPresence`.
+    @State private var presenceID = UUID()
 
     var body: some View {
         ZStack {
@@ -76,12 +122,21 @@ struct NightCameraView: View {
         }
         .statusBarHidden(true)
         .onAppear {
+            NightCameraPresence.appeared(presenceID)
             access = CameraAccess.current
             if access == .authorized { camera.start() }
         }
-        .onDisappear { camera.stop() }
+        .onDisappear {
+            NightCameraPresence.disappeared(presenceID)
+            camera.stop()
+        }
         .onChange(of: access) { _, now in
             if now == .authorized { camera.start() }
+        }
+        // A photo can only go to a running night: ended from the watch or another phone
+        // (or deleted), the camera closes, whichever way it was opened.
+        .onChange(of: appState.activeEvent?.id) { _, activeId in
+            if activeId != event.id { close() }
         }
         // Notifications rather than the scene phase, so this also works when UIKit hosts
         // the camera (the lock-screen button).
@@ -122,16 +177,25 @@ struct NightCameraView: View {
     /// The one-time "photos now post" notice is owed: up over the camera, shutter off.
     private var noticeOwed: Bool {
         PhotoNoticeGate.mustShow(isIncognito: liveNight.isIncognito,
+                                 hasUsername: appState.hasSocialProfile,
                                  seen: appState.userProfile.photoPostsNoticeSeen)
     }
 
-    /// Over the whole camera, Close included, until "Got it": nothing behind it can be used.
+    /// Stops the camera, dropping a shot still being taken so it can't post after Close,
+    /// then closes.
+    private func close() {
+        camera.stop()
+        onClose()
+    }
+
+    /// Over the whole camera, Close included, until "Got it" or "Not now": nothing behind
+    /// it can be used.
     private var postingNotice: some View {
         ZStack {
             Color.black.opacity(0.75)
                 .ignoresSafeArea()
                 .contentShape(Rectangle())
-                // Swallows taps: only "Got it" answers it.
+                // Swallows taps: only the notice's own buttons answer it.
                 .onTapGesture {}
                 .accessibilityHidden(true)
             ViewThatFits(in: .vertical) {
@@ -155,10 +219,26 @@ struct NightCameraView: View {
                 .foregroundStyle(AppColors.text)
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
-            primaryButton("Got it") {
-                var profile = appState.userProfile
-                profile.photoPostsNoticeSeen = true
-                appState.updateUserProfile(profile)
+            VStack(spacing: 4) {
+                primaryButton("Got it") {
+                    var profile = appState.userProfile
+                    profile.photoPostsNoticeSeen = true
+                    appState.updateUserProfile(profile)
+                }
+                // Leaves without agreeing: the camera closes, nothing was taken, and the
+                // notice is still owed next time.
+                Button {
+                    close()
+                } label: {
+                    Text("Not now")
+                        .font(.body.weight(.medium))
+                        .foregroundStyle(AppColors.textSecondary)
+                        .padding(.horizontal, 16)
+                        .frame(minWidth: 44, minHeight: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityHint("Closes the camera")
             }
         }
         .padding(24)
@@ -174,6 +254,7 @@ struct NightCameraView: View {
         PhotoNoticeGate.shutterEnabled(
             cameraReady: camera.status == .running && !camera.isInterrupted && !camera.isCapturing,
             isIncognito: liveNight.isIncognito,
+            hasUsername: appState.hasSocialProfile,
             seen: appState.userProfile.photoPostsNoticeSeen
         )
     }
@@ -251,9 +332,7 @@ struct NightCameraView: View {
     private func topBar(showsFlash: Bool) -> some View {
         HStack {
             Button {
-                // Stopping first drops a shot still being taken, so it can't post after Close.
-                camera.stop()
-                onClose()
+                close()
             } label: {
                 Image(systemName: "xmark")
                     .font(.system(size: 18, weight: .semibold))
@@ -289,7 +368,8 @@ struct NightCameraView: View {
     }
 
     /// "🍸 Margarita · drink 3 · 0.061%" on a dark chip, the BAC in its stage colour, as
-    /// the post will show it. Incognito nights say the photo stays on the phone.
+    /// the post will show it: clamped to the server's limits, like the queued post. Incognito
+    /// nights, and accounts without a username, say the photo stays on the phone.
     private var stampLine: some View {
         let stamp = PhotoStamp.make(
             eventId: event.id,
@@ -297,7 +377,9 @@ struct NightCameraView: View {
             drinkTypes: appState.allDrinkTypes,
             bac: currentBAC,
             showBAC: appState.userProfile.showBACOnPhotos
-        )
+        ).clampedToServerLimits()
+        let privateLine = PhotoPosting.privateLine(isIncognito: liveNight.isIncognito,
+                                                   hasUsername: appState.hasSocialProfile)
         return VStack(spacing: 8) {
             HStack(spacing: 6) {
                 if stamp.drinkNumber > 0, let icon = stamp.drinkIcon {
@@ -317,8 +399,8 @@ struct NightCameraView: View {
 
             // The live night, like the notice and the shot: it may have turned incognito
             // (or back) since the camera opened.
-            if liveNight.isIncognito {
-                Text("Incognito · photos stay on your phone")
+            if let privateLine {
+                Text(privateLine)
                     .font(.caption)
                     .foregroundStyle(AppColors.textSecondary)
                     .multilineTextAlignment(.center)
@@ -431,37 +513,64 @@ struct NightCameraView: View {
     private func permission(denied: Bool) -> some View {
         VStack(spacing: 0) {
             topBar(showsFlash: false)
-            Spacer(minLength: 24)
-            VStack(spacing: 20) {
-                Image(systemName: "camera.fill")
-                    .font(.system(size: 36, weight: .semibold))
-                    .foregroundStyle(AppColors.accent)
-                    .frame(width: 88, height: 88)
-                    .background(AppColors.accentDim, in: Circle())
-                    .accessibilityHidden(true)
-                VStack(spacing: 8) {
-                    Text("Photos post to your friends during a night.")
-                        .font(.title3.weight(.semibold))
-                        .foregroundStyle(AppColors.text)
-                    if denied {
-                        Text("Turn on the camera for TrackSip in Settings.")
-                            .font(.subheadline)
-                            .foregroundStyle(AppColors.textSecondary)
-                    }
+            // At the largest text sizes on a small phone it scrolls, so "Open Settings"
+            // (or Continue) can always be reached; Close stays above it.
+            ViewThatFits(in: .vertical) {
+                VStack(spacing: 0) {
+                    Spacer(minLength: 24)
+                    permissionContent(denied: denied)
+                    Spacer(minLength: 24)
                 }
-                .multilineTextAlignment(.center)
-                .fixedSize(horizontal: false, vertical: true)
-                if denied {
-                    primaryButton("Open Settings") {
-                        if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
-                    }
-                } else {
-                    primaryButton("Continue", action: requestAccess)
+                ScrollView {
+                    permissionContent(denied: denied)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 24)
                 }
             }
-            .padding(.horizontal, 32)
-            Spacer(minLength: 24)
         }
+    }
+
+    private func permissionContent(denied: Bool) -> some View {
+        VStack(spacing: 20) {
+            Image(systemName: "camera.fill")
+                .font(.system(size: 36, weight: .semibold))
+                .foregroundStyle(AppColors.accent)
+                .frame(width: 88, height: 88)
+                .background(AppColors.accentDim, in: Circle())
+                .accessibilityHidden(true)
+            VStack(spacing: 8) {
+                Text("Photos post to your friends during a night.")
+                    .font(.title3.weight(.semibold))
+                    .foregroundStyle(AppColors.text)
+                if denied {
+                    Text("Turn on the camera for TrackSip in Settings.")
+                        .font(.subheadline)
+                        .foregroundStyle(AppColors.textSecondary)
+                }
+            }
+            .multilineTextAlignment(.center)
+            .fixedSize(horizontal: false, vertical: true)
+            permissionButton(denied: denied)
+        }
+        .padding(.horizontal, 32)
+    }
+
+    @ViewBuilder
+    private func permissionButton(denied: Bool) -> some View {
+        if denied {
+            primaryButton("Open Settings") {
+                openSettings()
+            }
+        } else {
+            primaryButton("Continue") {
+                requestAccess()
+            }
+        }
+    }
+
+    private func openSettings() {
+        guard let url = URL(string: UIApplication.openSettingsURLString) else { return }
+        openURL(url)
     }
 
     private func requestAccess() {
@@ -521,11 +630,12 @@ struct NightCameraView: View {
 // MARK: - After the shot
 
 /// What every night camera (the hub's, the night screen's, the lock screen's) does with a
-/// shot once it has started closing: saves it to the night and, unless the night is
-/// incognito, posts it, then says "Posted" with Undo for 5 s in a toast, which dims
-/// nothing and never takes a notice's place, so shots in quick succession each get their
-/// own (the newest wins). An incognito photo is saved with only a light tap, and "Saved to
-/// your night" for VoiceOver.
+/// shot once it has started closing: saves it to the night and, unless it stays on the
+/// phone (`keepsOnPhone`: incognito, no username, the night over, or the notice owed),
+/// posts it, then says "Posted" with Undo for 5 s in a toast, which dims nothing and never
+/// takes a notice's place, so shots in quick succession each get their own (the newest
+/// wins). A photo kept on the phone is saved with only a light tap, and "Saved to your
+/// night" for VoiceOver: never "Posted".
 /// A photo saved to the night that couldn't be queued says "Couldn't post this photo.
 /// It's saved in your night."; one that couldn't even be saved says "Couldn't save this
 /// photo."
@@ -536,11 +646,9 @@ enum NightPhotoCapture {
     static func post(back: UIImage, front: UIImage?, event: NightEvent, appState: AppState) {
         // The night as it is now: it may have turned incognito while the camera was up.
         let current = appState.events.first { $0.id == event.id } ?? event
-        // The camera's shutter is off while the one-time notice is owed; a shot that was
-        // already out when the night stopped being incognito is kept on the phone too, so no
-        // photo ever posts before "Got it".
         let night: NightEvent
-        if PhotoNoticeGate.mustShow(isIncognito: current.isIncognito, seen: appState.userProfile.photoPostsNoticeSeen) {
+        if keepsOnPhone(current, appState: appState) {
+            // Saved exactly like an incognito shot: on the phone, never queued.
             var kept = current
             kept.incognito = true
             night = kept
@@ -590,6 +698,20 @@ enum NightPhotoCapture {
                 ))
             }
         }
+    }
+
+    /// A shot that must stay on the phone: the night is incognito; there is no username, so
+    /// there is no shared night to post to; the night is no longer the running one (the
+    /// server would turn it down as over); or the one-time notice is still owed. The
+    /// camera's shutter is off while the notice is owed, so that last case is only a shot
+    /// already out when the night stopped being incognito: no photo ever posts before "Got
+    /// it".
+    static func keepsOnPhone(_ night: NightEvent, appState: AppState) -> Bool {
+        let hasUsername = appState.hasSocialProfile
+        guard PhotoPosting.posts(isIncognito: night.isIncognito, hasUsername: hasUsername) else { return true }
+        guard appState.activeEvent?.id == night.id else { return true }
+        return PhotoNoticeGate.mustShow(isIncognito: night.isIncognito, hasUsername: hasUsername,
+                                        seen: appState.userProfile.photoPostsNoticeSeen)
     }
 
     private static func showPosted(_ asset: StoryAsset, appState: AppState) {

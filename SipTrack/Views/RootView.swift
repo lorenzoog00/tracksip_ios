@@ -139,6 +139,10 @@ struct RootView: View {
             return
         }
 
+        // A night camera is already up (the hub's or the night screen's): that one serves,
+        // and the screen under it stays where it is.
+        if LockScreenCamera.isShowing { return }
+
         // The night screen underneath, so closing the camera lands there.
         appState.selectedTab = .home
         var nightOnly = NavigationPath()

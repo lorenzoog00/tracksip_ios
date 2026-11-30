@@ -157,8 +157,11 @@ final class NightCameraHostingController: UIHostingController<AnyView> {
 enum LockScreenCamera {
     private static weak var host: UIViewController?
 
-    /// The camera this presented is in a window, or another camera already is.
+    /// The camera this presented is in a window, or another camera already is: any night
+    /// camera on screen (the hub's and the night screen's covers count), so the lock-screen
+    /// button never opens a second one over it.
     static var isShowing: Bool {
+        if NightCameraPresence.isShowing { return true }
         if host?.viewIfLoaded?.window != nil { return true }
         guard var top = keyWindow?.rootViewController else { return false }
         while let next = top.presentedViewController { top = next }
@@ -178,6 +181,8 @@ enum LockScreenCamera {
     /// on a shot, then hands the photos (back, then front or nil) to `onCaptured`.
     static func present(event: NightEvent, appState: AppState,
                         onCaptured: @escaping (UIImage, UIImage?) -> Void) -> Bool {
+        // A camera is already up (the hub's or the night screen's): that one serves.
+        if NightCameraPresence.isShowing { return true }
         guard var top = keyWindow?.rootViewController else { return false }
         while let next = top.presentedViewController, !next.isBeingDismissed { top = next }
         if top is NightCameraHostingController { return true }

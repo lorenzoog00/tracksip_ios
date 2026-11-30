@@ -145,7 +145,7 @@ struct SocialProfileView: View {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text("Show BAC on my photos")
                                     .foregroundStyle(AppColors.text)
-                                Text("Friends see your BAC on photos you post.")
+                                Text("Friends see your BAC on photos you post. Applies to new photos.")
                                     .font(.system(size: 12))
                                     .foregroundStyle(AppColors.textSecondary)
                             }

@@ -85,7 +85,9 @@ struct HubNightCard: View {
             }
         }
         .fullScreenCover(item: $cameraRequest) { request in
-            if let event = appState.events.first(where: { $0.id == request.eventId }) {
+            // Only the running night: one that has ended (from the watch, say) or been
+            // deleted takes no more photos.
+            if let event = appState.activeEvent, event.id == request.eventId {
                 NightCameraView(
                     event: event,
                     onCaptured: { back, front in
@@ -97,7 +99,7 @@ struct HubNightCard: View {
                 )
                 .environmentObject(appState)
             } else {
-                // The night is gone: nothing to take a photo for.
+                // The night is over or gone: nothing to take a photo for.
                 NightGoneCover()
             }
         }
@@ -112,6 +114,8 @@ struct HubNightCard: View {
         // A photo can only go to a running night.
         .onChange(of: appState.activeEvent?.id) { _, id in
             if let open = photoPrompt, open.eventId != id { photoPrompt = nil }
+            // The camera closes with its night.
+            if let request = cameraRequest, request.eventId != id { cameraRequest = nil }
         }
         // Social stays alive behind Nights; don't leave an old invitation waiting there.
         .onChange(of: appState.selectedTab) { _, tab in
@@ -127,11 +131,14 @@ struct HubNightCard: View {
         guard let logged = loggedDrink else { return }
         loggedDrink = nil
         guard let night = appState.activeEvent, night.id == logged.eventId else { return }
+        // "It stays on your phone" when nothing would post: an incognito night, or no
+        // username yet.
+        let posts = PhotoPosting.posts(isIncognito: night.isIncognito, hasUsername: appState.hasSocialProfile)
         photoPrompt = PhotoPromptRequest(
             drinkName: logged.drink.name,
             eventId: night.id,
             entryId: logged.entryId,
-            incognito: night.isIncognito
+            incognito: !posts
         )
         onDrinkLogged(logged.drink)
     }
@@ -291,7 +298,11 @@ struct HubNightCard: View {
 
     /// The big camera. Its circle and outline are what grow into the photo invitation.
     private func cameraButton(_ event: NightEvent) -> some View {
-        Button { cameraRequest = CameraRequest(eventId: event.id) } label: {
+        // Incognito, or no username yet: the photo stays on the phone, and says why.
+        let privateLine = PhotoPosting.privateLine(isIncognito: event.isIncognito,
+                                                   hasUsername: appState.hasSocialProfile)
+        let staysPrivate = privateLine != nil
+        return Button { cameraRequest = CameraRequest(eventId: event.id) } label: {
             VStack(spacing: 10) {
                 Image(systemName: "camera.fill")
                     .font(.system(size: 24, weight: .semibold))
@@ -299,7 +310,7 @@ struct HubNightCard: View {
                     .frame(width: Self.cameraSize, height: Self.cameraSize)
                     .background(AppColors.accent, in: Circle())
                     .photoPromptMorph(PhotoPromptCard.cameraMorphID, in: morphNamespace)
-                Text(event.isIncognito ? "Incognito · photos stay on your phone" : "Post a photo")
+                Text(privateLine ?? "Post a photo")
                     .font(.headline)
                     .foregroundStyle(AppColors.text)
                     .multilineTextAlignment(.center)
@@ -308,11 +319,12 @@ struct HubNightCard: View {
             .photoPromptMorph(PhotoPromptCard.cardMorphID, in: morphNamespace)
         }
         .buttonStyle(HubCardPressStyle())
-        .accessibilityLabel(event.isIncognito ? "Take photo" : "Post a photo")
-        .accessibilityHint(event.isIncognito ? "Incognito. Photos stay on your phone." : "")
-        // Voice Control: the incognito camera's visible text isn't its name, so give it
+        .accessibilityLabel(staysPrivate ? "Take photo" : "Post a photo")
+        .accessibilityHint(PhotoPosting.spokenHint(isIncognito: event.isIncognito,
+                                                   hasUsername: appState.hasSocialProfile))
+        // Voice Control: the private camera's visible text isn't its name, so give it
         // short ones to say.
-        .accessibilityInputLabels(event.isIncognito ? Self.incognitoCameraInputLabels : Self.cameraInputLabels)
+        .accessibilityInputLabels(staysPrivate ? Self.incognitoCameraInputLabels : Self.cameraInputLabels)
     }
 
     private static let incognitoCameraInputLabels: [String] = ["Take photo", "Camera"]
@@ -410,14 +422,15 @@ struct HubNightCard: View {
         .fixedSize()
 
         return Button { appState.pendingEventRoute = .event(event.id) } label: {
-            // One line when it fits, otherwise the time drops under the stamp.
+            // One line when it fits. Otherwise each part on a line of its own: the drink,
+            // then the BAC, then the time, with no separator left at the start of a line.
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 8) {
                     stampLine
                     running
                 }
                 VStack(spacing: 4) {
-                    stampLine
+                    stackedStamp(stamp, bac: bac)
                     running
                 }
             }
@@ -429,6 +442,21 @@ struct HubNightCard: View {
         // "Margarita, drink 3, BAC 0.061 percent, 1 hour 20 minutes".
         .accessibilityLabel("\(stamp.spokenText), \(Self.spokenDuration(elapsed))")
         .accessibilityHint("Opens your night")
+    }
+
+    /// The stamp on two lines: "Margarita · drink 3", then the BAC in its stage colour.
+    @ViewBuilder
+    private func stackedStamp(_ stamp: PhotoStamp, bac: Double) -> some View {
+        let parts = stamp.parts
+        Text(parts.name + parts.count)
+            .font(.footnote)
+            .foregroundStyle(AppColors.textSecondary)
+        if let bacText = parts.bac {
+            Text(bacText)
+                .font(.footnote)
+                .monospacedDigit()
+                .foregroundStyle(IntoxicationStage.stage(for: bac).color)
+        }
     }
 
     private func currentBAC(_ eventId: String) -> Double {

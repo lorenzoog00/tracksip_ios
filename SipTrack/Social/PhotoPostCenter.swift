@@ -34,6 +34,11 @@ nonisolated struct QueuedPost: Codable, Equatable, Identifiable {
     var attempts: Int
     var nextAttemptAt: Date
     var state: State
+    /// When the server first answered failed-precondition (my shared night not on the
+    /// server yet). Its 10-minute window counts from here, not from `takenAt`, so a photo
+    /// taken offline long ago still gets its window once the phone is back online. nil
+    /// until then, and in queues stored before it existed.
+    var notLiveYetSince: Date? = nil
 }
 
 /// A photo on this phone and the post made from it.
@@ -67,10 +72,26 @@ nonisolated enum PostError: Equatable {
     /// invalid-argument, permission-denied, out-of-range (the photo limit, or "This night
     /// is over."): sending it again changes nothing.
     case rejected
+    /// "Pick a username first.": this account has no username, so nothing of it can post.
+    /// Final, and dropped without a word: the photo was never meant to post.
+    case noUsername
+}
+
+/// Whether this account can post at all. Posts need a username: without one no shared
+/// night is written, and the server turns every post down.
+nonisolated enum PostingIdentity: Equatable {
+    /// My profile hasn't answered yet (a cold start): nothing is sent and nothing dropped.
+    case unknown
+    /// No username: nothing posts. A shot is kept on the phone like an incognito one, and
+    /// anything still queued is dropped, its photo kept on the phone, so it never posts
+    /// later once a username is picked.
+    case noUsername
+    case username
 }
 
 nonisolated enum PostRetryPolicy {
-    /// failed-precondition is retried only this long after the photo was taken.
+    /// failed-precondition is retried only this long after the server first answered it
+    /// (`QueuedPost.notLiveYetSince`), or after the photo was taken when that isn't known.
     static let notLiveYetWindow: TimeInterval = 600
     static let notLiveYetDelays: [TimeInterval] = [15, 30, 60]
     static let transientDelays: [TimeInterval] = [15, 60, 300, 900]
@@ -82,12 +103,16 @@ nonisolated enum PostRetryPolicy {
 
     /// When to send again after `error`, or nil to give up. `attempts` counts the calls
     /// made, the one that just failed included (1 after the first failure).
-    static func next(after error: PostError, attempts: Int, takenAt: Date, now: Date) -> Date? {
+    /// `notLiveYetSince` is when the server first answered failed-precondition; the
+    /// failed-precondition window counts from then (from `takenAt` when nil).
+    static func next(after error: PostError, attempts: Int, takenAt: Date,
+                     notLiveYetSince: Date? = nil, now: Date) -> Date? {
         switch error {
-        case .rejected:
+        case .rejected, .noUsername:
             return nil
         case .notLiveYet:
-            guard now < takenAt.addingTimeInterval(notLiveYetWindow) else { return nil }
+            let windowStart = max(takenAt, notLiveYetSince ?? takenAt)
+            guard now < windowStart.addingTimeInterval(notLiveYetWindow) else { return nil }
             return now.addingTimeInterval(delay(notLiveYetDelays, attempts: attempts))
         case .transient:
             guard now < takenAt.addingTimeInterval(transientGiveUp) else { return nil }
@@ -96,7 +121,11 @@ nonisolated enum PostRetryPolicy {
     }
 
     static func classify(_ error: Error) -> PostError {
-        switch status(error) {
+        let code = status(error)
+        if isNoUsername(status: code, serverMessage: (error as NSError).localizedDescription) {
+            return .noUsername
+        }
+        switch code {
         case "FAILED_PRECONDITION":
             return .notLiveYet
         case "OUT_OF_RANGE", "INVALID_ARGUMENT", "PERMISSION_DENIED":
@@ -106,6 +135,15 @@ nonisolated enum PostRetryPolicy {
             // function), and anything else.
             return .transient
         }
+    }
+
+    /// The server's "Pick a username first.": permission-denied now, failed-precondition
+    /// from the backend before it.
+    static func isNoUsername(status: String, serverMessage: String?) -> Bool {
+        guard status == "PERMISSION_DENIED" || status == "FAILED_PRECONDITION",
+              let message = serverMessage?.lowercased()
+        else { return false }
+        return message.contains("pick a username")
     }
 
     /// A failed delete is kept for another try only after a hiccup. NOT_FOUND means the
@@ -249,7 +287,8 @@ nonisolated struct CapturedJPEGs {
 enum CaptureOutcome {
     /// Saved to the night and queued to post. Undo deletes this photo.
     case queued(StoryAsset)
-    /// Saved to the night only: the night is incognito, so it never uploads.
+    /// Saved to the night only: the night is incognito, or there is no username (or not
+    /// known yet), so it never uploads.
     case savedPrivately
     /// Saved to the night, but it couldn't be queued to post: its upload JPEGs couldn't
     /// be made or written.
@@ -296,7 +335,8 @@ final class PhotoPostCenter: ObservableObject {
             uploader: FirebasePhotoUploader(),
             folder: FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
                 .appendingPathComponent("Photo Posts", isDirectory: true),
-            eventLookup: { id in AppServices.shared.appState.events.first { $0.id == id } }
+            eventLookup: { id in AppServices.shared.appState.events.first { $0.id == id } },
+            identity: { AppServices.shared.friends.postingIdentity }
         )
         // Only the app's own center: test centers never watch the network.
         center.watchConnectivity()
@@ -324,6 +364,8 @@ final class PhotoPostCenter: ObservableObject {
     /// The night a queued photo belongs to. nil: deleted on this phone, or signed out
     /// (which clears the nights).
     private let eventLookup: @MainActor (String) -> NightEvent?
+    /// Whether this account can post (a username), read at the shot and before each send.
+    private let identity: @MainActor () -> PostingIdentity
     private let now: @MainActor () -> Date
     private let saveLocal: @MainActor (UIImage, String, Date) -> StoryAsset?
     private let deleteLocal: @MainActor (String) -> Void
@@ -363,6 +405,7 @@ final class PhotoPostCenter: ObservableObject {
         uploader: any PhotoUploading,
         folder: URL,
         eventLookup: @escaping @MainActor (String) -> NightEvent?,
+        identity: @escaping @MainActor () -> PostingIdentity = { PostingIdentity.username },
         now: @escaping @MainActor () -> Date = { Date() },
         saveLocal: @escaping @MainActor (UIImage, String, Date) -> StoryAsset? = { image, eventId, date in
             NightPhotoStore.save(image, eventId: eventId, takenAt: date)
@@ -373,6 +416,7 @@ final class PhotoPostCenter: ObservableObject {
         self.uploader = uploader
         self.folder = folder
         self.eventLookup = eventLookup
+        self.identity = identity
         self.now = now
         self.saveLocal = saveLocal
         self.deleteLocal = deleteLocal
@@ -397,7 +441,7 @@ final class PhotoPostCenter: ObservableObject {
     func post(image composite: UIImage, back: UIImage, front: UIImage?, event: NightEvent, stamp: PhotoStamp) -> StoryAsset? {
         let takenAt = now()
         guard let asset = saveLocal(composite, event.id, takenAt),
-              !event.isIncognito,
+              queuesUpload(for: event),
               let main = PostJPEG.mainJPEG(back)
         else { return nil }
         let inset = front.flatMap { PostJPEG.insetJPEG($0) }
@@ -410,7 +454,7 @@ final class PhotoPostCenter: ObservableObject {
     /// moment this is called. Says what became of the shot, so the camera can say so too.
     func postCapture(back: UIImage, front: UIImage?, event: NightEvent, stamp: PhotoStamp) async -> CaptureOutcome {
         let takenAt = now()
-        let uploads = !event.isIncognito
+        let uploads = queuesUpload(for: event)
         // Locking the phone right after the shot still saves it and posts it: held until
         // the queue has had its turn, whose upload holds the app on its own from then on.
         let hold = BackgroundHold("Saving a night photo")
@@ -430,6 +474,13 @@ final class PhotoPostCenter: ObservableObject {
                                    takenAt: takenAt)
         else { return .savedNotQueued }
         return .queued(queued)
+    }
+
+    /// Whether a shot on `event` is queued to post: never on an incognito night, and never
+    /// unless this account is known to have a username (a profile not loaded yet keeps the
+    /// shot on the phone too: nothing is ever sent on a guess).
+    private func queuesUpload(for event: NightEvent) -> Bool {
+        !event.isIncognito && identity() == .username
     }
 
     /// Whether `post`, one of mine, was taken on this phone: it is linked to its photo in
@@ -482,12 +533,36 @@ final class PhotoPostCenter: ObservableObject {
 
     /// "Retry" on a post that couldn't post: due again now.
     func retry(_ localAssetId: String) {
-        guard let i = pending.firstIndex(where: { $0.localAssetId == localAssetId && $0.state == .failed })
-        else { return }
-        pending[i].state = .waiting
-        pending[i].nextAttemptAt = now()
+        retry(localAssetIds: [localAssetId])
+    }
+
+    /// "Retry" on several posts that couldn't post (the collapsed row of an ended night's):
+    /// each due again now, with a fresh failed-precondition window.
+    func retry(localAssetIds: [String]) {
+        let ids = Set(localAssetIds)
+        let t = now()
+        var changed = false
+        for i in pending.indices where pending[i].state == .failed && ids.contains(pending[i].localAssetId) {
+            pending[i].state = .waiting
+            pending[i].nextAttemptAt = t
+            pending[i].notLiveYetSince = nil
+            changed = true
+        }
+        guard changed else { return }
         save()
         resume()
+    }
+
+    /// "Discard" on posts that couldn't post: they leave the queue, with their upload JPEGs,
+    /// and are never sent again; each photo stays in its night on this phone. The link to
+    /// the photo stays too: if an earlier call did land with its answer lost, deleting the
+    /// photo later still deletes that post.
+    func discard(localAssetIds: [String]) {
+        let ids = Set(localAssetIds)
+        let gone = pending.filter { $0.state == .failed && ids.contains($0.localAssetId) }
+        guard !gone.isEmpty else { return }
+        gone.forEach { removeEntry(photoId: $0.photoId) }
+        save()
     }
 
     /// My own night's posts as Firestore delivers them. A queued or failed entry already
@@ -665,7 +740,8 @@ final class PhotoPostCenter: ObservableObject {
     }
 
     /// Drops entries that must never post: their night is gone from this phone (deleted,
-    /// or signed out) or turned incognito. Entries that never went are forgotten after
+    /// or signed out) or turned incognito, or this account has no username (photos taken
+    /// before one existed never post later). Entries that never went are forgotten after
     /// `forgetAfter`.
     private func sweep() {
         // A posted photo kept for the feed stops showing as on its way with its night.
@@ -676,9 +752,12 @@ final class PhotoPostCenter: ObservableObject {
         }
         if !nightGone.isEmpty { awaitingFeed.removeAll { nightGone.contains($0.photoId) } }
         let t = now()
+        // Only a profile known to have no username drops anything: one not loaded yet
+        // (a cold start) holds the queue instead (`nextDue`).
+        let noUsername = identity() == .noUsername
         var changed = false
         for entry in pending where entry.state != .uploading {
-            if let event = eventLookup(entry.eventId), !event.isIncognito {
+            if !noUsername, let event = eventLookup(entry.eventId), !event.isIncognito {
                 guard t >= entry.takenAt.addingTimeInterval(PostRetryPolicy.forgetAfter) else { continue }
                 // The link stays: if an earlier call did land, deleting the photo deletes it.
                 removeEntry(photoId: entry.photoId)
@@ -696,7 +775,10 @@ final class PhotoPostCenter: ObservableObject {
     }
 
     /// The first waiting entry that is due, in queue order, once `spacing` has passed.
+    /// Nothing is sent until this account is known to have a username; once my profile
+    /// answers, `FriendsStore` runs the queue again.
     private func nextDue() -> QueuedPost? {
+        guard identity() == .username else { return nil }
         let t = now()
         if let lastCallAt, t < lastCallAt.addingTimeInterval(Self.spacing) { return nil }
         return pending.first { $0.state == .waiting && $0.nextAttemptAt <= t }
@@ -750,24 +832,46 @@ final class PhotoPostCenter: ObservableObject {
         // Deleted, or seen posted, while the call was out: nothing left to do here.
         guard let i = index(of: entry.photoId) else { return }
         guard let failure = callError else {
-            // Still "Posting…" on the feed until the listener brings the post: no gap.
-            // Added before the entry leaves, so no update ever has it in neither list.
-            holdForFeed(pending[i])
-            removeEntry(photoId: entry.photoId)
-            save()
+            posted(pending[i])
             return
         }
         let kind = PostRetryPolicy.classify(failure)
+        if kind == .notLiveYet, pending[i].notLiveYetSince == nil {
+            // Its window counts from the server's first answer, not from the shot.
+            pending[i].notLiveYetSince = now()
+        }
         let current = pending[i]
-        if let next = PostRetryPolicy.next(after: kind, attempts: current.attempts,
-                                          takenAt: current.takenAt, now: now()) {
+        if let next = PostRetryPolicy.next(after: kind, attempts: current.attempts, takenAt: current.takenAt,
+                                          notLiveYetSince: current.notLiveYetSince, now: now()) {
             pending[i].state = .waiting
             pending[i].nextAttemptAt = next
+        } else if kind == .noUsername {
+            // Never meant to post: dropped without a word, and it never will. The photo
+            // stays in the night on this phone.
+            removeEntry(photoId: entry.photoId)
+            links.removeAll { $0.photoId == entry.photoId }
         } else if kind == .rejected {
             removeEntry(photoId: entry.photoId)
             lastRejection = PostRejection(post: current, title: PhotoRejectionCopy.title(for: failure))
         } else {
             pending[i].state = .failed
+        }
+        save()
+    }
+
+    /// `entry` just posted. Normally it shows as "Posting…" until the feed brings it. If
+    /// its night turned incognito or was deleted while the call was out, the post must not
+    /// stay up: a delete by the same photoId is queued, and sent before the drain ends.
+    private func posted(_ entry: QueuedPost) {
+        if let event = eventLookup(entry.eventId), !event.isIncognito {
+            // Still "Posting…" on the feed until the listener brings the post: no gap.
+            // Added before the entry leaves, so no update ever has it in neither list.
+            holdForFeed(entry)
+            removeEntry(photoId: entry.photoId)
+        } else {
+            removeEntry(photoId: entry.photoId)
+            links.removeAll { $0.photoId == entry.photoId }
+            queueDelete(PendingDelete(startedAt: entry.startedAt, photoId: entry.photoId))
         }
         save()
     }
@@ -779,7 +883,10 @@ final class PhotoPostCenter: ObservableObject {
         wakeTask = nil
         nextWakeAt = nil
         var candidates: [Date] = []
-        if var postDue = pending.filter({ $0.state == .waiting }).map(\.nextAttemptAt).min() {
+        // Posts wait for a username to be known (`nextDue`): no wake for them before then,
+        // or the queue would spin. My profile answering runs the queue again.
+        let canPost = identity() == .username
+        if canPost, var postDue = pending.filter({ $0.state == .waiting }).map(\.nextAttemptAt).min() {
             if let lastCallAt { postDue = max(postDue, lastCallAt.addingTimeInterval(Self.spacing)) }
             candidates.append(postDue)
         }

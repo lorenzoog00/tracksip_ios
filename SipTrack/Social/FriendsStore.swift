@@ -47,6 +47,13 @@ final class FriendsStore: ObservableObject {
 
     var pendingCount: Int { incoming.count }
 
+    /// Whether this account can post photos: unknown until my profile has answered, then
+    /// whether it has a username.
+    var postingIdentity: PostingIdentity {
+        guard profileLoaded else { return .unknown }
+        return myProfile == nil ? .noUsername : .username
+    }
+
     private weak var appState: AppState?
     private var uid: String?
     /// Bumped by every start/stop so a late Firestore callback from an old account is dropped.
@@ -165,6 +172,9 @@ final class FriendsStore: ObservableObject {
                     let profile = data.flatMap { Self.profile(uid: uid, data: $0) }
                     self.applyMyProfile(profile, syncNight: true)
                     self.profileLoaded = true
+                    // Photos wait to post until it is known whether there is a username;
+                    // now it is: they go, or (no username) they are dropped.
+                    PhotoPostCenter.shared.resume()
                 }
             })
 
