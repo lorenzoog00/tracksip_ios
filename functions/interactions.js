@@ -28,6 +28,10 @@ const MAX_MENTION_LOOKUPS = 10;
 const MENTION_PATTERN =
   /(?:^|\s)@([a-z0-9._]{3,20})(?![a-z0-9_]|\.[a-z0-9._])/g;
 const LINK_PATTERN = /https?:\/\/|www\./i;
+// The doc under a night's limits/ that gates reaction pushes for all of the
+// night's photos. The underscore keeps it apart from the per-person
+// limits/{uid} docs: uids have none.
+const PHOTO_REACTION_PUSHES = "photo_reactions";
 // Thread docs outlive the night by this much. TTL only collects garbage:
 // who may read a thread is decided from the shared night itself (rules and
 // loadNight), whose expiry moves later with every drink.
@@ -55,6 +59,30 @@ function nightKey(owner, startedAt) {
 function threadKey(owner, startedAt, photoId) {
   if (photoId == null) return nightKey(owner, startedAt);
   return `${owner}_${startedAt}_${photoId}`;
+}
+
+/**
+ * The night's own thread doc. Every thread of the night, its photos'
+ * included, keeps per-person limits (limits/{uid}) here, so they count per
+ * night; it need not exist itself.
+ * @param {object} db Firestore
+ * @param {string} owner the night owner's uid
+ * @param {number} startedAt the shared night's start in ms
+ * @return {object} the night_threads document reference
+ */
+function nightThreadRef(db, owner, startedAt) {
+  return db.doc(`night_threads/${nightKey(owner, startedAt)}`);
+}
+
+/**
+ * The path of the night's own thread for a photo thread's path, or null for
+ * a night's own thread. Uids and photo ids contain no underscore.
+ * @param {string} path a night_threads document path
+ * @return {?string} the night's thread path
+ */
+function nightOfPhotoThread(path) {
+  const key = path.split("/").pop().split("_");
+  return key.length === 3 ? `night_threads/${key[0]}_${key[1]}` : null;
 }
 
 /**
@@ -242,11 +270,18 @@ async function reactToNight({db, uid, data, notify, now = Date.now()}) {
   const threadRef =
       db.doc(`night_threads/${threadKey(owner, startedAt, photoId)}`);
   const reactionRef = threadRef.collection("reactions").doc(uid);
+  // A photo's reaction pushes are gated per night, not per photo: one push
+  // per reactor per night, REACTION_PUSH_GAP_MS apart, across the night's
+  // photos. The night's own thread keeps its own gate in its summary.
+  const gateRef = photoId === null ? null :
+    nightThreadRef(db, owner, startedAt)
+        .collection("limits").doc(PHOTO_REACTION_PUSHES);
   const outcome = await db.runTransaction(async (tx) => {
-    const [deleting, thread, existing] = await Promise.all([
+    const [deleting, thread, existing, gateSnap] = await Promise.all([
       tx.get(db.doc(`account_deletions/${uid}`)),
       tx.get(threadRef),
       tx.get(reactionRef),
+      gateRef === null ? null : tx.get(gateRef),
     ]);
     assertNotDeleting(deleting);
 
@@ -264,10 +299,13 @@ async function reactToNight({db, uid, data, notify, now = Date.now()}) {
     if (next) reactors = capped([...reactors, uid]);
 
     // The owner may react to their own night, but never pushes themselves and
-    // never counts as one of the "others" in a grouped push.
+    // never counts as one of the "others" in a grouped push. The waiting
+    // list stays on the thread, so "others" counts this photo's reactors.
     const isOwner = uid === owner;
-    const pushed = summary.pushed_reactors || [];
-    const lastPush = summary.last_reaction_push_at;
+    const gate = gateRef === null ? summary :
+      gateSnap.exists ? gateSnap.data() : {};
+    const pushed = gate.pushed_reactors || [];
+    const lastPush = gate.last_reaction_push_at;
     const mayPush = !isOwner && next !== null && !pushed.includes(uid) &&
         (typeof lastPush !== "number" || now - lastPush >= REACTION_PUSH_GAP_MS);
     let waiting = (summary.unpushed_reactors || []).filter((id) => id !== uid);
@@ -290,8 +328,11 @@ async function reactToNight({db, uid, data, notify, now = Date.now()}) {
       unpushed_reactors: waiting,
       comment_count: summary.comment_count || 0,
       latest_comments: summary.latest_comments || [],
-      ...update,
+      ...(gateRef === null ? update : {}),
     }, {merge: true});
+    if (gateRef !== null && mayPush) {
+      tx.set(gateRef, {...update, expires_at: threadExpiry(night)});
+    }
     if (next) {
       tx.set(reactionRef, {
         uid,
@@ -455,7 +496,10 @@ async function addComment({db, uid, data, notify, now = Date.now()}) {
 
   const threadRef =
       db.doc(`night_threads/${threadKey(owner, startedAt, photoId)}`);
-  const limitRef = threadRef.collection("limits").doc(uid);
+  // One limit per person per night, across the night's own thread and its
+  // photos' threads.
+  const limitRef =
+      nightThreadRef(db, owner, startedAt).collection("limits").doc(uid);
   const commentRef = threadRef.collection("comments").doc();
   const earlier = await db.runTransaction(async (tx) => {
     const [deleting, thread, limit, before] = await Promise.all([
@@ -641,26 +685,38 @@ async function removeFromThread({db, threadRef, uid}) {
   const reactionRef = threadRef.collection("reactions").doc(uid);
   const limitRef = threadRef.collection("limits").doc(uid);
   const comments = threadRef.collection("comments");
+  // A photo thread's limit and reaction push gate live on its night.
+  const night = nightOfPhotoThread(threadRef.path);
+  const nightLimitRef = night === null ? null :
+    db.doc(`${night}/limits/${uid}`);
+  const gateRef = night === null ? null :
+    db.doc(`${night}/limits/${PHOTO_REACTION_PUSHES}`);
+  const without = (list) => (list || []).filter((id) => id !== uid);
   await db.runTransaction(async (tx) => {
     // One person has at most MAX_COMMENTS_PER_PERSON comments, so this many
     // newest comments always holds the newest LATEST_COMMENTS of others.
-    const [thread, reaction, mine, newest] = await Promise.all([
+    const [thread, reaction, mine, newest, gate] = await Promise.all([
       tx.get(threadRef),
       tx.get(reactionRef),
       tx.get(comments.where("uid", "==", uid)),
       tx.get(comments.orderBy("at", "desc")
           .limit(LATEST_COMMENTS + MAX_COMMENTS_PER_PERSON)),
+      gateRef === null ? null : tx.get(gateRef),
     ]);
     if (reaction.exists) tx.delete(reactionRef);
     for (const doc of mine.docs) tx.delete(doc.ref);
     tx.delete(limitRef);
+    if (nightLimitRef !== null) tx.delete(nightLimitRef);
+    if (gate && gate.exists) {
+      tx.set(gateRef, {pushed_reactors: without(gate.data().pushed_reactors)},
+          {merge: true});
+    }
     if (!thread.exists) return;
 
     const summary = thread.data();
     const counts = {...(summary.reactions || {})};
     const emoji = reaction.exists ? reaction.data().emoji : null;
     if (emoji) counts[emoji] = Math.max(0, (counts[emoji] || 0) - 1);
-    const without = (list) => (list || []).filter((id) => id !== uid);
     tx.set(threadRef, {
       reactions: counts,
       reactors: without(summary.reactors),
@@ -818,8 +874,9 @@ function notifyThread({db, send}) {
 }
 
 /**
- * Deletes every thread on a person's nights, reactions, comments and rate
- * limits included. Account deletion runs it: nothing of theirs may stay.
+ * Deletes every thread on a person's nights, reactions, comments, rate
+ * limits and push gates included. Account deletion runs it: nothing of
+ * theirs may stay.
  * @param {object} params
  * @param {object} params.db Firestore
  * @param {string} params.uid the night owner
@@ -829,7 +886,15 @@ async function deleteThreadsFor({db, uid}) {
       .collection("night_threads")
       .where("owner", "==", uid)
       .get();
-  for (const thread of threads.docs) await db.recursiveDelete(thread.ref);
+  // A night with photo threads keeps limits and the photo push gate under
+  // its own key, which may have no thread doc for the query to find.
+  const nights = new Set();
+  for (const thread of threads.docs) {
+    await db.recursiveDelete(thread.ref);
+    const night = nightOfPhotoThread(thread.ref.path);
+    if (night !== null) nights.add(night);
+  }
+  for (const night of nights) await db.recursiveDelete(db.doc(night));
 }
 
 /**
@@ -906,7 +971,8 @@ async function deleteThreadOfEndedCopy({db, uid, started}) {
 }
 
 module.exports = {
-  REACTIONS, THREAD_GRACE_MS, nightKey, threadKey, loadNight, visibleNight,
+  REACTIONS, THREAD_GRACE_MS, PHOTO_REACTION_PUSHES,
+  nightKey, threadKey, loadNight, visibleNight,
   reactToNight, addComment, deleteComment, getNightThread,
   notifyThread, deleteThreadsFor, deleteThreadOfNight,
   deleteThreadOfEndedCopy, goneNightOfMainDoc, goneNightOfEndedCopy,

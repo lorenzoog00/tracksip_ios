@@ -4028,3 +4028,53 @@ test("photo thread copy for each kind", async () => {
     "@bobby mentioned you on @olive's photo: @alice look",
   ]);
 });
+
+test("photo threads: comment limits and reaction pushes count per night", async () => {
+  await commentsSetup();
+  const P2 = "photoTwo2";
+  await seedPostedPhoto(P1);
+  await seedPostedPhoto(P2);
+  const say = (uid, text, now, photoId) => interactions.addComment({db, uid,
+    data: {owner: "A", startedAt: T, text, ...(photoId ? {photoId} : {})},
+    notify: makeNotify().notify, now});
+  const slow = (e) => e.code === "resource-exhausted" &&
+    e.message === "Slow down a little.";
+
+  // One limit doc per person on the night, never on a photo's thread.
+  await say("B", "one", 1000000, P1);
+  const limit = (await db.doc(`night_threads/A_${T}/limits/B`).get()).data();
+  assert.equal(limit.count, 1);
+  assert.equal(await exists(`night_threads/A_${T}_${P1}/limits/B`), false);
+  assert.equal(await exists(`night_threads/A_${T}`), false);
+  // The gap holds across the night's photos and its own thread.
+  await assert.rejects(say("B", "two", 1001000, P2), slow);
+  await assert.rejects(say("B", "two", 1001000), slow);
+  await say("B", "two", 1003000, P2);
+  await say("B", "three", 1006000);
+  assert.equal(
+      (await db.doc(`night_threads/A_${T}/limits/B`).get()).data().count, 3);
+  await db.doc(`night_threads/A_${T}/limits/B`).update({count: 50});
+  await assert.rejects(say("B", "again", 2000000, P1),
+      (e) => e.code === "resource-exhausted" &&
+        e.message === "That's the comment limit for this night.");
+
+  // One reaction push per reactor per night across photos.
+  const reacted = async (uid, photoId, now) => {
+    const pushes = makeNotify();
+    await reactOnPhoto(uid, "beer", photoId, {notify: pushes.notify, now});
+    return pushes.calls.length;
+  };
+  const minute = 60 * 1000;
+  assert.equal(await reacted("B", P1, 0), 1);
+  assert.equal(await reacted("B", P2, minute), 0);
+  assert.equal(await reacted("C", P2, 2 * minute), 0);
+  assert.equal(await reacted("C", P1, 16 * minute), 1);
+  const gate = (await db.doc(
+      `night_threads/A_${T}/limits/photo_reactions`).get()).data();
+  assert.deepEqual(gate.pushed_reactors, ["B", "C"]);
+  assert.equal(gate.last_reaction_push_at, 16 * minute);
+  // The night's own thread keeps its own gate.
+  const night = makeNotify();
+  await react("B", "beer", {notify: night.notify, now: 17 * minute});
+  assert.equal(night.calls.length, 1);
+});
