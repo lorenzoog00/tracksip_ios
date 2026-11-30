@@ -44,6 +44,11 @@ struct HubNightCard: View {
 
     private static let radius: CGFloat = 16
     private static let cameraSize: CGFloat = 62
+    /// The live camera reads as a shutter, like the night camera's 72 pt white one: the
+    /// gold disc, a small gap, then a thin white ring, 72 pt across.
+    private static let shutterDisc: CGFloat = 60
+    private static let shutterGap: CGFloat = 3
+    private static let shutterRing: CGFloat = 3
 
     private var isCovering: Bool {
         showCreateEvent || drinkSheetEvent != nil || cameraRequest != nil
@@ -344,7 +349,8 @@ struct HubNightCard: View {
         }
     }
 
-    /// The big camera. Its circle and outline are what grow into the photo invitation.
+    /// The big camera, drawn as a shutter. Its gold disc and its area are what grow into
+    /// the photo invitation; the white ring fades.
     private func cameraButton(_ event: NightEvent) -> some View {
         // Incognito, or no username yet: the photo stays on the phone, and says why.
         let privateLine = PhotoPosting.privateLine(isIncognito: event.isIncognito,
@@ -355,9 +361,13 @@ struct HubNightCard: View {
                 Image(systemName: "camera.fill")
                     .font(.system(size: 24, weight: .semibold))
                     .foregroundStyle(.black)
-                    .frame(width: Self.cameraSize, height: Self.cameraSize)
+                    .frame(width: Self.shutterDisc, height: Self.shutterDisc)
                     .background(AppColors.accent, in: Circle())
                     .photoPromptMorph(PhotoPromptCard.cameraMorphID, in: morphNamespace)
+                    .padding(Self.shutterGap + Self.shutterRing)
+                    .overlay {
+                        Circle().strokeBorder(Color.white, lineWidth: Self.shutterRing)
+                    }
                 Text(privateLine ?? "Post a photo")
                     .font(.headline)
                     .foregroundStyle(AppColors.text)
