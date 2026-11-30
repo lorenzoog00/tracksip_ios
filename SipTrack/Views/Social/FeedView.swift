@@ -186,10 +186,14 @@ struct FeedView: View {
                         // start before the friends list has loaded.
                         if friends.nightsKnown && friends.friends.isEmpty {
                             emptyFriends
-                        } else if photoFeed.friendPhotosLoaded, !posts.contains(where: { !$0.isMine }) {
-                            // Only once friends' nights and their photos have answered, so it
-                            // never flashes up before the first photos arrive.
-                            noFriendPhotos(proxy, showsCameraButton: showsGoToCamera(posts))
+                        } else if !posts.contains(where: { !$0.isMine }) {
+                            if photoFeed.friendPhotosLoaded {
+                                // Only once friends' nights and their photos have answered, so
+                                // it never flashes up before the first photos arrive.
+                                noFriendPhotos(proxy, showsCameraButton: showsGoToCamera(posts))
+                            } else {
+                                loadingPlaceholders
+                            }
                         }
                     }
                     .padding(.horizontal, 16)
@@ -473,6 +477,18 @@ struct FeedView: View {
         .padding(.horizontal, 24)
         .frame(maxWidth: .infinity)
         .padding(.top, Rhythm.aboveEmptyState)
+    }
+
+    /// Friends' photos haven't answered yet: two placeholder posts where they will land, not
+    /// a blank under the night card.
+    private var loadingPlaceholders: some View {
+        VStack(alignment: .leading, spacing: Rhythm.betweenPosts) {
+            PostSkeletonCard()
+            PostSkeletonCard()
+        }
+        .padding(.bottom, Rhythm.betweenPosts)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Loading photos")
     }
 
     /// "Go to camera" under "No photos from friends yet": my night is on and posting, and has
