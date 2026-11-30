@@ -2,6 +2,8 @@
 
 Date: 2026-11-29 · Status: approved by the owner to start building ("dale … empieza tu").
 Section 8 holds calls Claude made after the builder review, for the owner to check.
+Amended 2026-11-30: the owner removed the hub's night card and the photo invitation (see
+"Owner change, 2026-11-30"; it replaces decisions 6 and 7, section 2's "Your card" and section 4).
 
 ## Intent
 
@@ -25,13 +27,30 @@ a que suban fotos cuando agreguen drink").
 | 3 | The photo shows the last drink, its number in the night, and the BAC in its stage colour, as the app shows BAC today. |
 | 4 | Photos are posted unless the night is incognito. |
 | 5 | Each post shows whether the poster's night is still live, or how long ago the photo was taken. |
-| 6 | Adding a drink from the hub always shows the photo invitation — at any BAC, and in driving mode too. (Claude recommended skipping it in driving mode; the owner chose "always".) |
-| 7 | With a night running, the hub's top card becomes a big camera button ("el logo de la foto ahí"). With no night, it says "Start a night to post". |
+| 6 | ~~Adding a drink from the hub always shows the photo invitation — at any BAC, and in driving mode too.~~ Superseded 2026-11-30: the hub has no + Drink and no invitation. |
+| 7 | ~~With a night running, the hub's top card becomes a big camera button.~~ Superseded 2026-11-30: one floating camera button during a night, "Start a night to post" without one. |
 | 8 | The BAC on the photo never comes with the stage word ("Drunk", "Very Drunk"). |
 | 9 | A profile switch, "Show BAC on my photos", on by default. |
 | 10 | No rankings or comparisons between friends: you see your friends and their photos. No BeReal-style "post to see your friends" lock. |
 | 11 | The night story video keeps working as it does today. |
 | 12 | "Base it on BeReal", built to a senior standard. The how is Claude's call. |
+
+### Owner change, 2026-11-30
+
+After seeing the built hub, the owner found the big camera card too invasive. They want to
+open the app and see their friends' photos and their own in order. They want to encourage
+posting photos, not adding drinks. The hub becomes:
+
+- **Feed first:** the hub opens straight onto photo posts, the owner's and friends', newest
+  first. The Live now row stays above them.
+- **One floating control, bottom centre:**
+  - During a night: a clean round camera button that opens the night camera directly.
+  - With no night: "Start a night to post", which opens CreateEventView and stays on the hub.
+- **No drinks on the hub:** the night card goes, with its status line, + Drink, the hub safety
+  rows and the photo invitation. Drinks are added on the night screen, which keeps its own
+  driving-limit and ceiling warnings (DrinkGate).
+- **Unchanged:** everything else here: posting rules, the stamp, the camera, the backend.
+  Incognito and no-username shots still stay on the phone.
 
 ## Goals
 
@@ -113,7 +132,7 @@ a que suban fotos cuando agreguen drink").
 **Top bar** — unchanged: search on the left, the Social | Nights switch in the middle, your
 avatar on the right (profile).
 
-**Your card** — one card, three states:
+**Your card** — *superseded 2026-11-30 by the floating control (see "Owner change").* One card, three states:
 
 - *No night:* camera glyph, "Start a night to post", "Your photos go to friends while your
   night is on.", and **Start night**. It opens CreateEventView (with its Incognito switch)
@@ -159,6 +178,9 @@ The stamp is drawn by the app from fields on the post, not burned into the JPEG.
 sharp, follows the switch, and keeps BAC out of the image itself. *(Claude's call.)*
 
 ### 4. Adding a drink from the hub, and the invitation
+
+*Superseded 2026-11-30: the hub no longer adds drinks or shows an invitation (see "Owner
+change"). Kept for the record; DrinkGate itself stays, used by the night screen.*
 
 1. **+ Drink** opens today's drink picker (DrinkPickerList) as a sheet.
 2. Picking a drink runs **the same checks as the night screen**: the driving-limit and
