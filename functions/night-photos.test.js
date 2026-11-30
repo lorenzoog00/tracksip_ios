@@ -64,17 +64,25 @@ function fakeDb({night, ended = null, counter = null, photo = null,
     },
     delete: async () => calls.push({op: "delete", path}),
   });
+  const tx = {
+    get: async (r) => snap(r.path, inTx),
+    set: (r, value, options) => {
+      calls.push({op: "tx.set", path: r.path, value, options});
+      data[r.path] = options && options.merge ?
+        {...(data[r.path] || {}), ...value} : value;
+    },
+  };
+  // Firestore's locks make transactions on one doc run one after another.
+  let queue = Promise.resolve();
   return {
     calls,
     data,
     doc: (path) => ref(path),
-    runTransaction: async (fn) => fn({
-      get: async (r) => snap(r.path, inTx),
-      set: (r, value, options) => {
-        calls.push({op: "tx.set", path: r.path, value, options});
-        data[r.path] = value;
-      },
-    }),
+    runTransaction: (fn) => {
+      const result = queue.then(() => fn(tx));
+      queue = result.catch(() => {});
+      return result;
+    },
     recursiveDelete: async (r) => calls.push({op: "recursiveDelete", path: r.path}),
   };
 }
@@ -176,9 +184,11 @@ test("posts both photos with token URLs and returns the post", async () => {
   assert.equal(photoSet.value.main_url, post.main_url);
   assert.equal(
       photoSet.value.expires_at.toMillis(), NOW + HOUR + 48 * HOUR);
-  const counter = db.calls.find((c) => c.path === `night_photos/u/nights/${S}`);
-  assert.equal(counter.value.count, 1);
-  assert.equal(counter.value.last_at, NOW);
+  const counter = db.data[`night_photos/u/nights/${S}`];
+  assert.equal(counter.count, 1);
+  assert.equal(counter.attempts, 1);
+  assert.equal(counter.last_at, NOW);
+  assert.equal(counter.expires_at.toMillis(), NOW + HOUR + 48 * HOUR);
 });
 
 test("no inset and no bac are stored as absent and returned as null",
@@ -291,29 +301,42 @@ test("posts to the unexpired ended copy once the main doc moved on",
       await rejectsWith(late.promise, "out-of-range", "This night is over.");
     });
 
-test("a post racing account deletion or going incognito writes nothing",
+test("a post racing account deletion or going incognito stores nothing",
     async () => {
-      for (const [inTx, code, message] of [
-        [{"account_deletions/u": {started_at: NOW}}, "permission-denied",
+      // Marked before the attempt is reserved: no SafeSearch call, and the
+      // counter is not recreated.
+      const early = run({db: fakeDb({night: liveNight(),
+        inTx: {"account_deletions/u": {started_at: NOW}}})});
+      await rejectsWith(early.promise, "permission-denied",
+          "This account is being deleted.");
+      assert.equal(early.checked.length, 0);
+      assert.deepEqual(early.db.calls, []);
+      // Marked, gone incognito or expired while SafeSearch runs: the final
+      // transaction refuses, and only the attempt stays counted.
+      for (const [path, value, code, message] of [
+        ["account_deletions/u", {started_at: NOW}, "permission-denied",
           "This account is being deleted."],
-        [{"shared_nights/u": null}, "failed-precondition",
+        ["shared_nights/u", null, "failed-precondition",
           "Start a night to post."],
+        ["shared_nights/u", {...liveNight(),
+          expires_at: Timestamp.fromMillis(NOW - 1)}, "out-of-range",
+        "This night is over."],
       ]) {
-        const {db, bucket, checked, promise} = run({
-          db: fakeDb({night: liveNight(), inTx}),
+        const db = fakeDb({night: liveNight()});
+        const {bucket, checked, promise} = run({
+          db,
+          safeSearch: async () => {
+            db.data[path] = value;
+            return CLEAN;
+          },
         });
         await rejectsWith(promise, code, message);
         assert.equal(checked.length, 2);
         assert.equal(bucket.calls.length, 0);
-        assert.deepEqual(db.calls, []);
+        assert.deepEqual(db.calls.map((c) => c.path), [COUNTER]);
+        assert.equal(db.data[COUNTER].attempts, 1);
+        assert.equal(db.data[COUNTER].count, undefined);
       }
-      // A night that expired meanwhile is over.
-      const {db, promise} = run({
-        db: fakeDb({night: liveNight(), inTx: {"shared_nights/u": {
-          ...liveNight(), expires_at: Timestamp.fromMillis(NOW - 1)}}}),
-      });
-      await rejectsWith(promise, "out-of-range", "This night is over.");
-      assert.deepEqual(db.calls, []);
     });
 
 test("a null ended_at still counts as live", async () => {
@@ -323,18 +346,22 @@ test("a null ended_at still counts as live", async () => {
   assert.ok((await promise).id);
 });
 
-test("a rejected main or inset stores nothing", async () => {
-  for (const bad of [JPEG, INSET]) {
-    const {db, bucket, promise} = run({
-      safeSearch: async (buf) =>
-        buf.equals(bad) ? {...CLEAN, adult: "VERY_LIKELY"} : CLEAN,
+test("a rejected main or inset stores nothing but counts the attempt",
+    async () => {
+      for (const bad of [JPEG, INSET]) {
+        const {db, bucket, promise} = run({
+          safeSearch: async (buf) =>
+            buf.equals(bad) ? {...CLEAN, adult: "VERY_LIKELY"} : CLEAN,
+        });
+        await rejectsWith(
+            promise, "invalid-argument", "That photo can't be posted.");
+        assert.equal(bucket.calls.length, 0);
+        assert.deepEqual(db.calls.map((c) => c.path), [COUNTER]);
+        assert.deepEqual(
+            {...db.data[COUNTER], expires_at: undefined},
+            {attempts: 1, last_at: NOW, expires_at: undefined});
+      }
     });
-    await rejectsWith(
-        promise, "invalid-argument", "That photo can't be posted.");
-    assert.equal(bucket.calls.length, 0);
-    assert.equal(db.calls.length, 0);
-  }
-});
 
 test("a SafeSearch outage fails closed", async () => {
   const {bucket, promise} = run({
@@ -412,13 +439,15 @@ test("enforces 50 posts per night and 5 s between posts before SafeSearch",
         }),
       });
       await ok.promise;
-      const counter = ok.db.calls.find((c) => c.path === COUNTER);
-      assert.equal(counter.value.count, 50);
+      assert.equal(ok.db.data[COUNTER].count, 50);
     });
 
-test("the counter transaction stays the authority on the limits", async () => {
+test("the transactions, not the plain reads, decide the limits", async () => {
+  // The attempt is reserved in a transaction before SafeSearch.
   for (const [counter, code, message] of [
     [{count: 50, last_at: 0}, "out-of-range",
+      "That's the photo limit for this night."],
+    [{count: 3, attempts: 100, last_at: 0}, "out-of-range",
       "That's the photo limit for this night."],
     [{count: 3, last_at: NOW - 1000}, "resource-exhausted",
       "Slow down a little."],
@@ -427,11 +456,72 @@ test("the counter transaction stays the authority on the limits", async () => {
       db: fakeDb({night: liveNight(), inTx: {[COUNTER]: counter}}),
     });
     await rejectsWith(promise, code, message);
-    assert.equal(checked.length, 2);
+    assert.equal(checked.length, 0);
     assert.equal(bucket.calls.length, 0);
     assert.equal(db.calls.length, 0);
   }
+  // The last slot taken by another post while SafeSearch ran: the final
+  // transaction refuses, with the attempt counted.
+  const db = fakeDb({night: liveNight(), counter: {count: 49, last_at: 0}});
+  const {bucket, checked, promise} = run({
+    db,
+    safeSearch: async () => {
+      db.data[COUNTER] = {...db.data[COUNTER], count: 50};
+      return CLEAN;
+    },
+  });
+  await rejectsWith(
+      promise, "out-of-range", "That's the photo limit for this night.");
+  assert.equal(checked.length, 2);
+  assert.equal(bucket.calls.length, 0);
+  assert.equal(db.data[COUNTER].attempts, 1);
+  assert.equal(db.data[PHOTO], null);
 });
+
+test("every SafeSearch attempt counts: past 100 a night is refused before it",
+    async () => {
+      const db = fakeDb({night: liveNight()});
+      const racy = async () => ({...CLEAN, adult: "VERY_LIKELY"});
+      const idOf = (i) => `P${String(i).padStart(19, "0")}`;
+      for (let i = 0; i < 100; i++) {
+        const {checked, promise} = run({
+          db, safeSearch: racy, now: NOW + i * 5000, data: {photoId: idOf(i)},
+        });
+        await rejectsWith(
+            promise, "invalid-argument", "That photo can't be posted.");
+        assert.equal(checked.length, 2);
+      }
+      assert.equal(db.data[COUNTER].attempts, 100);
+      assert.equal(db.data[COUNTER].count, undefined);
+      for (const safeSearch of [racy, undefined]) {
+        const last = run({
+          db, safeSearch, now: NOW + 101 * 5000, data: {photoId: idOf(100)},
+        });
+        await rejectsWith(last.promise, "out-of-range",
+            "That's the photo limit for this night.");
+        assert.equal(last.checked.length, 0);
+        assert.equal(last.bucket.calls.length, 0);
+      }
+      assert.equal(db.data[COUNTER].attempts, 100);
+    });
+
+test("parallel posts within 5 s: one reaches SafeSearch, the rest slow down",
+    async () => {
+      const db = fakeDb({night: liveNight()});
+      const runs = Array.from({length: 5}, (_, i) => run({
+        db, data: {photoId: `Q${String(i).padStart(19, "0")}`},
+      }));
+      const results = await Promise.allSettled(runs.map((r) => r.promise));
+      const stored = results.filter((r) => r.status === "fulfilled");
+      assert.equal(stored.length, 1);
+      for (const r of results.filter((r) => r.status === "rejected")) {
+        assert.equal(r.reason.code, "resource-exhausted");
+        assert.equal(r.reason.message, "Slow down a little.");
+      }
+      assert.equal(runs.reduce((n, r) => n + r.checked.length, 0), 2);
+      assert.equal(db.data[COUNTER].attempts, 1);
+      assert.equal(db.data[COUNTER].count, 1);
+    });
 
 test("needs a 20-character client photo id", async () => {
   for (const photoId of [
@@ -445,7 +535,7 @@ test("needs a 20-character client photo id", async () => {
   }
 });
 
-test("a repeated post returns the stored post with no second check or slot",
+test("a repeated post returns the stored post with no check, slot or attempt",
     async () => {
       const db = fakeDb({night: liveNight()});
       const first = run({db});
@@ -458,9 +548,12 @@ test("a repeated post returns the stored post with no second check or slot",
       assert.equal(again.bucket.calls.length, 0);
       assert.equal(db.calls.length, writes);
       assert.equal(db.data[COUNTER].count, 1);
-      // At the limit too.
-      db.data[COUNTER] = {...db.data[COUNTER], count: 50};
+      assert.equal(db.data[COUNTER].attempts, 1);
+      assert.equal(db.data[COUNTER].last_at, NOW);
+      // At either limit too.
+      db.data[COUNTER] = {...db.data[COUNTER], count: 50, attempts: 100};
       assert.deepEqual(await run({db, now: NOW + HOUR / 2}).promise, post);
+      assert.equal(db.calls.length, writes);
     });
 
 test("a post stored meanwhile is returned from the transaction without a slot",
@@ -482,7 +575,10 @@ test("a post stored meanwhile is returned from the transaction without a slot",
       });
       assert.equal(checked.length, 2);
       assert.equal(bucket.calls.length, 0);
-      assert.deepEqual(db.calls, []);
+      // Only the attempt was reserved; no slot was taken.
+      assert.deepEqual(db.calls.map((c) => c.path), [COUNTER]);
+      assert.equal(db.data[COUNTER].count, 1);
+      assert.equal(db.data[COUNTER].attempts, 1);
     });
 
 test("checks both images at once and fails closed on either", async () => {
@@ -509,7 +605,7 @@ test("checks both images at once and fails closed on either", async () => {
     });
     await rejectsWith(promise, "unavailable");
     assert.equal(bucket.calls.length, 0);
-    assert.equal(db.calls.length, 0);
+    assert.deepEqual(db.calls.map((c) => c.path), [COUNTER]);
   }
 });
 

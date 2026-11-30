@@ -10,6 +10,9 @@ const {
 const MAIN_MAX_BYTES = 1500000;
 const INSET_MAX_BYTES = 512 * 1024;
 const MAX_POSTS_PER_NIGHT = 50;
+// SafeSearch calls a night may make, rejected photos included: each costs
+// Vision whether or not it is stored.
+const MAX_ATTEMPTS_PER_NIGHT = 2 * MAX_POSTS_PER_NIGHT;
 const MIN_GAP_MS = 5000;
 const TAKEN_BEFORE_START_MS = 60 * 1000;
 const TAKEN_AHEAD_MS = 5 * 60 * 1000;
@@ -28,6 +31,7 @@ const FILE_NAME = new RegExp(
     "^night_photos/([^/]+)/([0-9]+)/([A-Za-z0-9]{20})_(main|inset)[.]jpg$");
 const NOT_POSTABLE = "That photo can't be posted.";
 const NIGHT_OVER = "This night is over.";
+const PHOTO_LIMIT = "That's the photo limit for this night.";
 
 /**
  * @param {string} message
@@ -150,23 +154,43 @@ async function saveJpeg(bucket, path, buffer, now) {
 }
 
 /**
- * Throws unless the night's post counter allows a post now. The cap is final
- * (out-of-range), the gap is worth a retry (resource-exhausted).
- * @param {{exists: boolean, data: Function}} snap the counter doc
- * @param {number} now ms
- * @return {number} the posts counted so far
+ * Reserves one SafeSearch attempt on the night's counter before Vision is
+ * called, so rejected photos and parallel calls count too. Refuses once the
+ * night holds MAX_POSTS_PER_NIGHT posts or has made MAX_ATTEMPTS_PER_NIGHT
+ * attempts (final, out-of-range), or within MIN_GAP_MS of the last attempt
+ * (worth a retry, resource-exhausted). The gap is reserved with the attempt
+ * (last_at = now), so of calls made together only the first reaches Vision.
+ * The deletion marker is re-read so a post racing account deletion does not
+ * recreate the counter.
+ * @param {object} params
+ * @param {object} params.db Firestore
+ * @param {object} params.deletingRef account_deletions/{uid}
+ * @param {object} params.counterRef the night's counter doc
+ * @param {number} params.now ms
+ * @param {Timestamp} params.expiresAt the counter's TTL
+ * @return {Promise<void>}
  */
-function countBeforePost(snap, now) {
-  const counter = snap.exists ? snap.data() : {};
-  const count = counter.count || 0;
-  if (count >= MAX_POSTS_PER_NIGHT) {
-    throw new HttpsError(
-        "out-of-range", "That's the photo limit for this night.");
-  }
-  if (counter.last_at && now - counter.last_at < MIN_GAP_MS) {
-    throw new HttpsError("resource-exhausted", "Slow down a little.");
-  }
-  return count;
+async function reserveAttempt({db, deletingRef, counterRef, now, expiresAt}) {
+  await db.runTransaction(async (tx) => {
+    const [deleting, snap] = await Promise.all([
+      tx.get(deletingRef),
+      tx.get(counterRef),
+    ]);
+    assertMayPost(deleting);
+    const counter = snap.exists ? snap.data() : {};
+    const attempts = counter.attempts || 0;
+    if ((counter.count || 0) >= MAX_POSTS_PER_NIGHT ||
+        attempts >= MAX_ATTEMPTS_PER_NIGHT) {
+      throw new HttpsError("out-of-range", PHOTO_LIMIT);
+    }
+    if (typeof counter.last_at === "number" &&
+        now - counter.last_at < MIN_GAP_MS) {
+      throw new HttpsError("resource-exhausted", "Slow down a little.");
+    }
+    tx.set(counterRef, {
+      attempts: attempts + 1, last_at: now, expires_at: expiresAt,
+    }, {merge: true});
+  });
 }
 
 /**
@@ -235,9 +259,11 @@ async function postableNight({db, read, uid, startedAt, takenAt, now}) {
  * Posts a photo to the caller's shared night while friends can see it.
  * Nothing is stored unless SafeSearch passes for every image; an outage
  * fails closed. The app makes the photo id, so a retried post returns the
- * stored one: no second check, slot or upload. The counter transaction
- * re-reads the deletion marker and the night, so a post racing account
- * deletion or going incognito writes nothing.
+ * stored one: no second check, attempt, slot or upload. Every SafeSearch
+ * call first reserves an attempt (reserveAttempt); the slot is taken only
+ * once both images pass. The slot transaction re-reads the deletion marker
+ * and the night, so a post racing account deletion or going incognito
+ * stores nothing.
  * @param {object} params
  * @param {object} params.db Firestore
  * @param {object} params.bucket Cloud Storage bucket
@@ -256,29 +282,30 @@ async function postNightPhoto({db, bucket, uid, data, safeSearch,
       `night_photos/${uid}/nights/${v.startedAt}/photos/${v.photoId}`);
   const night = {db, uid, startedAt: v.startedAt, takenAt: v.takenAt, now};
 
-  const [deleting, profile, existing, counterSnap] = await Promise.all([
+  const [deleting, profile, existing] = await Promise.all([
     deletingRef.get(),
     db.doc(`public_profiles/${uid}`).get(),
     photoRef.get(),
-    counterRef.get(),
   ]);
   assertMayPost(deleting);
   if (!profile.exists) {
     throw new HttpsError("permission-denied", "Pick a username first.");
   }
-  await postableNight({...night, read: (ref) => ref.get()});
+  const shownBefore = await postableNight({...night, read: (ref) => ref.get()});
   if (existing.exists) {
     return postOf(v.photoId, v.startedAt, existing.data());
   }
-  // Refused early so a full or hurried night costs no SafeSearch call; the
-  // transaction below decides.
-  countBeforePost(counterSnap, now);
 
   const main = decodeJpeg(data.mainJpegBase64, MAIN_MAX_BYTES, NOT_POSTABLE);
   const hasInset = data.insetJpegBase64 !== undefined &&
     data.insetJpegBase64 !== null;
   const inset = hasInset ?
     decodeJpeg(data.insetJpegBase64, INSET_MAX_BYTES, NOT_POSTABLE) : null;
+  await reserveAttempt({
+    db, deletingRef, counterRef, now,
+    expiresAt: Timestamp.fromMillis(
+        shownBefore.expires_at.toMillis() + TTL_GRACE_MS),
+  });
   await Promise.all([main, inset].filter(Boolean)
       .map((image) => assertClean(safeSearch, image)));
 
@@ -293,12 +320,15 @@ async function postNightPhoto({db, bucket, uid, data, safeSearch,
     assertMayPost(deletingNow);
     const shown = await postableNight({...night, read});
     if (photo.exists) return photo.data();
-    const count = countBeforePost(counter, now);
+    // The gap and the attempt cap were settled by reserveAttempt.
+    const count = counter.exists ? counter.data().count || 0 : 0;
+    if (count >= MAX_POSTS_PER_NIGHT) {
+      throw new HttpsError("out-of-range", PHOTO_LIMIT);
+    }
     expiresAt = Timestamp.fromMillis(
         shown.expires_at.toMillis() + TTL_GRACE_MS);
-    tx.set(counterRef, {
-      count: count + 1, last_at: now, expires_at: expiresAt,
-    });
+    tx.set(counterRef, {count: count + 1, expires_at: expiresAt},
+        {merge: true});
     return null;
   });
   if (stored) return postOf(v.photoId, v.startedAt, stored);
