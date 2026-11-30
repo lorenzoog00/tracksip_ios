@@ -32,6 +32,19 @@ const FILE_NAME = new RegExp(
 const NOT_POSTABLE = "That photo can't be posted.";
 const NIGHT_OVER = "This night is over.";
 const PHOTO_LIMIT = "That's the photo limit for this night.";
+const PHOTO_DELETED = "This photo was deleted.";
+
+/**
+ * The doc deleteNightPhoto leaves for a photo, so a post of it still in
+ * flight does not land. Clients can't read it (no rule matches).
+ * @param {string} uid the owner
+ * @param {number} startedAt the night's started_at
+ * @param {string} photoId
+ * @return {string} the tombstone's path
+ */
+function tombstonePath(uid, startedAt, photoId) {
+  return `night_photos/${uid}/nights/${startedAt}/deleted/${photoId}`;
+}
 
 /**
  * @param {string} message
@@ -263,7 +276,10 @@ async function postableNight({db, read, uid, startedAt, takenAt, now}) {
  * call first reserves an attempt (reserveAttempt); the slot is taken only
  * once both images pass. The slot transaction re-reads the deletion marker
  * and the night, so a post racing account deletion or going incognito
- * stores nothing.
+ * stores nothing. A photo deleted meanwhile (its tombstone) is refused
+ * before SafeSearch and in the slot transaction, and checked once more
+ * right after the doc is written: a delete that landed during the upload
+ * found no doc, so the post takes itself back.
  * @param {object} params
  * @param {object} params.db Firestore
  * @param {object} params.bucket Cloud Storage bucket
@@ -280,18 +296,24 @@ async function postNightPhoto({db, bucket, uid, data, safeSearch,
   const counterRef = db.doc(`night_photos/${uid}/nights/${v.startedAt}`);
   const photoRef = db.doc(
       `night_photos/${uid}/nights/${v.startedAt}/photos/${v.photoId}`);
+  const tombRef = db.doc(tombstonePath(uid, v.startedAt, v.photoId));
   const night = {db, uid, startedAt: v.startedAt, takenAt: v.takenAt, now};
+  const refuseDeleted = (snap) => {
+    if (snap.exists) throw new HttpsError("out-of-range", PHOTO_DELETED);
+  };
 
-  const [deleting, profile, existing] = await Promise.all([
+  const [deleting, profile, existing, tomb] = await Promise.all([
     deletingRef.get(),
     db.doc(`public_profiles/${uid}`).get(),
     photoRef.get(),
+    tombRef.get(),
   ]);
   assertMayPost(deleting);
   if (!profile.exists) {
     throw new HttpsError("permission-denied", "Pick a username first.");
   }
   const shownBefore = await postableNight({...night, read: (ref) => ref.get()});
+  refuseDeleted(tomb);
   if (existing.exists) {
     return postOf(v.photoId, v.startedAt, existing.data());
   }
@@ -312,13 +334,15 @@ async function postNightPhoto({db, bucket, uid, data, safeSearch,
   let expiresAt;
   const stored = await db.runTransaction(async (tx) => {
     const read = (ref) => tx.get(ref);
-    const [deletingNow, photo, counter] = await Promise.all([
+    const [deletingNow, photo, counter, tombNow] = await Promise.all([
       read(deletingRef),
       read(photoRef),
       read(counterRef),
+      read(tombRef),
     ]);
     assertMayPost(deletingNow);
     const shown = await postableNight({...night, read});
+    refuseDeleted(tombNow);
     if (photo.exists) return photo.data();
     // The gap and the attempt cap were settled by reserveAttempt.
     const count = counter.exists ? counter.data().count || 0 : 0;
@@ -349,30 +373,61 @@ async function postNightPhoto({db, bucket, uid, data, safeSearch,
   if (v.drinkIcon !== null) doc.drink_icon = v.drinkIcon;
   if (v.bac !== null) doc.bac = v.bac;
   await photoRef.set(doc);
+  if ((await tombRef.get()).exists) {
+    await removePost({
+      db, bucket, uid, startedAt: v.startedAt, photoId: v.photoId,
+    });
+    throw new HttpsError("out-of-range", PHOTO_DELETED);
+  }
   return postOf(v.photoId, v.startedAt, doc);
 }
 
 /**
- * Deletes one of the caller's night photos: the doc, both files and the
- * photo's comment thread. Idempotent. The post counter is not decremented.
+ * Removes one post: its doc, both files and its comment thread. Idempotent.
  * @param {object} params
  * @param {object} params.db Firestore
  * @param {object} params.bucket Cloud Storage bucket
- * @param {string} params.uid the caller
- * @param {{startedAt: number, photoId: string}} params.data
- * @return {Promise<{status: string}>}
+ * @param {string} params.uid the owner
+ * @param {number} params.startedAt the night's started_at
+ * @param {string} params.photoId
+ * @return {Promise<void>}
  */
-async function deleteNightPhoto({db, bucket, uid, data}) {
-  const {startedAt, photoId} = data || {};
-  if (!isNightStart(startedAt)) throw invalid("Invalid night.");
-  if (!isValidId(photoId)) throw invalid("Invalid photo.");
-
+async function removePost({db, bucket, uid, startedAt, photoId}) {
   await db.doc(`night_photos/${uid}/nights/${startedAt}/photos/${photoId}`)
       .delete();
   const base = `night_photos/${uid}/${startedAt}/${photoId}`;
   await bucket.file(`${base}_main.jpg`).delete({ignoreNotFound: true});
   await bucket.file(`${base}_inset.jpg`).delete({ignoreNotFound: true});
   await db.recursiveDelete(db.doc(`night_threads/${uid}_${startedAt}_${photoId}`));
+}
+
+/**
+ * Deletes one of the caller's night photos: first a tombstone, so a post of
+ * it still in flight does not land (see postNightPhoto), then the doc, both
+ * files and the photo's comment thread. Idempotent. The post counter is not
+ * decremented. The tombstone lives as long as a post of that night would
+ * (night expiry + TTL_GRACE_MS), or TTL_GRACE_MS from now once the night is
+ * no longer visible.
+ * @param {object} params
+ * @param {object} params.db Firestore
+ * @param {object} params.bucket Cloud Storage bucket
+ * @param {string} params.uid the caller
+ * @param {{startedAt: number, photoId: string}} params.data
+ * @param {number} [params.now] ms
+ * @return {Promise<{status: string}>}
+ */
+async function deleteNightPhoto({db, bucket, uid, data, now = Date.now()}) {
+  const {startedAt, photoId} = data || {};
+  if (!isNightStart(startedAt)) throw invalid("Invalid night.");
+  if (!isValidId(photoId)) throw invalid("Invalid photo.");
+
+  const night = await visibleNight({db, owner: uid, startedAt, now});
+  const from = night ? night.expires_at.toMillis() : now;
+  await db.doc(tombstonePath(uid, startedAt, photoId)).set({
+    deleted_at: now,
+    expires_at: Timestamp.fromMillis(from + TTL_GRACE_MS),
+  });
+  await removePost({db, bucket, uid, startedAt, photoId});
   return {status: "deleted"};
 }
 

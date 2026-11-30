@@ -23,6 +23,7 @@ const HOUR = 3600000;
 const PID = "AbCdEfGhIjKlMnOpQrSt";
 const COUNTER = `night_photos/u/nights/${S}`;
 const PHOTO = `${COUNTER}/photos/${PID}`;
+const TOMB = `${COUNTER}/deleted/${PID}`;
 const ENDED = `shared_nights/u/ended/${S}`;
 const MIN = 60000;
 
@@ -33,6 +34,7 @@ const MIN = 60000;
  * @param {?object} opts.ended the ended copy of night S, or null for none
  * @param {?object} opts.counter the counter doc data, or null for none
  * @param {?object} opts.photo the post doc data, or null for none
+ * @param {?object} opts.tomb the photo's deletion tombstone, or null
  * @param {boolean} opts.deleting account_deletions/u exists
  * @param {boolean} opts.profile public_profiles/u exists
  * @param {object} opts.inTx docs (path to data, null for none) that read
@@ -40,13 +42,14 @@ const MIN = 60000;
  * @return {object} a recording fake Firestore
  */
 function fakeDb({night, ended = null, counter = null, photo = null,
-  deleting = false, profile = true, inTx = {}}) {
+  tomb = null, deleting = false, profile = true, inTx = {}}) {
   const calls = [];
   const data = {
     "shared_nights/u": night,
     [ENDED]: ended,
     [COUNTER]: counter,
     [PHOTO]: photo,
+    [TOMB]: tomb,
     "account_deletions/u": deleting ? {started_at: 1} : null,
     "public_profiles/u": profile ? {username: "uma"} : null,
   };
@@ -62,7 +65,10 @@ function fakeDb({night, ended = null, counter = null, photo = null,
       calls.push({op: "set", path, value});
       data[path] = value;
     },
-    delete: async () => calls.push({op: "delete", path}),
+    delete: async () => {
+      calls.push({op: "delete", path});
+      data[path] = null;
+    },
   });
   const tx = {
     get: async (r) => snap(r.path, inTx),
@@ -625,28 +631,104 @@ test("refuses a deleting account and a caller with no username, finally",
       assert.equal(b.bucket.calls.length, 0);
     });
 
-test("delete removes the doc, both files and the photo thread, and is idempotent",
+test("delete leaves a tombstone, then removes the doc, both files and the " +
+    "photo thread, and is idempotent", async () => {
+  const id = "AbCdEfGhIjKlMnOpQrSt";
+  const db = fakeDb({night: liveNight()});
+  const bucket = fakeBucket();
+  for (let i = 0; i < 2; i++) {
+    const result = await deleteNightPhoto({
+      db, bucket, uid: "u", data: {startedAt: S, photoId: id}, now: NOW,
+    });
+    assert.deepEqual(result, {status: "deleted"});
+  }
+  assert.deepEqual(db.calls.slice(0, 3).map((c) => [c.op, c.path]), [
+    ["set", `night_photos/u/nights/${S}/deleted/${id}`],
+    ["delete", `night_photos/u/nights/${S}/photos/${id}`],
+    ["recursiveDelete", `night_threads/u_${S}_${id}`],
+  ]);
+  // It lives as long as a post of that night could.
+  const {value} = db.calls[0];
+  assert.deepEqual(Object.keys(value).sort(), ["deleted_at", "expires_at"]);
+  assert.equal(value.deleted_at, NOW);
+  assert.equal(value.expires_at.toMillis(), NOW + HOUR + 48 * HOUR);
+  assert.deepEqual(bucket.calls.slice(0, 2).map((c) => c.name), [
+    `night_photos/u/${S}/${id}_main.jpg`,
+    `night_photos/u/${S}/${id}_inset.jpg`,
+  ]);
+  assert.ok(bucket.calls.every((c) => c.options.ignoreNotFound === true));
+  assert.equal(db.calls.length, 6);
+
+  // A night no longer visible: two days from now.
+  const gone = fakeDb({night: null});
+  await deleteNightPhoto({
+    db: gone, bucket: fakeBucket(), uid: "u",
+    data: {startedAt: S, photoId: id}, now: NOW,
+  });
+  assert.equal(gone.calls[0].value.expires_at.toMillis(), NOW + 48 * HOUR);
+});
+
+test("a deleted photo's post is refused before SafeSearch, retries too",
     async () => {
-      const id = "AbCdEfGhIjKlMnOpQrSt";
+      for (const photo of [null, {taken_at: NOW, main_url: "m",
+        drink_number: 1, expires_at: Timestamp.fromMillis(NOW + HOUR)}]) {
+        const {db, bucket, checked, promise} = run({
+          db: fakeDb({night: liveNight(), photo,
+            tomb: {deleted_at: NOW - 1000}}),
+        });
+        await rejectsWith(promise, "out-of-range", "This photo was deleted.");
+        assert.equal(checked.length, 0);
+        assert.equal(bucket.calls.length, 0);
+        assert.deepEqual(db.calls, []);
+      }
+    });
+
+test("a delete landing while SafeSearch runs wins: nothing is stored",
+    async () => {
+      const db = fakeDb({night: liveNight()});
+      const {bucket, checked, promise} = run({
+        db,
+        safeSearch: async () => {
+          db.data[TOMB] = {deleted_at: NOW};
+          return CLEAN;
+        },
+      });
+      await rejectsWith(promise, "out-of-range", "This photo was deleted.");
+      assert.equal(checked.length, 2);
+      assert.equal(bucket.calls.length, 0);
+      assert.equal(db.data[PHOTO], null);
+      assert.equal(db.data[COUNTER].count, undefined);
+    });
+
+test("a delete landing during the upload wins: the post is taken back",
+    async () => {
       const db = fakeDb({night: liveNight()});
       const bucket = fakeBucket();
-      for (let i = 0; i < 2; i++) {
-        const result = await deleteNightPhoto({
-          db, bucket, uid: "u", data: {startedAt: S, photoId: id},
-        });
-        assert.deepEqual(result, {status: "deleted"});
-      }
-      const paths = db.calls.map((c) => c.path);
-      assert.deepEqual(paths.slice(0, 2), [
-        `night_photos/u/nights/${S}/photos/${id}`,
-        `night_threads/u_${S}_${id}`,
+      const file = bucket.file;
+      // The delete finds no doc yet (the post hasn't written it); only its
+      // tombstone tells the post.
+      bucket.file = (name) => ({
+        ...file(name),
+        save: async (...args) => {
+          db.data[TOMB] = {deleted_at: NOW};
+          return file(name).save(...args);
+        },
+      });
+      const {promise} = run({db, bucket});
+      await rejectsWith(promise, "out-of-range", "This photo was deleted.");
+      assert.equal(db.data[PHOTO], null);
+      const ops = db.calls.map((c) => [c.op, c.path]);
+      const set = ops.findIndex(([op, path]) => op === "set" && path === PHOTO);
+      assert.ok(set >= 0);
+      assert.deepEqual(ops.slice(set + 1), [
+        ["delete", PHOTO],
+        ["recursiveDelete", `night_threads/u_${S}_${PID}`],
       ]);
-      assert.deepEqual(bucket.calls.slice(0, 2).map((c) => c.name), [
-        `night_photos/u/${S}/${id}_main.jpg`,
-        `night_photos/u/${S}/${id}_inset.jpg`,
-      ]);
-      assert.ok(bucket.calls.every((c) => c.options.ignoreNotFound === true));
-      assert.equal(db.calls.length, 4);
+      assert.deepEqual(
+          bucket.calls.filter((c) => c.op === "delete").map((c) => c.name), [
+            `night_photos/u/${S}/${PID}_main.jpg`,
+            `night_photos/u/${S}/${PID}_inset.jpg`,
+          ]);
     });
 
 test("delete rejects a bad photo id or start time", async () => {

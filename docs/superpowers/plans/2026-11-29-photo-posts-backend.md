@@ -16,7 +16,7 @@
 - Every callable: `enforceAppCheck: true`, `request.auth` required ("Please sign in.").
 - No new `define*` params (each would need a dotenv value). Constants live in code.
 - Photo ids are Firestore auto ids (`[A-Za-z0-9]{20}`), validated with `isValidId` from `social.js`. Uids contain no `_`, so `{owner}_{startedAt}_{photoId}` splits unambiguously.
-- Error copy (English, shown in the app): "Start a night to post." · "That photo can't be posted." · "That photo is too large." · "This photo is no longer available." · "That's the photo limit for this night." · "Slow down a little."
+- Error copy (English, shown in the app): "Start a night to post." · "That photo can't be posted." · "That photo is too large." · "This photo is no longer available." · "That's the photo limit for this night." · "Slow down a little." · "This photo was deleted." (added by the follow-up review: out-of-range; "Pick a username first." and "This account is being deleted." are permission-denied for postNightPhoto)
 - Limits: main JPEG ≤ 1,500,000 bytes, inset JPEG ≤ 512 KiB; ≤ 50 posts per night; ≥ 5 s between posts; `drinkNumber` integer 0…999; `bac` number 0…0.6; `drinkName` ≤ 60 chars; `drinkIcon` ≤ 40 chars; `takenAt` within [startedAt − 60 s, now + 5 min].
 - Lint must pass (`npm run lint`, eslint-config-google: JSDoc on every function, double quotes, 2-space indent, max-len 80).
 - Commit messages: one line, no body (a hook rejects multi-line messages).

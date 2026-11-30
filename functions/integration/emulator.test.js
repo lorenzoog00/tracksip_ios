@@ -1604,6 +1604,30 @@ test("photo posts: owner and friends read while the night is visible", async () 
   assert.deepEqual(listed.docs.map((d) => d.id), ["p1"]);
 });
 
+test("photo posts: a friend runs the app's query, newest first, 50 at most", async () => {
+  await seedFriendship("alice", "bob");
+  await seedLiveNight("alice", S, futureTs());
+  await env.withSecurityRulesDisabled(async (ctx) => {
+    for (const [id, takenAt] of [["p1", S + 1000], ["p2", S + 3000],
+      ["p3", S + 2000]]) {
+      await setDoc(doc(ctx.firestore(), `${PHOTOS}/${id}`),
+          {taken_at: takenAt, main_url: "m", drink_number: 1,
+            expires_at: futureTs()});
+    }
+  });
+  // PhotoFeedStore's listener: order(by: "taken_at", descending: true),
+  // limit(to: 50).
+  const appQuery = (fs) => query(collection(fs, PHOTOS),
+      orderBy("taken_at", "desc"), limit(50));
+  for (const uid of ["bob", "alice"]) {
+    const fs = env.authenticatedContext(uid).firestore();
+    const listed = await assertSucceeds(getDocs(appQuery(fs)));
+    assert.deepEqual(listed.docs.map((d) => d.id), ["p2", "p3", "p1"]);
+  }
+  await assertFails(getDocs(appQuery(
+      env.authenticatedContext("carol").firestore())));
+});
+
 test("photo posts: an ended copy keeps the night's photos visible", async () => {
   await seedFriendship("alice", "bob");
   // A newer night T replaced the main doc; night S lives on as its copy.
@@ -2917,6 +2941,76 @@ test("night photos: an offline photo follows its night to the ended copy", async
   // No trace of the night at all.
   await db.doc("shared_nights/A").delete();
   await fails({}, "failed-precondition", "Start a night to post.");
+});
+
+test("night photos: a delete during a post wins", async () => {
+  await claim("A", "alice");
+  await seedSharedNight("A");
+  const night = (await db.doc("shared_nights/A").get()).data();
+  const now = Date.now();
+  const OTHER = "ZyXwVuTsRqPoNmLkJiHg";
+  const removed = [];
+  const fileBucket = (onSave = async () => {}) => ({
+    name: "demo-siptrack.appspot.com",
+    file: (name) => ({
+      save: async () => onSave(),
+      delete: async () => removed.push(name),
+    }),
+  });
+  const deletePhoto = (photoId) => nightPhotos.deleteNightPhoto({
+    db, bucket: fileBucket(), uid: "A", data: {startedAt: T, photoId}, now,
+  });
+  const post = (photoId, {bucket, safeSearch, at}) =>
+    nightPhotos.postNightPhoto({
+      db, bucket, uid: "A", now: at,
+      data: {photoId, startedAt: T, takenAt: now - 1000,
+        mainJpegBase64: POST_JPEG, drinkNumber: 1},
+      safeSearch,
+    });
+  const clean = {
+    adult: "VERY_UNLIKELY", violence: "VERY_UNLIKELY", racy: "UNLIKELY",
+  };
+  const deleted = (e) => e.code === "out-of-range" &&
+    e.message === "This photo was deleted.";
+
+  // Deleted while SafeSearch runs: nothing is stored.
+  await assert.rejects(post(POST_ID, {
+    bucket: fileBucket(), at: now,
+    safeSearch: async () => {
+      await deletePhoto(POST_ID);
+      return clean;
+    },
+  }), deleted);
+  assert.equal(await exists(POST_PATH), false);
+  const tomb = (await db.doc(
+      `night_photos/A/nights/${T}/deleted/${POST_ID}`).get()).data();
+  assert.equal(tomb.deleted_at, now);
+  assert.equal(tomb.expires_at.toMillis(),
+      night.expires_at.toMillis() + 48 * 3600 * 1000);
+  // A retry of it is refused too.
+  await assert.rejects(post(POST_ID, {
+    bucket: fileBucket(), at: now + 10000, safeSearch: async () => clean,
+  }), deleted);
+
+  // Deleted during the upload (the delete finds no doc yet): the post takes
+  // itself back once its doc is written.
+  await assert.rejects(post(OTHER, {
+    bucket: fileBucket(() => deletePhoto(OTHER)), at: now + 20000,
+    safeSearch: async () => clean,
+  }), deleted);
+  assert.equal(await exists(`night_photos/A/nights/${T}/photos/${OTHER}`),
+      false);
+  assert.ok(removed.includes(`night_photos/A/${T}/${OTHER}_main.jpg`));
+  const counter = (await db.doc(`night_photos/A/nights/${T}`).get()).data();
+  assert.equal(counter.attempts, 2);
+  assert.equal(counter.count, 1);
+
+  // No client reads a tombstone, not even the owner's.
+  const owner = env.authenticatedContext("A").firestore();
+  await assertFails(getDoc(doc(owner,
+      `night_photos/A/nights/${T}/deleted/${POST_ID}`)));
+  await assertFails(getDocs(collection(owner,
+      `night_photos/A/nights/${T}/deleted`)));
 });
 
 // interactions: thread pushes and notification prefs
