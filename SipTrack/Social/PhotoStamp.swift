@@ -11,6 +11,14 @@ nonisolated struct PhotoStamp: Equatable {
         PhotoStamp.text(drinkName: drinkName, drinkNumber: drinkNumber, bac: bac)
     }
 
+    /// `text` in three parts, so a layout can cut the drink name first and never the BAC:
+    /// the name ("Margarita"), the rest of the drink part (" · drink 3") and the BAC
+    /// ("0.061%", nil when not shown). Before the first drink: "Night just started", "", nil.
+    var parts: (name: String, count: String, bac: String?) {
+        guard drinkNumber > 0 else { return ("Night just started", "", nil) }
+        return (drinkName ?? "Drink", " · drink \(drinkNumber)", bac.map { String(format: "%.3f%%", $0) })
+    }
+
     /// `text` as VoiceOver should say it.
     var spokenText: String {
         PhotoStamp.spokenText(drinkName: drinkName, drinkNumber: drinkNumber, bac: bac)

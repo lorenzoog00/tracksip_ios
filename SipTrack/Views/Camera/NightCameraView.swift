@@ -305,15 +305,12 @@ struct NightCameraView: View {
                         .font(.footnote.weight(.semibold))
                         .foregroundStyle(AppColors.text)
                 }
-                Text(Self.stampText(stamp))
-                    .font(.subheadline.weight(.medium))
-                    .monospacedDigit()
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.75)
+                // The drink name gives way at large text sizes; the BAC never does.
+                PhotoStampLabel(stamp: stamp, font: .subheadline.weight(.medium))
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 7)
-            .background(.ultraThinMaterial, in: Capsule())
+            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 17, style: .continuous))
             .environment(\.colorScheme, .dark)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(stamp.spokenText)

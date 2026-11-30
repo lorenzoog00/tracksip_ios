@@ -196,6 +196,22 @@ struct PhotoPostsTests {
         #expect(data["drinkNumber"] as? Int == 999)
     }
 
+    @Test func stampPartsMakeUpTheStampText() {
+        let stamps = [
+            PhotoStamp(drinkName: "Margarita", drinkIcon: "cocktail", drinkNumber: 3, bac: 0.061),
+            PhotoStamp(drinkName: nil, drinkIcon: nil, drinkNumber: 2, bac: nil),
+            PhotoStamp(drinkName: "IPA", drinkIcon: nil, drinkNumber: 0, bac: 0.01)
+        ]
+        for stamp in stamps {
+            let parts = stamp.parts
+            #expect(parts.name + parts.count + (parts.bac.map { " · " + $0 } ?? "") == stamp.text)
+        }
+        #expect(stamps[0].parts.name == "Margarita")
+        #expect(stamps[0].parts.count == " · drink 3")
+        #expect(stamps[0].parts.bac == "0.061%")
+        #expect(stamps[2].parts.bac == nil)
+    }
+
     @Test func aQueuedPostKeepsTheClampedStamp() async throws {
         let harness = PostHarness()
         try #require(harness.post(stamp: PhotoStamp(drinkName: String(repeating: "x", count: 70), drinkIcon: "beer-outline",
