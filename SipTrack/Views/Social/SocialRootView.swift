@@ -320,9 +320,11 @@ struct SocialRootView: View {
     }
 }
 
-/// "That photo can't be posted." once for each photo the server turned down for good (the
-/// photo limit, a night already over, SafeSearch), then clears it. A modifier of its own so
-/// SocialRootView isn't rebuilt whenever the photo queue changes.
+/// A toast once for each photo the server turned down for good: "That's the photo limit for
+/// this night." or "This night is over." in the server's words, "That photo can't be
+/// posted." for anything else (SafeSearch, say), then clears it. A toast, never a notice,
+/// so it can't take the place of a notice already up (a safety warning above all). A
+/// modifier of its own so SocialRootView isn't rebuilt whenever the photo queue changes.
 private struct PhotoRejectionNotice: ViewModifier {
     @ObservedObject private var posts = PhotoPostCenter.shared
 
@@ -334,14 +336,13 @@ private struct PhotoRejectionNotice: ViewModifier {
     }
 
     private func announce() {
-        guard posts.lastRejection != nil else { return }
+        guard let rejection = posts.lastRejection else { return }
         posts.lastRejection = nil
-        NoticeCenter.shared.show(Notice(
+        let title = rejection.title.hasSuffix(".") ? rejection.title : rejection.title + "."
+        ToastCenter.shared.show(Toast(
             icon: "exclamationmark.triangle.fill",
             tone: .danger,
-            title: "That photo can't be posted.",
-            message: "It's still saved in your night.",
-            actions: [NoticeAction("OK")]
+            message: "\(title) It's still saved in your night."
         ))
     }
 }

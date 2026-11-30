@@ -121,13 +121,38 @@ nonisolated enum PostRetryPolicy {
         now.addingTimeInterval(delay(deleteDelays, attempts: failures))
     }
 
-    private static func status(_ error: Error) -> String {
+    static func status(_ error: Error) -> String {
         (error as NSError).userInfo[FirebaseManager.callableStatusKey] as? String ?? ""
     }
 
     private static func delay(_ delays: [TimeInterval], attempts: Int) -> TimeInterval {
         delays[min(max(attempts, 1), delays.count) - 1]
     }
+}
+
+/// What the toast says when a post is turned down for good.
+nonisolated enum PhotoRejectionCopy {
+    static let generic = "That photo can't be posted."
+
+    /// out-of-range says why in the server's own words ("That's the photo limit for this
+    /// night." or "This night is over."); every other final error is the generic line.
+    static func title(status: String, serverMessage: String?) -> String {
+        guard status == "OUT_OF_RANGE",
+              let message = serverMessage?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !message.isEmpty
+        else { return generic }
+        return message
+    }
+
+    static func title(for error: Error) -> String {
+        title(status: PostRetryPolicy.status(error), serverMessage: (error as NSError).localizedDescription)
+    }
+}
+
+/// A post the server turned down for good, and what to tell the user about it.
+nonisolated struct PostRejection: Equatable {
+    var post: QueuedPost
+    var title: String
 }
 
 // MARK: - Upload
@@ -255,9 +280,9 @@ final class PhotoPostCenter: ObservableObject {
 
     /// Waiting, uploading and failed posts, oldest first.
     @Published private(set) var pending: [QueuedPost] = []
-    /// The last post given up as `.rejected`. The UI says "That photo can't be posted."
-    /// once and sets it back to nil.
-    @Published var lastRejection: QueuedPost?
+    /// The last post given up as `.rejected`. The UI says its `title` ("That photo can't be
+    /// posted.", or the server's reason) once and sets it back to nil.
+    @Published var lastRejection: PostRejection?
 
     private let uploader: any PhotoUploading
     private let folder: URL
@@ -616,7 +641,7 @@ final class PhotoPostCenter: ObservableObject {
             pending[i].nextAttemptAt = next
         } else if kind == .rejected {
             removeEntry(photoId: entry.photoId)
-            lastRejection = current
+            lastRejection = PostRejection(post: current, title: PhotoRejectionCopy.title(for: failure))
         } else {
             pending[i].state = .failed
         }

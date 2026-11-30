@@ -226,8 +226,8 @@ struct PhotoPostsTests {
 
     // MARK: - Retry policy
 
-    private func callableError(_ status: String?) -> NSError {
-        var info: [String: Any] = [NSLocalizedDescriptionKey: "x"]
+    private func callableError(_ status: String?, message: String = "x") -> NSError {
+        var info: [String: Any] = [NSLocalizedDescriptionKey: message]
         if let status { info[FirebaseManager.callableStatusKey] = status }
         return NSError(domain: "FirebaseManager", code: 400, userInfo: info)
     }
@@ -271,6 +271,25 @@ struct PhotoPostsTests {
         #expect(!PostRetryPolicy.retriesDelete(after: callableError("PERMISSION_DENIED")))
         #expect(PostRetryPolicy.retriesDelete(after: callableError("UNAVAILABLE")))
         #expect(PostRetryPolicy.retriesDelete(after: URLError(.timedOut)))
+    }
+
+    @Test func aRejectionSaysWhyOnlyForOutOfRange() {
+        // out-of-range passes the server's reason through.
+        #expect(PhotoRejectionCopy.title(status: "OUT_OF_RANGE", serverMessage: "That's the photo limit for this night.")
+                == "That's the photo limit for this night.")
+        #expect(PhotoRejectionCopy.title(status: "OUT_OF_RANGE", serverMessage: "This night is over.")
+                == "This night is over.")
+        // Every other final error, or no reason at all, keeps the generic line.
+        #expect(PhotoRejectionCopy.title(status: "INVALID_ARGUMENT", serverMessage: "mainJpegBase64 is too large")
+                == "That photo can't be posted.")
+        #expect(PhotoRejectionCopy.title(status: "PERMISSION_DENIED", serverMessage: "Blocked by SafeSearch")
+                == "That photo can't be posted.")
+        #expect(PhotoRejectionCopy.title(status: "OUT_OF_RANGE", serverMessage: "  ") == "That photo can't be posted.")
+        #expect(PhotoRejectionCopy.title(status: "OUT_OF_RANGE", serverMessage: nil) == "That photo can't be posted.")
+        // Read off the callable's error.
+        #expect(PhotoRejectionCopy.title(for: callableError("OUT_OF_RANGE", message: "This night is over."))
+                == "This night is over.")
+        #expect(PhotoRejectionCopy.title(for: callableError("INVALID_ARGUMENT", message: "bad")) == "That photo can't be posted.")
     }
 
     // MARK: - Queue
@@ -481,11 +500,12 @@ struct PhotoPostsTests {
 
     @Test func aRejectedPostIsAnnouncedOnceAndNeverRetried() async throws {
         let harness = PostHarness()
-        harness.uploader.postError = callableError("OUT_OF_RANGE")
+        harness.uploader.postError = callableError("OUT_OF_RANGE", message: "That's the photo limit for this night.")
         let asset = try #require(harness.post())
         await harness.center.waitUntilIdle()
         #expect(harness.uploader.posted.count == 1)
-        #expect(harness.center.lastRejection?.localAssetId == asset.id)
+        #expect(harness.center.lastRejection?.post.localAssetId == asset.id)
+        #expect(harness.center.lastRejection?.title == "That's the photo limit for this night.")
         #expect(harness.center.pending.isEmpty)
         #expect(harness.queuedJPEGs().isEmpty)
         // The photo stays on the phone.
