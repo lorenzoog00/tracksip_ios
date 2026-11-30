@@ -92,6 +92,13 @@ struct PhotoPostCard: View {
     /// The posts' corners, the same as the camera's frame.
     static let photoRadius: CGFloat = 16
     static let avatarSize: CGFloat = 32
+    /// How far the stacked name's and status's tap areas reach past their words, away from
+    /// each other, at accessibility text sizes: with the 1 pt each takes of the gap between
+    /// them, 44 pt even at the smallest of those sizes (a status line of about 26 pt, a
+    /// name of about 30).
+    /// Below, the 6 pt gap plus 12 pt of the photo's top, which stays clear of the inset
+    /// 16 pt (scaled) in; above, into the 20 to 28 pt the hub leaves above a post.
+    static let stackedReach: CGFloat = 18
 
     init(item: PhotoFeedItem, now: Date,
          onOpenThread: @escaping () -> Void, onOpenNight: @escaping () -> Void,
@@ -119,6 +126,9 @@ struct PhotoPostCard: View {
         let live = item.night.isLive(now: now)
         VStack(alignment: .leading, spacing: 6) {
             header(live: live)
+                // Over the photo, so the status's tap area reaching past the photo's top
+                // edge at accessibility text sizes (`Self.stackedReach`) takes the tap.
+                .zIndex(1)
             photo(live: live)
             footer
                 // 44 pt hit targets inside, 32 pt visuals: keep the visual rhythm.
@@ -234,9 +244,12 @@ struct PhotoPostCard: View {
             .accessibilityHidden(true)
             if dynamicTypeSize.isAccessibilitySize {
                 // The status under the name, the pair as tall as the text, not two 44 pt rows.
+                // Each still taps over 44 pt, reaching away from the other without taking
+                // room: the name up into the space above the post, the status down past the
+                // photo's top edge, short of its inset. They meet in the 2 pt between them.
                 VStack(alignment: .leading, spacing: 2) {
-                    nameLabel(minHeight: 0)
-                    status(live: live, minHeight: 0)
+                    nameLabel(minHeight: 0, reachUp: Self.stackedReach, reachDown: 1)
+                    status(live: live, minHeight: 0, reachUp: 1, reachDown: Self.stackedReach)
                 }
             } else {
                 // Always one line: a long name is cut, the status keeps its size.
@@ -252,7 +265,9 @@ struct PhotoPostCard: View {
         }
     }
 
-    private func nameLabel(minHeight: CGFloat) -> some View {
+    /// `reachUp` and `reachDown`: how far the tap area runs above and below the words,
+    /// without taking any room.
+    private func nameLabel(minHeight: CGFloat, reachUp: CGFloat = 0, reachDown: CGFloat = 0) -> some View {
         profileButton {
             Text(displayName)
                 .font(.subheadline.weight(.semibold))
@@ -260,13 +275,19 @@ struct PhotoPostCard: View {
                 .lineLimit(1)
                 .truncationMode(.tail)
                 .frame(minHeight: minHeight)
+                .padding(.top, reachUp)
+                .padding(.bottom, reachDown)
         }
+        .padding(.top, -reachUp)
+        .padding(.bottom, -reachDown)
         .accessibilityHint(onOpenProfile == nil ? "" : "Opens the profile")
     }
 
-    /// "● Live · 4m" in green, a button to the night; otherwise "3h ago".
+    /// "● Live · 4m" in green, a button to the night; otherwise "3h ago". `reachUp` and
+    /// `reachDown` as for the name, on the button only.
     @ViewBuilder
-    private func status(live: Bool, minHeight: CGFloat) -> some View {
+    private func status(live: Bool, minHeight: CGFloat, reachUp: CGFloat = 0,
+                        reachDown: CGFloat = 0) -> some View {
         let text = PostStatusLabel.text(takenAt: item.post.takenAt, nightIsLive: live, now: now)
         let spoken = PostStatusLabel.spokenText(takenAt: item.post.takenAt, nightIsLive: live, now: now)
         if live {
@@ -281,9 +302,13 @@ struct PhotoPostCard: View {
                         .fixedSize()
                 }
                 .frame(minHeight: minHeight)
+                .padding(.top, reachUp)
+                .padding(.bottom, reachDown)
                 .contentShape(Rectangle())
             }
             .buttonStyle(PostPressStyle())
+            .padding(.top, -reachUp)
+            .padding(.bottom, -reachDown)
             .accessibilityLabel(spoken)
             .accessibilityHint("Opens the night")
         } else {
