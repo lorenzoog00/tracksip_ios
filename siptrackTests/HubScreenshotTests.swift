@@ -152,6 +152,47 @@ struct HubScreenshotTests {
         }
     }
 
+    /// The real Social screen and the real feed with nothing loaded: the top bar, the
+    /// night card, and the first-run states a new user meets (no friends, no photos).
+    @Test func rendersSocialRootAndEmptyFeed() async throws {
+        let connected = await Self.windowScene()
+        let scene = try #require(connected, "Tests must run hosted in the app")
+        let directory = Self.outputDirectory()
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+
+        let variants = [Variant(phone: .small, text: .large), Variant(phone: .large, text: .large),
+                        Variant(phone: .small, text: .accessibility3)]
+        for hubScene in [Scene.noNight, Scene.live] {
+            for variant in variants {
+                let state = Self.appState(for: hubScene)
+                let friends = FriendsStore(appState: state)
+                let root = SocialRootView()
+                    .environmentObject(state)
+                    .environmentObject(friends)
+                    .environmentObject(FirebaseManager.shared)
+                    .environment(\.dynamicTypeSize, variant.text)
+                    .preferredColorScheme(.dark)
+                let rootImage = try await Self.render(root, phone: variant.phone, in: scene)
+                let rootName = "social-root-\(hubScene.rawValue)-\(variant.label).png"
+                try #require(rootImage.pngData()).write(to: directory.appendingPathComponent(rootName), options: .atomic)
+                print("HUB-SHOT \(rootName)")
+
+                let feed = NavigationStack {
+                    FeedView(photoFeed: PhotoFeedStore(), isCovered: .constant(false), onAddFriend: {})
+                }
+                .environmentObject(state)
+                .environmentObject(friends)
+                .environmentObject(FirebaseManager.shared)
+                .environment(\.dynamicTypeSize, variant.text)
+                .preferredColorScheme(.dark)
+                let feedImage = try await Self.render(feed, phone: variant.phone, in: scene)
+                let feedName = "feed-empty-\(hubScene.rawValue)-\(variant.label).png"
+                try #require(feedImage.pngData()).write(to: directory.appendingPathComponent(feedName), options: .atomic)
+                print("HUB-SHOT \(feedName)")
+            }
+        }
+    }
+
     // MARK: - Stamp glyph and live label
 
     @Test func stampGlyphIsOneEmojiPerKindOfDrink() {
