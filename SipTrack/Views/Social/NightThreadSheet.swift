@@ -106,6 +106,21 @@ nonisolated enum CommentRowKeys {
     }
 }
 
+/// The sheet's title and its "gone" line, for a night's thread or one photo's.
+nonisolated enum NightThreadCopy {
+    /// "Your night" / "@beto's night", or "Your photo" / "@beto's photo"; "Comments" when
+    /// a push opened it before the owner's name loaded.
+    static func title(isPhoto: Bool, isOwn: Bool, ownerName: String) -> String {
+        let noun = isPhoto ? "photo" : "night"
+        if isOwn { return "Your \(noun)" }
+        return ownerName.isEmpty ? "Comments" : "@\(ownerName)'s \(noun)"
+    }
+
+    static func unavailable(isPhoto: Bool) -> String {
+        isPhoto ? "This photo is no longer available" : "This night is no longer available"
+    }
+}
+
 // MARK: - Sheet
 
 /// One night's conversation: the six reactions (yours marked) and who reacted, the
@@ -222,7 +237,7 @@ struct NightThreadSheet: View {
                 .font(.system(size: 28, weight: .semibold))
                 .foregroundStyle(AppColors.textTertiary)
                 .accessibilityHidden(true)
-            Text("This night is no longer available")
+            Text(NightThreadCopy.unavailable(isPhoto: key.photoId != nil))
                 .font(.headline)
                 .foregroundStyle(AppColors.text)
                 .multilineTextAlignment(.center)
@@ -237,7 +252,7 @@ struct NightThreadSheet: View {
         VStack(spacing: 10) {
             VStack(spacing: 2) {
                 // ownerName is "" when a push opened a night whose owner isn't loaded.
-                Text(store.isOwnNight ? "Your night" : (ownerName.isEmpty ? "Comments" : "@\(ownerName)'s night"))
+                Text(NightThreadCopy.title(isPhoto: key.photoId != nil, isOwn: store.isOwnNight, ownerName: ownerName))
                     .font(.headline)
                     .foregroundStyle(AppColors.text)
                     .lineLimit(1)

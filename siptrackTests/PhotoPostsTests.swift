@@ -20,6 +20,16 @@ struct PhotoPostsTests {
         #expect(NightKey(owner: "u", startedAt: 123, photoId: "abc").id == "u_123_abc")
     }
 
+    @Test func aPhotoThreadIsCalledAPhoto() {
+        #expect(NightThreadCopy.title(isPhoto: true, isOwn: false, ownerName: "beto") == "@beto's photo")
+        #expect(NightThreadCopy.title(isPhoto: true, isOwn: true, ownerName: "me") == "Your photo")
+        #expect(NightThreadCopy.title(isPhoto: false, isOwn: false, ownerName: "beto") == "@beto's night")
+        #expect(NightThreadCopy.title(isPhoto: false, isOwn: true, ownerName: "") == "Your night")
+        #expect(NightThreadCopy.title(isPhoto: true, isOwn: false, ownerName: "") == "Comments")
+        #expect(NightThreadCopy.unavailable(isPhoto: true) == "This photo is no longer available")
+        #expect(NightThreadCopy.unavailable(isPhoto: false) == "This night is no longer available")
+    }
+
     @Test func photoKeysAreDistinctFromTheNightKey() {
         let night = NightKey(owner: "u", startedAt: 123)
         let photo = NightKey(owner: "u", startedAt: 123, photoId: "abc")
