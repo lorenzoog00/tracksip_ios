@@ -131,6 +131,7 @@ async function saveJpeg(bucket, path, buffer, now) {
   await bucket.file(path).save(buffer, {
     metadata: {
       contentType: "image/jpeg",
+      cacheControl: "private, max-age=172800",
       metadata: {firebaseStorageDownloadTokens: token},
     },
   });

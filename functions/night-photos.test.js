@@ -152,6 +152,8 @@ test("posts both photos with token URLs and returns the post", async () => {
   assert.deepEqual(bucket.calls[1].buf, INSET);
   for (const c of bucket.calls) {
     assert.equal(c.options.metadata.contentType, "image/jpeg");
+    assert.equal(
+        c.options.metadata.cacheControl, "private, max-age=172800");
     assert.match(
         c.options.metadata.metadata.firebaseStorageDownloadTokens,
         /^[0-9a-f-]{36}$/);
