@@ -639,7 +639,7 @@ private struct ToastView: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .accessibilityFocused($focus, equals: .message)
-                .modifier(ToastMagicTap(perform: toast.action == nil ? nil : runAction))
+                .modifier(ToastMagicTap(perform: magicTap))
             if let action = toast.action {
                 Button(action: runAction) {
                     Text(action.title)
@@ -651,7 +651,7 @@ private struct ToastView: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityFocused($focus, equals: .action)
-                .modifier(ToastMagicTap(perform: runAction))
+                .modifier(ToastMagicTap(perform: { runAction() }))
             }
         }
         .padding(.leading, 16)
@@ -672,10 +672,14 @@ private struct ToastView: View {
         .padding(.bottom, 8)
         // Up for as long as VoiceOver is on it.
         .onChange(of: focus) { _, now in
-            let held: Bool
-            if case .some = now { held = true } else { held = false }
-            ToastCenter.shared.setFocused(held, on: toast.id)
+            ToastCenter.shared.setFocused(now != nil, on: toast.id)
         }
+    }
+
+    /// The message's magic tap: the toast's button, or none when it has no button.
+    private var magicTap: (() -> Void)? {
+        guard toast.action != nil else { return nil }
+        return { runAction() }
     }
 
     /// The toast's button: a tap, or a magic tap (two-finger double tap) with VoiceOver
