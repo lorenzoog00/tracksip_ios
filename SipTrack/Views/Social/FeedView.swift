@@ -615,8 +615,9 @@ nonisolated enum CaptureBar {
 
 /// The hub's camera and + Drink in thumb reach while the night card is scrolled away: a
 /// small shutter like the night card's camera and an outline + Drink, on a dark glass
-/// capsule. The taps only ask; the night card opens them.
-private struct HubCaptureBar: View {
+/// capsule. The taps only ask; the night card opens them. Internal, not private, so the
+/// screenshot tests can draw it.
+struct HubCaptureBar: View {
     /// VoiceOver's hint on the shutter: why the photo stays on the phone, or empty.
     let cameraHint: String
     let onCamera: () -> Void
