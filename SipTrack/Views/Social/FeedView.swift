@@ -72,10 +72,15 @@ struct LiveDot: View {
     }
 }
 
-/// The night card (start a night, or the camera and + Drink), my own nights ("You"),
-/// then friends' live nights and the last 24 hours of finished ones, each as a post card.
+/// The hub: the night card (start a night, or the camera and + Drink), the Live now row
+/// of friends out tonight, my photos still on their way, then every photo from friends'
+/// nights and mine, newest first. Friends' nights open from the Live now row; my own
+/// from the night card.
 struct FeedView: View {
     @EnvironmentObject var friends: FriendsStore
+    @EnvironmentObject var appState: AppState
+    /// The photos, owned by SocialRootView.
+    @ObservedObject var photoFeed: PhotoFeedStore
     /// Opens the same search destination as the toolbar magnifier.
     let onAddFriend: () -> Void
     /// True while this feed has its own thread sheet up, a night or profile pushed, or
@@ -83,16 +88,20 @@ struct FeedView: View {
     /// can't present over it directly.
     @Binding var isCovered: Bool
 
-    /// The night whose comment sheet is up.
+    /// The photo whose comment sheet is up.
     @State private var thread: NightKey?
-    /// That night's owner, for the sheet's title and mention suggestions.
+    /// That photo's poster, for the sheet's title and mention suggestions.
     @State private var threadOwnerName = ""
-    /// The night pushed by tapping a card's body.
+    /// The night pushed from the Live now row or a post's "● Live".
     @State private var openedNight: FeedItem?
-    /// The friend whose profile was pushed by tapping a card's avatar or name.
+    /// The friend whose profile was pushed by tapping a post's avatar or name.
     @State private var openedProfile: FriendProfile?
     /// The night card has its new-night sheet, + Drink sheet or camera up.
     @State private var hubCardCovered = false
+    /// My posts being deleted: gone from here at once, before the listener confirms it.
+    @State private var deleting: Set<String> = []
+    /// Report and block, with the existing thanks and offer to block.
+    @StateObject private var actions = FriendActionCoordinator()
     /// Any open reaction picker; closed by a scroll or a tap elsewhere in the feed.
     @ObservedObject private var pickerFocus = ReactionPickerFocus.shared
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -100,7 +109,8 @@ struct FeedView: View {
     /// The night card's scroll id.
     private static let hubCardID = "hubNightCard"
 
-    init(isCovered: Binding<Bool>, onAddFriend: @escaping () -> Void) {
+    init(photoFeed: PhotoFeedStore, isCovered: Binding<Bool>, onAddFriend: @escaping () -> Void) {
+        self._photoFeed = ObservedObject(wrappedValue: photoFeed)
         self._isCovered = isCovered
         self.onAddFriend = onAddFriend
     }
@@ -108,13 +118,14 @@ struct FeedView: View {
     var body: some View {
         TimelineView(.periodic(from: .now, by: 30)) { context in
             let now = context.date
-            let sections = FeedOrdering.sections(friends.feed, now: now)
-            // My nights on top: live first, then ended, newest end first.
-            let mySections = FeedOrdering.sections(friends.myNights, now: now)
-            let mine = mySections.live + mySections.recent
+            let liveRow = PhotoFeedOrdering.liveRow(nights: friends.feed, now: now)
+            // A photo shows exactly as long as its night does.
+            let posts = photoFeed.items.filter { $0.night.expiresAt > now && !deleting.contains($0.id) }
+            // Newest first, like the photos under them.
+            let pending = Array(photoFeed.myPending.reversed())
             ScrollViewReader { proxy in
                 ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 14) {
+                    LazyVStack(alignment: .leading, spacing: 18) {
                         // Start a night, or once one is on: the camera and + Drink.
                         HubNightCard(
                             // Its photo invitation grows in the card's top half: bring the
@@ -127,31 +138,31 @@ struct FeedView: View {
                             onCoveredChange: { hubCardCovered = $0 }
                         )
                         .id(Self.hubCardID)
-                        ForEach(mine) { item in
-                            card(item, now: now, isMine: true)
+                        if !liveRow.isEmpty {
+                            LiveNowRow(items: liveRow, now: now) { item in
+                                openedNight = item
+                            }
+                        }
+                        ForEach(pending) { queued in
+                            PendingPostCard(
+                                post: queued,
+                                profile: friends.myProfile,
+                                onDelete: { confirmDelete(localAssetId: queued.localAssetId) }
+                            )
+                        }
+                        ForEach(posts) { item in
+                            postCard(item, now: now)
                         }
                         if friends.friends.isEmpty {
                             emptyFriends
-                        } else if sections.live.isEmpty && sections.recent.isEmpty {
-                            Text("No nights from your friends in the last 24 hours.")
+                        } else if !posts.contains(where: { !$0.isMine }) {
+                            Text("No photos from your friends yet. They'll show up here as their nights get going.")
                                 .font(.subheadline)
                                 .foregroundStyle(AppColors.textSecondary)
                                 .multilineTextAlignment(.center)
                                 .frame(maxWidth: .infinity)
-                                .padding(.top, 60)
-                        } else {
-                            if !sections.live.isEmpty {
-                                header("Live now")
-                                ForEach(sections.live) { item in
-                                    card(item, now: now, isMine: false)
-                                }
-                            }
-                            if !sections.recent.isEmpty {
-                                header("Last 24 hours")
-                                ForEach(sections.recent) { item in
-                                    card(item, now: now, isMine: false)
-                                }
-                            }
+                                .padding(.horizontal, 16)
+                                .padding(.top, 40)
                         }
                     }
                     .padding(.horizontal, 16)
@@ -183,6 +194,7 @@ struct FeedView: View {
         .sheet(item: $thread) { key in
             NightThreadSheet(key: key, ownerName: threadOwnerName)
         }
+        .friendActionDialogs(actions)
         .onAppear(perform: reportCovered)
         .onChange(of: thread) { _, _ in reportCovered() }
         .onChange(of: openedNight?.id) { _, _ in reportCovered() }
@@ -195,19 +207,62 @@ struct FeedView: View {
         if isCovered != covered { isCovered = covered }
     }
 
-    private func card(_ item: FeedItem, now: Date, isMine: Bool) -> some View {
-        FeedPostCard(
+    private func postCard(_ item: PhotoFeedItem, now: Date) -> some View {
+        PhotoPostCard(
             item: item,
             now: now,
-            isMine: isMine,
             onOpenThread: {
                 threadOwnerName = item.profile.username
-                thread = NightKey(owner: item.profile.uid, night: item.night)
+                thread = item.threadKey
             },
-            onOpenNight: { openedNight = item },
-            // My own night has no profile to open: its avatar opens the night.
-            onOpenProfile: isMine ? nil : { openedProfile = item.profile }
+            onOpenNight: { openedNight = FeedItem(profile: item.profile, night: item.night) },
+            // No profile of mine to open from here.
+            onOpenProfile: item.isMine ? nil : { openedProfile = item.profile },
+            onDelete: { confirmDelete(item.post) },
+            onReport: {
+                let postId = item.post.id
+                actions.reportPost(item.post, by: item.profile) { [photoFeed] in
+                    photoFeed.hide(postId)
+                }
+            },
+            onBlock: { actions.blockTarget = item.profile }
         )
+    }
+
+    /// One of my posted photos: off the feed and off this phone, after a confirmation.
+    private func confirmDelete(_ post: PhotoPost) {
+        askToDelete {
+            deleting.insert(post.id)
+            Task {
+                await PhotoPostCenter.shared.deletePost(post)
+                // An open night screen recounts its photos.
+                appState.nightPhotoRevision += 1
+            }
+        }
+    }
+
+    /// One of my photos still on its way: it leaves the queue and this phone.
+    private func confirmDelete(localAssetId: String) {
+        askToDelete {
+            Task {
+                await PhotoPostCenter.shared.delete(localAssetId: localAssetId)
+                appState.nightPhotoRevision += 1
+            }
+        }
+    }
+
+    /// "Delete photo?"; `perform` runs on Delete photo.
+    private func askToDelete(_ perform: @escaping () -> Void) {
+        NoticeCenter.shared.show(Notice(
+            icon: "trash.fill",
+            tone: .danger,
+            title: "Delete photo?",
+            message: "It's removed for your friends and from your night.",
+            actions: [
+                NoticeAction("Delete photo", kind: .destructive, handler: perform),
+                NoticeAction("Cancel", kind: .quiet)
+            ]
+        ))
     }
 
     private var openedNightBinding: Binding<Bool> {
@@ -222,15 +277,6 @@ struct FeedView: View {
             get: { openedProfile != nil },
             set: { if !$0 { openedProfile = nil } }
         )
-    }
-
-    private func header(_ title: String) -> some View {
-        Text(title)
-            .font(.footnote.weight(.semibold))
-            .foregroundStyle(AppColors.textSecondary)
-            .textCase(.uppercase)
-            .padding(.top, 6)
-            .accessibilityAddTraits(.isHeader)
     }
 
     private var emptyFriends: some View {

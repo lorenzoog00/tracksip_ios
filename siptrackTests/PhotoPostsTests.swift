@@ -359,6 +359,38 @@ struct PhotoPostsTests {
         #expect(harness.uploader.posted.isEmpty)
     }
 
+    @Test func theCameraPathSavesAndQueuesTheShot() async throws {
+        let harness = PostHarness()
+        let back = PostHarness.image(width: 300, height: 400)
+        let front = PostHarness.image(width: 90, height: 120)
+        let stamp = PhotoStamp(drinkName: "IPA", drinkIcon: "beer-outline", drinkNumber: 1, bac: 0.02)
+        let asset = await harness.center.postCapture(back: back, front: front, event: harness.event, stamp: stamp)
+        let saved = try #require(asset)
+        #expect(harness.savedLocal == [saved.id])
+        #expect(harness.center.pending.map(\.localAssetId) == [saved.id])
+        #expect(harness.queuedJPEGs().count == 2)
+        await harness.center.waitUntilIdle()
+        #expect(harness.uploader.posted.count == 1)
+        #expect(harness.uploader.posted.first?.insetJpeg != nil)
+
+        // Incognito: saved on the phone, never queued.
+        harness.event.incognito = true
+        let hidden = await harness.center.postCapture(back: back, front: nil, event: harness.event, stamp: stamp)
+        #expect(hidden == nil)
+        #expect(harness.savedLocal.count == 2)
+        #expect(harness.center.pending.isEmpty)
+        #expect(harness.uploader.posted.count == 1)
+    }
+
+    @Test func aCaptureIsShrunkToTheNightsSizeBeforeItIsSaved() {
+        let back = PostHarness.image(width: 1800, height: 2400)
+        let made = CapturedJPEGs.make(back: back, front: PostHarness.image(width: 90, height: 120), uploads: false)
+        #expect(made.composite.size.width * made.composite.scale == 1620)
+        #expect(made.composite.size.height * made.composite.scale == NightPhotoStore.maxSide)
+        #expect(made.main == nil)
+        #expect(made.inset == nil)
+    }
+
     @Test func aRejectedPostIsAnnouncedOnceAndNeverRetried() async throws {
         let harness = PostHarness()
         harness.uploader.postError = callableError("OUT_OF_RANGE")
@@ -717,6 +749,93 @@ struct PhotoPostsTests {
         let row = PhotoFeedOrdering.liveRow(nights: [aEnded, bOlder, aLive, bRecent], now: now)
 
         #expect(row.map(\.id) == [aLive.id, bRecent.id])
+    }
+
+    // MARK: - Post status
+
+    private let statusNow = Date(timeIntervalSince1970: 1_800_000_000)
+
+    private func status(minutesAgo: Double, live: Bool) -> String {
+        PostStatusLabel.text(takenAt: statusNow.addingTimeInterval(-minutesAgo * 60), nightIsLive: live, now: statusNow)
+    }
+
+    @Test func liveStatusShowsMinutes() {
+        #expect(status(minutesAgo: 4.3, live: true) == "● Live · 4m")
+        #expect(status(minutesAgo: 59.9, live: true) == "● Live · 59m")
+        // Past an hour, whole hours.
+        #expect(status(minutesAgo: 125, live: true) == "● Live · 2h")
+    }
+
+    @Test func endedStatusShowsHoursAgo() {
+        #expect(status(minutesAgo: 3 * 60 + 20, live: false) == "3h ago")
+        #expect(status(minutesAgo: 12, live: false) == "12m ago")
+    }
+
+    @Test func justNowUnderAMinute() {
+        #expect(status(minutesAgo: 0.98, live: true) == "● Live · just now")
+        #expect(status(minutesAgo: 0.98, live: false) == "just now")
+        // A phone clock a little behind the poster's never shows a negative time.
+        #expect(status(minutesAgo: -0.5, live: false) == "just now")
+    }
+
+    @Test func spokenStatusSaysTheWordsOut() {
+        let now = statusNow
+        #expect(PostStatusLabel.spokenText(takenAt: now.addingTimeInterval(-4 * 60), nightIsLive: true, now: now)
+                == "live, 4 minutes ago")
+        #expect(PostStatusLabel.spokenText(takenAt: now.addingTimeInterval(-60), nightIsLive: false, now: now)
+                == "1 minute ago")
+        #expect(PostStatusLabel.spokenText(takenAt: now.addingTimeInterval(-3 * 3600), nightIsLive: false, now: now)
+                == "3 hours ago")
+        #expect(PostStatusLabel.spokenText(takenAt: now.addingTimeInterval(-20), nightIsLive: true, now: now)
+                == "live, just now")
+    }
+
+    // MARK: - Sign-out
+
+    @Test func signingOutDropsQueuedPostsAndTheirFiles() async throws {
+        let harness = PostHarness()
+        let asset = try #require(harness.post())
+        #expect(harness.queuedJPEGs().count == 2)
+
+        // Before the queue has had a turn: nothing of this account may go under the next.
+        harness.center.signOut()
+        #expect(harness.center.pending.isEmpty)
+        #expect(harness.files().isEmpty)
+        // The photo itself stays in its night.
+        #expect(harness.deletedLocal.isEmpty)
+        harness.center.resume()
+        await harness.center.waitUntilIdle()
+        #expect(harness.uploader.posted.isEmpty)
+        #expect(harness.makeCenter().pending.isEmpty)
+
+        // The link went too: deleting the photo afterwards sends nothing.
+        await harness.center.delete(localAssetId: asset.id)
+        #expect(harness.deletedLocal == [asset.id])
+        #expect(harness.uploader.deleteCalls == 0)
+    }
+
+    @Test func signingOutDropsKeptDeletes() async throws {
+        let harness = PostHarness()
+        let asset = try #require(harness.post())
+        await harness.center.waitUntilIdle()
+        harness.uploader.deleteError = callableError("UNAVAILABLE")
+        await harness.center.delete(localAssetId: asset.id)
+        #expect(try harness.storedQueue().pendingDeletes.count == 1)
+        #expect(harness.center.nextWakeAt != nil)
+
+        harness.center.signOut()
+        #expect(harness.center.nextWakeAt == nil)
+        #expect(harness.files().isEmpty)
+        harness.uploader.deleteError = nil
+        harness.now = harness.now.addingTimeInterval(900)
+        harness.center.resume()
+        await harness.center.waitUntilIdle()
+        // Nor after a relaunch.
+        let relaunched = harness.makeCenter()
+        relaunched.resume()
+        await relaunched.waitUntilIdle()
+        #expect(harness.uploader.deleteCalls == 1)
+        #expect(harness.uploader.deleted.isEmpty)
     }
 }
 

@@ -112,6 +112,7 @@ struct SocialRootView: View {
         .id(stackID)
         // Once; later calls are ignored.
         .onAppear { photoFeed.start(friends: friends) }
+        .modifier(PhotoRejectionNotice())
     }
 
     /// Before the profile has loaded: the night card (tracking needs no social profile)
@@ -272,7 +273,7 @@ struct SocialRootView: View {
                     }
                     .buttonStyle(.plain)
                 }
-                FeedView(isCovered: $feedCovered, onAddFriend: { showSearch = true })
+                FeedView(photoFeed: photoFeed, isCovered: $feedCovered, onAddFriend: { showSearch = true })
             }
         }
         // State-driven rather than value-less NavigationLinks, so a pushed thread can
@@ -316,5 +317,31 @@ struct SocialRootView: View {
     // One destination for the toolbar magnifier and the empty-state button.
     @ViewBuilder private var searchDestination: some View {
         UserSearchView()
+    }
+}
+
+/// "That photo can't be posted." once for each photo the server turned down for good (the
+/// photo limit, a night already over, SafeSearch), then clears it. A modifier of its own so
+/// SocialRootView isn't rebuilt whenever the photo queue changes.
+private struct PhotoRejectionNotice: ViewModifier {
+    @ObservedObject private var posts = PhotoPostCenter.shared
+
+    func body(content: Content) -> some View {
+        content
+            // One turned down before this view existed is still owed.
+            .onAppear(perform: announce)
+            .onChange(of: posts.lastRejection) { _, _ in announce() }
+    }
+
+    private func announce() {
+        guard posts.lastRejection != nil else { return }
+        posts.lastRejection = nil
+        NoticeCenter.shared.show(Notice(
+            icon: "exclamationmark.triangle.fill",
+            tone: .danger,
+            title: "That photo can't be posted.",
+            message: "It's still saved in your night.",
+            actions: [NoticeAction("OK")]
+        ))
     }
 }
