@@ -89,9 +89,9 @@ struct PhotoPostCard: View {
     /// The photos that couldn't load, so VoiceOver can say so and offer a reload.
     @State private var failedPhotos: Set<URL> = []
 
-    /// The posts' corners, the same as the camera's frame.
-    static let photoRadius: CGFloat = 16
-    static let avatarSize: CGFloat = 32
+    /// The posts' corners.
+    static let photoRadius: CGFloat = 22
+    static let avatarSize: CGFloat = 30
     /// How far the stacked name's and status's tap areas reach past their words, away from
     /// each other, at accessibility text sizes: with the 1 pt each takes of the gap between
     /// them, 44 pt even at the smallest of those sizes (a status line of about 26 pt, a
