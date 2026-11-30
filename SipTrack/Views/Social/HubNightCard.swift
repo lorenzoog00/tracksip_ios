@@ -26,6 +26,9 @@ struct HubNightCard: View {
     @State private var showCreateEvent = false
     /// The night the + Drink sheet adds to.
     @State private var drinkSheetEvent: NightEvent?
+    /// The + Drink sheet's presentation, new each time it is put up, so a drink left by an
+    /// earlier sheet whose close was never reported can't carry into the next one.
+    @State private var drinkSheetToken = UUID()
     /// Which night the open camera saves to.
     @State private var cameraRequest: CameraRequest?
     /// This card's sheets and the camera from appearing until their onDismiss has run, a
@@ -153,6 +156,9 @@ struct HubNightCard: View {
         }
         .onChange(of: invitations.prompt?.id) { _, _ in syncInvitation() }
         .onChange(of: notices.current?.id) { _, _ in syncInvitation() }
+        // The feed's capture bar asked for the camera or + Drink while this card is still
+        // loaded; one scrolled out of the feed opens it on appearing instead.
+        .onChange(of: invitations.pendingAction) { _, _ in performPendingAction() }
         // A photo can only go to a running night.
         .onChange(of: appState.activeEvent?.id) { _, id in
             invitations.nightChanged(to: id)
@@ -169,8 +175,7 @@ struct HubNightCard: View {
         // Scrolled away, or a pushed screen took over: the moment has passed, unless
         // another card takes over at once. Back on screen, it starts from the button.
         .onDisappear {
-            invitations.cardDisappeared(cardID, night: appState.activeEvent,
-                                        hasUsername: appState.postingIdentity.mayPost)
+            invitations.cardDisappeared(cardID, runningNightId: appState.activeEvent?.id)
             shownPrompt = nil
         }
     }
@@ -180,16 +185,20 @@ struct HubNightCard: View {
     /// hands its own drink on first.
     private func drinkSheetAppeared() {
         opened(.drink)
-        invitations.drinkSheetOpened(by: cardID)
+        invitations.drinkSheetOpened(by: cardID, sheet: drinkSheetToken)
+    }
+
+    /// Puts the + Drink sheet up for `event`, as a presentation of its own.
+    private func openDrinkSheet(_ event: NightEvent) {
+        drinkSheetToken = UUID()
+        drinkSheetEvent = event
     }
 
     /// Runs once the + Drink sheet is fully closed, so the invitation never lands on a
     /// closing sheet, and only then lets the hub change the screen under this card. No
-    /// invitation if the night has ended. It says "It stays on your phone" when nothing
-    /// would post: an incognito night, or no username yet.
+    /// invitation if the night has ended.
     private func drinkSheetClosed() {
-        let drink = invitations.drinkSheetClosed(by: cardID, night: appState.activeEvent,
-                                                 hasUsername: appState.postingIdentity.mayPost)
+        let drink = invitations.drinkSheetClosed(by: cardID, runningNightId: appState.activeEvent?.id)
         closed(.drink)
         if let drink { onDrinkLogged(drink) }
     }
@@ -211,6 +220,24 @@ struct HubNightCard: View {
         invitations.nightChanged(to: appState.activeEvent?.id)
         if appState.selectedTab != .social { closeInvitation() }
         syncInvitation()
+        performPendingAction()
+    }
+
+    /// The feed's capture bar asked for the camera or + Drink and is scrolling back up to
+    /// this card: opened here, the one place that presents them, once, and only for the
+    /// running night while Social is on screen. Dropped if one of this card's own sheets is
+    /// already up or still closing.
+    private func performPendingAction() {
+        guard invitations.pendingAction != nil else { return }
+        let running = appState.activeEvent
+        guard let action = invitations.takePendingAction(runningNightId: running?.id),
+              let event = running, appState.selectedTab == .social, !isHeld else { return }
+        switch action {
+        case .camera:
+            cameraRequest = CameraRequest(eventId: event.id)
+        case .drink:
+            openDrinkSheet(event)
+        }
     }
 
     /// Puts the store's invitation on screen, or takes it off, once no notice is up.
@@ -231,9 +258,14 @@ struct HubNightCard: View {
 
     /// The camera button grown into the invitation: its disc becomes the invitation's
     /// camera, its area the invitation's faint background, while this card's border
-    /// lights up; all of it folds back on Not now, Take photo, Undo or the timeout.
-    private func invitation(_ prompt: PhotoPromptRequest) -> some View {
-        let copy = PhotoPrompt.copy(drinkName: prompt.drinkName, incognito: prompt.incognito)
+    /// lights up; all of it folds back on Not now, Take photo, Undo or the timeout. Says
+    /// where the photo goes from `event` as it is now, so an invitation carried over from
+    /// before a username was picked, or across incognito being switched, never says the
+    /// wrong thing.
+    private func invitation(_ prompt: PhotoPromptRequest, event: NightEvent) -> some View {
+        let copy = HubInvitationCopy.copy(drinkName: prompt.drinkName,
+                                          isIncognito: event.isIncognito,
+                                          hasUsername: appState.postingIdentity.mayPost)
         // The hub has no undo toast (that is the night screen's), so the invitation
         // carries it: the same undo, then the card folds back. None once the drink is
         // gone (taken back on the night screen or the watch).
@@ -335,7 +367,7 @@ struct HubNightCard: View {
             // After a drink from + Drink, the camera button grows into the photo
             // invitation right here.
             if let prompt = shownPrompt, prompt.eventId == event.id {
-                invitation(prompt)
+                invitation(prompt, event: event)
             } else {
                 cameraButton(event)
                     .transition(.opacity)
@@ -346,7 +378,7 @@ struct HubNightCard: View {
 
             Button {
                 Haptics.shared.play(.light)
-                drinkSheetEvent = event
+                openDrinkSheet(event)
             } label: {
                 Text("+ Drink")
                     .font(.headline)
@@ -664,7 +696,41 @@ struct HubCardPressStyle: ButtonStyle {
     }
 }
 
+// MARK: - Capture bar requests
+
+/// What the hub's floating capture bar asks the night card to open. The card stays the one
+/// place that presents its camera and + Drink sheet.
+nonisolated enum HubCardAction: Equatable {
+    case camera, drink
+}
+
+/// A capture-bar tap waiting for the night card to come back on screen: what to open, for
+/// which night, and when it was asked for.
+nonisolated struct HubCardRequest: Equatable {
+    /// Plenty for the feed to scroll back up to the card. Older than this, the request is no
+    /// longer what the tap meant, and opens nothing.
+    static let lifetime: TimeInterval = 3
+
+    let action: HubCardAction
+    let eventId: String
+    let requestedAt: Date
+
+    func isFresh(at now: Date) -> Bool {
+        now.timeIntervalSince(requestedAt) <= Self.lifetime
+    }
+}
+
 // MARK: - Invitation handover
+
+/// What the hub's invitation says, worked out each time it is drawn from the night and the
+/// username as they are then, never frozen when the drink was added: a username picked
+/// since, or incognito switched, changes where the photo goes.
+nonisolated enum HubInvitationCopy {
+    static func copy(drinkName: String, isIncognito: Bool, hasUsername: Bool) -> (title: String, message: String) {
+        let posts = PhotoPosting.posts(isIncognito: isIncognito, hasUsername: hasUsername)
+        return PhotoPrompt.copy(drinkName: drinkName, incognito: !posts)
+    }
+}
 
 /// The hub's photo invitation, kept above the night cards rather than in one of them.
 /// Social shows one card on the connecting and choose-username screens and another in the
@@ -684,23 +750,29 @@ nonisolated struct HubInvitationState<Drink> {
     private(set) var pending: LoggedDrink?
     /// The card whose + Drink sheet is up or still closing.
     private(set) var drinkSheetCard: UUID?
+    /// That sheet: a new id each time a card presents one.
+    private(set) var drinkSheet: UUID?
     /// The open invitation, whichever card shows it.
     private(set) var prompt: PhotoPromptRequest?
     /// The last invitation that buzzed, so a card taking it over doesn't buzz again.
     private(set) var buzzedID: UUID?
     /// The night cards on screen.
     private(set) var cardsOnScreen: Set<UUID> = []
+    /// What the hub's capture bar asked the night card to open, until a card opens it.
+    private(set) var pendingAction: HubCardRequest?
 
     init() {}
 
-    /// `card`'s + Drink sheet is up. A newer drink is coming, so the invitation goes, and a
-    /// drink left by a sheet that never reported closing is dropped so it can't bring one
+    /// `card`'s + Drink sheet `sheet` is up, `sheet` being new for each presentation. A newer
+    /// drink is coming, so the invitation goes, and a drink left by a sheet that never
+    /// reported closing, one of this same card's included, is dropped so it can't bring one
     /// up later. Nothing changes for the sheet already up appearing again.
-    mutating func drinkSheetOpened(by card: UUID) {
-        guard drinkSheetCard != card else { return }
+    mutating func drinkSheetOpened(by card: UUID, sheet: UUID) {
+        guard drinkSheet != sheet else { return }
         pending = nil
         prompt = nil
         drinkSheetCard = card
+        drinkSheet = sheet
     }
 
     /// The open sheet added a drink. A second one before it closes replaces the first.
@@ -709,21 +781,21 @@ nonisolated struct HubInvitationState<Drink> {
     }
 
     /// `card`'s + Drink sheet has fully closed: the drink waiting becomes the invitation,
-    /// if its night is still the running one. `posts`: a photo for the running night would
-    /// post (not incognito, a username known). Returns the drink handed on, if any.
+    /// if its night is still the running one. Where its photo would go is left to the card
+    /// showing it (`HubInvitationCopy`). Returns the drink handed on, if any.
     @discardableResult
-    mutating func drinkSheetClosed(by card: UUID, runningNightId: String?, posts: Bool) -> LoggedDrink? {
+    mutating func drinkSheetClosed(by card: UUID, runningNightId: String?) -> LoggedDrink? {
         // A late close from a card that has gone can't take a newer sheet's drink.
         guard drinkSheetCard == card else { return nil }
         drinkSheetCard = nil
+        drinkSheet = nil
         guard let logged = pending else { return nil }
         pending = nil
         guard logged.eventId == runningNightId else { return nil }
         prompt = PhotoPromptRequest(
             drinkName: logged.name,
             eventId: logged.eventId,
-            entryId: logged.entryId,
-            incognito: !posts
+            entryId: logged.entryId
         )
         return logged
     }
@@ -734,10 +806,10 @@ nonisolated struct HubInvitationState<Drink> {
 
     /// `card` left the screen. A drink its + Drink sheet added goes on as if the sheet had
     /// closed, since the sheet went with the card.
-    mutating func cardDisappeared(_ card: UUID, runningNightId: String?, posts: Bool) {
+    mutating func cardDisappeared(_ card: UUID, runningNightId: String?) {
         cardsOnScreen.remove(card)
         if drinkSheetCard == card, pending != nil {
-            drinkSheetClosed(by: card, runningNightId: runningNightId, posts: posts)
+            drinkSheetClosed(by: card, runningNightId: runningNightId)
         }
     }
 
@@ -755,9 +827,32 @@ nonisolated struct HubInvitationState<Drink> {
         prompt = nil
     }
 
-    /// A photo can only go to the running night: an invitation for any other goes.
+    /// A photo can only go to the running night: an invitation, or a capture-bar request,
+    /// for any other goes.
     mutating func nightChanged(to runningNightId: String?) {
         if let open = prompt, open.eventId != runningNightId { prompt = nil }
+        if let request = pendingAction, request.eventId != runningNightId { pendingAction = nil }
+    }
+
+    /// The hub's capture bar asked for the camera or + Drink on `eventId`, the running night.
+    /// A newer tap replaces one still waiting.
+    mutating func requestAction(_ action: HubCardAction, eventId: String, now: Date) {
+        pendingAction = HubCardRequest(action: action, eventId: eventId, requestedAt: now)
+    }
+
+    /// The night card takes the waiting request, once: the next call finds nothing. Nothing
+    /// to open for a night no longer running, or for a request too old to still be what the
+    /// tap meant (`HubCardRequest.lifetime`).
+    mutating func takePendingAction(runningNightId: String?, now: Date) -> HubCardAction? {
+        guard let request = pendingAction else { return nil }
+        pendingAction = nil
+        guard request.eventId == runningNightId, request.isFresh(at: now) else { return nil }
+        return request.action
+    }
+
+    /// Social was left before the night card opened what the bar asked for.
+    mutating func cancelPendingAction() {
+        pendingAction = nil
     }
 
     /// True the first time an invitation comes on screen, however many cards or notices it
@@ -770,18 +865,20 @@ nonisolated struct HubInvitationState<Drink> {
 }
 
 /// `HubInvitationState` for every night card in Social. Owned by SocialRootView, so it
-/// outlives any one card. Only the invitation is published; the rest changes without
-/// redrawing anything.
+/// outlives any one card. Only the invitation and the capture bar's request are published;
+/// the rest changes without redrawing anything.
 final class HubInvitationStore: ObservableObject {
     /// The open invitation, for whichever card is on screen.
     @Published private(set) var prompt: PhotoPromptRequest?
+    /// What the capture bar asked the night card to open, until a card opens it.
+    @Published private(set) var pendingAction: HubCardRequest?
 
     private var state = HubInvitationState<DrinkType>()
     /// A moment after a card leaves, checks whether another took over.
     private var takeoverCheck: Task<Void, Never>?
 
-    func drinkSheetOpened(by card: UUID) {
-        update { $0.drinkSheetOpened(by: card) }
+    func drinkSheetOpened(by card: UUID, sheet: UUID) {
+        update { $0.drinkSheetOpened(by: card, sheet: sheet) }
     }
 
     func drinkLogged(_ drink: DrinkType, eventId: String, entryId: String) {
@@ -789,12 +886,9 @@ final class HubInvitationStore: ObservableObject {
         update { $0.drinkLogged(drink, name: name, eventId: eventId, entryId: entryId) }
     }
 
-    /// `card`'s + Drink sheet has fully closed. `night` is the running night. Returns the
-    /// drink whose invitation opened.
-    func drinkSheetClosed(by card: UUID, night: NightEvent?, hasUsername: Bool) -> DrinkType? {
-        let runningId = night?.id
-        let posts = Self.posts(night, hasUsername: hasUsername)
-        let logged = update { $0.drinkSheetClosed(by: card, runningNightId: runningId, posts: posts) }
+    /// `card`'s + Drink sheet has fully closed. Returns the drink whose invitation opened.
+    func drinkSheetClosed(by card: UUID, runningNightId: String?) -> DrinkType? {
+        let logged = update { $0.drinkSheetClosed(by: card, runningNightId: runningNightId) }
         return logged?.drink
     }
 
@@ -804,10 +898,8 @@ final class HubInvitationStore: ObservableObject {
 
     /// `card` left the screen. Unless another card is on screen a moment later (the feed's
     /// replacing the connecting screen's), the invitation goes.
-    func cardDisappeared(_ card: UUID, night: NightEvent?, hasUsername: Bool) {
-        let runningId = night?.id
-        let posts = Self.posts(night, hasUsername: hasUsername)
-        update { $0.cardDisappeared(card, runningNightId: runningId, posts: posts) }
+    func cardDisappeared(_ card: UUID, runningNightId: String?) {
+        update { $0.cardDisappeared(card, runningNightId: runningNightId) }
         takeoverCheck?.cancel()
         takeoverCheck = Task { [weak self] in
             try? await Task.sleep(for: .milliseconds(400))
@@ -828,16 +920,31 @@ final class HubInvitationStore: ObservableObject {
         update { $0.shouldBuzz(id) }
     }
 
-    private static func posts(_ night: NightEvent?, hasUsername: Bool) -> Bool {
-        guard let night else { return false }
-        return PhotoPosting.posts(isIncognito: night.isIncognito, hasUsername: hasUsername)
+    /// The capture bar's camera or + Drink, for the night card to open as the feed scrolls
+    /// back up to it.
+    func requestAction(_ action: HubCardAction, eventId: String) {
+        let now = Date()
+        update { $0.requestAction(action, eventId: eventId, now: now) }
     }
 
-    /// Changes the state, then publishes the invitation if it changed.
+    /// What the night card should open now, taken once; nil when there is nothing, or it no
+    /// longer applies.
+    func takePendingAction(runningNightId: String?) -> HubCardAction? {
+        let now = Date()
+        return update { $0.takePendingAction(runningNightId: runningNightId, now: now) }
+    }
+
+    func cancelPendingAction() {
+        update { $0.cancelPendingAction() }
+    }
+
+    /// Changes the state, then publishes the invitation and the capture bar's request if
+    /// they changed.
     @discardableResult
     private func update<T>(_ change: (inout HubInvitationState<DrinkType>) -> T) -> T {
         let result = change(&state)
         if state.prompt?.id != prompt?.id { prompt = state.prompt }
+        if state.pendingAction != pendingAction { pendingAction = state.pendingAction }
         return result
     }
 }
