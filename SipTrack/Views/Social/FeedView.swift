@@ -413,13 +413,11 @@ struct FeedView: View {
     /// Friends, but no photos from them yet (mine may be here). The floating control below
     /// is the way to post the first one.
     private var noFriendPhotos: some View {
-        VStack(spacing: 0) {
-            emptyStateHeader(
-                icon: "photo.on.rectangle.angled",
-                title: "No photos from friends yet",
-                message: "Your friends' photos show up here as their nights get going."
-            )
-        }
+        emptyStateHeader(
+            icon: "photo.on.rectangle.angled",
+            title: "No photos from friends yet",
+            message: "Your friends' photos show up here as their nights get going."
+        )
         .padding(.horizontal, 24)
         .frame(maxWidth: .infinity)
         .padding(.top, Rhythm.aboveEmptyState)
