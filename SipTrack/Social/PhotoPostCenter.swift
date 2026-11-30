@@ -231,9 +231,12 @@ nonisolated enum PostJPEG {
     static let mainMaxBytes = 1_500_000
     /// Big enough that the small photo stays sharp when a viewer swaps it big in the feed.
     static let insetMaxSide: CGFloat = 1080
-    /// The server's `INSET_MAX_BYTES`. A 1080-px photo (under 0.9 MP) fits by quality 0.6
-    /// with room to spare, even a grainy night shot.
+    /// The server's `INSET_MAX_BYTES`.
     static let insetMaxBytes = 512 * 1024
+    /// Long edges tried for the small photo, biggest first. A dark, grainy night selfie
+    /// can miss `insetMaxBytes` at 1080 px even at quality 0.6, and a smaller selfie
+    /// beats a post that silently goes up without it.
+    static let insetSides: [CGFloat] = [insetMaxSide, 720, 540]
     private static let qualities: [CGFloat] = [0.8, 0.7, 0.6]
 
     static func mainJPEG(_ image: UIImage) -> Data? {
@@ -241,7 +244,12 @@ nonisolated enum PostJPEG {
     }
 
     static func insetJPEG(_ image: UIImage) -> Data? {
-        encode(image, maxSide: insetMaxSide, maxBytes: insetMaxBytes)
+        for side in insetSides {
+            if let data = encode(image, maxSide: side, maxBytes: insetMaxBytes) {
+                return data
+            }
+        }
+        return nil
     }
 
     /// Long edge at most `maxSide` pixels, quality 0.8 stepping down to 0.6 to fit

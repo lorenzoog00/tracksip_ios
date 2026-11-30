@@ -1822,6 +1822,31 @@ private final class PostHarness {
             context.fill(CGRect(x: 0, y: 0, width: width, height: height))
         }
     }
+
+    /// Random colour on every pixel, like a dark high-ISO shot only worse. Seeded, so
+    /// every run encodes the same bytes.
+    static func noise(width: Int, height: Int) -> UIImage? {
+        var state: UInt64 = 0x9E37_79B9_7F4A_7C15
+        var bytes = [UInt8](repeating: 255, count: width * height * 4)
+        for pixel in 0..<(width * height) {
+            state ^= state << 13
+            state ^= state >> 7
+            state ^= state << 17
+            bytes[pixel * 4] = UInt8(truncatingIfNeeded: state)
+            bytes[pixel * 4 + 1] = UInt8(truncatingIfNeeded: state >> 8)
+            bytes[pixel * 4 + 2] = UInt8(truncatingIfNeeded: state >> 16)
+        }
+        guard let provider = CGDataProvider(data: Data(bytes) as CFData),
+              let image = CGImage(
+                  width: width, height: height,
+                  bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: width * 4,
+                  space: CGColorSpaceCreateDeviceRGB(),
+                  bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.noneSkipLast.rawValue),
+                  provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent
+              )
+        else { return nil }
+        return UIImage(cgImage: image, scale: 1, orientation: .up)
+    }
 }
 
 // MARK: - Toast claims under the night camera
@@ -2030,6 +2055,17 @@ extension PhotoPostsTests {
         #expect(PostJPEG.insetMaxSide == 1080)
         // Never above what the server takes.
         #expect(PostJPEG.insetMaxBytes <= 512 * 1024)
+    }
+
+    @Test func aGrainyNightSelfieStillPostsItsSmallPhoto() throws {
+        // Steps down from 1080 px rather than dropping the selfie.
+        #expect(PostJPEG.insetSides == [1080, 720, 540])
+        // Grain on every pixel, the worst case for JPEG.
+        let selfie = try #require(PostHarness.noise(width: 1080, height: 1440))
+        let inset = try #require(PostJPEG.insetJPEG(selfie))
+        #expect(inset.count <= PostJPEG.insetMaxBytes)
+        let size = try #require(UIImage(data: inset)?.size)
+        #expect(size.height <= 1080 && size.width < size.height)
     }
 
     @Test func holdingTheBigPhotoHidesTheSmallOneOnlyWhenThereIsOne() {
