@@ -585,7 +585,9 @@ struct PendingPostCard: View {
                     .frame(width: PhotoPostCard.avatarSize, height: PhotoPostCard.avatarSize)
             }
         }
-        .frame(width: 44, height: 44)
+        // Left-aligned in its 44 pt slot, like a posted photo's avatar, so it lines up
+        // with the photo under it.
+        .frame(width: 44, height: 44, alignment: .leading)
         .accessibilityHidden(true)
     }
 
@@ -675,12 +677,14 @@ struct FailedPostsRow: View {
         // One line when it fits; at large text sizes the buttons go under the words.
         ViewThatFits(in: .horizontal) {
             HStack(spacing: 8) {
-                title
+                title(minHeight: 44)
                 Spacer(minLength: 8)
                 buttons
             }
-            VStack(alignment: .leading, spacing: 4) {
-                title
+            // The words, then the buttons close under them: no 44 pt row of air between.
+            VStack(alignment: .leading, spacing: 2) {
+                title(minHeight: 0)
+                    .padding(.top, 10)
                 buttons
             }
         }
@@ -692,7 +696,7 @@ struct FailedPostsRow: View {
         .overlay { shape.strokeBorder(AppColors.border, lineWidth: 1).allowsHitTesting(false) }
     }
 
-    private var title: some View {
+    private func title(minHeight: CGFloat) -> some View {
         HStack(spacing: 8) {
             Image(systemName: "exclamationmark.circle.fill")
                 .foregroundStyle(AppColors.danger)
@@ -702,7 +706,7 @@ struct FailedPostsRow: View {
                 .foregroundStyle(AppColors.text)
                 .fixedSize(horizontal: false, vertical: true)
         }
-        .frame(minHeight: 44)
+        .frame(minHeight: minHeight)
         .accessibilityElement(children: .combine)
     }
 
