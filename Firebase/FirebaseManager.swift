@@ -619,6 +619,7 @@ final class FirebaseManager: ObservableObject {
         if !profile.shareStatsWithFriends || explicitShareStats {
             data["share_stats_with_friends"] = profile.shareStatsWithFriends
         }
+        ProfilePhotoKeys.encode(showBAC: profile.showBACOnPhotos, noticeSeen: profile.photoPostsNoticeSeen, into: &data)
         return data
     }
 
@@ -757,6 +758,9 @@ final class FirebaseManager: ObservableObject {
             up.incognitoByDefault = d["incognito_by_default"] as? Bool ?? false
             // Missing in docs from builds before the switch synced: on, the default.
             up.shareStatsWithFriends = d["share_stats_with_friends"] as? Bool ?? true
+            let photoKeys = ProfilePhotoKeys.decode(from: d)
+            up.showBACOnPhotos = photoKeys.showBAC
+            up.photoPostsNoticeSeen = photoKeys.noticeSeen
             profile = up
         }
 

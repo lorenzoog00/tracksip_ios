@@ -69,6 +69,8 @@ struct HapticsPreferenceTests {
         p.aiReportsEnabled = true
         p.incognitoByDefault = true
         p.shareStatsWithFriends = false
+        p.showBACOnPhotos = false
+        p.photoPostsNoticeSeen = true
         return p
     }
 
@@ -104,6 +106,8 @@ struct HapticsPreferenceTests {
         #expect(d.aiReportsEnabled == true)
         #expect(d.incognitoByDefault == true)
         #expect(d.shareStatsWithFriends == false)
+        #expect(d.showBACOnPhotos == false)
+        #expect(d.photoPostsNoticeSeen == true)
     }
 
     @Test func fullProfile_roundtripsEveryProperty() throws {

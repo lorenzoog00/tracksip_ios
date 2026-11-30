@@ -837,6 +837,33 @@ struct PhotoPostsTests {
         #expect(harness.uploader.deleteCalls == 1)
         #expect(harness.uploader.deleted.isEmpty)
     }
+
+    // MARK: - Profile keys
+
+    @Test func defaultsAreNotWritten() {
+        var data: [String: Any] = [:]
+        ProfilePhotoKeys.encode(showBAC: true, noticeSeen: false, into: &data)
+        #expect(data.isEmpty)
+    }
+
+    @Test func changedValuesAreWritten() {
+        var data: [String: Any] = [:]
+        ProfilePhotoKeys.encode(showBAC: false, noticeSeen: true, into: &data)
+        #expect(data["show_bac_on_photos"] as? Bool == false)
+        #expect(data["photo_posts_notice_seen"] as? Bool == true)
+    }
+
+    @Test func profileDecodesMissingKeysToDefaults() {
+        let decoded = ProfilePhotoKeys.decode(from: [:])
+        #expect(decoded.showBAC)
+        #expect(!decoded.noticeSeen)
+        let profile = UserProfile()
+        #expect(profile.showBACOnPhotos)
+        #expect(!profile.photoPostsNoticeSeen)
+        let stored = ProfilePhotoKeys.decode(from: ["show_bac_on_photos": false, "photo_posts_notice_seen": true])
+        #expect(!stored.showBAC)
+        #expect(stored.noticeSeen)
+    }
 }
 
 // MARK: - Posting harness

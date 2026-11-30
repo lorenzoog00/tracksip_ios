@@ -40,6 +40,8 @@ struct NightCameraView: View {
     @State private var access = CameraAccess.current
     /// The white flash over the screen as a photo is taken.
     @State private var flashOpacity = 0.0
+    /// The one-time "photos now post" notice, up until "Got it".
+    @State private var showsNotice = false
 
     var body: some View {
         ZStack {
@@ -56,7 +58,11 @@ struct NightCameraView: View {
         .onAppear {
             access = CameraAccess.current
             if access == .authorized { camera.start() }
+            // Up as the camera opens, so the first shutter press is never lost to it.
+            let night = appState.events.first { $0.id == event.id } ?? event
+            if !night.isIncognito && !appState.userProfile.photoPostsNoticeSeen { showsNotice = true }
         }
+        .sheet(isPresented: $showsNotice) { postingNotice }
         .onDisappear { camera.stop() }
         .onChange(of: access) { _, now in
             if now == .authorized { camera.start() }
@@ -88,6 +94,28 @@ struct NightCameraView: View {
         case .noCamera:
             placeholder("No camera on this device", detail: nil)
         }
+    }
+
+    // MARK: - First-post notice
+
+    private var postingNotice: some View {
+        VStack(spacing: 20) {
+            Text("Your night photos now post to your friends. Incognito nights stay on your phone.")
+                .font(.system(size: 17, weight: .semibold))
+                .foregroundStyle(AppColors.text)
+                .multilineTextAlignment(.center)
+            primaryButton("Got it") {
+                var profile = appState.userProfile
+                profile.photoPostsNoticeSeen = true
+                appState.updateUserProfile(profile)
+                showsNotice = false
+            }
+        }
+        .padding(24)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(AppColors.background.ignoresSafeArea())
+        .presentationDetents([.height(240)])
+        .interactiveDismissDisabled()
     }
 
     // MARK: - Camera
@@ -214,7 +242,7 @@ struct NightCameraView: View {
             entries: appState.entries,
             drinkTypes: appState.allDrinkTypes,
             bac: currentBAC,
-            showBAC: true
+            showBAC: appState.userProfile.showBACOnPhotos
         )
         return VStack(spacing: 8) {
             HStack(spacing: 6) {
@@ -457,7 +485,7 @@ enum NightPhotoCapture {
             entries: appState.entries,
             drinkTypes: appState.allDrinkTypes,
             bac: appState.currentBAC(for: night.id),
-            showBAC: true
+            showBAC: appState.userProfile.showBACOnPhotos
         )
         Task { @MainActor in
             let asset = await PhotoPostCenter.shared.postCapture(back: back, front: front, event: night, stamp: stamp)
