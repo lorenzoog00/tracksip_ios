@@ -488,4 +488,28 @@ struct SocialHubTests {
         #expect(!NoFriendPhotos.showsCameraButton(nightId: nil, nightStartedAtMs: 0, isIncognito: false,
                                                   myPostNights: [], pendingNights: []))
     }
+
+    // MARK: - Hub post control
+
+    @Test func hubShowsTheCameraWhileANightRunsAndStartANightOtherwise() {
+        #expect(HubPostControlState.for(nightRunning: true) == .camera)
+        #expect(HubPostControlState.for(nightRunning: false) == .startNight)
+    }
+
+    @Test func hubCameraHintSaysWhenPhotosStayOnThePhone() {
+        // Incognito, then no username: nothing posts.
+        #expect(HubPostControlState.cameraHint(isIncognito: true, hasUsername: true) == "Photos stay on your phone")
+        #expect(HubPostControlState.cameraHint(isIncognito: false, hasUsername: false) == "Photos stay on your phone")
+        // A night that posts: no hint.
+        #expect(HubPostControlState.cameraHint(isIncognito: false, hasUsername: true).isEmpty)
+    }
+
+    @Test func hubCameraCaptionSaysWhyPhotosStayOnThePhone() {
+        // Incognito, then no username, then a night that posts: no caption.
+        #expect(HubPostControlState.caption(isIncognito: true, hasUsername: true)
+                == "Incognito · photos stay on your phone")
+        #expect(HubPostControlState.caption(isIncognito: false, hasUsername: false)
+                == "Pick a username to post · photos stay on your phone")
+        #expect(HubPostControlState.caption(isIncognito: false, hasUsername: true) == nil)
+    }
 }
