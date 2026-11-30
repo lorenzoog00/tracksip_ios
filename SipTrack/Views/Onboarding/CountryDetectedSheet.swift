@@ -140,7 +140,7 @@ struct CountryDetectedSheet: View {
                 Image(systemName: "exclamationmark.triangle.fill")
                     .foregroundStyle(AppColors.danger)
                     .padding(.top, 1)
-                Text("We don't have the legal BAC limit for \(name) yet. Keep using your saved limit, or set one manually in Profile.")
+                Text("We don't have the legal BAC limit for \(name) yet. Keep using your saved limit, or set one manually in Settings.")
                     .font(.system(size: 15))
                     .foregroundStyle(AppColors.textSecondary)
                 Spacer()

@@ -285,11 +285,11 @@ struct MorningCheckInView: View {
     }
 
     /// AI reports were turned off after the notification was scheduled. Same
-    /// wording as the old card; Profile is pushed on Home, under this sheet.
+    /// wording as the old card; AI features is pushed on Home, under this sheet.
     private var aiOffState: some View {
         Button {
             close()
-            appState.pendingEventRoute = .profile
+            appState.pendingEventRoute = .enableAIReports
         } label: {
             Text(MorningPlanDisplay.enableAILine)
                 .font(.footnote)

@@ -44,7 +44,7 @@ enum MorningPlanDisplay {
     static let medicalHelpLine = "Can't keep water down for hours, or confused and hard to wake? Get medical help."
     static let unavailableLine = "No plan for this one — nothing in our menu fits this morning yet."
     /// Same wording and link as the old Night Analysis card.
-    static let enableAILine = "Enable AI reports in Profile to share your night data with Anthropic."
+    static let enableAILine = "Enable AI reports in Settings to share your night data with Anthropic."
 
     static let planLabel = "YOUR RECOVERY PLAN"
     static let recoveryModeLabel = "YOUR MORNING · RECOVERY MODE"
