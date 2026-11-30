@@ -532,6 +532,36 @@ nonisolated struct ToastInsets: Equatable {
     }
 }
 
+/// When a screen's toast claim goes after the screen has left. A full-screen cover going over
+/// a screen counts as leaving it, and the night camera's cover closes the moment a shot is
+/// taken, with "Posted · Undo" coming up as it slides away. A claim given up under the camera
+/// only came back once the cover had gone, so the toast started at the bottom, over End Night,
+/// and jumped up. So the claim stays while a night camera is on screen, and for `grace` after
+/// its screen left or a camera was last seen, which outlasts the cover's closing slide. The
+/// screen coming back claims again before then; only a screen that really went loses it.
+nonisolated struct ToastClaimRelease: Equatable {
+    /// How long a claim outlives its screen, or the camera that covered it.
+    static let grace: TimeInterval = 1
+
+    /// The last time the claim was known to be needed: its screen leaving, or a night camera
+    /// seen on screen since.
+    private(set) var lastNeeded: Date
+
+    init(leftAt: Date) {
+        lastNeeded = leftAt
+    }
+
+    /// Whether the claim goes at `now`. A night camera on screen holds it, and starts the
+    /// grace again.
+    mutating func isOver(cameraShowing: Bool, now: Date) -> Bool {
+        if cameraShowing {
+            lastNeeded = now
+            return false
+        }
+        return now.timeIntervalSince(lastNeeded) >= Self.grace
+    }
+}
+
 @MainActor
 final class ToastCenter: ObservableObject {
     static let shared = ToastCenter()
@@ -544,17 +574,47 @@ final class ToastCenter: ObservableObject {
     private var queue = ToastQueue()
     private var insets = ToastInsets()
     private var expiry: Task<Void, Never>?
+    /// Claims whose screens have left, each waiting to go (`release`).
+    private var releases: [String: Task<Void, Never>] = [:]
 
     /// A screen with a bar `height` tall along the bottom is on screen (`raisesToasts`).
     func raise(_ key: String, by height: CGFloat) {
+        cancelRelease(key)
         insets.raise(key, by: height)
         publishInset()
     }
 
     /// That screen has gone.
     func lower(_ key: String) {
+        cancelRelease(key)
         insets.lower(key)
         publishInset()
+    }
+
+    /// That screen has left the screen, which a full-screen cover going over it counts as.
+    /// Its claim stays while a night camera is on screen and a moment after
+    /// (`ToastClaimRelease`), so the toast a shot brings up as the camera closes is already
+    /// above the bar; the screen coming back claims again, and one that really went gives
+    /// the claim up then.
+    func release(_ key: String) {
+        cancelRelease(key)
+        let leftAt = Date()
+        releases[key] = Task { @MainActor [weak self] in
+            var release = ToastClaimRelease(leftAt: leftAt)
+            while !release.isOver(cameraShowing: NightCameraPresence.isShowing, now: Date()) {
+                try? await Task.sleep(for: .milliseconds(200))
+                if Task.isCancelled { return }
+            }
+            guard let self else { return }
+            self.releases[key] = nil
+            self.insets.lower(key)
+            self.publishInset()
+        }
+    }
+
+    private func cancelRelease(_ key: String) {
+        releases[key]?.cancel()
+        releases[key] = nil
     }
 
     private func publishInset() {
@@ -640,7 +700,8 @@ extension View {
     }
 
     /// Holds toasts above a bar `height` tall along the bottom of this screen, with their
-    /// usual 8 pt gap, while this screen is on screen and `active`.
+    /// usual 8 pt gap, while this screen is on screen and `active`. A night camera covering
+    /// the screen keeps the claim (`ToastClaimRelease`).
     func raisesToasts(by height: CGFloat, active: Bool = true) -> some View {
         modifier(ToastRaiser(height: active ? height : 0))
     }
@@ -697,8 +758,11 @@ private struct ToastRaiser: ViewModifier {
             .onChange(of: height) { _, now in
                 ToastCenter.shared.raise(key, by: now)
             }
+            // Not lowered at once: the night camera's full-screen cover going over this
+            // screen counts as leaving it, and the toast its shot brings up must start
+            // above the bar, not jump up from over it once the cover has gone.
             .onDisappear {
-                ToastCenter.shared.lower(key)
+                ToastCenter.shared.release(key)
             }
     }
 }

@@ -1800,3 +1800,38 @@ private final class PostHarness {
         }
     }
 }
+
+// MARK: - Toast claims under the night camera
+
+extension PhotoPostsTests {
+    @Test func aToastClaimOutlivesItsScreenForAMoment() {
+        let left = Date(timeIntervalSince1970: 1_800_000_000)
+        var release = ToastClaimRelease(leftAt: left)
+        // Just left: the screen may be on its way back, under a closing cover.
+        let justLeft = release.isOver(cameraShowing: false, now: left.addingTimeInterval(0.4))
+        #expect(!justLeft)
+        // It never came back: the claim goes.
+        let afterGrace = release.isOver(cameraShowing: false, now: left.addingTimeInterval(ToastClaimRelease.grace))
+        #expect(afterGrace)
+    }
+
+    @Test func theNightCameraHoldsTheNightScreensToastClaim() {
+        let left = Date(timeIntervalSince1970: 1_800_000_000)
+        var release = ToastClaimRelease(leftAt: left)
+        // The camera covers the night screen: the claim stays however long it is up.
+        let underCamera = release.isOver(cameraShowing: true, now: left.addingTimeInterval(0.2))
+        #expect(!underCamera)
+        let longUnderCamera = release.isOver(cameraShowing: true, now: left.addingTimeInterval(60))
+        #expect(!longUnderCamera)
+        // A shot closes it and "Posted · Undo" comes up as it slides away: still above the
+        // bar while the night screen comes back.
+        let closing = release.isOver(cameraShowing: false, now: left.addingTimeInterval(60.2))
+        #expect(!closing)
+        let nearlyBack = release.isOver(cameraShowing: false,
+                                        now: left.addingTimeInterval(60 + ToastClaimRelease.grace - 0.1))
+        #expect(!nearlyBack)
+        // The night screen never came back (the night ended under the camera): it goes.
+        let gone = release.isOver(cameraShowing: false, now: left.addingTimeInterval(60 + ToastClaimRelease.grace))
+        #expect(gone)
+    }
+}
