@@ -92,6 +92,13 @@ struct PhotoPostCard: View {
     /// The posts' corners, the same as the camera's frame.
     static let photoRadius: CGFloat = 16
     static let avatarSize: CGFloat = 32
+    /// How far the stacked name's and status's tap areas reach past their words, away from
+    /// each other, at accessibility text sizes: with the 1 pt each takes of the gap between
+    /// them, 44 pt even at the smallest of those sizes (a status line of about 26 pt, a
+    /// name of about 30).
+    /// Below, the 6 pt gap plus 12 pt of the photo's top, which stays clear of the inset
+    /// 16 pt (scaled) in; above, into the 20 to 28 pt the hub leaves above a post.
+    static let stackedReach: CGFloat = 18
 
     init(item: PhotoFeedItem, now: Date,
          onOpenThread: @escaping () -> Void, onOpenNight: @escaping () -> Void,
@@ -119,6 +126,9 @@ struct PhotoPostCard: View {
         let live = item.night.isLive(now: now)
         VStack(alignment: .leading, spacing: 6) {
             header(live: live)
+                // Over the photo, so the status's tap area reaching past the photo's top
+                // edge at accessibility text sizes (`Self.stackedReach`) takes the tap.
+                .zIndex(1)
             photo(live: live)
             footer
                 // 44 pt hit targets inside, 32 pt visuals: keep the visual rhythm.
@@ -234,9 +244,12 @@ struct PhotoPostCard: View {
             .accessibilityHidden(true)
             if dynamicTypeSize.isAccessibilitySize {
                 // The status under the name, the pair as tall as the text, not two 44 pt rows.
+                // Each still taps over 44 pt, reaching away from the other without taking
+                // room: the name up into the space above the post, the status down past the
+                // photo's top edge, short of its inset. They meet in the 2 pt between them.
                 VStack(alignment: .leading, spacing: 2) {
-                    nameLabel(minHeight: 0)
-                    status(live: live, minHeight: 0)
+                    nameLabel(minHeight: 0, reachUp: Self.stackedReach, reachDown: 1)
+                    status(live: live, minHeight: 0, reachUp: 1, reachDown: Self.stackedReach)
                 }
             } else {
                 // Always one line: a long name is cut, the status keeps its size.
@@ -252,7 +265,9 @@ struct PhotoPostCard: View {
         }
     }
 
-    private func nameLabel(minHeight: CGFloat) -> some View {
+    /// `reachUp` and `reachDown`: how far the tap area runs above and below the words,
+    /// without taking any room.
+    private func nameLabel(minHeight: CGFloat, reachUp: CGFloat = 0, reachDown: CGFloat = 0) -> some View {
         profileButton {
             Text(displayName)
                 .font(.subheadline.weight(.semibold))
@@ -260,13 +275,19 @@ struct PhotoPostCard: View {
                 .lineLimit(1)
                 .truncationMode(.tail)
                 .frame(minHeight: minHeight)
+                .padding(.top, reachUp)
+                .padding(.bottom, reachDown)
         }
+        .padding(.top, -reachUp)
+        .padding(.bottom, -reachDown)
         .accessibilityHint(onOpenProfile == nil ? "" : "Opens the profile")
     }
 
-    /// "● Live · 4m" in green, a button to the night; otherwise "3h ago".
+    /// "● Live · 4m" in green, a button to the night; otherwise "3h ago". `reachUp` and
+    /// `reachDown` as for the name, on the button only.
     @ViewBuilder
-    private func status(live: Bool, minHeight: CGFloat) -> some View {
+    private func status(live: Bool, minHeight: CGFloat, reachUp: CGFloat = 0,
+                        reachDown: CGFloat = 0) -> some View {
         let text = PostStatusLabel.text(takenAt: item.post.takenAt, nightIsLive: live, now: now)
         let spoken = PostStatusLabel.spokenText(takenAt: item.post.takenAt, nightIsLive: live, now: now)
         if live {
@@ -281,9 +302,13 @@ struct PhotoPostCard: View {
                         .fixedSize()
                 }
                 .frame(minHeight: minHeight)
+                .padding(.top, reachUp)
+                .padding(.bottom, reachDown)
                 .contentShape(Rectangle())
             }
             .buttonStyle(PostPressStyle())
+            .padding(.top, -reachUp)
+            .padding(.bottom, -reachDown)
             .accessibilityLabel(spoken)
             .accessibilityHint("Opens the night")
         } else {
@@ -778,6 +803,118 @@ private struct PillLabel: View {
     }
 }
 
+// MARK: - Loading
+
+/// The slow highlight that crosses a post while it loads: a soft band, brightest in its
+/// middle, from just off the left edge to just off the right once every `period`, every
+/// placeholder on screen in step.
+nonisolated enum SkeletonSweep {
+    /// One crossing, in seconds.
+    static let period: TimeInterval = 1.4
+    /// The band's width, as a share of what it crosses.
+    static let bandShare: CGFloat = 0.6
+    /// The white at the band's middle: a hint of light, never a flash.
+    static let highlightOpacity: Double = 0.06
+
+    /// How far through its crossing the sweep is at `time` (seconds on any clock), from 0
+    /// up to but never 1. Times before the clock's start still run forward; a time that
+    /// isn't a number is the start.
+    static func phase(at time: TimeInterval) -> Double {
+        guard time.isFinite else { return 0 }
+        let phase = time.truncatingRemainder(dividingBy: period) / period
+        let wrapped = phase < 0 ? phase + 1 : phase
+        return wrapped < 1 ? wrapped : 0
+    }
+
+    /// The band's width across `width`; none across nothing or a width that isn't a number.
+    static func bandWidth(for width: CGFloat) -> CGFloat {
+        guard width.isFinite, width > 0 else { return 0 }
+        return width * bandShare
+    }
+
+    /// The band's leading edge at `phase`: fully off the left at 0, fully off the right at
+    /// 1. A phase outside that is held to it.
+    static func bandOffset(phase: Double, width: CGFloat, band: CGFloat) -> CGFloat {
+        let held = min(max(phase.isFinite ? phase : 0, 0), 1)
+        return -band + CGFloat(held) * (width + band)
+    }
+}
+
+/// A post still loading, in a post's shape: the avatar's circle left in its 44 pt slot, a
+/// bar for the name, and the 3:4 photo with the posts' corners, in the soft surface tones
+/// with one slow sweep across them all (still under Reduce Motion). One "Loading" for
+/// VoiceOver wherever it shows.
+struct PostSkeletonCard: View {
+    init() {}
+
+    var body: some View {
+        bones
+            .overlay {
+                // One sweep across the whole card, lighting only the shapes.
+                SkeletonSweepBand()
+                    .mask { bones }
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Loading")
+    }
+
+    /// The same layout as a post's header and photo (`PhotoPostCard`).
+    private var bones: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 8) {
+                Circle()
+                    .fill(AppColors.surfaceElevated)
+                    .frame(width: PhotoPostCard.avatarSize, height: PhotoPostCard.avatarSize)
+                    // Left in its 44 pt slot, like a post's avatar, in line with the photo.
+                    .frame(width: 44, height: 44, alignment: .leading)
+                    .accessibilityHidden(true)
+                Capsule()
+                    .fill(AppColors.surfaceElevated)
+                    .frame(width: 110, height: 12)
+                    .accessibilityHidden(true)
+                Spacer(minLength: 0)
+            }
+            // The same surface as a posted photo still loading, so one becomes the other
+            // without a change of tone.
+            RoundedRectangle(cornerRadius: PhotoPostCard.photoRadius, style: .continuous)
+                .fill(AppColors.surface)
+                .aspectRatio(3 / 4, contentMode: .fit)
+                .frame(maxWidth: .infinity)
+                .accessibilityHidden(true)
+        }
+    }
+}
+
+/// The loading sweep's band, filling what it is laid over and running past its edges, so
+/// mask or clip it to the shapes it lights. Left out under Reduce Motion, which leaves the
+/// surface still.
+private struct SkeletonSweepBand: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        if !reduceMotion {
+            GeometryReader { geometry in
+                let width = geometry.size.width
+                let band = SkeletonSweep.bandWidth(for: width)
+                TimelineView(.animation(minimumInterval: 1.0 / 60)) { context in
+                    let phase = SkeletonSweep.phase(at: context.date.timeIntervalSinceReferenceDate)
+                    gradient
+                        .frame(width: band, height: geometry.size.height)
+                        .offset(x: SkeletonSweep.bandOffset(phase: phase, width: width, band: band))
+                }
+            }
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+        }
+    }
+
+    private var gradient: LinearGradient {
+        let clear = Color.white.opacity(0)
+        let light = Color.white.opacity(SkeletonSweep.highlightOpacity)
+        return LinearGradient(colors: [clear, light, clear], startPoint: .leading, endPoint: .trailing)
+    }
+}
+
 // MARK: - Pieces
 
 /// The stamp on a post, bottom-left on a dark frosted chip, the BAC in its stage colour:
@@ -845,13 +982,14 @@ struct PhotoStampLabel: View {
     }
 }
 
-/// One of a post's two photos: a spinner while it loads, and if it can't, a quiet
-/// placeholder that loads it again on a tap. The card keeps the reload count and hears
-/// when it fails, so VoiceOver (which can't reach "Tap to retry" inside the photo's one
-/// element) gets a "Reload photo" action.
+/// One of a post's two photos: while it loads, the soft surface with the loading sweep
+/// across it (like `PostSkeletonCard`; the inset's at its own size), the photo fading in
+/// over it once it has; and if it can't, a quiet placeholder that loads it again on a tap.
+/// The card keeps the reload count and hears when it fails, so VoiceOver (which can't
+/// reach "Tap to retry" inside the photo's one element) gets a "Reload photo" action.
 private struct PostPhotoImage: View {
     let url: URL
-    /// The inset: a smaller spinner and placeholder.
+    /// The inset: a smaller retry placeholder.
     let small: Bool
     /// Bumped by a retry: a new identity makes AsyncImage load again.
     let reload: Int
@@ -859,11 +997,22 @@ private struct PostPhotoImage: View {
     /// True when the failure placeholder comes up, false when it goes.
     let onFailedChange: (Bool) -> Void
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
     var body: some View {
-        AsyncImage(url: url, transaction: Transaction(animation: .easeOut(duration: 0.2))) { phase in
+        AsyncImage(url: url, transaction: transaction) { phase in
             content(phase)
         }
+        // The whole frame in every phase, on the surface, which stays put: the sweep
+        // crosses it while the photo loads, and the photo fades in over it.
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(AppColors.surface)
         .id(reload)
+    }
+
+    /// The photo fades in over 0.2 s; under Reduce Motion it is simply there.
+    private var transaction: Transaction {
+        Transaction(animation: reduceMotion ? nil : .easeOut(duration: 0.2))
     }
 
     @ViewBuilder
@@ -873,17 +1022,14 @@ private struct PostPhotoImage: View {
             image
                 .resizable()
                 .scaledToFill()
+                .transition(.opacity)
         case .failure:
             failurePlaceholder
                 .onAppear { onFailedChange(true) }
                 .onDisappear { onFailedChange(false) }
         case .empty:
-            ZStack {
-                AppColors.surface
-                ProgressView()
-                    .controlSize(small ? .small : .regular)
-                    .tint(AppColors.textSecondary)
-            }
+            // Nothing under Reduce Motion: the surface alone, still.
+            SkeletonSweepBand()
         @unknown default:
             AppColors.surface
         }

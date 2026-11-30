@@ -1960,3 +1960,42 @@ extension PhotoPostsTests {
         #expect(sixthRingStart <= 375 - 12)
     }
 }
+
+// MARK: - Loading sweep
+
+extension PhotoPostsTests {
+    @Test func loadingSweepCrossesOncePerPeriodOnAnyClock() {
+        #expect(SkeletonSweep.period == 1.4)
+        #expect(SkeletonSweep.phase(at: 0) == 0)
+        #expect(abs(SkeletonSweep.phase(at: 0.7) - 0.5) < 1e-9)
+        // A whole period on, it starts over.
+        #expect(abs(SkeletonSweep.phase(at: 1.4)) < 1e-9)
+        #expect(abs(SkeletonSweep.phase(at: 2.1) - 0.5) < 1e-9)
+        // Before the clock's start it still runs forward.
+        #expect(abs(SkeletonSweep.phase(at: -0.35) - 0.75) < 1e-9)
+        // Always within one crossing, today's clock and a hair before zero included.
+        for time in [0.01, 1.39, 3.3, -5.6, 786_000_000.3, -1e-20] {
+            let phase = SkeletonSweep.phase(at: time)
+            #expect(phase >= 0 && phase < 1)
+        }
+        // A clock that isn't a number is the start.
+        #expect(SkeletonSweep.phase(at: .nan) == 0)
+        #expect(SkeletonSweep.phase(at: .infinity) == 0)
+    }
+
+    @Test func loadingSweepBandStartsOffTheLeftAndEndsOffTheRight() {
+        #expect(abs(SkeletonSweep.bandWidth(for: 300) - 180) < 1e-9)
+        #expect(SkeletonSweep.bandOffset(phase: 0, width: 300, band: 180) == -180)
+        #expect(SkeletonSweep.bandOffset(phase: 0.5, width: 300, band: 180) == 60)
+        #expect(SkeletonSweep.bandOffset(phase: 1, width: 300, band: 180) == 300)
+        // A phase outside the crossing is held to it.
+        #expect(SkeletonSweep.bandOffset(phase: -2, width: 300, band: 180) == -180)
+        #expect(SkeletonSweep.bandOffset(phase: 3, width: 300, band: 180) == 300)
+        #expect(SkeletonSweep.bandOffset(phase: .nan, width: 300, band: 180) == -180)
+        // No band across nothing, or across a width that isn't a number.
+        #expect(SkeletonSweep.bandWidth(for: 0) == 0)
+        #expect(SkeletonSweep.bandWidth(for: -10) == 0)
+        #expect(SkeletonSweep.bandWidth(for: .nan) == 0)
+        #expect(SkeletonSweep.bandWidth(for: .infinity) == 0)
+    }
+}
