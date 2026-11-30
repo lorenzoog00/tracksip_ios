@@ -45,13 +45,10 @@ final class FriendActionCoordinator: ObservableObject {
         submitReport(profile) { try await store.reportComment(commentId, by: profile.uid, on: key) }
     }
 
-    /// Reports one photo `profile` posted; `onReported` runs once the report has gone (the
-    /// feed hides the photo), then, like any report, thanks and offers to block them.
-    func reportPost(_ post: PhotoPost, by profile: FriendProfile, onReported: @escaping () -> Void) {
-        submitReport(profile) {
-            try await FirebaseManager.shared.reportPost(post)
-            onReported()
-        }
+    /// Reports one photo `profile` posted (the feed has already hidden it); then, like any
+    /// report, thanks and offers to block them.
+    func reportPost(_ post: PhotoPost, by profile: FriendProfile) {
+        submitReport(profile) { try await FirebaseManager.shared.reportPost(post) }
     }
 
     private func submitReport(_ profile: FriendProfile, _ send: @escaping () async throws -> Void) {

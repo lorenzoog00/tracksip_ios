@@ -200,10 +200,17 @@ struct FeedView: View {
         .onChange(of: openedNight?.id) { _, _ in reportCovered() }
         .onChange(of: openedProfile?.uid) { _, _ in reportCovered() }
         .onChange(of: hubCardCovered) { _, _ in reportCovered() }
+        // The report and block alerts are presented too: a pushed thread can't land on them.
+        .onChange(of: actions.blockTarget?.uid) { _, _ in reportCovered() }
+        .onChange(of: actions.thanksTarget?.uid) { _, _ in reportCovered() }
+        .onChange(of: actions.reportTarget?.uid) { _, _ in reportCovered() }
+        .onChange(of: actions.removeTarget?.uid) { _, _ in reportCovered() }
     }
 
     private func reportCovered() {
-        let covered = thread != nil || openedNight != nil || openedProfile != nil || hubCardCovered
+        let alertUp = actions.blockTarget != nil || actions.thanksTarget != nil
+            || actions.reportTarget != nil || actions.removeTarget != nil
+        let covered = thread != nil || openedNight != nil || openedProfile != nil || hubCardCovered || alertUp
         if isCovered != covered { isCovered = covered }
     }
 
@@ -220,11 +227,10 @@ struct FeedView: View {
             onOpenProfile: item.isMine ? nil : { openedProfile = item.profile },
             onDelete: { confirmDelete(item.post) },
             onReport: {
-                let postId = item.post.id
-                let feed = photoFeed
-                actions.reportPost(item.post, by: item.profile) {
-                    feed.hide(postId)
-                }
+                // Hidden for me at once, and still hidden if the report fails (its notice
+                // says so); then the thanks and the offer to block.
+                photoFeed.hide(item.post.id)
+                actions.reportPost(item.post, by: item.profile)
             },
             onBlock: { actions.blockTarget = item.profile }
         )
