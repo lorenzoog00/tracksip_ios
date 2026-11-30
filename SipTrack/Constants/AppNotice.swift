@@ -686,11 +686,13 @@ final class ToastCenter: ObservableObject {
         publishDrawn()
         scheduleExpiry()
         // Queued behind what VoiceOver is already saying, such as the screen a closing
-        // camera lands on, rather than cutting it off.
+        // camera lands on, rather than cutting it off. Over a sheet or the camera the toast
+        // has no button, so its button isn't named either.
+        let spoken = ToastWindow.appIsPresenting ? toast.withoutAction().spokenText : toast.spokenText
         UIAccessibility.post(
             notification: .announcement,
             argument: NSAttributedString(
-                string: toast.spokenText,
+                string: spoken,
                 attributes: [.accessibilitySpeechQueueAnnouncement: true]
             )
         )
@@ -766,6 +768,12 @@ final class ToastCenter: ObservableObject {
         let drawn = ToastLayering.draws(noticeUp: noticeUp, walled: walled, adUp: adUp) ? up : nil
         guard drawn?.id != current?.id else { return }
         ToastWindow.setDrawing(drawn != nil)
+        // Known before the toast's first frame, so one raised over a sheet or the camera
+        // never shows its Undo, even for a frame.
+        if drawn != nil {
+            let presenting = ToastWindow.appIsPresenting
+            if overPresentation != presenting { overPresentation = presenting }
+        }
         current = drawn
         watchPresentation(drawn != nil)
     }
