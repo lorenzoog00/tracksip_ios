@@ -1,7 +1,7 @@
 const crypto = require("node:crypto");
 const {HttpsError} = require("firebase-functions/v2/https");
 const {FieldValue, Timestamp} = require("firebase-admin/firestore");
-const {decodeJpeg, isRejected, avatarUrl} = require("./avatar");
+const {BAD_IMAGE, decodeJpeg, isRejected, avatarUrl} = require("./avatar");
 const {isValidId} = require("./social");
 const {
   goneNightOfMainDoc, goneNightOfEndedCopy, loadNight, visibleNight,
@@ -140,22 +140,46 @@ function validateScalars(data, now) {
   };
 }
 
+// Failures of the Vision call itself, no verdict billed: gRPC
+// DEADLINE_EXCEEDED, RESOURCE_EXHAUSTED, INTERNAL and UNAVAILABLE, and Node
+// network errors.
+const OUTAGE_CODES = new Set([
+  4, 8, 13, 14,
+  "ECONNRESET", "ECONNREFUSED", "ETIMEDOUT", "EAI_AGAIN", "ENOTFOUND",
+  "ENETUNREACH", "EPIPE",
+]);
+
 /**
- * Runs SafeSearch on one image; fails closed.
- * @param {Function} safeSearch
- * @param {Buffer} buffer
+ * Runs SafeSearch on every image at once; fails closed. A rejected verdict,
+ * or an image Vision gave no verdict on (BAD_IMAGE: garbage after a JPEG
+ * header, say), is final (invalid-argument). Any other failure is
+ * "unavailable"; only a real outage (no image got a verdict, and every
+ * failure came from the call itself) runs onOutage, which gives the attempt
+ * back, so a client can't make a billed check and have it refunded.
+ * @param {object} params
+ * @param {Function} params.safeSearch (Buffer) => verdict
+ * @param {Buffer[]} params.images
+ * @param {Function} params.onOutage () => Promise
  * @return {Promise<void>}
  */
-async function assertClean(safeSearch, buffer) {
-  let verdict;
-  try {
-    verdict = await safeSearch(buffer);
-  } catch (error) {
-    console.error("night photo safeSearch failed", error);
-    throw new HttpsError(
-        "unavailable", "Couldn't check that photo. Try again.");
+async function assertAllClean({safeSearch, images, onOutage}) {
+  const settled = await Promise.allSettled(images.map((image) =>
+    safeSearch(image)));
+  const verdicts = settled.filter((s) => s.status === "fulfilled")
+      .map((s) => s.value);
+  const failures = settled.filter((s) => s.status === "rejected")
+      .map((s) => s.reason);
+  if (verdicts.some(isRejected) ||
+      failures.some((error) => error && error.code === BAD_IMAGE)) {
+    throw invalid(NOT_POSTABLE);
   }
-  if (isRejected(verdict)) throw invalid(NOT_POSTABLE);
+  if (failures.length === 0) return;
+  console.error("night photo safeSearch failed", failures);
+  if (verdicts.length === 0 &&
+      failures.every((error) => error && OUTAGE_CODES.has(error.code))) {
+    await onOutage();
+  }
+  throw new HttpsError("unavailable", "Couldn't check that photo. Try again.");
 }
 
 /**
@@ -197,8 +221,8 @@ async function saveJpeg(bucket, path, buffer, now) {
  * @param {object} params.userRef night_photos/{uid}
  * @param {number} params.now ms
  * @param {Timestamp} params.expiresAt the counter's TTL
- * @return {Promise<{lastAt: ?number, windowStart: number}>} what
- *     refundAttempt needs to give the attempt back
+ * @return {Promise<number>} the window the attempt was counted in, for
+ *     refundAttempt
  */
 async function reserveAttempt({db, deletingRef, counterRef, userRef, now,
   expiresAt}) {
@@ -231,29 +255,24 @@ async function reserveAttempt({db, deletingRef, counterRef, userRef, now,
       window_start: windowStart,
       window_attempts: windowAttempts + 1,
     });
-    return {
-      lastAt: typeof user.last_at === "number" ? user.last_at : null,
-      windowStart,
-    };
+    return windowStart;
   });
 }
 
 /**
- * Gives back an attempt reserveAttempt took, when Vision failed (an outage)
- * and the photo got no verdict, so an outage doesn't use up the caps: one
- * attempt off the night and off the caller's window (if that window still
- * runs), and the gap back unless another attempt has taken it since. Best
- * effort: a failure is logged, and the attempt stays counted.
+ * Gives back an attempt reserveAttempt took, when Vision was down and no
+ * image got a verdict (see assertAllClean), so an outage doesn't use up the
+ * caps: one attempt off the night and off the caller's window (if that
+ * window still runs). The gap is never given back: the 5 s spacing still
+ * applies. Best effort: a failure is logged, and the attempt stays counted.
  * @param {object} params
  * @param {object} params.db Firestore
  * @param {object} params.counterRef the night's counter doc
  * @param {object} params.userRef night_photos/{uid}
- * @param {number} params.now the reserved attempt's time, ms
- * @param {{lastAt: ?number, windowStart: number}} params.reserved what
- *     reserveAttempt returned
+ * @param {number} params.windowStart the window reserveAttempt counted in
  * @return {Promise<void>}
  */
-async function refundAttempt({db, counterRef, userRef, now, reserved}) {
+async function refundAttempt({db, counterRef, userRef, windowStart}) {
   try {
     await db.runTransaction(async (tx) => {
       const [snap, userSnap] = await Promise.all([
@@ -264,15 +283,11 @@ async function refundAttempt({db, counterRef, userRef, now, reserved}) {
       if (attempts > 0) {
         tx.set(counterRef, {attempts: attempts - 1}, {merge: true});
       }
-      if (!userSnap.exists) return;
-      const user = userSnap.data();
-      const update = {};
-      if (user.window_start === reserved.windowStart &&
-          user.window_attempts > 0) {
-        update.window_attempts = user.window_attempts - 1;
+      const user = userSnap.exists ? userSnap.data() : {};
+      if (user.window_start === windowStart && user.window_attempts > 0) {
+        tx.set(userRef, {window_attempts: user.window_attempts - 1},
+            {merge: true});
       }
-      if (user.last_at === now) update.last_at = reserved.lastAt;
-      tx.set(userRef, update, {merge: true});
     });
   } catch (error) {
     console.error("night photo attempt refund failed", error);
@@ -346,8 +361,10 @@ async function postableNight({db, read, uid, startedAt, takenAt, now}) {
  * Nothing is stored unless SafeSearch passes for every image; an outage
  * fails closed. The app makes the photo id, so a retried post returns the
  * stored one: no second check, attempt, slot or upload. Every SafeSearch
- * call first reserves an attempt (reserveAttempt), given back if Vision is
- * down (refundAttempt); the slot is taken only once both images pass. The
+ * call first reserves an attempt (reserveAttempt), given back, without its
+ * gap, only on a real Vision outage (assertAllClean, refundAttempt); an
+ * image Vision can't read is final. The slot is taken only once both images
+ * pass. The
  * slot transaction re-reads the deletion marker and the night, so a post
  * racing account deletion or going incognito
  * stores nothing. A photo deleted meanwhile (its tombstone) is refused
@@ -399,21 +416,16 @@ async function postNightPhoto({db, bucket, uid, data, safeSearch,
     data.insetJpegBase64 !== null;
   const inset = hasInset ?
     decodeJpeg(data.insetJpegBase64, INSET_MAX_BYTES, NOT_POSTABLE) : null;
-  const reserved = await reserveAttempt({
+  const windowStart = await reserveAttempt({
     db, deletingRef, counterRef, userRef, now,
     expiresAt: Timestamp.fromMillis(
         shownBefore.expires_at.toMillis() + TTL_GRACE_MS),
   });
-  try {
-    await Promise.all([main, inset].filter(Boolean)
-        .map((image) => assertClean(safeSearch, image)));
-  } catch (error) {
-    // An outage gave no verdict; a rejected photo keeps its attempt.
-    if (error.code === "unavailable") {
-      await refundAttempt({db, counterRef, userRef, now, reserved});
-    }
-    throw error;
-  }
+  await assertAllClean({
+    safeSearch,
+    images: [main, inset].filter(Boolean),
+    onOutage: () => refundAttempt({db, counterRef, userRef, windowStart}),
+  });
 
   let expiresAt;
   const stored = await db.runTransaction(async (tx) => {

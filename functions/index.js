@@ -50,7 +50,7 @@ const liveActivity = require("./live-activity");
 const social = require("./social");
 const interactions = require("./interactions");
 const nightStart = require("./night-start");
-const {setAvatar} = require("./avatar");
+const {setAvatar, verdictOf} = require("./avatar");
 const nightPhotos = require("./night-photos");
 const {
   requireAdmin,
@@ -586,15 +586,10 @@ const safeSearch = async (buffer) => {
   const [result] = await visionClient.safeSearchDetection({
     image: {content: buffer},
   });
-  // A per-image failure comes back as result.error, not a throw. Throwing
-  // here lands in setAvatar's fail-closed "unavailable" path.
-  if (!result || result.error || !result.safeSearchAnnotation) {
-    throw new Error(
-        `SafeSearch returned no verdict: ${result && result.error ?
-          result.error.message : "missing annotation"}`);
-  }
-  const {adult, violence, racy} = result.safeSearchAnnotation;
-  return {adult, violence, racy};
+  // A per-image failure comes back as result.error, not a throw; verdictOf
+  // throws a "bad-image" error for it. setAvatar fails closed on any throw
+  // ("unavailable"); a night photo treats it as final.
+  return verdictOf(result);
 };
 
 exports.setAvatar = onCall(

@@ -62,6 +62,16 @@ test("the major version of firebase-admin still matches this import style", () =
   assert.ok(major <= 14, `firebase-admin ${range} is newer than this was checked against`);
 });
 
+// Vision reports a per-image failure in the result, not as a throw;
+// verdictOf turns it into a bad-image error a night photo treats as final.
+test("safeSearch reads its verdict through avatar.verdictOf", () => {
+  const code = readFileSync(`${__dirname}/index.js`, "utf8")
+      .replace(/\/\*[\s\S]*?\*\//g, "")
+      .replace(/\/\/.*$/gm, "");
+  const body = code.slice(code.indexOf("const safeSearch = async"));
+  assert.match(body.slice(0, body.indexOf("};")), /return verdictOf\(result\);/);
+});
+
 // The deployed options, as firebase-functions reports them to the deploy.
 test("the night cleanup triggers retry and photo posts run 16 at a time", () => {
   process.env.GCLOUD_PROJECT = process.env.GCLOUD_PROJECT || "demo-index";

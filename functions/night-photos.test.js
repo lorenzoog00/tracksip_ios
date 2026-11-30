@@ -419,47 +419,85 @@ test("a SafeSearch outage fails closed", async () => {
   assert.equal(bucket.calls.length, 0);
 });
 
-test("a SafeSearch outage gives the attempt and the gap back", async () => {
-  const outage = async () => {
-    throw new Error("down");
-  };
-  const before = {last_at: NOW - HOUR, window_start: NOW - HOUR,
-    window_attempts: 9};
-  const db = fakeDb({night: liveNight(), counter: {count: 2, attempts: 7},
-    user: before});
-  await rejectsWith(run({db, safeSearch: outage}).promise, "unavailable");
-  assert.equal(db.data[COUNTER].attempts, 7);
-  assert.deepEqual(db.data[USER], before);
-  // So the app's retry isn't slowed down or counted twice.
-  await run({db, now: NOW + 1000}).promise;
-  assert.equal(db.data[COUNTER].attempts, 8);
-  assert.equal(db.data[USER].window_attempts, 10);
+// What the Vision client throws: a gRPC status, or a Node network error.
+const transportError = (code) =>
+  Object.assign(new Error(`vision ${code}`), {code});
+// What index.js's safeSearch throws for an image Vision gave no verdict on.
+const badImage = () =>
+  Object.assign(new Error("no verdict"), {code: "bad-image"});
 
-  // With no earlier attempt there is no gap to keep.
-  const fresh = fakeDb({night: liveNight()});
-  await rejectsWith(run({db: fresh, safeSearch: outage}).promise,
-      "unavailable");
-  assert.equal(fresh.data[COUNTER].attempts, 0);
-  assert.deepEqual(fresh.data[USER],
-      {last_at: null, window_start: NOW, window_attempts: 0});
+test("an image Vision gives no verdict on is final and keeps the attempt " +
+    "and the gap", async () => {
+  for (const safeSearch of [
+    // A clean main and garbage after a JPEG header for the inset.
+    async (buf) => {
+      if (buf.equals(INSET)) throw badImage();
+      return CLEAN;
+    },
+    async () => {
+      throw badImage();
+    },
+  ]) {
+    const db = fakeDb({night: liveNight()});
+    const {bucket, promise} = run({db, safeSearch});
+    await rejectsWith(
+        promise, "invalid-argument", "That photo can't be posted.");
+    assert.equal(bucket.calls.length, 0);
+    assert.equal(db.data[COUNTER].attempts, 1);
+    assert.equal(db.data[USER].window_attempts, 1);
+    assert.equal(db.data[USER].last_at, NOW);
+    // Sent again at once, it is slowed down, not checked again.
+    const again = run({db, safeSearch, now: NOW + 1000});
+    await rejectsWith(again.promise, "resource-exhausted",
+        "Slow down a little.");
+    assert.equal(again.checked.length, 0);
+  }
+});
 
-  // An attempt made since (SafeSearch was slow) keeps its gap.
-  const busy = fakeDb({night: liveNight(), user: before});
-  await rejectsWith(run({db: busy, safeSearch: async () => {
-    busy.data[USER] = {...busy.data[USER], last_at: NOW + 6000,
-      window_attempts: 11};
-    throw new Error("down");
-  }}).promise, "unavailable");
-  assert.deepEqual(busy.data[USER],
-      {last_at: NOW + 6000, window_start: NOW - HOUR, window_attempts: 10});
-
-  // A rejected photo got its verdict: its attempt stays counted.
-  const rejected = fakeDb({night: liveNight()});
-  await rejectsWith(run({db: rejected,
-    safeSearch: async () => ({...CLEAN, adult: "VERY_LIKELY"})}).promise,
-  "invalid-argument");
-  assert.equal(rejected.data[COUNTER].attempts, 1);
-  assert.equal(rejected.data[USER].last_at, NOW);
+test("a Vision outage gives the attempt back but keeps the gap", async () => {
+  // Every image failed in the call itself: no verdict was billed.
+  for (const code of [14, 4, 13, 8, "ECONNRESET", "ETIMEDOUT"]) {
+    const db = fakeDb({night: liveNight(), counter: {count: 2, attempts: 7},
+      user: {last_at: NOW - HOUR, window_start: NOW - HOUR,
+        window_attempts: 9}});
+    await rejectsWith(run({db, safeSearch: async () => {
+      throw transportError(code);
+    }}).promise, "unavailable", "Couldn't check that photo. Try again.");
+    assert.equal(db.data[COUNTER].attempts, 7, String(code));
+    assert.equal(db.data[USER].window_attempts, 9);
+    // The 5 s spacing still applies.
+    assert.equal(db.data[USER].last_at, NOW);
+    await rejectsWith(run({db, now: NOW + 1000}).promise,
+        "resource-exhausted", "Slow down a little.");
+    await run({db, now: NOW + 5000}).promise;
+    assert.equal(db.data[COUNTER].attempts, 8);
+  }
+  // One image got a verdict, or the failure isn't the transport's: the
+  // attempt stays counted.
+  for (const safeSearch of [
+    async (buf) => {
+      if (buf.equals(INSET)) throw transportError(14);
+      return CLEAN;
+    },
+    async () => {
+      throw new Error("down");
+    },
+    async () => {
+      throw transportError(3);
+    },
+  ]) {
+    const db = fakeDb({night: liveNight()});
+    await rejectsWith(run({db, safeSearch}).promise, "unavailable");
+    assert.equal(db.data[COUNTER].attempts, 1);
+    assert.equal(db.data[USER].window_attempts, 1);
+  }
+  // A rejected verdict on one image is final, whatever the other did.
+  const db = fakeDb({night: liveNight()});
+  await rejectsWith(run({db, safeSearch: async (buf) => {
+    if (buf.equals(INSET)) throw transportError(14);
+    return {...CLEAN, adult: "VERY_LIKELY"};
+  }}).promise, "invalid-argument", "That photo can't be posted.");
+  assert.equal(db.data[COUNTER].attempts, 1);
 });
 
 test("validates sizes, numbers and times", async () => {
@@ -775,9 +813,9 @@ test("checks both images at once and fails closed on either", async () => {
     });
     await rejectsWith(promise, "unavailable");
     assert.equal(bucket.calls.length, 0);
-    // Reserved, then given back.
-    assert.deepEqual(db.calls.map((c) => c.path), [...RESERVED, ...RESERVED]);
-    assert.equal(db.data[COUNTER].attempts, 0);
+    // The other image got its verdict (billed): nothing is given back.
+    assert.deepEqual(db.calls.map((c) => c.path), RESERVED);
+    assert.equal(db.data[COUNTER].attempts, 1);
   }
 });
 

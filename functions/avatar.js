@@ -43,6 +43,30 @@ function decodeJpeg(value, maxBytes = MAX_BYTES, rejected = REJECTED) {
 const ADULT_OR_VIOLENCE_OK = ["VERY_UNLIKELY", "UNLIKELY", "POSSIBLE"];
 const RACY_OK = [...ADULT_OR_VIOLENCE_OK, "LIKELY"];
 
+// The code of the error verdictOf throws for an image Vision gave no verdict
+// on (garbage bytes after a JPEG header, say): the image, not the service.
+const BAD_IMAGE = "bad-image";
+
+/**
+ * The verdict in one Vision safeSearchDetection result. A per-image failure
+ * comes back as result.error, not as a throw; it, or a missing annotation,
+ * throws an error with code BAD_IMAGE. setAvatar fails closed on any throw;
+ * a night photo treats this one as final.
+ * @param {?object} result the first element of safeSearchDetection's reply
+ * @return {{adult: string, violence: string, racy: string}}
+ */
+function verdictOf(result) {
+  if (!result || result.error || !result.safeSearchAnnotation) {
+    const reason = result && result.error ?
+      result.error.message : "missing annotation";
+    const error = new Error(`SafeSearch returned no verdict: ${reason}`);
+    error.code = BAD_IMAGE;
+    throw error;
+  }
+  const {adult, violence, racy} = result.safeSearchAnnotation;
+  return {adult, violence, racy};
+}
+
 /**
  * Whether a SafeSearch verdict is too risky for a public avatar. Anything
  * missing or unrecognised (UNKNOWN, undefined) fails closed.
@@ -117,4 +141,6 @@ async function setAvatar({db, bucket, uid, data, safeSearch}) {
   return {photo_url: photoUrl};
 }
 
-module.exports = {setAvatar, avatarUrl, isRejected, decodeJpeg};
+module.exports = {
+  BAD_IMAGE, setAvatar, avatarUrl, isRejected, decodeJpeg, verdictOf,
+};
