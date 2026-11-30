@@ -247,6 +247,9 @@ struct AccountSettingsView: View {
         .settingsList()
         .navigationTitle("Account")
         .navigationBarTitleDisplayMode(.inline)
+        // Settings can open from Nights, where Social's refresh hasn't run: a number
+        // added or removed on another phone shows here too.
+        .task { await firebase.refreshPhoneNumber() }
         .confirmationDialog("Remove your number?", isPresented: $confirmRemovePhone, titleVisibility: .visible) {
             Button("Remove", role: .destructive) { removePhone() }
             Button("Cancel", role: .cancel) {}
