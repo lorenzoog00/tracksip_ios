@@ -128,6 +128,39 @@ struct HubScreenshotTests {
         }
     }
 
+    /// The night screen at this simulator's own size, with the toast window drawn over it as
+    /// on screen: "Posted · Undo" must sit above Water / Food / End Night, never on them.
+    @Test func rendersPostedToastOverTheNightScreen() async throws {
+        let connected = await Self.windowScene()
+        let scene = try #require(connected, "Tests must run hosted in the app")
+        let directory = Self.outputDirectory()
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let appWindow = scene.windows.first { $0.isKeyWindow } ?? scene.windows.first
+        let size = scene.screen.bounds.size
+        let phone = Phone(name: "\(Int(size.width))", size: size, safeArea: appWindow?.safeAreaInsets ?? .zero)
+
+        let state = Self.appState(for: .live)
+        let friends = FriendsStore(appState: state)
+        let content = NavigationStack { ActiveEventView(eventId: "shot-night") }
+            .toastHost()
+            .environmentObject(state)
+            .environmentObject(friends)
+            .environmentObject(HubInvitationStore())
+            .preferredColorScheme(.dark)
+        ToastCenter.shared.show(
+            Toast(icon: "checkmark.circle.fill", message: "Posted", action: ToastAction("Undo") {}),
+            for: 30)
+        let image = try await Self.render(content, phone: phone, in: scene, overlays: {
+            scene.windows.filter { String(describing: type(of: $0)).contains("ToastPassthroughWindow") }
+        })
+        ToastCenter.shared.dismissAll()
+        let name = "night-screen-toast-window-\(phone.name).png"
+        let png = try #require(image.pngData(), "\(name): no PNG")
+        try png.write(to: directory.appendingPathComponent(name), options: .atomic)
+        print("HUB-SHOT \(name)")
+        #expect(!png.isEmpty)
+    }
+
     /// The night camera as the simulator shows it: no camera access asked yet, so the
     /// screen that explains where photos go, then its button.
     @Test func rendersNightCamera() async throws {
@@ -435,7 +468,8 @@ struct HubScreenshotTests {
     // MARK: - Drawing
 
     private static func render<Content: View>(_ content: Content, phone: Phone,
-                                              in scene: UIWindowScene) async throws -> UIImage {
+                                              in scene: UIWindowScene,
+                                              overlays: () -> [UIWindow] = { [] }) async throws -> UIImage {
         let bounds = CGRect(origin: .zero, size: phone.size)
         let window = PhoneWindow(windowScene: scene)
         window.phoneSafeArea = phone.safeArea
@@ -459,8 +493,13 @@ struct HubScreenshotTests {
         format.preferredRange = .standard
         let renderer = UIGraphicsImageRenderer(bounds: bounds, format: format)
         var drew = false
+        let above = overlays().filter { !$0.isHidden }
         let image = renderer.image { _ in
             drew = window.drawHierarchy(in: bounds, afterScreenUpdates: true)
+            // Windows the app draws over its own (the toast window), where they sit on screen.
+            for overlay in above {
+                _ = overlay.drawHierarchy(in: overlay.frame, afterScreenUpdates: true)
+            }
         }
         if drew, !phone.isFull { return image }
         // Taller than the simulator's screen: drawHierarchy can come back cut off, so
