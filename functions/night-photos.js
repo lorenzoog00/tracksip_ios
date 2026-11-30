@@ -17,6 +17,9 @@ const MAX_ATTEMPTS_PER_NIGHT = 2 * MAX_POSTS_PER_NIGHT;
 // many in a 24 h window that starts with its first attempt.
 const MAX_ATTEMPTS_PER_WINDOW = 200;
 const ATTEMPT_WINDOW_MS = 24 * 60 * 60 * 1000;
+// The caller's doc (night_photos/{uid}) is collected by TTL this long after
+// its window started, when neither the window nor the gap matters any more.
+const USER_DOC_TTL_MS = 48 * 60 * 60 * 1000;
 // Between any two attempts of one person, whatever the night.
 const MIN_GAP_MS = 5000;
 const TAKEN_BEFORE_START_MS = 60 * 1000;
@@ -254,6 +257,7 @@ async function reserveAttempt({db, deletingRef, counterRef, userRef, now,
       last_at: now,
       window_start: windowStart,
       window_attempts: windowAttempts + 1,
+      expires_at: Timestamp.fromMillis(windowStart + USER_DOC_TTL_MS),
     });
     return windowStart;
   });

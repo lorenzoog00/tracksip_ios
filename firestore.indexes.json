@@ -43,6 +43,12 @@
       "indexes": []
     },
     {
+      "collectionGroup": "night_photos",
+      "fieldPath": "expires_at",
+      "ttl": true,
+      "indexes": []
+    },
+    {
       "collectionGroup": "deleted",
       "fieldPath": "expires_at",
       "ttl": true,

@@ -27,6 +27,16 @@ const TOMB = `${COUNTER}/deleted/${PID}`;
 // The caller's own doc: the gap between attempts and the 24 h attempt cap.
 const USER = "night_photos/u";
 const RESERVED = [COUNTER, USER];
+// The caller's doc with its TTL in ms, for deepEqual.
+const userOf = (db) => {
+  const user = db.data[USER];
+  return user && {...user, expires_at: user.expires_at &&
+    user.expires_at.toMillis()};
+};
+// The caller's doc after one attempt at NOW in a new window: TTL'd 48 h
+// after the window started.
+const FIRST_ATTEMPT = {last_at: NOW, window_start: NOW, window_attempts: 1,
+  expires_at: NOW + 48 * HOUR};
 const ENDED = `shared_nights/u/ended/${S}`;
 const MIN = 60000;
 
@@ -199,8 +209,7 @@ test("posts both photos with token URLs and returns the post", async () => {
   assert.equal(counter.count, 1);
   assert.equal(counter.attempts, 1);
   assert.equal("last_at" in counter, false);
-  assert.deepEqual(db.data[USER],
-      {last_at: NOW, window_start: NOW, window_attempts: 1});
+  assert.deepEqual(userOf(db), FIRST_ATTEMPT);
   assert.equal(counter.expires_at.toMillis(), NOW + HOUR + 48 * HOUR);
 });
 
@@ -404,8 +413,7 @@ test("a rejected main or inset stores nothing but counts the attempt",
         assert.deepEqual(
             {...db.data[COUNTER], expires_at: undefined},
             {attempts: 1, expires_at: undefined});
-        assert.deepEqual(db.data[USER],
-            {last_at: NOW, window_start: NOW, window_attempts: 1});
+        assert.deepEqual(userOf(db), FIRST_ATTEMPT);
       }
     });
 
@@ -725,8 +733,13 @@ test("200 attempts in 24 h across nights: the 201st is refused before " +
   const after = fakeDb({night: liveNight(),
     user: {...full, window_start: NOW - 24 * HOUR}});
   await run({db: after}).promise;
-  assert.deepEqual(after.data[USER],
-      {last_at: NOW, window_start: NOW, window_attempts: 1});
+  // A new window moves the doc's TTL along with it.
+  assert.deepEqual(userOf(after), FIRST_ATTEMPT);
+  // Within a window each attempt keeps it at window start + 48 h.
+  await run({db: after, now: NOW + 10 * MIN,
+    data: {photoId: `R${"0".repeat(19)}`}}).promise;
+  assert.deepEqual(userOf(after), {...FIRST_ATTEMPT,
+    last_at: NOW + 10 * MIN, window_attempts: 2});
 });
 
 test("needs a 20-character client photo id", async () => {
@@ -755,8 +768,7 @@ test("a repeated post returns the stored post with no check, slot or attempt",
       assert.equal(db.calls.length, writes);
       assert.equal(db.data[COUNTER].count, 1);
       assert.equal(db.data[COUNTER].attempts, 1);
-      assert.deepEqual(db.data[USER],
-          {last_at: NOW, window_start: NOW, window_attempts: 1});
+      assert.deepEqual(userOf(db), FIRST_ATTEMPT);
       // At any limit too.
       db.data[COUNTER] = {...db.data[COUNTER], count: 50, attempts: 100};
       db.data[USER] = {...db.data[USER], window_attempts: 200};

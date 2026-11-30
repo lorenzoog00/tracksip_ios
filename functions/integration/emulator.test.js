@@ -2959,6 +2959,11 @@ test("night photos: a post is stored once, however often it is sent", async () =
   assert.deepEqual(again.saved, []);
   const counter = (await db.doc(`night_photos/A/nights/${T}`).get()).data();
   assert.equal(counter.count, 1);
+  // The caller's own doc holds the gap and window, TTL'd after 48 h.
+  const user = (await db.doc("night_photos/A").get()).data();
+  assert.equal(user.window_attempts, 1);
+  assert.equal(user.expires_at.toMillis(),
+      user.window_start + 48 * 3600 * 1000);
 });
 
 test("night photos: an offline photo follows its night to the ended copy", async () => {
