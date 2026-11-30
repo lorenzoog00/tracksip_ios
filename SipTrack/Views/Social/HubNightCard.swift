@@ -572,3 +572,178 @@ struct HubCardPressStyle: ButtonStyle {
             .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: configuration.isPressed)
     }
 }
+
+// MARK: - Invitation handover
+
+/// The hub's photo invitation, kept above the night cards rather than in one of them.
+/// Social shows one card on the connecting and choose-username screens and another in the
+/// feed, and the profile landing swaps one for the other. Kept here, a drink waiting for
+/// its + Drink sheet to close, or an invitation already up, carries on in whichever card is
+/// on screen. `Drink` is the drink handed back once its sheet has closed (`DrinkType`).
+nonisolated struct HubInvitationState<Drink> {
+    /// A drink just added from + Drink, and what its invitation needs.
+    nonisolated struct LoggedDrink {
+        let drink: Drink
+        let name: String
+        let eventId: String
+        let entryId: String
+    }
+
+    /// The drink waiting for its sheet to have fully closed.
+    private(set) var pending: LoggedDrink?
+    /// The card whose + Drink sheet is up or still closing.
+    private(set) var drinkSheetCard: UUID?
+    /// The open invitation, whichever card shows it.
+    private(set) var prompt: PhotoPromptRequest?
+    /// The last invitation that buzzed, so a card taking it over doesn't buzz again.
+    private(set) var buzzedID: UUID?
+    /// The night cards on screen.
+    private(set) var cardsOnScreen: Set<UUID> = []
+
+    init() {}
+
+    /// `card` opened + Drink. A drink left by a sheet that never reported closing is
+    /// dropped, so it can't bring up an invitation later.
+    mutating func drinkSheetOpened(by card: UUID) {
+        pending = nil
+        drinkSheetCard = card
+    }
+
+    /// The open sheet added a drink. A second one before it closes replaces the first.
+    mutating func drinkLogged(_ drink: Drink, name: String, eventId: String, entryId: String) {
+        pending = LoggedDrink(drink: drink, name: name, eventId: eventId, entryId: entryId)
+    }
+
+    /// `card`'s + Drink sheet has fully closed: the drink waiting becomes the invitation,
+    /// if its night is still the running one. `posts`: a photo for the running night would
+    /// post (not incognito, a username known). Returns the drink handed on, if any.
+    @discardableResult
+    mutating func drinkSheetClosed(by card: UUID, runningNightId: String?, posts: Bool) -> LoggedDrink? {
+        // A late close from a card that has gone can't take a newer sheet's drink.
+        guard drinkSheetCard == card else { return nil }
+        drinkSheetCard = nil
+        guard let logged = pending else { return nil }
+        pending = nil
+        guard logged.eventId == runningNightId else { return nil }
+        prompt = PhotoPromptRequest(
+            drinkName: logged.name,
+            eventId: logged.eventId,
+            entryId: logged.entryId,
+            incognito: !posts
+        )
+        return logged
+    }
+
+    mutating func cardAppeared(_ card: UUID) {
+        cardsOnScreen.insert(card)
+    }
+
+    /// `card` left the screen. A drink its + Drink sheet added goes on as if the sheet had
+    /// closed, since the sheet went with the card.
+    mutating func cardDisappeared(_ card: UUID, runningNightId: String?, posts: Bool) {
+        cardsOnScreen.remove(card)
+        if drinkSheetCard == card, pending != nil {
+            drinkSheetClosed(by: card, runningNightId: runningNightId, posts: posts)
+        }
+    }
+
+    /// A moment after a card leaves. With no card back on screen (scrolled away, a screen
+    /// pushed over it) the moment has passed; a card taking over keeps the invitation.
+    mutating func closeIfNoCard() {
+        if cardsOnScreen.isEmpty { prompt = nil }
+    }
+
+    /// Takes the invitation down. With `id`, only if it is still that one, never one for a
+    /// newer drink.
+    mutating func close(_ id: UUID? = nil) {
+        guard let open = prompt else { return }
+        if let id, open.id != id { return }
+        prompt = nil
+    }
+
+    /// A photo can only go to the running night: an invitation for any other goes.
+    mutating func nightChanged(to runningNightId: String?) {
+        if let open = prompt, open.eventId != runningNightId { prompt = nil }
+    }
+
+    /// True the first time an invitation comes on screen, however many cards or notices it
+    /// passes through after.
+    mutating func shouldBuzz(_ id: UUID) -> Bool {
+        guard buzzedID != id else { return false }
+        buzzedID = id
+        return true
+    }
+}
+
+/// `HubInvitationState` for every night card in Social. Owned by SocialRootView, so it
+/// outlives any one card. Only the invitation is published; the rest changes without
+/// redrawing anything.
+final class HubInvitationStore: ObservableObject {
+    /// The open invitation, for whichever card is on screen.
+    @Published private(set) var prompt: PhotoPromptRequest?
+
+    private var state = HubInvitationState<DrinkType>()
+    /// A moment after a card leaves, checks whether another took over.
+    private var takeoverCheck: Task<Void, Never>?
+
+    func drinkSheetOpened(by card: UUID) {
+        update { $0.drinkSheetOpened(by: card) }
+    }
+
+    func drinkLogged(_ drink: DrinkType, eventId: String, entryId: String) {
+        let name = drink.name
+        update { $0.drinkLogged(drink, name: name, eventId: eventId, entryId: entryId) }
+    }
+
+    /// `card`'s + Drink sheet has fully closed. `night` is the running night. Returns the
+    /// drink whose invitation opened.
+    func drinkSheetClosed(by card: UUID, night: NightEvent?, hasUsername: Bool) -> DrinkType? {
+        let runningId = night?.id
+        let posts = Self.posts(night, hasUsername: hasUsername)
+        let logged = update { $0.drinkSheetClosed(by: card, runningNightId: runningId, posts: posts) }
+        return logged?.drink
+    }
+
+    func cardAppeared(_ card: UUID) {
+        update { $0.cardAppeared(card) }
+    }
+
+    /// `card` left the screen. Unless another card is on screen a moment later (the feed's
+    /// replacing the connecting screen's), the invitation goes.
+    func cardDisappeared(_ card: UUID, night: NightEvent?, hasUsername: Bool) {
+        let runningId = night?.id
+        let posts = Self.posts(night, hasUsername: hasUsername)
+        update { $0.cardDisappeared(card, runningNightId: runningId, posts: posts) }
+        takeoverCheck?.cancel()
+        takeoverCheck = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(400))
+            guard !Task.isCancelled else { return }
+            self?.update { $0.closeIfNoCard() }
+        }
+    }
+
+    func close(_ id: UUID? = nil) {
+        update { $0.close(id) }
+    }
+
+    func nightChanged(to runningNightId: String?) {
+        update { $0.nightChanged(to: runningNightId) }
+    }
+
+    func shouldBuzz(_ id: UUID) -> Bool {
+        update { $0.shouldBuzz(id) }
+    }
+
+    private static func posts(_ night: NightEvent?, hasUsername: Bool) -> Bool {
+        guard let night else { return false }
+        return PhotoPosting.posts(isIncognito: night.isIncognito, hasUsername: hasUsername)
+    }
+
+    /// Changes the state, then publishes the invitation if it changed.
+    @discardableResult
+    private func update<T>(_ change: (inout HubInvitationState<DrinkType>) -> T) -> T {
+        let result = change(&state)
+        if state.prompt?.id != prompt?.id { prompt = state.prompt }
+        return result
+    }
+}

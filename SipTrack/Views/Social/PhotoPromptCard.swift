@@ -19,8 +19,8 @@ nonisolated enum PhotoPrompt {
 }
 
 /// The drink an invitation is for. A new value per drink, so a second drink starts the
-/// invitation over.
-struct PhotoPromptRequest: Identifiable {
+/// invitation over. Kept in `HubInvitationState`, so it is not tied to the main actor.
+nonisolated struct PhotoPromptRequest: Identifiable {
     let id = UUID()
     let drinkName: String
     let eventId: String
