@@ -2,7 +2,7 @@ const crypto = require("node:crypto");
 const {HttpsError} = require("firebase-functions/v2/https");
 const {FieldValue, Timestamp} = require("firebase-admin/firestore");
 const {decodeJpeg, isRejected, avatarUrl} = require("./avatar");
-const {assertNotDeleting, isValidId} = require("./social");
+const {isValidId} = require("./social");
 const {
   goneNightOfMainDoc, goneNightOfEndedCopy, loadNight, visibleNight,
 } = require("./interactions");
@@ -35,6 +35,17 @@ const NIGHT_OVER = "This night is over.";
  */
 function invalid(message) {
   return new HttpsError("invalid-argument", message);
+}
+
+/**
+ * Throws when the account is being deleted. Final (permission-denied), so
+ * the app stops retrying the post, unlike social's failed-precondition.
+ * @param {{exists: boolean}} marker the account_deletions/{uid} snapshot
+ */
+function assertMayPost(marker) {
+  if (marker.exists) {
+    throw new HttpsError("permission-denied", "This account is being deleted.");
+  }
 }
 
 /**
@@ -251,9 +262,9 @@ async function postNightPhoto({db, bucket, uid, data, safeSearch,
     photoRef.get(),
     counterRef.get(),
   ]);
-  assertNotDeleting(deleting);
+  assertMayPost(deleting);
   if (!profile.exists) {
-    throw new HttpsError("failed-precondition", "Pick a username first.");
+    throw new HttpsError("permission-denied", "Pick a username first.");
   }
   await postableNight({...night, read: (ref) => ref.get()});
   if (existing.exists) {
@@ -279,7 +290,7 @@ async function postNightPhoto({db, bucket, uid, data, safeSearch,
       read(photoRef),
       read(counterRef),
     ]);
-    assertNotDeleting(deletingNow);
+    assertMayPost(deletingNow);
     const shown = await postableNight({...night, read});
     if (photo.exists) return photo.data();
     const count = countBeforePost(counter, now);

@@ -293,15 +293,16 @@ test("posts to the unexpired ended copy once the main doc moved on",
 
 test("a post racing account deletion or going incognito writes nothing",
     async () => {
-      for (const [inTx, message] of [
-        [{"account_deletions/u": {started_at: NOW}},
+      for (const [inTx, code, message] of [
+        [{"account_deletions/u": {started_at: NOW}}, "permission-denied",
           "This account is being deleted."],
-        [{"shared_nights/u": null}, "Start a night to post."],
+        [{"shared_nights/u": null}, "failed-precondition",
+          "Start a night to post."],
       ]) {
         const {db, bucket, checked, promise} = run({
           db: fakeDb({night: liveNight(), inTx}),
         });
-        await rejectsWith(promise, "failed-precondition", message);
+        await rejectsWith(promise, code, message);
         assert.equal(checked.length, 2);
         assert.equal(bucket.calls.length, 0);
         assert.deepEqual(db.calls, []);
@@ -512,14 +513,21 @@ test("checks both images at once and fails closed on either", async () => {
   }
 });
 
-test("refuses a deleting account and a caller with no username", async () => {
-  const a = run({db: fakeDb({night: liveNight(), deleting: true})});
-  await rejectsWith(a.promise, "failed-precondition");
-  assert.equal(a.bucket.calls.length, 0);
-  const b = run({db: fakeDb({night: liveNight(), profile: false})});
-  await rejectsWith(b.promise, "failed-precondition", "Pick a username first.");
-  assert.equal(b.bucket.calls.length, 0);
-});
+test("refuses a deleting account and a caller with no username, finally",
+    async () => {
+      // Both are final (the app stops retrying); only a night that isn't
+      // synced yet stays failed-precondition.
+      const a = run({db: fakeDb({night: liveNight(), deleting: true})});
+      await rejectsWith(
+          a.promise, "permission-denied", "This account is being deleted.");
+      assert.equal(a.checked.length, 0);
+      assert.equal(a.bucket.calls.length, 0);
+      const b = run({db: fakeDb({night: liveNight(), profile: false})});
+      await rejectsWith(
+          b.promise, "permission-denied", "Pick a username first.");
+      assert.equal(b.checked.length, 0);
+      assert.equal(b.bucket.calls.length, 0);
+    });
 
 test("delete removes the doc, both files and the photo thread, and is idempotent",
     async () => {
