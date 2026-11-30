@@ -455,6 +455,14 @@ struct SocialHubTests {
         #expect(state.pendingAction == nil)
     }
 
+    @Test func captureBarRequestLeavesTheInvitationAlone() throws {
+        var state = invitationAfterADrink(card: UUID())
+        let id = try #require(state.prompt?.id)
+        state.requestAction(.camera, eventId: "n1", now: tapTime)
+        _ = state.takePendingAction(runningNightId: "n1", now: tapTime)
+        #expect(state.prompt?.id == id)
+    }
+
     @Test func captureBarShowsOnlyWhileTheNightCardIsAwayOnARunningNight() {
         #expect(CaptureBar.shows(nightRunning: true, cardVisible: false, covered: false))
         // The card back on screen, no night, or something over the feed: no bar.
@@ -479,13 +487,5 @@ struct SocialHubTests {
                                                   myPostNights: [], pendingNights: []))
         #expect(!NoFriendPhotos.showsCameraButton(nightId: nil, nightStartedAtMs: 0, isIncognito: false,
                                                   myPostNights: [], pendingNights: []))
-    }
-
-    @Test func captureBarRequestLeavesTheInvitationAlone() throws {
-        var state = invitationAfterADrink(card: UUID())
-        let id = try #require(state.prompt?.id)
-        state.requestAction(.camera, eventId: "n1", now: tapTime)
-        _ = state.takePendingAction(runningNightId: "n1", now: tapTime)
-        #expect(state.prompt?.id == id)
     }
 }
