@@ -1443,7 +1443,33 @@ struct PhotoPostsTests {
 
     @Test func theRowSaysLiveNowOnlyWhenSomeoneIsLive() {
         #expect(LiveNowHeading.title(anyLive: true) == "Live now")
-        #expect(LiveNowHeading.title(anyLive: false) == "Earlier tonight")
+        #expect(LiveNowHeading.title(anyLive: false) == "Out earlier")
+    }
+
+    // MARK: - Stamp glyph and live label
+
+    @Test func stampGlyphIsOneEmojiPerKindOfDrink() {
+        #expect(PhotoStamp.glyph(forIcon: "beer-outline") == "🍺")
+        #expect(PhotoStamp.glyph(forIcon: "wine") == "🍷")
+        #expect(PhotoStamp.glyph(forIcon: "wine-sharp") == "🍷")
+        #expect(PhotoStamp.glyph(forIcon: "sparkles") == "🥂")
+        #expect(PhotoStamp.glyph(forIcon: "flask-outline") == "🥃")
+        #expect(PhotoStamp.glyph(forIcon: "sunny") == "🍹")
+        // The app's cocktail icon is a fork and knife; on a photo it is a cocktail.
+        #expect(PhotoStamp.glyph(forIcon: "restaurant") == "🍸")
+        #expect(PhotoStamp.glyph(forIcon: "something-custom") == "🍸")
+    }
+
+    @Test func stampGlyphOnlyOnceADrinkIsLogged() {
+        #expect(PhotoStamp(drinkName: nil, drinkIcon: "beer", drinkNumber: 0, bac: nil).glyph == nil)
+        #expect(PhotoStamp(drinkName: "Beer", drinkIcon: nil, drinkNumber: 2, bac: nil).glyph == nil)
+        #expect(PhotoStamp(drinkName: "Beer", drinkIcon: "beer", drinkNumber: 2, bac: nil).glyph == "🍺")
+    }
+
+    @Test func liveTextDropsTheDotTheHeaderDraws() {
+        let taken = Date(timeIntervalSince1970: 1_800_000_000)
+        #expect(PostStatusLabel.liveText(takenAt: taken, now: taken.addingTimeInterval(4 * 60)) == "Live · 4m")
+        #expect(PostStatusLabel.liveText(takenAt: taken, now: taken) == "Live · just now")
     }
 
     // MARK: - Double tap

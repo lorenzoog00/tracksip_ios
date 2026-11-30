@@ -136,10 +136,11 @@ nonisolated enum FailedPostsCopy {
 
 /// The heading over the row of friends' nights.
 nonisolated enum LiveNowHeading {
-    /// "Live now" while at least one night in the row is live; "Earlier tonight" when every
-    /// night shown has ended.
+    /// "Live now" while at least one night in the row is live; "Out earlier" when every
+    /// night shown has ended. Ended nights stay in the row for a day, so "tonight" would
+    /// be wrong by the next afternoon.
     static func title(anyLive: Bool) -> String {
-        anyLive ? "Live now" : "Earlier tonight"
+        anyLive ? "Live now" : "Out earlier"
     }
 }
 

@@ -21,7 +21,7 @@ struct LiveNowRow: View {
     private static let maxNameWidth: CGFloat = 96
 
     /// "Live now" only while someone in the row is live; when every night shown has
-    /// ended, "Earlier tonight".
+    /// ended, "Out earlier".
     private var heading: String {
         LiveNowHeading.title(anyLive: items.contains { $0.night.isLive(now: now) })
     }

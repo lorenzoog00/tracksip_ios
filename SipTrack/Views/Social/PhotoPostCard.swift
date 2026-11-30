@@ -698,25 +698,40 @@ struct FailedPostsRow: View {
         .accessibilityElement(children: .combine)
     }
 
+    /// Side by side when they fit; at the largest text sizes on a small phone, one under
+    /// the other rather than running off the row.
     private var buttons: some View {
-        HStack(spacing: 4) {
-            Button {
-                retryAll()
-            } label: {
-                PillLabel(title: "Retry", color: AppColors.accent)
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 4) {
+                retryButton
+                discardButton
             }
-            .buttonStyle(PostPressStyle())
-            .accessibilityHint(posts.count == 1 ? "Tries posting it again" : "Tries posting them again")
-
-            Button {
-                discardAll()
-            } label: {
-                PillLabel(title: "Discard", color: AppColors.textSecondary)
+            VStack(alignment: .leading, spacing: 4) {
+                retryButton
+                discardButton
             }
-            .buttonStyle(PostPressStyle())
-            .accessibilityHint(posts.count == 1 ? "Stops trying. The photo stays in your night."
-                                                : "Stops trying. The photos stay in your nights.")
         }
+    }
+
+    private var retryButton: some View {
+        Button {
+            retryAll()
+        } label: {
+            PillLabel(title: "Retry", color: AppColors.accent)
+        }
+        .buttonStyle(PostPressStyle())
+        .accessibilityHint(posts.count == 1 ? "Tries posting it again" : "Tries posting them again")
+    }
+
+    private var discardButton: some View {
+        Button {
+            discardAll()
+        } label: {
+            PillLabel(title: "Discard", color: AppColors.textSecondary)
+        }
+        .buttonStyle(PostPressStyle())
+        .accessibilityHint(posts.count == 1 ? "Stops trying. The photo stays in your night."
+                                            : "Stops trying. The photos stay in your nights.")
     }
 
     private func retryAll() {
