@@ -232,4 +232,146 @@ struct SocialHubTests {
         #expect(!HubSafetyRows.showsCeiling(target: 0.08, bac: 0.079))
         #expect(!HubSafetyRows.showsCeiling(target: nil, bac: 0.2))
     }
+
+    // MARK: - Hub invitation handover
+
+    /// `card` on screen, a Margarita added from its + Drink sheet, and the sheet fully closed.
+    private func invitationAfterADrink(card: UUID) -> HubInvitationState<String> {
+        var state = HubInvitationState<String>()
+        state.cardAppeared(card)
+        state.drinkSheetOpened(by: card)
+        state.drinkLogged("margarita", name: "Margarita", eventId: "n1", entryId: "e1")
+        state.drinkSheetClosed(by: card, runningNightId: "n1", posts: true)
+        return state
+    }
+
+    @Test func invitationWaitsForItsSheetToClose() {
+        let card = UUID()
+        var state = HubInvitationState<String>()
+        state.cardAppeared(card)
+        state.drinkSheetOpened(by: card)
+        state.drinkLogged("margarita", name: "Margarita", eventId: "n1", entryId: "e1")
+        #expect(state.prompt?.id == nil)
+        let handed = state.drinkSheetClosed(by: card, runningNightId: "n1", posts: true)
+        #expect(handed?.drink == "margarita")
+        #expect(state.prompt?.drinkName == "Margarita")
+        #expect(state.prompt?.entryId == "e1")
+        #expect(state.prompt?.incognito == false)
+    }
+
+    @Test func invitationCarriesOnInTheCardThatReplacesItsOwn() {
+        let interim = UUID()
+        let feed = UUID()
+        var state = invitationAfterADrink(card: interim)
+        let id = state.prompt?.id
+        state.cardDisappeared(interim, runningNightId: "n1", posts: true)
+        state.cardAppeared(feed)
+        state.closeIfNoCard()
+        #expect(id != nil)
+        #expect(state.prompt?.id == id)
+    }
+
+    @Test func cardTornDownWithItsSheetHandsTheDrinkOnOnce() {
+        let interim = UUID()
+        let feed = UUID()
+        var state = HubInvitationState<String>()
+        state.cardAppeared(interim)
+        state.drinkSheetOpened(by: interim)
+        state.drinkLogged("ipa", name: "IPA", eventId: "n1", entryId: "e2")
+        state.cardDisappeared(interim, runningNightId: "n1", posts: false)
+        state.cardAppeared(feed)
+        state.closeIfNoCard()
+        let id = state.prompt?.id
+        #expect(state.prompt?.drinkName == "IPA")
+        #expect(state.prompt?.incognito == true)
+        // The torn-down card's late close neither repeats it nor replaces it.
+        let late = state.drinkSheetClosed(by: interim, runningNightId: "n1", posts: true)
+        #expect(late?.drink == nil)
+        #expect(state.prompt?.id == id)
+    }
+
+    @Test func invitationBuzzesOnceWhicheverCardShowsIt() throws {
+        var state = invitationAfterADrink(card: UUID())
+        let id = try #require(state.prompt?.id)
+        let first = state.shouldBuzz(id)
+        let second = state.shouldBuzz(id)
+        #expect(first)
+        #expect(!second)
+    }
+
+    @Test func scrollingTheOnlyCardAwayClosesTheInvitation() {
+        let card = UUID()
+        var state = invitationAfterADrink(card: card)
+        state.cardDisappeared(card, runningNightId: "n1", posts: true)
+        state.closeIfNoCard()
+        #expect(state.prompt?.id == nil)
+    }
+
+    @Test func noInvitationForANightThatHasEnded() {
+        let card = UUID()
+        var state = HubInvitationState<String>()
+        state.drinkSheetOpened(by: card)
+        state.drinkLogged("margarita", name: "Margarita", eventId: "n1", entryId: "e1")
+        let handed = state.drinkSheetClosed(by: card, runningNightId: nil, posts: true)
+        #expect(handed?.drink == nil)
+        #expect(state.prompt?.id == nil)
+
+        var open = invitationAfterADrink(card: card)
+        open.nightChanged(to: "n1")
+        #expect(open.prompt?.id != nil)
+        open.nightChanged(to: nil)
+        #expect(open.prompt?.id == nil)
+    }
+
+    @Test func newerSheetTakesTheInvitationDown() {
+        let card = UUID()
+        var state = invitationAfterADrink(card: card)
+        state.drinkSheetOpened(by: card)
+        #expect(state.prompt?.id == nil)
+        // Closed without adding anything: no invitation.
+        let handed = state.drinkSheetClosed(by: card, runningNightId: "n1", posts: true)
+        #expect(handed?.drink == nil)
+        #expect(state.prompt?.id == nil)
+    }
+
+    @Test func sheetAppearingAgainKeepsItsDrink() {
+        let card = UUID()
+        var state = HubInvitationState<String>()
+        state.drinkSheetOpened(by: card)
+        state.drinkLogged("margarita", name: "Margarita", eventId: "n1", entryId: "e1")
+        state.drinkSheetOpened(by: card)
+        state.drinkSheetClosed(by: card, runningNightId: "n1", posts: true)
+        #expect(state.prompt?.drinkName == "Margarita")
+    }
+
+    @Test func lateCloseFromAGoneCardCantTakeANewerDrink() {
+        let gone = UUID()
+        let feed = UUID()
+        var state = HubInvitationState<String>()
+        state.drinkSheetOpened(by: gone)
+        state.cardDisappeared(gone, runningNightId: "n1", posts: true)
+        state.cardAppeared(feed)
+        state.drinkSheetOpened(by: feed)
+        state.drinkLogged("ipa", name: "IPA", eventId: "n1", entryId: "e3")
+        let late = state.drinkSheetClosed(by: gone, runningNightId: "n1", posts: true)
+        #expect(late?.drink == nil)
+        #expect(state.prompt?.id == nil)
+        let handed = state.drinkSheetClosed(by: feed, runningNightId: "n1", posts: true)
+        #expect(handed?.drink == "ipa")
+        #expect(state.prompt?.drinkName == "IPA")
+    }
+
+    @Test func closingAnOlderInvitationLeavesTheNewerOne() throws {
+        let card = UUID()
+        var state = invitationAfterADrink(card: card)
+        let older = try #require(state.prompt?.id)
+        state.drinkSheetOpened(by: card)
+        state.drinkLogged("ipa", name: "IPA", eventId: "n1", entryId: "e2")
+        state.drinkSheetClosed(by: card, runningNightId: "n1", posts: true)
+        let newer = try #require(state.prompt?.id)
+        state.close(older)
+        #expect(state.prompt?.id == newer)
+        state.close()
+        #expect(state.prompt?.id == nil)
+    }
 }

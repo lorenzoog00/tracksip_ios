@@ -26,10 +26,15 @@ struct SocialRootView: View {
     @State private var stackID = UUID()
     /// The screen kept while the night card on the connecting or choose-username screen
     /// has its new-night sheet, + Drink sheet or camera up, so the profile landing never
-    /// tears them down mid-use. Cleared as soon as they close.
+    /// tears them down mid-use. Cleared once they have fully closed (their onDismiss has
+    /// run), not as they start to, so the + Drink sheet hands its drink on first.
     @State private var heldStage: RootStage?
     /// Photos posted to every night FriendsStore shows; follows FriendsStore once started.
     @StateObject private var photoFeed = PhotoFeedStore()
+    /// The hub's photo invitation, above every night card here: the drink the connecting or
+    /// choose-username screen's card just added, or the invitation it is showing, carries
+    /// on in the feed's card when the profile lands.
+    @StateObject private var hubInvitations = HubInvitationStore()
 
     /// Which of Social's root screens shows.
     private enum RootStage {
@@ -109,6 +114,8 @@ struct SocialRootView: View {
                 ToolbarItem(placement: .principal) { AppTabSwitcher() }
             }
         }
+        // Every HubNightCard reads it, the feed's included.
+        .environmentObject(hubInvitations)
         .id(stackID)
         // Once; later calls are ignored.
         .onAppear { photoFeed.start(friends: friends) }
@@ -146,7 +153,9 @@ struct SocialRootView: View {
     }
 
     /// The hub's night card on the connecting and choose-username screens. The feed has
-    /// its own; while this one is covered, the screen it is on stays (`heldStage`).
+    /// its own; while this one is covered or a sheet of its is still closing, the screen it
+    /// is on stays (`heldStage`). Its photo invitation lives in `hubInvitations`, so the
+    /// card that replaces it shows it.
     private var interimNightCard: some View {
         HubNightCard(
             onDrinkLogged: { _ in },
