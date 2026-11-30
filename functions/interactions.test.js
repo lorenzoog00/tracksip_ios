@@ -3,6 +3,7 @@ const assert = require("node:assert/strict");
 const {Timestamp} = require("firebase-admin/firestore");
 const {
   reactToNight, addComment, removeFromThread, deleteThreadsFor,
+  deleteThreadOfNight, deleteThreadOfEndedCopy,
 } = require("./interactions");
 
 const T = 1700000000000;
@@ -225,4 +226,25 @@ test("deleting an owner's threads takes the night-level docs of a night " +
   const left = [...db.store.keys()].filter((key) =>
     key.startsWith("night_threads/"));
   assert.deepEqual(left, []);
+});
+
+test("a retried thread cleanup keeps a night that came back", async () => {
+  const db = nightDb();
+  await say(db, "B", "nice", NOW);
+  const threadDocs = () => [...db.store.keys()]
+      .filter((key) => key.startsWith(NIGHT));
+  const before = threadDocs();
+  // The main doc holds the night again, unexpired.
+  await deleteThreadOfNight({db, uid: "A", night: {started_at: T}, now: NOW});
+  assert.deepEqual(threadDocs(), before);
+  // An ended copy written again, unexpired.
+  db.store.delete("shared_nights/A");
+  db.store.set(`shared_nights/A/ended/${T}`,
+      {started_at: T, expires_at: Timestamp.fromMillis(NOW + MIN)});
+  await deleteThreadOfEndedCopy({db, uid: "A", started: String(T), now: NOW});
+  assert.deepEqual(threadDocs(), before);
+  // Gone for real: the thread goes.
+  db.store.delete(`shared_nights/A/ended/${T}`);
+  await deleteThreadOfEndedCopy({db, uid: "A", started: String(T), now: NOW});
+  assert.deepEqual(threadDocs(), []);
 });

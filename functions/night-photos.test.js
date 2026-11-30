@@ -1083,6 +1083,49 @@ test("a deleted ended copy keeps photos while the main doc holds that night",
       assert.deepEqual(bad.calls, []);
     });
 
+test("a retried cleanup keeps a night that came back", async () => {
+  // Incognito on, a failed cleanup, incognito off, then the retry: the
+  // main doc holds the night again, unexpired.
+  const live = {started_at: S, expires_at: Timestamp.fromMillis(NOW + HOUR)};
+  const back = cleanupDb({main: live});
+  const backBucket = withDeleteFiles();
+  await deletePhotosOfDeletedNight({
+    db: back, bucket: backBucket, uid: "u", night: {started_at: S}, now: NOW,
+  });
+  assert.deepEqual(back.calls, []);
+  assert.deepEqual(backBucket.calls, []);
+  // Expired, or holding another night, it no longer keeps it.
+  for (const main of [
+    {...live, expires_at: Timestamp.fromMillis(NOW - 1)},
+    {...live, started_at: S + 1},
+  ]) {
+    const db = cleanupDb({main});
+    await deletePhotosOfDeletedNight({
+      db, bucket: withDeleteFiles(), uid: "u", night: {started_at: S},
+      now: NOW,
+    });
+    assert.equal(db.calls[0].path, `night_photos/u/nights/${S}`);
+  }
+
+  // A deleted ended copy that is back (written again), unexpired.
+  const copy = {started_at: S, expires_at: Timestamp.fromMillis(NOW + HOUR)};
+  const again = cleanupDb({copy});
+  const againBucket = withDeleteFiles();
+  await deletePhotosOfDeletedEndedCopy({
+    db: again, bucket: againBucket, uid: "u", started: String(S), now: NOW,
+  });
+  assert.deepEqual(again.calls, []);
+  assert.deepEqual(againBucket.calls, []);
+  const expired = cleanupDb({
+    copy: {...copy, expires_at: Timestamp.fromMillis(NOW - 1)},
+  });
+  await deletePhotosOfDeletedEndedCopy({
+    db: expired, bucket: withDeleteFiles(), uid: "u", started: String(S),
+    now: NOW,
+  });
+  assert.equal(expired.calls[0].path, `night_photos/u/nights/${S}`);
+});
+
 test("account deletion removes every photo of the account", async () => {
   const db = cleanupDb({});
   const bucket = withDeleteFiles();

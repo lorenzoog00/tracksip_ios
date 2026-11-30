@@ -898,9 +898,23 @@ async function deleteThreadsFor({db, uid}) {
 }
 
 /**
+ * Whether a snapshot is of a doc that exists and has not expired.
+ * @param {object} snap a shared night snapshot
+ * @param {number} now current time in ms
+ * @return {boolean}
+ */
+function unexpiredDoc(snap, now) {
+  const expiresAt = snap.exists && snap.data().expires_at &&
+    snap.data().expires_at.toMillis();
+  return expiresAt > now;
+}
+
+/**
  * The night a deleted shared_nights doc held, if it is really gone: not
- * while that night's unexpired ended copy still keeps it on friends' feeds.
- * Shared by the thread and photo cleanups so they agree.
+ * while that night's unexpired ended copy still keeps it on friends' feeds,
+ * nor once the main doc holds it again unexpired (the cleanup is retried,
+ * maybe after incognito was turned off again). Shared by the thread and
+ * photo cleanups so they agree.
  * @param {object} params
  * @param {object} params.db Firestore
  * @param {string} params.uid the night owner
@@ -911,26 +925,36 @@ async function deleteThreadsFor({db, uid}) {
 async function goneNightOfMainDoc({db, uid, night, now = Date.now()}) {
   const startedAt = night && night.started_at;
   if (!Number.isFinite(startedAt)) return null;
-  const copy = await db.doc(`shared_nights/${uid}/ended/${startedAt}`).get();
-  const expiresAt = copy.exists && copy.data().expires_at &&
-    copy.data().expires_at.toMillis();
-  if (expiresAt > now) return null;
+  const [main, copy] = await Promise.all([
+    db.doc(`shared_nights/${uid}`).get(),
+    db.doc(`shared_nights/${uid}/ended/${startedAt}`).get(),
+  ]);
+  if (unexpiredDoc(main, now) && main.data().started_at === startedAt) {
+    return null;
+  }
+  if (unexpiredDoc(copy, now)) return null;
   return startedAt;
 }
 
 /**
  * The night whose ended copy was deleted, if it is really gone: not while
- * the main shared_nights doc still holds that same night.
+ * the main shared_nights doc still holds that same night, nor once the copy
+ * exists again unexpired (the cleanup is retried).
  * @param {object} params
  * @param {object} params.db Firestore
  * @param {string} params.uid the night owner
  * @param {string} params.started the copy's id: the night's started_at
+ * @param {number} [params.now] current time in ms
  * @return {Promise<?number>} the night's started_at, or null if it stays
  */
-async function goneNightOfEndedCopy({db, uid, started}) {
+async function goneNightOfEndedCopy({db, uid, started, now = Date.now()}) {
   if (!/^\d+$/.test(started)) return null;
-  const main = await db.doc(`shared_nights/${uid}`).get();
+  const [main, copy] = await Promise.all([
+    db.doc(`shared_nights/${uid}`).get(),
+    db.doc(`shared_nights/${uid}/ended/${started}`).get(),
+  ]);
   if (main.exists && String(main.data().started_at) === started) return null;
+  if (unexpiredDoc(copy, now)) return null;
   return Number(started);
 }
 
@@ -963,9 +987,10 @@ async function deleteThreadOfNight({db, uid, night, now = Date.now()}) {
  * @param {object} params.db Firestore
  * @param {string} params.uid the night owner
  * @param {string} params.started the copy's id: the night's started_at
+ * @param {number} [params.now] current time in ms
  */
-async function deleteThreadOfEndedCopy({db, uid, started}) {
-  const startedAt = await goneNightOfEndedCopy({db, uid, started});
+async function deleteThreadOfEndedCopy({db, uid, started, now = Date.now()}) {
+  const startedAt = await goneNightOfEndedCopy({db, uid, started, now});
   if (startedAt === null) return;
   await db.recursiveDelete(db.doc(`night_threads/${uid}_${started}`));
 }

@@ -595,10 +595,12 @@ async function deletePhotosOfDeletedNight(
  * @param {object} params.bucket Cloud Storage bucket
  * @param {string} params.uid the night owner
  * @param {string} params.started the copy's id: the night's started_at
+ * @param {number} [params.now] current time in ms
  * @return {Promise<void>}
  */
-async function deletePhotosOfDeletedEndedCopy({db, bucket, uid, started}) {
-  const startedAt = await goneNightOfEndedCopy({db, uid, started});
+async function deletePhotosOfDeletedEndedCopy(
+    {db, bucket, uid, started, now = Date.now()}) {
+  const startedAt = await goneNightOfEndedCopy({db, uid, started, now});
   if (startedAt === null) return;
   await deletePhotosOfNight({db, bucket, uid, startedAt});
 }

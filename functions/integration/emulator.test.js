@@ -3226,9 +3226,10 @@ test("interactions: deleteThreadOfNight removes only the deleted night's thread"
   await db.doc("night_threads/A_5").set({owner: "A", started_at: 5});
   await db.doc("night_threads/A_5/comments/old").set({uid: "B"});
 
-  await interactions.deleteThreadOfNight({
-    db, uid: "A", night: (await db.doc("shared_nights/A").get()).data(),
-  });
+  // As the trigger sees it: the doc is already gone.
+  const night = (await db.doc("shared_nights/A").get()).data();
+  await db.doc("shared_nights/A").delete();
+  await interactions.deleteThreadOfNight({db, uid: "A", night});
 
   assert.equal(await exists(`night_threads/A_${T}`), false);
   for (const sub of ["reactions", "comments", "limits"]) {
@@ -3268,6 +3269,21 @@ test("interactions: deleting the main doc keeps a thread its ended copy shows", 
   await interactions.deleteThreadOfNight({db, uid: "A", night});
   assert.equal(await exists(`night_threads/A_${T}`), false);
   assert.equal(await countDocs(`night_threads/A_${T}/comments`), 0);
+});
+
+test("interactions: a retried cleanup keeps a night that came back", async () => {
+  // Incognito on deleted the main doc; the cleanup failed and is retried
+  // after incognito was turned off again: the night is live once more.
+  await seedSharedNight("A");
+  await seedThreadDocs(`A_${T}`);
+  const night = (await db.doc("shared_nights/A").get()).data();
+  await interactions.deleteThreadOfNight({db, uid: "A", night});
+  assert.equal(await exists(`night_threads/A_${T}/comments/c1`), true);
+  // Same for a deleted ended copy that is back.
+  await db.doc("shared_nights/A").delete();
+  await seedEndedCopy("A", T);
+  await interactions.deleteThreadOfEndedCopy({db, uid: "A", started: `${T}`});
+  assert.equal(await exists(`night_threads/A_${T}/comments/c1`), true);
 });
 
 test("interactions: deleting an ended copy takes its thread unless the main doc holds it", async () => {
