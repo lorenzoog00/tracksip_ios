@@ -17,6 +17,7 @@
 		7A3F00000000000000000A01 /* PhotoStamp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A3F00000000000000000A02 /* PhotoStamp.swift */; };
 		8B4E1C2D3F5A6079E1D2C301 /* PhotoPost.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8B4E1C2D3F5A6079E1D2C302 /* PhotoPost.swift */; };
 		8B4E1C2D3F5A6079E1D2C303 /* PhotoPostCenter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8B4E1C2D3F5A6079E1D2C304 /* PhotoPostCenter.swift */; };
+		8B4E1C2D3F5A6079E1D2C501 /* PhotoFeedStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8B4E1C2D3F5A6079E1D2C502 /* PhotoFeedStore.swift */; };
 		8B4E1C2D3F5A6079E1D2C401 /* DualCamera.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8B4E1C2D3F5A6079E1D2C402 /* DualCamera.swift */; };
 		8B4E1C2D3F5A6079E1D2C403 /* NightCameraView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8B4E1C2D3F5A6079E1D2C404 /* NightCameraView.swift */; };
 		5A7C1E3D9B2F4A60C8D1E7B3 /* SharedNightSyncTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A7C1E3D9B2F4A60C8D1E7B4 /* SharedNightSyncTests.swift */; };
@@ -290,6 +291,7 @@
 		7A3F00000000000000000A02 /* PhotoStamp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhotoStamp.swift; sourceTree = "<group>"; };
 		8B4E1C2D3F5A6079E1D2C302 /* PhotoPost.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhotoPost.swift; sourceTree = "<group>"; };
 		8B4E1C2D3F5A6079E1D2C304 /* PhotoPostCenter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhotoPostCenter.swift; sourceTree = "<group>"; };
+		8B4E1C2D3F5A6079E1D2C502 /* PhotoFeedStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhotoFeedStore.swift; sourceTree = "<group>"; };
 		8B4E1C2D3F5A6079E1D2C402 /* DualCamera.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DualCamera.swift; sourceTree = "<group>"; };
 		8B4E1C2D3F5A6079E1D2C404 /* NightCameraView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NightCameraView.swift; sourceTree = "<group>"; };
 		5A7C1E3D9B2F4A60C8D1E7B4 /* SharedNightSyncTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SharedNightSyncTests.swift; sourceTree = "<group>"; };
@@ -604,6 +606,7 @@
 				7A3F00000000000000000A02 /* PhotoStamp.swift */,
 				8B4E1C2D3F5A6079E1D2C302 /* PhotoPost.swift */,
 				8B4E1C2D3F5A6079E1D2C304 /* PhotoPostCenter.swift */,
+				8B4E1C2D3F5A6079E1D2C502 /* PhotoFeedStore.swift */,
 				5A7C1E3D9B2F4A60C8D1E704 /* FeedOrdering.swift */,
 				2C30CB933200000000000001 /* PhoneNumbers.swift */,
 				2C30CB933200000000000003 /* ContactPhones.swift */,
@@ -1396,6 +1399,7 @@
 				7A3F00000000000000000A01 /* PhotoStamp.swift in Sources */,
 				8B4E1C2D3F5A6079E1D2C301 /* PhotoPost.swift in Sources */,
 				8B4E1C2D3F5A6079E1D2C303 /* PhotoPostCenter.swift in Sources */,
+				8B4E1C2D3F5A6079E1D2C501 /* PhotoFeedStore.swift in Sources */,
 				8B4E1C2D3F5A6079E1D2C401 /* DualCamera.swift in Sources */,
 				8B4E1C2D3F5A6079E1D2C403 /* NightCameraView.swift in Sources */,
 				5A7C1E3D9B2F4A60C8D1E703 /* FeedOrdering.swift in Sources */,

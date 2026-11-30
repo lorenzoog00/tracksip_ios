@@ -601,6 +601,123 @@ struct PhotoPostsTests {
         let back = PostHarness.image(width: 360, height: 480)
         #expect(DualCaptureLayout.composite(back: back, front: nil) === back)
     }
+
+    // MARK: - Photo feed ordering
+
+    private let feedBase = Date(timeIntervalSince1970: 1_800_000_000)
+
+    private func feedProfile(_ uid: String) -> FriendProfile {
+        FriendProfile(uid: uid, username: uid, photoURL: nil, avatarColor: "#fff")
+    }
+
+    /// Expires a day after its end (or start, while live) unless `expires` says otherwise.
+    private func feedNight(start: Date, end: Date? = nil, expires: Date? = nil) -> SharedNight {
+        SharedNight(
+            startedAt: start, endedAt: end, lastDrinkAt: end ?? start,
+            expiresAt: expires ?? (end ?? start).addingTimeInterval(SharedNight.lifetime),
+            samples: [0], drinks: []
+        )
+    }
+
+    private func feedItem(_ uid: String, _ night: SharedNight) -> FeedItem {
+        FeedItem(profile: feedProfile(uid), night: night)
+    }
+
+    /// A post on `item`'s night, taken `minutes` after `feedBase`.
+    private func feedPhoto(_ id: String, on item: FeedItem, minutes: Double) -> PhotoPost {
+        PhotoPost(
+            id: id, owner: item.profile.uid, startedAt: item.night.startedAtMs,
+            takenAt: feedBase.addingTimeInterval(minutes * 60),
+            mainURL: URL(string: "https://example.com/\(id).jpg")!, insetURL: nil,
+            drinkName: nil, drinkIcon: nil, drinkNumber: 1, bac: nil
+        )
+    }
+
+    @Test func newestPhotoFirstAcrossFriends() {
+        let a = feedItem("a", feedNight(start: feedBase))
+        let b = feedItem("b", feedNight(start: feedBase.addingTimeInterval(600)))
+        let me = feedItem("me", feedNight(start: feedBase.addingTimeInterval(300)))
+        let gone = feedItem("c", feedNight(start: feedBase))
+        let posts = [
+            a.id: [feedPhoto("a2", on: a, minutes: 50), feedPhoto("a1", on: a, minutes: 10)],
+            b.id: [feedPhoto("b1", on: b, minutes: 30)],
+            me.id: [feedPhoto("m1", on: me, minutes: 40)],
+            // A night FriendsStore no longer shows: its posts don't either.
+            gone.id: [feedPhoto("c1", on: gone, minutes: 60)]
+        ]
+
+        let items = PhotoFeedOrdering.items(posts: posts, nights: [a, b], mine: [me], hidden: [], blocked: [])
+
+        #expect(items.map(\.id) == ["a2", "m1", "b1", "a1"])
+        #expect(items.map(\.isMine) == [false, true, false, false])
+        #expect(items.map(\.profile.uid) == ["a", "me", "b", "a"])
+        #expect(items.map(\.night.startedAtMs) == [a, me, b, a].map(\.night.startedAtMs))
+    }
+
+    @Test func hiddenAndBlockedAreDropped() {
+        let a = feedItem("a", feedNight(start: feedBase))
+        let b = feedItem("b", feedNight(start: feedBase))
+        let posts = [
+            a.id: [feedPhoto("a2", on: a, minutes: 20), feedPhoto("a1", on: a, minutes: 10)],
+            b.id: [feedPhoto("b1", on: b, minutes: 30)]
+        ]
+
+        let items = PhotoFeedOrdering.items(posts: posts, nights: [a, b], mine: [],
+                                            hidden: ["a2"], blocked: ["b"])
+
+        #expect(items.map(\.id) == ["a1"])
+    }
+
+    @Test func endedCopyKeepsItsPhotos() {
+        let profile = feedProfile("a")
+        let live = feedNight(start: feedBase)
+        let ended = feedNight(start: feedBase, end: feedBase.addingTimeInterval(3 * 3600))
+        let newer = feedNight(start: feedBase.addingTimeInterval(5 * 3600))
+        let before = FeedOrdering.merge(profile: profile, main: live, ended: [])
+        // A newer night replaced it in the main doc; it lives on as an ended copy.
+        let after = FeedOrdering.merge(profile: profile, main: newer, ended: [ended])
+        let key = "a_\(live.startedAtMs)"
+        #expect(before.map(\.id) == [key])
+        #expect(after.map(\.id).contains(key))
+
+        let posts = [key: [feedPhoto("p1", on: before[0], minutes: 20)]]
+        let items = PhotoFeedOrdering.items(posts: posts, nights: after, mine: [], hidden: [], blocked: [])
+
+        #expect(items.map(\.id) == ["p1"])
+        #expect(items.first?.night.endedAt == ended.endedAt)
+    }
+
+    @Test func liveRowLiveFirstThenRecentlyEnded() {
+        let now = feedBase.addingTimeInterval(30 * 3600)
+        let hour: TimeInterval = 3600
+        let olderLive = feedItem("b", feedNight(start: now - 3 * hour))
+        let newerLive = feedItem("a", feedNight(start: now - 1 * hour))
+        let endedEarlier = feedItem("c", feedNight(start: now - 8 * hour, end: now - 2 * hour))
+        let endedLater = feedItem("d", feedNight(start: now - 4 * hour, end: now - 0.5 * hour))
+        // Ended more than 24 hours ago, though not expired yet.
+        let endedLongAgo = feedItem("e", feedNight(start: now - 30 * hour, end: now - 25 * hour,
+                                                   expires: now + hour))
+        let expired = feedItem("f", feedNight(start: now - 26 * hour, expires: now - hour))
+
+        let row = PhotoFeedOrdering.liveRow(
+            nights: [endedEarlier, olderLive, endedLongAgo, endedLater, expired, newerLive], now: now
+        )
+
+        #expect(row.map(\.profile.uid) == ["a", "b", "d", "c"])
+    }
+
+    @Test func liveRowOneEntryPerFriend() {
+        let now = feedBase.addingTimeInterval(30 * 3600)
+        let hour: TimeInterval = 3600
+        let aLive = feedItem("a", feedNight(start: now - 1 * hour))
+        let aEnded = feedItem("a", feedNight(start: now - 6 * hour, end: now - 2 * hour))
+        let bRecent = feedItem("b", feedNight(start: now - 4 * hour, end: now - 1 * hour))
+        let bOlder = feedItem("b", feedNight(start: now - 12 * hour, end: now - 5 * hour))
+
+        let row = PhotoFeedOrdering.liveRow(nights: [aEnded, bOlder, aLive, bRecent], now: now)
+
+        #expect(row.map(\.id) == [aLive.id, bRecent.id])
+    }
 }
 
 // MARK: - Posting harness

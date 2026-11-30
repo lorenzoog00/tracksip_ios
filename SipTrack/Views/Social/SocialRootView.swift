@@ -28,6 +28,8 @@ struct SocialRootView: View {
     /// has its new-night sheet, + Drink sheet or camera up, so the profile landing never
     /// tears them down mid-use. Cleared as soon as they close.
     @State private var heldStage: RootStage?
+    /// Photos posted to every night FriendsStore shows; follows FriendsStore once started.
+    @StateObject private var photoFeed = PhotoFeedStore()
 
     /// Which of Social's root screens shows.
     private enum RootStage {
@@ -108,6 +110,8 @@ struct SocialRootView: View {
             }
         }
         .id(stackID)
+        // Once; later calls are ignored.
+        .onAppear { photoFeed.start(friends: friends) }
     }
 
     /// Before the profile has loaded: the night card (tracking needs no social profile)
