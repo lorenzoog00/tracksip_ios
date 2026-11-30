@@ -399,4 +399,67 @@ struct SocialHubTests {
         let incognito = HubInvitationCopy.copy(drinkName: "IPA", isIncognito: true, hasUsername: true)
         #expect(incognito.message == "Snap the moment? It stays on your phone.")
     }
+
+    // MARK: - Capture bar requests
+
+    private let tapTime = Date(timeIntervalSince1970: 1_000_000)
+
+    @Test func captureBarRequestIsOpenedOnce() {
+        var state = HubInvitationState<String>()
+        state.requestAction(.camera, eventId: "n1", now: tapTime)
+        #expect(state.pendingAction?.action == .camera)
+        let first = state.takePendingAction(runningNightId: "n1", now: tapTime.addingTimeInterval(0.4))
+        let second = state.takePendingAction(runningNightId: "n1", now: tapTime.addingTimeInterval(0.5))
+        #expect(first == .camera)
+        #expect(second == nil)
+        #expect(state.pendingAction == nil)
+    }
+
+    @Test func newerCaptureBarTapReplacesTheOneWaiting() {
+        var state = HubInvitationState<String>()
+        state.requestAction(.camera, eventId: "n1", now: tapTime)
+        state.requestAction(.drink, eventId: "n1", now: tapTime.addingTimeInterval(0.2))
+        let taken = state.takePendingAction(runningNightId: "n1", now: tapTime.addingTimeInterval(0.5))
+        #expect(taken == .drink)
+    }
+
+    @Test func captureBarRequestGoesWithItsNight() {
+        var state = HubInvitationState<String>()
+        state.requestAction(.drink, eventId: "n1", now: tapTime)
+        state.nightChanged(to: "n1")
+        #expect(state.pendingAction?.action == .drink)
+        state.nightChanged(to: nil)
+        #expect(state.pendingAction == nil)
+
+        // Taken once another night is running: nothing opens, and it is gone.
+        state.requestAction(.camera, eventId: "n1", now: tapTime)
+        let otherNight = state.takePendingAction(runningNightId: "n2", now: tapTime)
+        #expect(otherNight == nil)
+        #expect(state.pendingAction == nil)
+    }
+
+    @Test func captureBarRequestCancelledWhenSocialIsLeft() {
+        var state = HubInvitationState<String>()
+        state.requestAction(.camera, eventId: "n1", now: tapTime)
+        state.cancelPendingAction()
+        let taken = state.takePendingAction(runningNightId: "n1", now: tapTime)
+        #expect(taken == nil)
+    }
+
+    @Test func staleCaptureBarRequestOpensNothing() {
+        var state = HubInvitationState<String>()
+        state.requestAction(.camera, eventId: "n1", now: tapTime)
+        let late = tapTime.addingTimeInterval(HubCardRequest.lifetime + 1)
+        let taken = state.takePendingAction(runningNightId: "n1", now: late)
+        #expect(taken == nil)
+        #expect(state.pendingAction == nil)
+    }
+
+    @Test func captureBarRequestLeavesTheInvitationAlone() throws {
+        var state = invitationAfterADrink(card: UUID())
+        let id = try #require(state.prompt?.id)
+        state.requestAction(.camera, eventId: "n1", now: tapTime)
+        _ = state.takePendingAction(runningNightId: "n1", now: tapTime)
+        #expect(state.prompt?.id == id)
+    }
 }

@@ -156,6 +156,9 @@ struct HubNightCard: View {
         }
         .onChange(of: invitations.prompt?.id) { _, _ in syncInvitation() }
         .onChange(of: notices.current?.id) { _, _ in syncInvitation() }
+        // The feed's capture bar asked for the camera or + Drink while this card is still
+        // loaded; one scrolled out of the feed opens it on appearing instead.
+        .onChange(of: invitations.pendingAction) { _, _ in performPendingAction() }
         // A photo can only go to a running night.
         .onChange(of: appState.activeEvent?.id) { _, id in
             invitations.nightChanged(to: id)
@@ -217,6 +220,24 @@ struct HubNightCard: View {
         invitations.nightChanged(to: appState.activeEvent?.id)
         if appState.selectedTab != .social { closeInvitation() }
         syncInvitation()
+        performPendingAction()
+    }
+
+    /// The feed's capture bar asked for the camera or + Drink and is scrolling back up to
+    /// this card: opened here, the one place that presents them, once, and only for the
+    /// running night while Social is on screen. Dropped if one of this card's own sheets is
+    /// already up or still closing.
+    private func performPendingAction() {
+        guard invitations.pendingAction != nil else { return }
+        let running = appState.activeEvent
+        guard let action = invitations.takePendingAction(runningNightId: running?.id),
+              let event = running, appState.selectedTab == .social, !isHeld else { return }
+        switch action {
+        case .camera:
+            cameraRequest = CameraRequest(eventId: event.id)
+        case .drink:
+            openDrinkSheet(event)
+        }
     }
 
     /// Puts the store's invitation on screen, or takes it off, once no notice is up.
@@ -675,6 +696,30 @@ struct HubCardPressStyle: ButtonStyle {
     }
 }
 
+// MARK: - Capture bar requests
+
+/// What the hub's floating capture bar asks the night card to open. The card stays the one
+/// place that presents its camera and + Drink sheet.
+nonisolated enum HubCardAction: Equatable {
+    case camera, drink
+}
+
+/// A capture-bar tap waiting for the night card to come back on screen: what to open, for
+/// which night, and when it was asked for.
+nonisolated struct HubCardRequest: Equatable {
+    /// Plenty for the feed to scroll back up to the card. Older than this, the request is no
+    /// longer what the tap meant, and opens nothing.
+    static let lifetime: TimeInterval = 3
+
+    let action: HubCardAction
+    let eventId: String
+    let requestedAt: Date
+
+    func isFresh(at now: Date) -> Bool {
+        now.timeIntervalSince(requestedAt) <= Self.lifetime
+    }
+}
+
 // MARK: - Invitation handover
 
 /// What the hub's invitation says, worked out each time it is drawn from the night and the
@@ -713,6 +758,8 @@ nonisolated struct HubInvitationState<Drink> {
     private(set) var buzzedID: UUID?
     /// The night cards on screen.
     private(set) var cardsOnScreen: Set<UUID> = []
+    /// What the hub's capture bar asked the night card to open, until a card opens it.
+    private(set) var pendingAction: HubCardRequest?
 
     init() {}
 
@@ -780,9 +827,32 @@ nonisolated struct HubInvitationState<Drink> {
         prompt = nil
     }
 
-    /// A photo can only go to the running night: an invitation for any other goes.
+    /// A photo can only go to the running night: an invitation, or a capture-bar request,
+    /// for any other goes.
     mutating func nightChanged(to runningNightId: String?) {
         if let open = prompt, open.eventId != runningNightId { prompt = nil }
+        if let request = pendingAction, request.eventId != runningNightId { pendingAction = nil }
+    }
+
+    /// The hub's capture bar asked for the camera or + Drink on `eventId`, the running night.
+    /// A newer tap replaces one still waiting.
+    mutating func requestAction(_ action: HubCardAction, eventId: String, now: Date) {
+        pendingAction = HubCardRequest(action: action, eventId: eventId, requestedAt: now)
+    }
+
+    /// The night card takes the waiting request, once: the next call finds nothing. Nothing
+    /// to open for a night no longer running, or for a request too old to still be what the
+    /// tap meant (`HubCardRequest.lifetime`).
+    mutating func takePendingAction(runningNightId: String?, now: Date) -> HubCardAction? {
+        guard let request = pendingAction else { return nil }
+        pendingAction = nil
+        guard request.eventId == runningNightId, request.isFresh(at: now) else { return nil }
+        return request.action
+    }
+
+    /// Social was left before the night card opened what the bar asked for.
+    mutating func cancelPendingAction() {
+        pendingAction = nil
     }
 
     /// True the first time an invitation comes on screen, however many cards or notices it
@@ -795,11 +865,13 @@ nonisolated struct HubInvitationState<Drink> {
 }
 
 /// `HubInvitationState` for every night card in Social. Owned by SocialRootView, so it
-/// outlives any one card. Only the invitation is published; the rest changes without
-/// redrawing anything.
+/// outlives any one card. Only the invitation and the capture bar's request are published;
+/// the rest changes without redrawing anything.
 final class HubInvitationStore: ObservableObject {
     /// The open invitation, for whichever card is on screen.
     @Published private(set) var prompt: PhotoPromptRequest?
+    /// What the capture bar asked the night card to open, until a card opens it.
+    @Published private(set) var pendingAction: HubCardRequest?
 
     private var state = HubInvitationState<DrinkType>()
     /// A moment after a card leaves, checks whether another took over.
@@ -848,11 +920,31 @@ final class HubInvitationStore: ObservableObject {
         update { $0.shouldBuzz(id) }
     }
 
-    /// Changes the state, then publishes the invitation if it changed.
+    /// The capture bar's camera or + Drink, for the night card to open as the feed scrolls
+    /// back up to it.
+    func requestAction(_ action: HubCardAction, eventId: String) {
+        let now = Date()
+        update { $0.requestAction(action, eventId: eventId, now: now) }
+    }
+
+    /// What the night card should open now, taken once; nil when there is nothing, or it no
+    /// longer applies.
+    func takePendingAction(runningNightId: String?) -> HubCardAction? {
+        let now = Date()
+        return update { $0.takePendingAction(runningNightId: runningNightId, now: now) }
+    }
+
+    func cancelPendingAction() {
+        update { $0.cancelPendingAction() }
+    }
+
+    /// Changes the state, then publishes the invitation and the capture bar's request if
+    /// they changed.
     @discardableResult
     private func update<T>(_ change: (inout HubInvitationState<DrinkType>) -> T) -> T {
         let result = change(&state)
         if state.prompt?.id != prompt?.id { prompt = state.prompt }
+        if state.pendingAction != pendingAction { pendingAction = state.pendingAction }
         return result
     }
 }
