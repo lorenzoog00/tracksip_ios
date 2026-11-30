@@ -168,7 +168,11 @@ struct NightCameraView: View {
 
     private func topBar(showsFlash: Bool) -> some View {
         HStack {
-            Button(action: onClose) {
+            Button {
+                // Stopping first drops a shot still being taken, so it can't post after Close.
+                camera.stop()
+                onClose()
+            } label: {
                 Image(systemName: "xmark")
                     .font(.system(size: 18, weight: .semibold))
                     .foregroundStyle(.white)
@@ -320,10 +324,17 @@ struct NightCameraView: View {
                 withAnimation(.easeOut(duration: 0.3)) { flashOpacity = 0 }
             }
         }
+        // The controller itself, not the state object: the view may be gone when the shot
+        // lands, and reading a state object then would make a fresh controller.
+        let controller = self.camera
+        let deliver = self.onCaptured
         Task { @MainActor in
             do {
-                let photos = try await camera.capture()
-                onCaptured(photos.back, photos.front)
+                // Throws `.cancelled` if the camera was closed or stopped meanwhile.
+                let photos = try await controller.capture()
+                deliver(photos.back, photos.front)
+            } catch DualCameraError.cancelled {
+                // Closed while the shot was out: the photos are dropped, without a word.
             } catch {
                 // Nothing was taken; the camera stays open to try again.
                 Haptics.shared.play(.warning)

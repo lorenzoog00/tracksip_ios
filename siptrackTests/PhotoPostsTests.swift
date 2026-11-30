@@ -582,11 +582,10 @@ struct PhotoPostsTests {
 
     @Test func insetRectIsTwentyEightPercentAtTopLeft() {
         let rect = DualCaptureLayout.insetRect(in: CGSize(width: 1440, height: 1920))
-        // Points on a post, scaled up to the photo's width.
-        let scale = 1440 / DualCaptureLayout.referenceWidth
         #expect(abs(rect.width - 403.2) < 0.0001)
         #expect(abs(rect.height - 537.6) < 0.0001)
-        #expect(rect.origin == CGPoint(x: 16 * scale, y: 16 * scale))
+        // 16 pt on a 360-pt-wide post, scaled to 1440 px.
+        #expect(rect.origin == CGPoint(x: 64, y: 64))
     }
 
     @Test func compositeKeepsBackSize() {

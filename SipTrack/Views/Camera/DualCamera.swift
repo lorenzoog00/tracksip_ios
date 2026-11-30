@@ -72,6 +72,8 @@ nonisolated enum DualCameraError: Error {
     case busy
     /// The camera answered without a usable photo.
     case noPhoto
+    /// The camera was stopped or closed while the shot was out; the photos are dropped.
+    case cancelled
 }
 
 /// The night camera's session. On a multi-cam device the back and front cameras run
@@ -99,6 +101,8 @@ final class DualCameraController: NSObject, ObservableObject {
     @Published private(set) var isCapturing = false
 
     private let engine: DualCaptureEngine
+    /// Goes up on every `stop()`. A shot taken under an older value is dropped.
+    private var generation = 0
 
     var backPreviewLayer: AVCaptureVideoPreviewLayer { engine.backPreview }
     var frontPreviewLayer: AVCaptureVideoPreviewLayer { engine.frontPreview }
@@ -125,8 +129,11 @@ final class DualCameraController: NSObject, ObservableObject {
         engine.start()
     }
 
-    /// Safe to call again, or before `start()`.
+    /// Safe to call again, or before `start()`. A shot still being taken is dropped: its
+    /// `capture()` throws `.cancelled` instead of handing the photos on, so nothing taken
+    /// is posted after Close, the camera going away, or the app leaving.
     func stop() {
+        generation += 1
         engine.stop()
     }
 
@@ -142,7 +149,17 @@ final class DualCameraController: NSObject, ObservableObject {
         guard !isCapturing else { throw DualCameraError.busy }
         isCapturing = true
         defer { isCapturing = false }
-        return try await engine.capture(flash: isFlashOn && isFlashAvailable)
+        let shot = generation
+        let photos: (back: UIImage, front: UIImage?)
+        do {
+            photos = try await engine.capture(flash: isFlashOn && isFlashAvailable)
+        } catch {
+            // A shot that failed because the camera was stopped under it was dropped, too.
+            if shot != generation { throw DualCameraError.cancelled }
+            throw error
+        }
+        guard shot == generation else { throw DualCameraError.cancelled }
+        return photos
     }
 
     private func apply(_ event: DualCameraEvent) {
@@ -182,9 +199,10 @@ private nonisolated final class DualCaptureEngine: @unchecked Sendable {
     /// Set once, before the first `start()`.
     var onEvent: (@Sendable (DualCameraEvent) -> Void)?
 
-    private enum Setup { case notConfigured, configured, failed }
+    // Nested types don't inherit `nonisolated`; without it they'd be the main actor's.
+    private nonisolated enum Setup { case notConfigured, configured, failed }
 
-    private struct Camera {
+    private nonisolated struct Camera {
         let device: AVCaptureDevice
         let input: AVCaptureDeviceInput
     }
@@ -431,7 +449,7 @@ private nonisolated final class DualCaptureEngine: @unchecked Sendable {
         observers = names.map { name in
             center.addObserver(forName: name, object: session, queue: nil) { [weak self] _ in
                 guard let self else { return }
-                queue.async { [self] in report() }
+                self.queue.async { [self] in self.report() }
             }
         }
         observers.append(
@@ -439,7 +457,7 @@ private nonisolated final class DualCaptureEngine: @unchecked Sendable {
                 [weak self] note in
                 let reset = (note.userInfo?[AVCaptureSessionErrorKey] as? AVError)?.code == .mediaServicesWereReset
                 guard let self else { return }
-                queue.async { [self] in recover(restart: reset) }
+                self.queue.async { [self] in self.recover(restart: reset) }
             }
         )
     }
