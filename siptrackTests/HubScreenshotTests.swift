@@ -82,6 +82,7 @@ struct HubScreenshotTests {
                 let content = Self.content(for: hubScene, state: state, photos: photos, full: variant.phone.isFull)
                     .environmentObject(state)
                     .environmentObject(friends)
+                    .environmentObject(HubInvitationStore())
                     .environment(\.dynamicTypeSize, variant.text)
                     .preferredColorScheme(.dark)
                 let image = try await Self.render(content, phone: variant.phone, in: scene)
@@ -111,6 +112,7 @@ struct HubScreenshotTests {
                 .toastHost()
                 .environmentObject(state)
                 .environmentObject(friends)
+                .environmentObject(HubInvitationStore())
                 .environment(\.dynamicTypeSize, variant.text)
                 .preferredColorScheme(.dark)
             ToastCenter.shared.show(
@@ -169,6 +171,7 @@ struct HubScreenshotTests {
                 let root = SocialRootView()
                     .environmentObject(state)
                     .environmentObject(friends)
+                    .environmentObject(HubInvitationStore())
                     .environmentObject(FirebaseManager.shared)
                     .environment(\.dynamicTypeSize, variant.text)
                     .preferredColorScheme(.dark)
@@ -182,6 +185,7 @@ struct HubScreenshotTests {
                 }
                 .environmentObject(state)
                 .environmentObject(friends)
+                .environmentObject(HubInvitationStore())
                 .environmentObject(FirebaseManager.shared)
                 .environment(\.dynamicTypeSize, variant.text)
                 .preferredColorScheme(.dark)
