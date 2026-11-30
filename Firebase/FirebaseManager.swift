@@ -29,6 +29,10 @@ final class FirebaseManager: ObservableObject {
     /// friends from contacts. Set in `applySession` and after every link, update
     /// or unlink, since none of those fire the auth state listener.
     @Published private(set) var phoneNumber: String? = nil
+    /// True while `deleteAccount` runs. The server removes the social profile before the
+    /// call returns, so Social holds its screen meanwhile: otherwise its root flips to
+    /// "Choose a username" and pops Settings and the Account page mid-delete.
+    @Published private(set) var isDeletingAccount = false
 
     /// Fires only when the *user* ends their session — Sign Out or Delete Account.
     /// The verification flow signs in and out behind the scenes (see `signUp`);
@@ -1136,6 +1140,8 @@ final class FirebaseManager: ObservableObject {
            Self.requiresPasswordReauth(providerIDs: user.providerData.map(\.providerID)) {
             return .needsPassword
         }
+        isDeletingAccount = true
+        defer { isDeletingAccount = false }
         do {
             // Firebase requires recent auth for account deletion — re-authenticate first.
             let appleAuthorizationCode = try await reauthenticate(user: user, password: password)

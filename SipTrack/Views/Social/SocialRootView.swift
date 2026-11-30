@@ -29,6 +29,9 @@ struct SocialRootView: View {
     /// down mid-use. Cleared once they have fully closed (their onDismiss has run), not as
     /// they start to.
     @State private var heldStage: RootStage?
+    /// The screen kept while the account is being deleted from Settings pushed here (see
+    /// `FirebaseManager.isDeletingAccount`), so the Account page stays to show how it went.
+    @State private var deletionHeldStage: RootStage?
     /// The room the floating control takes at the bottom of the connecting or
     /// choose-username screen, kept under their scroll.
     @State private var interimControlRoom = HubPostControl.estimatedHeight + HubPostControl.bottomMargin
@@ -49,7 +52,7 @@ struct SocialRootView: View {
         return friends.myProfile == nil ? .chooseUsername : .feed
     }
 
-    private var stage: RootStage { heldStage ?? liveStage }
+    private var stage: RootStage { heldStage ?? deletionHeldStage ?? liveStage }
 
     var body: some View {
         NavigationStack {
@@ -121,6 +124,11 @@ struct SocialRootView: View {
             }
         }
         .id(stackID)
+        // The delete removes the profile before it returns; without this the stage flips
+        // to "Choose a username" and takes Settings and the Account page with it.
+        .onChange(of: firebase.isDeletingAccount) { _, deleting in
+            deletionHeldStage = deleting ? stage : nil
+        }
         // Once; later calls are ignored.
         .onAppear { photoFeed.start(friends: friends) }
         .modifier(PhotoRejectionNotice())
