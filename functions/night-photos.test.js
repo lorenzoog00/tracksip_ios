@@ -792,7 +792,8 @@ function cleanupDb({main = null, copy = null, threads = [], photoDocs = [],
           queries.push({name, filters});
           if (name === "reports") {
             const matches = (doc) => filters.every(([field, op, value]) =>
-              op === "==" && doc[field] === value);
+              (op === "==" && doc[field] === value) ||
+              (op === "<" && doc[field] < value));
             return {
               docs: reports.filter(([, doc]) => matches(doc))
                   .map(([id, doc]) => ({
@@ -957,23 +958,57 @@ test("prefix deletes tolerate files another cleanup already deleted",
       }
     });
 
+/**
+ * A listed Storage file that records its own deletion.
+ * @param {string} name
+ * @param {number} age ms since it was created
+ * @param {Function} [onDelete] runs when it is deleted
+ * @return {object} the fake file
+ */
+function sweptFile(name, age, onDelete = () => {}) {
+  const f = {
+    name,
+    metadata: {timeCreated: new Date(NOW - age).toISOString()},
+    deleted: false,
+  };
+  f.delete = async () => {
+    f.deleted = true;
+    onDelete();
+  };
+  return f;
+}
+
+/**
+ * A bucket listing each prefix in pages: pages[prefix] is a list of pages;
+ * each but the last hands back the next page's token.
+ * @param {object} pages prefix to arrays of files
+ * @return {object} the fake bucket, with its listing calls
+ */
+function pagedBucket(pages) {
+  const listed = [];
+  return {
+    listed,
+    getFiles: async (options) => {
+      listed.push(options);
+      const list = pages[options.prefix] || [[]];
+      const index = options.pageToken ? Number(options.pageToken.slice(1)) : 0;
+      const next = index + 1 < list.length ?
+        {...options, pageToken: `p${index + 1}`} : null;
+      return [list[index], next, {}];
+    },
+  };
+}
+
+const liveMain = () => ({
+  started_at: S, expires_at: Timestamp.fromMillis(NOW + HOUR),
+});
+
 test("sweep deletes orphaned files after a day and report copies after 30 days",
     async () => {
       const A = "AbCdEfGhIjKlMnOpQrSt";
       const B = "ZyXwVuTsRqPoNmLkJiHg";
       const C = "QqQqQqQqQqQqQqQqQqQq";
-      const iso = (ms) => new Date(ms).toISOString();
-      const file = (name, age) => {
-        const f = {
-          name,
-          metadata: {timeCreated: iso(NOW - age)},
-          deleted: false,
-        };
-        f.delete = async () => {
-          f.deleted = true;
-        };
-        return f;
-      };
+      const file = (name, age) => sweptFile(name, age);
       const DAY = 24 * HOUR;
       const files = {
         "night_photos/": [
@@ -990,10 +1025,12 @@ test("sweep deletes orphaned files after a day and report copies after 30 days",
           file("reports/photos/new.jpg", 29 * DAY),
         ],
       };
-      const bucket = {
-        getFiles: async ({prefix}) => [files[prefix]],
-      };
-      const db = cleanupDb({photoDocs: [A]});
+      const bucket = pagedBucket({
+        "night_photos/": [files["night_photos/"]],
+        "reports/photos/": [files["reports/photos/"]],
+      });
+      // The night is still visible: only a missing post doc orphans a file.
+      const db = cleanupDb({main: liveMain(), photoDocs: [A]});
       const lookups = [];
       const realDoc = db.doc;
       db.doc = (path) => {
@@ -1011,6 +1048,82 @@ test("sweep deletes orphaned files after a day and report copies after 30 days",
           ["reports/photos/old.jpg"]);
       // One lookup per photo, however many files it has.
       assert.equal(lookups.filter((p) => p.endsWith(`/${A}`)).length, 1);
+      // Listed a page at a time, never the whole bucket at once.
+      for (const options of bucket.listed) {
+        assert.equal(options.maxResults, 500);
+        assert.equal(options.autoPaginate, false);
+      }
+    });
+
+test("sweep deletes a night's files once the night is no longer visible",
+    async () => {
+      const A = "AbCdEfGhIjKlMnOpQrSt";
+      const B = "ZyXwVuTsRqPoNmLkJiHg";
+      const S2 = S + HOUR;
+      // The main doc moved on to night S2 and S left no unexpired copy, so
+      // S's files go even though their post doc is there and they are new.
+      const files = [
+        sweptFile(`night_photos/u/${S}/${A}_main.jpg`, HOUR),
+        sweptFile(`night_photos/u/${S}/${A}_inset.jpg`, HOUR),
+        sweptFile(`night_photos/u/${S2}/${B}_main.jpg`, HOUR),
+      ];
+      const db = cleanupDb({
+        main: {...liveMain(), started_at: S2},
+        copy: {expires_at: Timestamp.fromMillis(NOW - 1)},
+        photoDocs: [A],
+      });
+      const lookups = [];
+      const realDoc = db.doc;
+      db.doc = (path) => {
+        lookups.push(path);
+        return realDoc(path);
+      };
+      await sweepNightPhotos({
+        db, bucket: pagedBucket({"night_photos/": [files]}), now: NOW,
+      });
+      assert.deepEqual(files.filter((f) => f.deleted).map((f) => f.name), [
+        `night_photos/u/${S}/${A}_main.jpg`,
+        `night_photos/u/${S}/${A}_inset.jpg`,
+      ]);
+      // One visibility lookup per night, however many files it has.
+      assert.equal(
+          lookups.filter((p) => p === `shared_nights/u/ended/${S}`).length, 1);
+      assert.equal(lookups.filter((p) => p === "shared_nights/u").length, 2);
+    });
+
+test("sweep pages the listing and stops at its file or time budget",
+    async () => {
+      const night = (i) => sweptFile(
+          `night_photos/u/${S}/P${String(i).padStart(19, "0")}_main.jpg`, HOUR);
+      const pages = () => [[night(1), night(2)], [night(3), night(4)],
+        [night(5)]];
+      // No visible night: every file it reaches is deleted.
+      const byCount = pages();
+      const bucket = pagedBucket({"night_photos/": byCount});
+      await sweepNightPhotos({db: cleanupDb({}), bucket, now: NOW,
+        maxFiles: 3});
+      assert.deepEqual(byCount.flat().map((f) => f.deleted),
+          [true, true, true, false, false]);
+      const nightCalls = bucket.listed
+          .filter((o) => o.prefix === "night_photos/");
+      assert.deepEqual(nightCalls.map((o) => o.pageToken), [undefined, "p1"]);
+
+      // 250 s per file against a 400 s budget: two files, then stop.
+      let clock = 0;
+      const byTime = pages().map((page) => page.map((f) => {
+        const realDelete = f.delete;
+        f.delete = async () => {
+          clock += 250 * 1000;
+          await realDelete();
+        };
+        return f;
+      }));
+      await sweepNightPhotos({
+        db: cleanupDb({}), bucket: pagedBucket({"night_photos/": byTime}),
+        now: NOW, clock: () => clock, maxMs: 400 * 1000,
+      });
+      assert.deepEqual(byTime.flat().map((f) => f.deleted),
+          [true, true, false, false, false]);
     });
 
 test("sweep drops a post report's copied fields with its 30-day-old files",
@@ -1028,8 +1141,10 @@ test("sweep drops a post report's copied fields with its 30-day-old files",
       });
       const bucket = {getFiles: async () => [[]]};
       await sweepNightPhotos({db, bucket, now: NOW});
+      // Only reports old enough are read, not every report ever made.
       assert.deepEqual(db.queries.map((q) => [q.name, q.filters]), [
-        ["reports", [["kind", "==", "post"]]],
+        ["reports", [["kind", "==", "post"],
+          ["created_at", "<", NOW - 30 * DAY]]],
       ]);
       assert.deepEqual(db.calls.map((c) => [c.op, c.path]), [
         ["update", "reports/old"],

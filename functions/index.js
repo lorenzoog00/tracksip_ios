@@ -519,8 +519,10 @@ exports.cleanupEndedThread = onDocumentDeleted(
     },
 );
 
-// Daily: delete night photo files whose post is gone (older than a day, so
-// an upload in flight is safe) and report copies older than 30 days.
+// Daily: delete night photo files whose night is no longer visible, or whose
+// post is gone (older than a day, so an upload in flight is safe), and report
+// copies older than 30 days. A run stops after 5,000 files or 400 s; the
+// next one goes on.
 exports.sweepNightPhotos = onSchedule(
     {schedule: "every 24 hours", timeoutSeconds: 540},
     () => nightPhotos.sweepNightPhotos({

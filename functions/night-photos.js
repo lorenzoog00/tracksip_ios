@@ -24,6 +24,12 @@ const MAX_DRINK_NAME = 60;
 const MAX_DRINK_ICON = 40;
 const ORPHAN_AFTER_MS = 24 * 60 * 60 * 1000;
 const REPORT_COPY_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+// One sweep run lists this many files a page and stops after this many files
+// or this long (its timeout is 540 s); the next day's run goes on, as every
+// step is idempotent.
+const SWEEP_PAGE_SIZE = 500;
+const SWEEP_MAX_FILES = 5000;
+const SWEEP_MAX_MS = 400 * 1000;
 // The app makes each photo's id like a Firestore auto id; it names the post
 // doc and the files, so a retried post finds the first one.
 const PHOTO_ID_LENGTH = 20;
@@ -525,45 +531,107 @@ async function deleteAllPhotos({db, bucket, uid}) {
 }
 
 /**
- * Deletes night photo files older than a day whose post doc is gone (an
- * upload that failed after the file was written, a deletion that missed),
- * and report copies older than 30 days with the post fields their report
- * copied. Names that do not parse are left.
+ * Calls visit on each file under a prefix, listing a page at a time, until
+ * the listing ends or the run's budget is spent.
+ * @param {object} params
+ * @param {object} params.bucket Cloud Storage bucket
+ * @param {string} params.prefix
+ * @param {{take: Function, spent: Function}} params.budget the run's budget
+ * @param {Function} params.visit (file) => Promise
+ * @return {Promise<void>}
+ */
+async function eachFile({bucket, prefix, budget, visit}) {
+  let pageToken;
+  do {
+    const [files, next] = await bucket.getFiles({
+      prefix, maxResults: SWEEP_PAGE_SIZE, pageToken, autoPaginate: false,
+    });
+    for (const file of files) {
+      if (!budget.take()) return;
+      await visit(file);
+    }
+    pageToken = next ? next.pageToken : undefined;
+  } while (pageToken && !budget.spent());
+}
+
+/**
+ * Deletes night photo files whose night is no longer visible (no main doc
+ * holding it unexpired, no unexpired ended copy), or older than a day whose
+ * post doc is gone (an upload that failed after the file was written, a
+ * deletion that missed); report copies older than 30 days, with the post
+ * fields their report copied. Names that do not parse are left. A run stops
+ * after maxFiles files or maxMs (report copies go first, as there are few
+ * and they are due); the next run picks up what is left.
  * @param {object} params
  * @param {object} params.db Firestore
  * @param {object} params.bucket Cloud Storage bucket
  * @param {number} [params.now] current time in ms
+ * @param {Function} [params.clock] () => ms, for the run's time budget
+ * @param {number} [params.maxFiles] files one run looks at
+ * @param {number} [params.maxMs] how long one run goes on
  * @return {Promise<void>}
  */
-async function sweepNightPhotos({db, bucket, now = Date.now()}) {
+async function sweepNightPhotos({db, bucket, now = Date.now(),
+  clock = Date.now, maxFiles = SWEEP_MAX_FILES, maxMs = SWEEP_MAX_MS}) {
+  const start = clock();
+  let seen = 0;
+  const outOfTime = () => clock() - start >= maxMs;
+  const budget = {
+    spent: () => seen >= maxFiles || outOfTime(),
+    take: () => {
+      if (budget.spent()) return false;
+      seen += 1;
+      return true;
+    },
+  };
   const age = (file) => now - Date.parse(file.metadata.timeCreated);
-  const exists = new Map();
-  const [photos] = await bucket.getFiles({prefix: "night_photos/"});
-  for (const file of photos) {
-    if (!(age(file) > ORPHAN_AFTER_MS)) continue;
-    const match = FILE_NAME.exec(file.name);
-    if (!match) continue;
-    const [, uid, startedAt, photoId] = match;
-    const path = `night_photos/${uid}/nights/${startedAt}/photos/${photoId}`;
-    if (!exists.has(path)) exists.set(path, (await db.doc(path).get()).exists);
-    if (!exists.get(path)) await file.delete({ignoreNotFound: true});
-  }
-  const [reports] = await bucket.getFiles({prefix: "reports/photos/"});
-  for (const file of reports) {
-    if (age(file) > REPORT_COPY_TTL_MS) {
-      await file.delete({ignoreNotFound: true});
-    }
-  }
+
+  await eachFile({bucket, prefix: "reports/photos/", budget,
+    visit: async (file) => {
+      if (age(file) > REPORT_COPY_TTL_MS) {
+        await file.delete({ignoreNotFound: true});
+      }
+    }});
   // A post report's copied fields (drink, BAC, time) go with its files.
-  const postReports = await db.collection("reports")
-      .where("kind", "==", "post").get();
-  for (const report of postReports.docs) {
-    const {created_at: createdAt, post} = report.data();
-    if (post === undefined || !(now - createdAt > REPORT_COPY_TTL_MS)) {
-      continue;
+  if (!outOfTime()) {
+    const postReports = await db.collection("reports")
+        .where("kind", "==", "post")
+        .where("created_at", "<", now - REPORT_COPY_TTL_MS)
+        .get();
+    for (const report of postReports.docs) {
+      const {created_at: createdAt, post} = report.data();
+      if (post === undefined || !(now - createdAt > REPORT_COPY_TTL_MS)) {
+        continue;
+      }
+      await report.ref.update({post: FieldValue.delete()});
     }
-    await report.ref.update({post: FieldValue.delete()});
   }
+
+  // Lookups are cached: a night has many files, a photo two.
+  const shown = new Map();
+  const exists = new Map();
+  const once = (cache, key, lookup) => {
+    if (!cache.has(key)) cache.set(key, lookup());
+    return cache.get(key);
+  };
+  await eachFile({bucket, prefix: "night_photos/", budget,
+    visit: async (file) => {
+      const match = FILE_NAME.exec(file.name);
+      if (!match) return;
+      const [, uid, startedAt, photoId] = match;
+      const visible = await once(shown, `${uid}/${startedAt}`, async () =>
+        (await visibleNight({
+          db, owner: uid, startedAt: Number(startedAt), now,
+        })) !== null);
+      let orphan = !visible;
+      if (!orphan && age(file) > ORPHAN_AFTER_MS) {
+        const path =
+          `night_photos/${uid}/nights/${startedAt}/photos/${photoId}`;
+        orphan = !(await once(exists, path, async () =>
+          (await db.doc(path).get()).exists));
+      }
+      if (orphan) await file.delete({ignoreNotFound: true});
+    }});
 }
 
 /**

@@ -2878,6 +2878,37 @@ test("night photos: the sweep drops a post report's fields after 30 days", async
   assert.deepEqual((await read("talk")).comment, {text: "hi"});
 });
 
+test("night photos: the sweep deletes the files of a night no longer visible", async () => {
+  const now = Date.now();
+  const id = "AbCdEfGhIjKlMnOpQrSt";
+  // Night T is A's live night; night T - 1000 left no unexpired trace.
+  await seedSharedNight("A");
+  await db.doc(`shared_nights/A/ended/${T - 1000}`).set({
+    started_at: T - 1000, expires_at: inMs(-60 * 1000),
+  });
+  for (const started of [T, T - 1000]) {
+    await db.doc(`night_photos/A/nights/${started}/photos/${id}`)
+        .set({taken_at: started, expires_at: inMs(3600 * 1000)});
+  }
+  const deleted = [];
+  const file = (name) => ({
+    name, metadata: {timeCreated: new Date(now - 60 * 1000).toISOString()},
+    delete: async () => deleted.push(name),
+  });
+  const files = [
+    file(`night_photos/A/${T}/${id}_main.jpg`),
+    file(`night_photos/A/${T - 1000}/${id}_main.jpg`),
+    file(`night_photos/A/${T - 1000}/${id}_inset.jpg`),
+  ];
+  const bucket = {getFiles: async ({prefix}) =>
+    [prefix === "night_photos/" ? files : [], null]};
+  await nightPhotos.sweepNightPhotos({db, bucket, now});
+  assert.deepEqual(deleted, [
+    `night_photos/A/${T - 1000}/${id}_main.jpg`,
+    `night_photos/A/${T - 1000}/${id}_inset.jpg`,
+  ]);
+});
+
 // night photos: posting, with a fake bucket and SafeSearch
 const POST_ID = "AbCdEfGhIjKlMnOpQrSt";
 const POST_JPEG = Buffer.concat([
