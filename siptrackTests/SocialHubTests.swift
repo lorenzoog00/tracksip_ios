@@ -455,6 +455,14 @@ struct SocialHubTests {
         #expect(state.pendingAction == nil)
     }
 
+    @Test func captureBarShowsOnlyWhileTheNightCardIsAwayOnARunningNight() {
+        #expect(CaptureBar.shows(nightRunning: true, cardVisible: false, covered: false))
+        // The card back on screen, no night, or something over the feed: no bar.
+        #expect(!CaptureBar.shows(nightRunning: true, cardVisible: true, covered: false))
+        #expect(!CaptureBar.shows(nightRunning: false, cardVisible: false, covered: false))
+        #expect(!CaptureBar.shows(nightRunning: true, cardVisible: false, covered: true))
+    }
+
     @Test func captureBarRequestLeavesTheInvitationAlone() throws {
         var state = invitationAfterADrink(card: UUID())
         let id = try #require(state.prompt?.id)
