@@ -374,8 +374,9 @@ struct RootView: View {
             }
         }
         .preferredColorScheme(.dark)
-        // Toasts ("Posted" with Undo) at the bottom, over the app but under the notice
-        // host below, so a notice (a safety warning above all) always covers a toast.
+        // Toasts ("Posted" with Undo) at the bottom, in a window of their own over the app,
+        // so one shows over any sheet or cover. None draws while a notice (a safety warning
+        // above all) or the update wall is up, so those always cover a toast.
         .toastHost()
         // Hosted here, outside the navigation stack, so a notice covers the
         // navigation bar rather than leaving it stranded above the backdrop. The
@@ -392,6 +393,10 @@ struct RootView: View {
             let required = await RequiredUpdate.check()
             guard !Task.isCancelled else { return }
             updateRequired = required
+        }
+        // Toasts draw in a window over this one, so they are told to stay off the wall.
+        .onChange(of: updateRequired) { _, required in
+            ToastCenter.shared.setWalled(required)
         }
         .onChange(of: appState.cameraRequest) { _, _ in handleCameraRequest() }
         .task(id: pendingCamera?.id) { await presentPendingCamera() }
