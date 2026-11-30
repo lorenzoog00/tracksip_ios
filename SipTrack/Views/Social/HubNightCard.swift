@@ -67,9 +67,9 @@ nonisolated enum HubPostControlState: Equatable {
 /// night" and how long it has run, opening the night screen) and a round white camera that
 /// opens the night camera, with a small caption over it when its photos stay on the phone.
 /// With none: "Start a night", which opens the new-night sheet and turns into the dock once
-/// the night has started. It presents the sheet and the camera itself, from a view that
-/// stays while the dock hides, so hiding it never takes them down. Toasts sit above it while
-/// it shows.
+/// the night has started. A soft fade behind it lets the photos pass under it calmly. It
+/// presents the sheet and the camera itself, from a view that stays while the dock hides,
+/// so hiding it never takes them down. Toasts sit above it while it shows.
 struct HubPostControl: View {
     /// Social is on screen with nothing of the hub's own over it, so the dock shows. Its own
     /// sheet and camera don't hide it: it is still there, toasts above it, as they close.
@@ -102,6 +102,9 @@ struct HubPostControl: View {
     nonisolated static let bottomMargin: CGFloat = 12
     /// The dock's height until it has been measured: 48 pt buttons in 6 pt of glass.
     nonisolated static let estimatedHeight: CGFloat = 60
+    /// The fade behind the dock, above the safe area; with a home indicator's 34 pt under it,
+    /// 150 pt in all.
+    private static let fadeHeight: CGFloat = 116
     /// The night's segment and the camera.
     private static let buttonSize: CGFloat = 48
     /// The glass around them, and between them.
@@ -127,6 +130,8 @@ struct HubPostControl: View {
                 .frame(height: 0)
                 .background { homeIndicatorProbe }
             if isShown {
+                fade
+                    .transition(.opacity)
                 control(state, night: night, caption: caption)
                     .dynamicTypeSize(...DynamicTypeSize.accessibility2)
                     .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { measured in
@@ -331,6 +336,26 @@ struct HubPostControl: View {
             .padding(.vertical, 6)
             .background { HubFrostedCapsule() }
             .allowsHitTesting(false)
+    }
+
+    /// From the bottom of the screen up behind the dock: clear, then the background at 85%
+    /// by 70% of the way down, then the background itself, so the photos pass under the dock
+    /// calmly. Touches go through it.
+    private var fade: some View {
+        LinearGradient(
+            stops: [
+                Gradient.Stop(color: AppColors.background.opacity(0), location: 0),
+                Gradient.Stop(color: AppColors.background.opacity(0.85), location: 0.7),
+                Gradient.Stop(color: AppColors.background, location: 1)
+            ],
+            startPoint: .top,
+            endPoint: .bottom
+        )
+        .frame(height: Self.fadeHeight)
+        .frame(maxWidth: .infinity)
+        .ignoresSafeArea(.container, edges: .bottom)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 
     /// Reaches down into the safe area under the dock: any room there is a home indicator's.
