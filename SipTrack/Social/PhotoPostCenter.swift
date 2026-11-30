@@ -227,8 +227,12 @@ struct FirebasePhotoUploader: PhotoUploading {
 /// (`CapturePair`).
 nonisolated enum PostJPEG {
     static let mainMaxSide: CGFloat = 1440
+    /// The server's `MAIN_MAX_BYTES`.
     static let mainMaxBytes = 1_500_000
-    static let insetMaxSide: CGFloat = 720
+    /// Big enough that the small photo stays sharp when a viewer swaps it big in the feed.
+    static let insetMaxSide: CGFloat = 1080
+    /// The server's `INSET_MAX_BYTES`. A 1080-px photo (under 0.9 MP) fits by quality 0.6
+    /// with room to spare, even a grainy night shot.
     static let insetMaxBytes = 512 * 1024
     private static let qualities: [CGFloat] = [0.8, 0.7, 0.6]
 

@@ -244,7 +244,7 @@ struct PhotoPostsTests {
         let mainImage = try #require(UIImage(data: main))
         let insetImage = try #require(UIImage(data: inset))
         #expect(mainImage.size == CGSize(width: 1440, height: 960))
-        #expect(insetImage.size == CGSize(width: 720, height: 480))
+        #expect(insetImage.size == CGSize(width: 1080, height: 720))
         // Never scaled up.
         let small = try #require(PostJPEG.mainJPEG(PostHarness.image(width: 400, height: 300)))
         #expect(UIImage(data: small)?.size == CGSize(width: 400, height: 300))
@@ -2024,5 +2024,11 @@ extension PhotoPostsTests {
         let inset = try #require(made.inset.flatMap { UIImage(data: $0) })
         #expect(main.size == CGSize(width: 90, height: 120))
         #expect(inset.size == CGSize(width: 300, height: 400))
+    }
+
+    @Test func theSmallPhotoIsSentSharpEnoughToBeSwappedBig() {
+        #expect(PostJPEG.insetMaxSide == 1080)
+        // Never above what the server takes.
+        #expect(PostJPEG.insetMaxBytes <= 512 * 1024)
     }
 }
