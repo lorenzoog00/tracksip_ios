@@ -2043,4 +2043,17 @@ extension PhotoPostsTests {
         #expect(PostWholePhoto.actionName(showingWhole: false) == "Show whole photo")
         #expect(PostWholePhoto.actionName(showingWhole: true) == "Show both photos")
     }
+
+    @Test func aDraggedSmallPhotoSpringsBackOnlyIfItMovedAndNeverUnderReduceMotion() {
+        let sideways = PostInsetDrag(firstMove: CGSize(width: 30, height: 5), reduceMotion: false)
+        #expect(sideways.sideways)
+        #expect(sideways.offset == 0)
+        #expect(sideways.springsBack)
+        // Under Reduce Motion it goes straight back.
+        #expect(!PostInsetDrag(firstMove: CGSize(width: 30, height: 5), reduceMotion: true).springsBack)
+        // A drag up or down is the feed scrolling: it never moved the photo.
+        let scroll = PostInsetDrag(firstMove: CGSize(width: 5, height: 30), reduceMotion: false)
+        #expect(!scroll.sideways)
+        #expect(!scroll.springsBack)
+    }
 }
