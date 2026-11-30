@@ -122,24 +122,29 @@ struct SocialRootView: View {
         .modifier(PhotoRejectionNotice())
     }
 
-    /// Before the profile has loaded: the night card (tracking needs no social profile)
-    /// above a quiet line, never a bare spinner, so a night can be started, a drink added
-    /// and a photo taken offline.
+    /// Before the profile has loaded: the night card (tracking needs no social profile),
+    /// then "Connecting…" over two posts still loading, never a bare spinner or a blank,
+    /// so the hub looks like itself while it connects and a night can be started, a drink
+    /// added and a photo taken offline.
     private var connecting: some View {
         ZStack {
             AppColors.background.ignoresSafeArea()
             ScrollView {
-                VStack(spacing: 14) {
+                // The feed's own spacing: 24 pt under the night card, 28 between posts.
+                VStack(alignment: .leading, spacing: 0) {
                     interimNightCard
-                    Text("Waiting for connection…")
-                        .font(.footnote)
+                        .padding(.bottom, 24)
+                    Text("Connecting…")
+                        .font(.caption)
                         .foregroundStyle(AppColors.textSecondary)
-                        .multilineTextAlignment(.center)
-                        .frame(maxWidth: .infinity)
-                        .padding(.top, 8)
+                        .padding(.bottom, 8)
+                    PostSkeletonCard()
+                        .padding(.bottom, 28)
+                    PostSkeletonCard()
                 }
                 .padding(.horizontal, 16)
                 .padding(.vertical, 12)
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
     }
