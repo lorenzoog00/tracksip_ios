@@ -21,6 +21,12 @@ nonisolated enum PostStatusLabel {
         return minutes < 1 ? age : "\(age) ago"
     }
 
+    /// The live `text` without its dot ("Live · 4m"), for a header that draws the app's
+    /// breathing `LiveDot` in front of it instead.
+    static func liveText(takenAt: Date, now: Date) -> String {
+        String(text(takenAt: takenAt, nightIsLive: true, now: now).dropFirst("● ".count))
+    }
+
     /// The same for VoiceOver, which reads "4m" letter by letter: "live, 4 minutes ago",
     /// "3 hours ago", "just now".
     static func spokenText(takenAt: Date, nightIsLive: Bool, now: Date) -> String {
@@ -231,13 +237,17 @@ struct PhotoPostCard: View {
         let spoken = PostStatusLabel.spokenText(takenAt: item.post.takenAt, nightIsLive: live, now: now)
         if live {
             Button(action: openNight) {
-                Text(text)
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(AppColors.success)
-                    .lineLimit(1)
-                    .fixedSize()
-                    .frame(minHeight: 44)
-                    .contentShape(Rectangle())
+                // The same breathing dot as the night card and friends' nights.
+                HStack(spacing: 5) {
+                    LiveDot()
+                    Text(PostStatusLabel.liveText(takenAt: item.post.takenAt, now: now))
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(AppColors.success)
+                        .lineLimit(1)
+                        .fixedSize()
+                }
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
             }
             .buttonStyle(PostPressStyle())
             .accessibilityLabel(spoken)
@@ -583,10 +593,9 @@ struct PhotoStampChip: View {
 
     var body: some View {
         HStack(spacing: 5) {
-            if stamp.drinkNumber > 0, let icon = stamp.drinkIcon {
-                Image(systemName: FriendNightFormat.symbol(forIcon: icon))
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(AppColors.text)
+            if let glyph = stamp.glyph {
+                Text(glyph)
+                    .font(.footnote)
             }
             PhotoStampLabel(stamp: stamp, font: .footnote.weight(.medium))
         }
