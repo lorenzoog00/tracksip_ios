@@ -434,11 +434,13 @@ async function unblockUser({db, uid, data}) {
 // Reports, push tokens and friend-request pushes
 // ---------------------------------------------------------------------------
 
-const REPORT_KINDS = ["username", "photo", "comment"];
+const REPORT_KINDS = ["username", "photo", "comment", "post"];
+// The gRPC status Firestore's create() rejects with when the doc exists.
+const ALREADY_EXISTS = 6;
 // What a push token's app can handle. "threads": it opens night reaction
 // and comment pushes and can switch them off; older apps never send it.
 // "nights": it can switch off pushes about friends starting a night.
-const PUSH_FEATURES = ["threads", "nights"];
+const PUSH_FEATURES = ["threads", "nights", "photos"];
 const MAX_PUSH_FEATURES = 5;
 const PUSH_COPY = {
   request: (username) => `@${username} sent you a friend request`,
@@ -464,20 +466,24 @@ const PUSH_ROUTE = {
  * @param {object} params.db Firestore
  * @param {string} params.uid the reporter
  * @param {string} params.targetUid the reported person
- * @param {{owner: string, startedAt: number, commentId: string}} params.data
- *     the payload
+ * @param {{owner: string, startedAt: number, commentId: string,
+ *     photoId: ?string}} params.data the payload; photoId is set for a
+ *     comment on a photo's thread
  * @return {Promise<object>} {id, night, uid, username, text}
  */
 async function reportedComment({db, uid, targetUid, data}) {
   // Required here: interactions.js requires this module at load time.
-  const {loadNight, nightKey} = require("./interactions");
+  const {loadNight, threadKey, photoIdOf, requirePhoto} =
+    require("./interactions");
   const {owner, startedAt, commentId} = data;
   if (!isValidId(owner) || !Number.isFinite(startedAt) ||
       !isValidId(commentId)) {
     throw new HttpsError("invalid-argument", "That comment isn't valid.");
   }
+  const photoId = photoIdOf(data);
   await loadNight({db, owner, startedAt, uid, now: Date.now()});
-  const night = nightKey(owner, startedAt);
+  await requirePhoto({db, owner, startedAt, photoId});
+  const night = threadKey(owner, startedAt, photoId);
   const snap = await db
       .doc(`night_threads/${night}/comments/${commentId}`)
       .get();
@@ -489,17 +495,21 @@ async function reportedComment({db, uid, targetUid, data}) {
 }
 
 /**
- * Records a report against another user's username, photo or a comment they
- * wrote. A comment report carries the night (owner, startedAt) and
- * commentId, and stores a copy of the comment. The logged line feeds a
- * log-based alert that emails the developer.
+ * Records a report against another user's username, profile photo, a comment
+ * they wrote or a photo they posted in a night. A comment report carries the
+ * night (owner, startedAt) and commentId, and stores a copy of the comment. A
+ * "post" report carries startedAt and photoId, and keeps a copy of the
+ * photo's files for review; there is one per reporter and photo, so a
+ * repeat neither copies the files again nor alerts again. The logged line
+ * feeds a log-based alert that emails the developer.
  * @param {object} params
  * @param {object} params.db Firestore
+ * @param {object} params.bucket Cloud Storage bucket (used for "post")
  * @param {string} params.uid the reporter
  * @param {{targetUid: string, kind: string}} params.data the payload
  * @return {Promise<{status: string}>} always "reported"
  */
-async function reportUser({db, uid, data}) {
+async function reportUser({db, bucket, uid, data}) {
   const targetUid = otherUid(data && data.targetUid, uid);
   const kind = data && data.kind;
   if (!REPORT_KINDS.includes(kind)) {
@@ -517,7 +527,30 @@ async function reportUser({db, uid, data}) {
   if (kind === "comment") {
     report.comment = await reportedComment({db, uid, targetUid, data});
   }
-  await db.collection("reports").add(report);
+  if (kind === "post") {
+    // Required here: night-photos.js requires this module at load time.
+    const {REPORT_COPY_TTL_MS, postReportId, reportedPost} =
+      require("./night-photos");
+    const reportRef =
+      db.doc(`reports/${postReportId({uid, targetUid, data})}`);
+    if ((await reportRef.get()).exists) return {status: "reported"};
+    report.post = await reportedPost({
+      db, bucket, uid, targetUid, data, reportId: reportRef.id,
+    });
+    // When the daily sweep deletes the copies and these fields.
+    report.post_copy_expires_at = report.created_at + REPORT_COPY_TTL_MS;
+    try {
+      await reportRef.create(report);
+    } catch (error) {
+      // The same report sent twice at once: the other call stored it.
+      if (error.code === ALREADY_EXISTS) return {status: "reported"};
+      throw error;
+    }
+    console.error("SOCIAL_REPORT", report);
+    return {status: "reported"};
+  }
+  const reportRef = db.collection("reports").doc();
+  await reportRef.set(report);
   console.error("SOCIAL_REPORT", report);
   return {status: "reported"};
 }

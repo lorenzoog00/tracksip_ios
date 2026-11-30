@@ -1,5 +1,6 @@
 const {HttpsError} = require("firebase-functions/v2/https");
 const {deleteThreadsFor, removeFromThread} = require("./interactions");
+const {deleteAllPhotos} = require("./night-photos");
 
 // eslint-disable-next-line require-jsdoc
 async function deleteAccount({
@@ -41,7 +42,8 @@ async function deleteAccount({
 // Friends data: profile, handle, graph (both directions), requests, blocks
 // (both directions), shared night and its threads, reactions and comments on
 // friends' nights, push token, notification prefs, night-start push mark,
-// contact-push and contact-check bookkeeping, and avatar file.
+// contact-push and contact-check bookkeeping, avatar file, and night photo
+// posts and files.
 // eslint-disable-next-line require-jsdoc
 async function deleteSocialData({db, bucket, uid}) {
   // Found by owner, not via the profile: a retry after a partial failure has
@@ -98,6 +100,7 @@ async function deleteSocialData({db, bucket, uid}) {
   await db.doc(`contact_match_limits/${uid}`).delete();
   await db.doc(`profile_stats/${uid}`).delete();
   await bucket.file(`avatars/${uid}.jpg`).delete({ignoreNotFound: true});
+  await deleteAllPhotos({db, bucket, uid});
   // Last, so a failed earlier step leaves the profile for the retry.
   await db.doc(`public_profiles/${uid}`).delete();
 }

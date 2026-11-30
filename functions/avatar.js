@@ -3,7 +3,6 @@ const {HttpsError} = require("firebase-functions/v2/https");
 const {FieldValue} = require("firebase-admin/firestore");
 
 const MAX_BYTES = 512 * 1024;
-const MAX_BASE64_LENGTH = Math.ceil(MAX_BYTES / 3) * 4;
 const REJECTED = "That photo can't be used.";
 
 /**
@@ -19,28 +18,54 @@ function avatarUrl({bucket, path, token, nowMs}) {
 /**
  * Decodes and sanity-checks the uploaded JPEG.
  * @param {*} value the base64 payload
+ * @param {number} [maxBytes] the largest decoded size allowed
+ * @param {string} [rejected] the copy when the bytes aren't a JPEG
  * @return {Buffer}
  */
-function decodeJpeg(value) {
+function decodeJpeg(value, maxBytes = MAX_BYTES, rejected = REJECTED) {
   if (typeof value !== "string" || value === "") {
     throw new HttpsError("invalid-argument", "Missing photo.");
   }
-  if (value.length > MAX_BASE64_LENGTH) {
+  if (value.length > Math.ceil(maxBytes / 3) * 4) {
     throw new HttpsError("invalid-argument", "That photo is too large.");
   }
   const buffer = Buffer.from(value, "base64");
-  if (buffer.length > MAX_BYTES) {
+  if (buffer.length > maxBytes) {
     throw new HttpsError("invalid-argument", "That photo is too large.");
   }
   const isJpeg = buffer.length > 3 &&
     buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff;
-  if (!isJpeg) throw new HttpsError("invalid-argument", REJECTED);
+  if (!isJpeg) throw new HttpsError("invalid-argument", rejected);
   return buffer;
 }
 
 // Likelihoods SafeSearch can return that count as a pass for that category.
 const ADULT_OR_VIOLENCE_OK = ["VERY_UNLIKELY", "UNLIKELY", "POSSIBLE"];
 const RACY_OK = [...ADULT_OR_VIOLENCE_OK, "LIKELY"];
+
+// The code of the error verdictOf throws for an image Vision gave no verdict
+// on (garbage bytes after a JPEG header, say): the image, not the service.
+const BAD_IMAGE = "bad-image";
+
+/**
+ * The verdict in one Vision safeSearchDetection result. A per-image failure
+ * comes back as result.error, not as a throw; it, or a missing annotation,
+ * throws an error with code BAD_IMAGE. setAvatar fails closed on any throw;
+ * a night photo treats this one as final.
+ * @param {?object} result the first element of safeSearchDetection's reply
+ * @return {{adult: string, violence: string, racy: string}}
+ */
+function verdictOf(result) {
+  if (!result || result.error || !result.safeSearchAnnotation) {
+    const reason = result && result.error ?
+      result.error.message : "missing annotation";
+    const error = new Error(`SafeSearch returned no verdict: ${reason}`);
+    error.code = BAD_IMAGE;
+    throw error;
+  }
+  const {adult, violence, racy} = result.safeSearchAnnotation;
+  return {adult, violence, racy};
+}
 
 /**
  * Whether a SafeSearch verdict is too risky for a public avatar. Anything
@@ -116,4 +141,6 @@ async function setAvatar({db, bucket, uid, data, safeSearch}) {
   return {photo_url: photoUrl};
 }
 
-module.exports = {setAvatar, avatarUrl, isRejected};
+module.exports = {
+  BAD_IMAGE, setAvatar, avatarUrl, isRejected, decodeJpeg, verdictOf,
+};
