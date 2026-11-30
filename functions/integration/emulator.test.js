@@ -2847,6 +2847,13 @@ test("reportUser: a post report keeps a copy of the photo files", async () => {
     `reports/photos/${reports.docs[0].id}/main.jpg`,
     {metadata: {firebaseStorageDownloadTokens: null}},
   ]]);
+  // One report per reporter and photo: a repeat copies nothing again.
+  assert.equal(reports.docs[0].id, `B_A_${T}_${P1}`);
+  assert.deepEqual(await reportUser({db, bucket, uid: "B",
+    data: {kind: "post", targetUid: "A", startedAt: T, photoId: P1}}),
+  {status: "reported"});
+  assert.equal(await countDocs("reports"), 1);
+  assert.equal(copies.length, 1);
 });
 
 const nightPhotos = require("../night-photos");

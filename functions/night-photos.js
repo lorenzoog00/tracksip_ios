@@ -581,6 +581,24 @@ async function copyForReview(bucket, from, to) {
 }
 
 /**
+ * The id of a person's report of one post, so each reporter reports a photo
+ * once: {reporter}_{owner}_{startedAt}_{photoId}. Uids and photo ids have no
+ * underscore, so it splits back unambiguously.
+ * @param {object} params
+ * @param {string} params.uid the reporter
+ * @param {string} params.targetUid the post's owner
+ * @param {{startedAt: number, photoId: string}} params.data the payload
+ * @return {string} the report doc id
+ */
+function postReportId({uid, targetUid, data}) {
+  const {startedAt, photoId} = data || {};
+  if (!isNightStart(startedAt) || !isValidId(photoId)) {
+    throw new HttpsError("invalid-argument", "That photo isn't valid.");
+  }
+  return `${uid}_${targetUid}_${startedAt}_${photoId}`;
+}
+
+/**
  * Finds the photo post a report is about and copies its files for review.
  * The reporter must still be able to see the night (friend, not blocked,
  * night visible) and the post must exist; the reported person is the night's
@@ -628,7 +646,7 @@ async function reportedPost({db, bucket, uid, targetUid, data, reportId}) {
 }
 
 module.exports = {
-  reportedPost,
+  reportedPost, postReportId,
   postNightPhoto, deleteNightPhoto, deletePhotosOfNight,
   deletePhotosOfDeletedNight, deletePhotosOfDeletedEndedCopy,
   deleteAllPhotos, sweepNightPhotos,

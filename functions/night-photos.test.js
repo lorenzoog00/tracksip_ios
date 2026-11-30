@@ -1062,10 +1062,26 @@ function reportDb({friend = true, post = true, inset = true,
     "friendships/o/friends/r": friend ? {} : null,
     "blocks/o/blocked/r": blocked ? {} : null,
   };
+  let autoId = 0;
+  const doc = (path) => ({
+    path,
+    id: path.split("/").pop(),
+    get: async () => ({exists: docs[path] != null, data: () => docs[path]}),
+    set: async (value) => {
+      docs[path] = value;
+    },
+    create: async (value) => {
+      // A report written meanwhile by the same call made twice at once.
+      if (docs[path] != null) {
+        throw Object.assign(new Error("already exists"), {code: 6});
+      }
+      docs[path] = value;
+    },
+  });
   return {
-    doc: (path) => ({
-      get: async () => ({exists: docs[path] != null, data: () => docs[path]}),
-    }),
+    docs,
+    doc,
+    collection: (name) => ({doc: () => doc(`${name}/auto${++autoId}`)}),
   };
 }
 
@@ -1125,6 +1141,45 @@ test("reporting a post stores a copy of its files and fields", async () => {
     ]);
   } finally {
     Date.now = realNow;
+  }
+});
+
+test("a repeated post report copies and alerts once", async () => {
+  const {reportUser} = require("./social");
+  const realNow = Date.now;
+  const realError = console.error;
+  const logged = [];
+  Date.now = () => NOW;
+  console.error = (...args) => logged.push(args);
+  try {
+    const db = reportDb();
+    const bucket = reportBucket();
+    const data = {kind: "post", targetUid: "o", startedAt: S, photoId: PID};
+    const id = `r_o_${S}_${PID}`;
+    for (let i = 0; i < 2; i++) {
+      assert.deepEqual(await reportUser({db, bucket, uid: "r", data}),
+          {status: "reported"});
+    }
+    // Sent twice at once, it is stored and logged once too.
+    const twice = reportDb();
+    const results = await Promise.all([0, 1].map(() =>
+      reportUser({db: twice, bucket: reportBucket(), uid: "r", data})));
+    assert.deepEqual(results, [{status: "reported"}, {status: "reported"}]);
+
+    assert.equal(db.docs[`reports/${id}`].post.main_copy,
+        `reports/photos/${id}/main.jpg`);
+    assert.equal(db.docs[`reports/${id}`].reporter, "r");
+    assert.deepEqual(bucket.copies.map((c) => c[1]), [
+      `reports/photos/${id}/main.jpg`, `reports/photos/${id}/inset.jpg`,
+    ]);
+    assert.equal(
+        logged.filter(([tag]) => tag === "SOCIAL_REPORT").length, 2);
+    // A bad photo is refused before any id is made of it.
+    await assert.rejects(reportUser({db, bucket, uid: "r",
+      data: {...data, photoId: "a/b"}}), (e) => e.code === "invalid-argument");
+  } finally {
+    Date.now = realNow;
+    console.error = realError;
   }
 });
 

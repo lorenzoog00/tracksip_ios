@@ -435,6 +435,8 @@ async function unblockUser({db, uid, data}) {
 // ---------------------------------------------------------------------------
 
 const REPORT_KINDS = ["username", "photo", "comment", "post"];
+// The gRPC status Firestore's create() rejects with when the doc exists.
+const ALREADY_EXISTS = 6;
 // What a push token's app can handle. "threads": it opens night reaction
 // and comment pushes and can switch them off; older apps never send it.
 // "nights": it can switch off pushes about friends starting a night.
@@ -497,8 +499,9 @@ async function reportedComment({db, uid, targetUid, data}) {
  * they wrote or a photo they posted in a night. A comment report carries the
  * night (owner, startedAt) and commentId, and stores a copy of the comment. A
  * "post" report carries startedAt and photoId, and keeps a copy of the
- * photo's files for review. The logged line feeds a log-based alert that
- * emails the developer.
+ * photo's files for review; there is one per reporter and photo, so a
+ * repeat neither copies the files again nor alerts again. The logged line
+ * feeds a log-based alert that emails the developer.
  * @param {object} params
  * @param {object} params.db Firestore
  * @param {object} params.bucket Cloud Storage bucket (used for "post")
@@ -524,14 +527,26 @@ async function reportUser({db, bucket, uid, data}) {
   if (kind === "comment") {
     report.comment = await reportedComment({db, uid, targetUid, data});
   }
-  const reportRef = db.collection("reports").doc();
   if (kind === "post") {
     // Required here: night-photos.js requires this module at load time.
-    const {reportedPost} = require("./night-photos");
+    const {postReportId, reportedPost} = require("./night-photos");
+    const reportRef =
+      db.doc(`reports/${postReportId({uid, targetUid, data})}`);
+    if ((await reportRef.get()).exists) return {status: "reported"};
     report.post = await reportedPost({
       db, bucket, uid, targetUid, data, reportId: reportRef.id,
     });
+    try {
+      await reportRef.create(report);
+    } catch (error) {
+      // The same report sent twice at once: the other call stored it.
+      if (error.code === ALREADY_EXISTS) return {status: "reported"};
+      throw error;
+    }
+    console.error("SOCIAL_REPORT", report);
+    return {status: "reported"};
   }
+  const reportRef = db.collection("reports").doc();
   await reportRef.set(report);
   console.error("SOCIAL_REPORT", report);
   return {status: "reported"};
