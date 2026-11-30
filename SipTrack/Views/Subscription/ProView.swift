@@ -5,7 +5,7 @@ import StoreKit
 // Two presentations:
 //   .modal  — used from sheet upsell triggers (HomeView, CoachReportCard, AIReportCard, CompareView).
 //             Wraps itself in a NavigationStack and shows a dismiss button.
-//   .pushed — used from the Profile menu route (Route.subscription).
+//   .pushed — used from the Tracksip Pro row in Settings.
 //             Renders inside the existing nav stack, no dismiss button.
 //
 // Free users get `PaywallScreen`, which only draws: this view feeds it the

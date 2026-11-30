@@ -57,8 +57,6 @@ struct RouteDestinationView: View {
                     GettingStartedView(userID: userID)
                         .id(userID)
                 }
-            case .subscription:
-                ProView(presentation: .pushed)
             case .auth(let signUp):
                 AuthView(startOnSignUp: signUp)
             case .coach:

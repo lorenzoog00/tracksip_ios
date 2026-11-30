@@ -44,7 +44,6 @@ enum Route: Hashable {
     case guidedProfile(ProfileGuideTarget)
     case settings(SettingsPage)
     case gettingStarted
-    case subscription
     /// `signUp` decides which half of `AuthView` opens. A "Create Account"
     /// button that lands on a form headed "Sign In" reads as a dead end: the
     /// way across is a small link below the password field.
