@@ -1902,3 +1902,44 @@ extension PhotoPostsTests {
         #expect(!nightsAgain)
     }
 }
+
+// MARK: - Live now row layout
+
+extension PhotoPostsTests {
+    @Test func liveNowColumnsKeepOneWidthWithinTheirBounds() {
+        #expect(LiveNowLayout.ringDiameter == 57)
+        #expect(LiveNowLayout.columnWidth(scaled: 64) == 64)
+        // Growing with the text size, up to the cap.
+        #expect(LiveNowLayout.columnWidth(scaled: 75) == 75)
+        #expect(LiveNowLayout.columnWidth(scaled: 140) == LiveNowLayout.maxColumnWidth)
+        // Never too narrow for the ring, and never thrown by a bad value.
+        #expect(LiveNowLayout.columnWidth(scaled: 40) == 64)
+        #expect(LiveNowLayout.columnWidth(scaled: .infinity) == 64)
+        #expect(LiveNowLayout.columnWidth(scaled: .nan) == 64)
+        #expect(LiveNowLayout.maxColumnWidth >= LiveNowLayout.ringDiameter)
+    }
+
+    @Test func liveNowFirstRingSitsOnTheFeedsEdge() {
+        // A 64 pt column centres the 57 pt ring 3.5 pt in, so the row starts 3.5 pt early.
+        #expect(LiveNowLayout.sideInset(columnWidth: 64) == 12.5)
+        let firstRing = LiveNowLayout.sideInset(columnWidth: 64) + (64 - LiveNowLayout.ringDiameter) / 2
+        #expect(firstRing == LiveNowLayout.margin)
+        // At the widest columns too, and never a negative inset.
+        let widest = LiveNowLayout.maxColumnWidth
+        let widestRing = LiveNowLayout.sideInset(columnWidth: widest) + (widest - LiveNowLayout.ringDiameter) / 2
+        #expect(widestRing == LiveNowLayout.margin)
+        #expect(LiveNowLayout.sideInset(columnWidth: 200) == 0)
+    }
+
+    @Test func fiveLiveNowFriendsFitOnASmallPhoneWithTheSixthPeeking() {
+        let column = LiveNowLayout.columnWidth(scaled: LiveNowLayout.baseColumnWidth)
+        let step = column + LiveNowLayout.columnSpacing
+        let ringInset = (column - LiveNowLayout.ringDiameter) / 2
+        let start = LiveNowLayout.sideInset(columnWidth: column)
+        let fifthRingEnd = start + 4 * step + ringInset + LiveNowLayout.ringDiameter
+        let sixthRingStart = start + 5 * step + ringInset
+        #expect(fifthRingEnd <= 375)
+        // At least a dozen points of the sixth ring show.
+        #expect(sixthRingStart <= 375 - 12)
+    }
+}
