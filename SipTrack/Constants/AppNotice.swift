@@ -672,7 +672,9 @@ private struct ToastView: View {
         .padding(.bottom, 8)
         // Up for as long as VoiceOver is on it.
         .onChange(of: focus) { _, now in
-            ToastCenter.shared.setFocused(now != nil, on: toast.id)
+            let held: Bool
+            if case .some = now { held = true } else { held = false }
+            ToastCenter.shared.setFocused(held, on: toast.id)
         }
     }
 
