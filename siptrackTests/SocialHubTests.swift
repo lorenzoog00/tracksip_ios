@@ -204,4 +204,37 @@ struct SocialHubTests {
                 == "Pick a username to post · photos stay on your phone")
         #expect(HubPostControlState.caption(isIncognito: false, hasUsername: true) == nil)
     }
+
+    // MARK: - Hub dock
+
+    @Test func dockNamesTheNight() {
+        #expect(HubPostControlState.nightTitle(isIncognito: false) == "Your night")
+        #expect(HubPostControlState.nightTitle(isIncognito: true) == "Incognito night")
+    }
+
+    @Test func dockShowsHowLongTheNightHasRun() {
+        let start = Date(timeIntervalSince1970: 1_000_000)
+        #expect(HubPostControlState.elapsedText(since: start, now: start.addingTimeInterval(95 * 60 + 30)) == "1h 35m")
+        #expect(HubPostControlState.elapsedText(since: start, now: start.addingTimeInterval(35 * 60)) == "35m")
+        #expect(HubPostControlState.elapsedText(since: start, now: start.addingTimeInterval(59)) == "0m")
+        // A start still ahead: the phone's clock moved back.
+        #expect(HubPostControlState.elapsedText(since: start, now: start.addingTimeInterval(-600)) == "0m")
+    }
+
+    @Test func dockSaysHowLongInWordsForVoiceOver() {
+        let start = Date(timeIntervalSince1970: 1_000_000)
+        #expect(HubPostControlState.spokenElapsed(since: start, now: start.addingTimeInterval(95 * 60)) == "1 hour 35 minutes")
+        #expect(HubPostControlState.spokenElapsed(since: start, now: start.addingTimeInterval(61 * 60)) == "1 hour 1 minute")
+        #expect(HubPostControlState.spokenElapsed(since: start, now: start.addingTimeInterval(120 * 60)) == "2 hours")
+        #expect(HubPostControlState.spokenElapsed(since: start, now: start.addingTimeInterval(60)) == "1 minute")
+        #expect(HubPostControlState.nightLabel(isIncognito: false, since: start, now: start.addingTimeInterval(95 * 60))
+                == "Your night, 1 hour 35 minutes")
+        #expect(HubPostControlState.nightLabel(isIncognito: true, since: start, now: start.addingTimeInterval(35 * 60))
+                == "Incognito night, 35 minutes")
+    }
+
+    @Test func dockSitsJustClearOfAHomeIndicator() {
+        #expect(HubPostControlState.bottomMargin(overHomeIndicator: true) == 4)
+        #expect(HubPostControlState.bottomMargin(overHomeIndicator: false) == 12)
+    }
 }

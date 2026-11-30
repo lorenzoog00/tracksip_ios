@@ -59,7 +59,7 @@ struct SocialRootView: View {
                 connecting
             case .chooseUsername:
                 // The camera only while a night runs: without a username nothing posts, so
-                // there is no "Start a night to post" here.
+                // there is no "Start a night" here.
                 ChooseUsernameView(mode: .create, bottomRoom: usernameControlShown ? interimControlRoom : 0)
                     .overlay(alignment: .bottom) {
                         interimPostControl(shown: usernameControlShown)
