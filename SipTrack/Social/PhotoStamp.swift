@@ -38,6 +38,42 @@ nonisolated struct PhotoStamp: Equatable {
         return line
     }
 
+    // MARK: Server limits
+
+    /// `postNightPhoto` refuses a post whose stamp is out of these bounds.
+    static let maxBAC = 0.6
+    static let maxDrinkNameUTF16 = 60
+    static let maxDrinkIconUTF16 = 40
+    static let maxDrinkNumber = 999
+
+    /// The stamp as the server accepts it. A BAC above `maxBAC` is a logging mistake, so it
+    /// is left out (the post shows the stamp without a BAC); 0…0.6 is kept as is. The drink
+    /// name and icon are cut on whole characters to their UTF-16 limits (what the server
+    /// counts), so an emoji is never split; the drink number stops at 999.
+    func clampedToServerLimits() -> PhotoStamp {
+        PhotoStamp(
+            drinkName: drinkName.flatMap { Self.truncated($0, utf16Limit: Self.maxDrinkNameUTF16) },
+            drinkIcon: drinkIcon.flatMap { Self.truncated($0, utf16Limit: Self.maxDrinkIconUTF16) },
+            drinkNumber: min(max(drinkNumber, 0), Self.maxDrinkNumber),
+            bac: bac.flatMap { $0.isFinite && $0 >= 0 && $0 <= Self.maxBAC ? $0 : nil }
+        )
+    }
+
+    /// `text` cut to at most `utf16Limit` UTF-16 code units, on whole characters; nil when
+    /// not even the first character fits.
+    static func truncated(_ text: String, utf16Limit: Int) -> String? {
+        guard text.utf16.count > utf16Limit else { return text }
+        var result = ""
+        var used = 0
+        for character in text {
+            let units = String(character).utf16.count
+            guard used + units <= utf16Limit else { break }
+            result.append(character)
+            used += units
+        }
+        return result.isEmpty ? nil : result
+    }
+
     @MainActor
     static func make(
         eventId: String,

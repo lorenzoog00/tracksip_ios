@@ -152,6 +152,55 @@ struct PhotoPostsTests {
         #expect(full["bac"] as? Double == 0.041)
     }
 
+    @Test func stampFieldsAreClampedToServerLimits() {
+        let longName = String(repeating: "a", count: 61)
+        let clamped = PhotoStamp(drinkName: longName, drinkIcon: String(repeating: "b", count: 41),
+                                 drinkNumber: 1200, bac: 0.75).clampedToServerLimits()
+        // A BAC above 0.6 is a logging mistake: the stamp goes without it.
+        #expect(clamped.bac == nil)
+        #expect(clamped.drinkName == String(repeating: "a", count: 60))
+        #expect(clamped.drinkIcon == String(repeating: "b", count: 40))
+        #expect(clamped.drinkNumber == 999)
+
+        // Inside the limits, nothing changes; 0.6 itself is kept.
+        let fine = PhotoStamp(drinkName: "IPA", drinkIcon: "beer-outline", drinkNumber: 3, bac: 0.6)
+        #expect(fine.clampedToServerLimits() == fine)
+        #expect(PhotoStamp(drinkName: nil, drinkIcon: nil, drinkNumber: 0, bac: 0).clampedToServerLimits().bac == 0)
+
+        // Cut on whole characters, by UTF-16 units: a flag is one character of four units.
+        let flagLast = String(repeating: "a", count: 59) + "🇲🇽"
+        let cut = PhotoStamp(drinkName: flagLast, drinkIcon: nil, drinkNumber: 1, bac: nil).clampedToServerLimits()
+        #expect(cut.drinkName == String(repeating: "a", count: 59))
+        let flags = PhotoStamp(drinkName: String(repeating: "🇲🇽", count: 20), drinkIcon: nil, drinkNumber: 1, bac: nil)
+            .clampedToServerLimits()
+        #expect(flags.drinkName == String(repeating: "🇲🇽", count: 15))
+        #expect((flags.drinkName?.utf16.count ?? 0) <= 60)
+
+        // The callable is sent the clamped stamp, even for a post queued before the clamp.
+        let data = PostPayload(
+            photoId: "AbCdEfGhIjKlMnOpQrSt", startedAt: postStart, takenAt: Date(timeIntervalSince1970: 1_800_000_123),
+            mainJpeg: Data([1]), insetJpeg: nil, drinkName: longName, drinkIcon: nil, drinkNumber: 1200, bac: 0.75
+        ).callableData
+        #expect(data["bac"] == nil)
+        #expect((data["drinkName"] as? String)?.utf16.count == 60)
+        #expect(data["drinkNumber"] as? Int == 999)
+    }
+
+    @Test func aQueuedPostKeepsTheClampedStamp() async throws {
+        let harness = PostHarness()
+        try #require(harness.post(stamp: PhotoStamp(drinkName: String(repeating: "x", count: 70), drinkIcon: "beer-outline",
+                                                   drinkNumber: 1500, bac: 0.9)) != nil)
+        // Queued clamped, so "Posting…" shows the stamp friends will see.
+        let entry = try #require(harness.center.pending.first)
+        #expect(entry.drinkName?.utf16.count == 60)
+        #expect(entry.drinkNumber == 999)
+        #expect(entry.bac == nil)
+        await harness.center.waitUntilIdle()
+        let sent = try #require(harness.uploader.posted.first)
+        #expect(sent.drinkNumber == 999)
+        #expect(sent.bac == nil)
+    }
+
     @Test func photoIdsAreTwentyLettersAndDigits() {
         let ids = (0..<50).map { _ in PhotoPostId.make() }
         #expect(ids.allSatisfy { PhotoPostId.isValid($0) })

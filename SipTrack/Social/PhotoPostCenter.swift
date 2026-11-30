@@ -385,16 +385,18 @@ final class PhotoPostCenter: ObservableObject {
         // Exactly the shared night's `started_at`: SharedNight.build starts the night at
         // event.startTime and writes it through SharedNight.ms.
         let startedAt = SharedNight.ms(event.startTime)
+        // Within the server's limits, or every retry of it would be refused.
+        let sent = stamp.clampedToServerLimits()
         pending.append(QueuedPost(
             photoId: photoId,
             localAssetId: asset.id,
             eventId: event.id,
             startedAt: startedAt,
             takenAt: takenAt,
-            drinkName: stamp.drinkName,
-            drinkIcon: stamp.drinkIcon,
-            drinkNumber: stamp.drinkNumber,
-            bac: stamp.bac,
+            drinkName: sent.drinkName,
+            drinkIcon: sent.drinkIcon,
+            drinkNumber: sent.drinkNumber,
+            bac: sent.bac,
             attempts: 0,
             nextAttemptAt: takenAt,
             state: .waiting

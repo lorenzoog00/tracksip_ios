@@ -66,18 +66,22 @@ nonisolated struct PostPayload: Equatable {
     var bac: Double?
 
     /// The callable's `data`. Optional fields are left out when there is nothing to send.
+    /// The stamp is clamped to the server's limits here too, for a post queued before they
+    /// were applied at the shot.
     var callableData: [String: Any] {
+        let stamp = PhotoStamp(drinkName: drinkName, drinkIcon: drinkIcon, drinkNumber: drinkNumber, bac: bac)
+            .clampedToServerLimits()
         var data: [String: Any] = [
             "photoId": photoId,
             "startedAt": startedAt,
             "takenAt": SharedNight.ms(takenAt),
             "mainJpegBase64": mainJpeg.base64EncodedString(),
-            "drinkNumber": drinkNumber
+            "drinkNumber": stamp.drinkNumber
         ]
         if let insetJpeg { data["insetJpegBase64"] = insetJpeg.base64EncodedString() }
-        if let drinkName { data["drinkName"] = drinkName }
-        if let drinkIcon { data["drinkIcon"] = drinkIcon }
-        if let bac { data["bac"] = bac }
+        if let drinkName = stamp.drinkName { data["drinkName"] = drinkName }
+        if let drinkIcon = stamp.drinkIcon { data["drinkIcon"] = drinkIcon }
+        if let bac = stamp.bac { data["bac"] = bac }
         return data
     }
 }
