@@ -75,6 +75,7 @@ struct PhotoPostCard: View {
 
     @EnvironmentObject private var friends: FriendsStore
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @ObservedObject private var store: NightThreadStore
     /// The store this card holds while on screen, so its listeners stop once the card
     /// (and the comment sheet) is gone.
@@ -217,27 +218,33 @@ struct PhotoPostCard: View {
 
     // MARK: Header
 
+    /// The username as the Live now row shows it, without the "@".
     private var displayName: String {
-        item.isMine ? "You" : "@\(item.profile.username)"
+        item.isMine ? "You" : item.profile.username
     }
 
     private func header(live: Bool) -> some View {
         HStack(spacing: 8) {
             profileButton {
+                // Left-aligned in its 44 pt target, so the avatar lines up with the photo.
                 AvatarView(profile: item.profile, size: Self.avatarSize)
-                    .frame(width: 44, height: 44)
+                    .frame(width: 44, height: 44, alignment: .leading)
             }
             // The name button says the same for VoiceOver.
             .accessibilityHidden(true)
-            // One line when it fits; at large text sizes the status drops under the name.
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 8) {
-                    nameLabel
-                    status(live: live)
+            if dynamicTypeSize.isAccessibilitySize {
+                // The status under the name, the pair as tall as the text, not two 44 pt rows.
+                VStack(alignment: .leading, spacing: 2) {
+                    nameLabel(minHeight: 0)
+                    status(live: live, minHeight: 0)
                 }
-                VStack(alignment: .leading, spacing: 0) {
-                    nameLabel
-                    status(live: live)
+            } else {
+                // Always one line: a long name is cut, the status keeps its size.
+                HStack(spacing: 8) {
+                    nameLabel(minHeight: 44)
+                        .layoutPriority(0)
+                    status(live: live, minHeight: 44)
+                        .layoutPriority(1)
                 }
             }
             Spacer(minLength: 0)
@@ -245,20 +252,21 @@ struct PhotoPostCard: View {
         }
     }
 
-    private var nameLabel: some View {
+    private func nameLabel(minHeight: CGFloat) -> some View {
         profileButton {
             Text(displayName)
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(AppColors.text)
                 .lineLimit(1)
-                .frame(minHeight: 44)
+                .truncationMode(.tail)
+                .frame(minHeight: minHeight)
         }
         .accessibilityHint(onOpenProfile == nil ? "" : "Opens the profile")
     }
 
     /// "● Live · 4m" in green, a button to the night; otherwise "3h ago".
     @ViewBuilder
-    private func status(live: Bool) -> some View {
+    private func status(live: Bool, minHeight: CGFloat) -> some View {
         let text = PostStatusLabel.text(takenAt: item.post.takenAt, nightIsLive: live, now: now)
         let spoken = PostStatusLabel.spokenText(takenAt: item.post.takenAt, nightIsLive: live, now: now)
         if live {
@@ -272,7 +280,7 @@ struct PhotoPostCard: View {
                         .lineLimit(1)
                         .fixedSize()
                 }
-                .frame(minHeight: 44)
+                .frame(minHeight: minHeight)
                 .contentShape(Rectangle())
             }
             .buttonStyle(PostPressStyle())

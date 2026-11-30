@@ -12,6 +12,15 @@ func showSocialNotice(title: String, message: String) {
     ))
 }
 
+/// What a tap on a segment of the Social | Nights switch does besides switching.
+enum AppTabTap {
+    /// Social tapped while Social is already showing: the hub goes back to its top, the
+    /// night card, like a tab bar item tapped again. Nights tapped again does nothing.
+    static func returnsToTop(tapped: AppTab, selected: AppTab) -> Bool {
+        tapped == .social && selected == .social
+    }
+}
+
 /// The Social | Nights switch at the top of both root screens, in the navigation
 /// bar's centre so it sits in the same spot on each. White pill on the selected
 /// side; Social carries the friend-request count, or a green dot while a friend
@@ -34,7 +43,14 @@ struct AppTabSwitcher: View {
 
     private func segment(_ tab: AppTab, title: String, icon: String) -> some View {
         let selected = appState.selectedTab == tab
+        let hint: String = AppTabTap.returnsToTop(tapped: tab, selected: appState.selectedTab)
+            ? "Goes back to the top" : ""
         return Button {
+            if AppTabTap.returnsToTop(tapped: tab, selected: appState.selectedTab) {
+                Haptics.shared.play(.light)
+                appState.socialReselect &+= 1
+                return
+            }
             guard !selected else { return }
             Haptics.shared.play(.selection)
             appState.selectedTab = tab
@@ -64,6 +80,7 @@ struct AppTabSwitcher: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(accessibilityTitle(tab, title: title))
+        .accessibilityHint(hint)
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
