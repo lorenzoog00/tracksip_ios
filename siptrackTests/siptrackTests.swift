@@ -30,6 +30,13 @@ struct siptrackTests {
         #expect(!allowed(lifetime, upgraded: true))
     }
 
+    /// The whole app is free: one switch opens every Pro gate and limit and turns the ads
+    /// off, while the StoreKit code above stays for turning it back.
+    @Test func theWholeAppIsFreeWithNoAds() {
+        #expect(StoreManager.everyoneHasPro)
+        #expect(!AdManager.showsAds)
+    }
+
     /// Info.plist's `UILaunchScreen` names this colour. It has to live in the
     /// asset catalog the app target builds (the repo-root `Assets.xcassets`),
     /// or iOS shows its default background while the app launches.

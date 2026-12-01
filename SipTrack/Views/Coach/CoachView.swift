@@ -76,7 +76,7 @@ struct CoachView: View {
                     Image(systemName: "brain.head.profile")
                         .font(.system(size: 14, weight: .semibold))
                         .foregroundStyle(AppColors.accent)
-                    Text("AI COACH")
+                    Text("COACH")
                         .font(.system(size: 14, weight: .black))
                         .tracking(3)
                         .foregroundStyle(AppColors.accent)
