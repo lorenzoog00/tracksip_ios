@@ -394,6 +394,48 @@ struct SocialHubTests {
         #expect(RouteHost.nights.pushes(.gettingStarted))
     }
 
+    // MARK: - Launch logo and posting photo
+
+    private func launch(sessionKnown: Bool = true, signedIn: Bool = true, onboardingComplete: Bool = true,
+                        restoringProfile: Bool = false, socialShowing: Bool = true, profileLoaded: Bool = true,
+                        hasUsername: Bool = true, feedAnswered: Bool = true) -> LaunchReadiness {
+        LaunchReadiness(sessionKnown: sessionKnown, signedIn: signedIn, onboardingComplete: onboardingComplete,
+                        restoringProfile: restoringProfile, socialShowing: socialShowing,
+                        profileLoaded: profileLoaded, hasUsername: hasUsername, feedAnswered: feedAnswered)
+    }
+
+    @Test func theLaunchLogoWaitsForSignInToBeKnown() {
+        // isSignedIn is false until Firebase answers: not yet "signed out".
+        #expect(!launch(sessionKnown: false, signedIn: false).isReady)
+        #expect(launch(signedIn: false, profileLoaded: false, feedAnswered: false).isReady)
+    }
+
+    @Test func theLaunchLogoWaitsForSocialsFirstAnswer() {
+        // Not "Connecting…", and not a "Choose a username" the next snapshot takes back.
+        #expect(!launch(profileLoaded: false, hasUsername: false, feedAnswered: false).isReady)
+        #expect(launch(hasUsername: false, feedAnswered: false).isReady)
+        // Not a feed still filling in.
+        #expect(!launch(feedAnswered: false).isReady)
+        #expect(launch().isReady)
+        // Nights reads what's on the phone.
+        #expect(launch(socialShowing: false, profileLoaded: false, feedAnswered: false).isReady)
+    }
+
+    @Test func theLaunchLogoWaitsForAReturningUsersProfile() {
+        #expect(!launch(onboardingComplete: false, restoringProfile: true, profileLoaded: false).isReady)
+        #expect(launch(onboardingComplete: false, profileLoaded: false, feedAnswered: false).isReady)
+    }
+
+    @Test func theLaunchLogoNeverHoldsTheAppLong() {
+        #expect(LaunchCover.maxWait <= .seconds(3))
+        #expect(LaunchCover.spinnerDelay < LaunchCover.maxWait)
+    }
+
+    @Test func aPhotoShowsClearWhilePostingAndDimsOnlyOnceItCouldNotPost() {
+        #expect(PendingPostLook.photoOpacity(failed: false) == 1)
+        #expect(PendingPostLook.photoOpacity(failed: true) < 1)
+    }
+
     @Test func aNightFromAnotherTabReplacesTheNightsStack() {
         // The hub's dock opens the same night again and again: never a second copy.
         #expect(RouteHost.replacesNightsStack(with: .event("n1"), fromAnotherTab: true))

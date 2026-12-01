@@ -131,6 +131,10 @@ struct SocialRootView: View {
         }
         // Once; later calls are ignored.
         .onAppear { photoFeed.start(friends: friends) }
+        // For the launch logo, which waits for the feed's first answer.
+        .onChange(of: photoFeed.friendPhotosLoaded, initial: true) { _, loaded in
+            LaunchFeedState.shared.report(friendPhotosLoaded: loaded)
+        }
         .modifier(PhotoRejectionNotice())
     }
 

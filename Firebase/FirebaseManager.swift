@@ -24,6 +24,9 @@ final class FirebaseManager: ObservableObject {
     private let db = Firestore.firestore()
 
     @Published var isSignedIn = false
+    /// Firebase has said whether someone is signed in: false until the auth listener's
+    /// first call at launch, while `isSignedIn` is false either way.
+    @Published private(set) var sessionKnown = false
     @Published var userEmail: String? = nil
     /// The SMS-verified number linked to this account (E.164), used only to find
     /// friends from contacts. Set in `applySession` and after every link, update
@@ -76,6 +79,7 @@ final class FirebaseManager: ObservableObject {
         isSignedIn = usable
         userEmail = usable ? user?.email : nil
         phoneNumber = usable ? user?.phoneNumber : nil
+        if !sessionKnown { sessionKnown = true }
     }
 
     func currentUserId() -> String? {

@@ -149,6 +149,7 @@
 		4D0E9A120000000000000002 /* PaywallScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4D0E9A120000000000000001 /* PaywallScreen.swift */; };
 		B101B4FC2F9CD648009F7DDD /* SummaryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B101B4C42F9C2F32009F7DDD /* SummaryView.swift */; };
 		B101B4FD2F9CD648009F7DDD /* RootView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B101B4C62F9C2F32009F7DDD /* RootView.swift */; };
+		B1C5E7A02FB0A00100D1E5C1 /* LaunchCover.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1C5E7A02FB0A00100D1E5C0 /* LaunchCover.swift */; };
 		B101B5142F9EB92E009F7DDD /* GoogleMobileAds in Frameworks */ = {isa = PBXBuildFile; productRef = B101B5122F9EB92E009F7DDD /* GoogleMobileAds */; };
 		B15DA93A2FA938B200345F64 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = B15DA9392FA938B200345F64 /* PrivacyInfo.xcprivacy */; };
 		B15DA93C2FA9390900345F64 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = B15DA93B2FA9390900345F64 /* Assets.xcassets */; };
@@ -423,6 +424,7 @@
 		4D0E9A120000000000000001 /* PaywallScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PaywallScreen.swift; sourceTree = "<group>"; };
 		B101B4C42F9C2F32009F7DDD /* SummaryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SummaryView.swift; sourceTree = "<group>"; };
 		B101B4C62F9C2F32009F7DDD /* RootView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RootView.swift; sourceTree = "<group>"; };
+		B1C5E7A02FB0A00100D1E5C0 /* LaunchCover.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LaunchCover.swift; sourceTree = "<group>"; };
 		B101B4C82F9C2F32009F7DDD /* SipTrackApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SipTrackApp.swift; sourceTree = "<group>"; };
 		B101B4CA2F9C2F32009F7DDD /* .gitignore */ = {isa = PBXFileReference; lastKnownFileType = text; path = .gitignore; sourceTree = "<group>"; };
 		B101B4CB2F9C2F32009F7DDD /* README.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = README.md; sourceTree = "<group>"; };
@@ -935,6 +937,7 @@
 				B101B4C32F9C2F32009F7DDD /* Subscription */,
 				B101B4C52F9C2F32009F7DDD /* Summary */,
 				B101B4C62F9C2F32009F7DDD /* RootView.swift */,
+				B1C5E7A02FB0A00100D1E5C0 /* LaunchCover.swift */,
 				B101B4D52F9CBCB3009F7DDD /* siptrack-Bridging-Header.h */,
 			);
 			path = Views;
@@ -1449,6 +1452,7 @@
 				D77C112605A0000000000010 /* StoriesView.swift in Sources */,
 				D77C112605A0000000000012 /* StoryCards.swift in Sources */,
 				B101B4FD2F9CD648009F7DDD /* RootView.swift in Sources */,
+				B1C5E7A02FB0A00100D1E5C1 /* LaunchCover.swift in Sources */,
 				5E1B0001000000000000B001 /* SocialRootView.swift in Sources */,
 				5E1B0007000000000000B007 /* FriendNightView.swift in Sources */,
 				5E1B000B000000000000B00B /* FriendProfileView.swift in Sources */,
