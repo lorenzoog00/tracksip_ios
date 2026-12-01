@@ -491,6 +491,15 @@ struct SocialHubTests {
         #expect(PendingPostLook.stage(.waiting, attempts: 0, posted: false, offline: true) == .waiting)
         #expect(PendingPostLook.stage(.waiting, attempts: 1, posted: true, offline: false) == .posted)
         #expect(PendingPostLook.stage(.failed, attempts: 4, posted: false, offline: true) == .failed)
+        // Nothing sent a while after the shot: it says it is waiting, never spins on.
+        let shot = Date(timeIntervalSince1970: 1_800_000_000)
+        #expect(PendingPostLook.stage(.waiting, attempts: 0, posted: false, offline: false,
+                                      takenAt: shot, now: shot.addingTimeInterval(5)) == .posting)
+        #expect(PendingPostLook.stage(.waiting, attempts: 0, posted: false, offline: false,
+                                      takenAt: shot, now: shot.addingTimeInterval(20)) == .waiting)
+        // A call that is out still spins, however long it takes.
+        #expect(PendingPostLook.stage(.uploading, attempts: 1, posted: false, offline: false,
+                                      takenAt: shot, now: shot.addingTimeInterval(60)) == .posting)
         #expect(PendingPostLook.photoBlur(.posting) > 0)
         #expect(PendingPostLook.photoBlur(.waiting) > 0)
         #expect(PendingPostLook.photoBlur(.posted) == 0)

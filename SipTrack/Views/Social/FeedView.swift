@@ -315,7 +315,7 @@ struct FeedView: View {
         let newestFirst: [QueuedPost] = Array(photoFeed.myPending.reversed())
         let split = PhotoFeedOrdering.splitPending(newestFirst, activeEventId: appState.activeEvent?.id, now: now)
         ForEach(split.cards) { queued in
-            pendingCard(queued)
+            pendingCard(queued, now: now)
                 .padding(.bottom, Rhythm.betweenPosts)
         }
         if !split.collapsed.isEmpty {
@@ -324,12 +324,13 @@ struct FeedView: View {
         }
     }
 
-    private func pendingCard(_ queued: QueuedPost) -> some View {
+    private func pendingCard(_ queued: QueuedPost, now: Date) -> some View {
         PendingPostCard(
             post: queued,
             profile: friends.myProfile,
             posted: photoFeed.myPostedAwaiting.contains(queued.photoId),
             offline: postCenter.isOffline,
+            now: now,
             onDelete: { confirmDelete(localAssetId: queued.localAssetId) }
         )
     }

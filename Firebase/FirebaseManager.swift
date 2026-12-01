@@ -1573,6 +1573,18 @@ extension FirebaseManager {
         Task { _ = try? await self.callFunction("postNightPhoto", data: ["warm": true]) }
     }
 
+    /// One of my posts as stored, straight from the server (never the cache), or nil while
+    /// it isn't there. The owner may always read their own photos.
+    func storedNightPhoto(startedAt: Int64, photoId: String) async throws -> PhotoPost? {
+        guard let uid = currentUserId() else { return nil }
+        let snapshot = try await db.collection("night_photos").document(uid)
+            .collection("nights").document(String(startedAt))
+            .collection("photos").document(photoId)
+            .getDocument(source: .server)
+        guard let data = snapshot.data() else { return nil }
+        return PhotoPost.parse(data, id: photoId, owner: uid, startedAt: startedAt)
+    }
+
     /// Deletes one of my posts. Deleting one that is already gone is fine.
     func deleteNightPhoto(startedAt: Int64, photoId: String) async throws {
         _ = try await callFunction("deleteNightPhoto", data: ["startedAt": startedAt, "photoId": photoId])
