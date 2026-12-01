@@ -95,6 +95,28 @@ nonisolated enum PostingIdentity: Equatable {
     var mayPost: Bool { self != .noUsername }
 }
 
+/// "Add photo" on the camera buttons for a while after a drink: the Live Activity's and
+/// the hub dock's. Only where the photo would post (the night running, not incognito, a
+/// username or a profile not loaded yet), and gone once a photo is taken on that night.
+/// It only points at the camera: no card, sound or haptic, and nothing about drinking.
+nonisolated struct PhotoNudge: Equatable {
+    let eventId: String
+    let until: Date
+
+    static let duration: TimeInterval = 10 * 60
+
+    /// After a drink on `eventId`'s night, or nil where a photo wouldn't post.
+    static func after(drinkOn eventId: String, activeEventId: String?, incognito: Bool,
+                      identity: PostingIdentity, now: Date) -> PhotoNudge? {
+        guard eventId == activeEventId, !incognito, identity.mayPost else { return nil }
+        return PhotoNudge(eventId: eventId, until: now.addingTimeInterval(duration))
+    }
+
+    func shows(on eventId: String?, at now: Date) -> Bool {
+        eventId == self.eventId && now < until
+    }
+}
+
 nonisolated enum PostRetryPolicy {
     /// failed-precondition is retried only this long after the server first answered it
     /// (`QueuedPost.notLiveYetSince`), or after the photo was taken when that isn't known.

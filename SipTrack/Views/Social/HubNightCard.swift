@@ -221,6 +221,13 @@ struct HubPostControl: View {
         HStack(spacing: Self.dockPadding) {
             nightButton(night)
             cameraButton
+                .overlay {
+                    if nudgesPhoto(on: night) {
+                        PhotoNudgeRing(pulses: !reduceMotion)
+                            .transition(.opacity)
+                    }
+                }
+                .animation(.easeOut(duration: 0.3), value: nudgesPhoto(on: night))
         }
         .padding(Self.dockPadding)
         .background { HubFrostedCapsule() }
@@ -278,6 +285,13 @@ struct HubPostControl: View {
                     .fill(tint.opacity(0.18))
                     .frame(width: 15, height: 15)
             }
+    }
+
+    /// A gold ring round the camera for a while after a drink (`PhotoNudge`), where the
+    /// photo would post.
+    private func nudgesPhoto(on night: NightEvent) -> Bool {
+        guard let nudge = appState.photoNudge else { return false }
+        return nudge.shows(on: night.id, at: Date()) && !night.isIncognito && appState.postingIdentity.mayPost
     }
 
     /// A clean white disc with a black camera.
@@ -498,5 +512,33 @@ struct HubCardPressStyle: ButtonStyle {
             .opacity(configuration.isPressed ? 0.8 : 1)
             .scaleEffect(configuration.isPressed && !reduceMotion ? 0.96 : 1)
             .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: configuration.isPressed)
+    }
+}
+
+/// Round the dock's camera for a while after a drink: a gold ring with a soft ring
+/// breathing out of it, or the ring alone under Reduce Motion. Drawn in the dock's own
+/// padding, and never in the way of a tap.
+private struct PhotoNudgeRing: View {
+    let pulses: Bool
+    @State private var pulsing = false
+
+    var body: some View {
+        ZStack {
+            if pulses {
+                Circle()
+                    .stroke(AppColors.accent.opacity(0.55), lineWidth: 2)
+                    .scaleEffect(pulsing ? 1.3 : 1)
+                    .opacity(pulsing ? 0 : 1)
+            }
+            Circle()
+                .strokeBorder(AppColors.accent, lineWidth: 2)
+        }
+        .frame(width: 56, height: 56)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+        .onAppear {
+            guard pulses else { return }
+            withAnimation(.easeOut(duration: 1.8).repeatForever(autoreverses: false)) { pulsing = true }
+        }
     }
 }

@@ -32,6 +32,7 @@ final class LiveActivityManager {
             "\(state.currentDrinkStartedAt?.timeIntervalSince1970 ?? 0)",
             state.currentDrinkName ?? "",
             state.quickDrinks.map(\.id).joined(separator: ","),
+            "\(state.photoNudgeUntil?.timeIntervalSince1970 ?? 0)",
         ].joined(separator: "|")
     }
     private var pendingUpdate: Task<Void, Never>?
@@ -113,7 +114,7 @@ final class LiveActivityManager {
     /// `quickDrinks` replaces the lock-screen buttons; nil keeps the current ones.
     /// `pushSamples` is the projected curve from now on, passed only when it has
     /// changed (a drink, food or a profile edit); nil keeps the one already sent.
-    func update(bac: Double, drinkCount: Int, stageName: String, stageColorHex: String, elapsedMinutes: Int, safeToDriveAt: Date?, soberAt: Date?, startedAt: Date?, hydrationBalance: Int? = nil, currentDrink: (name: String, symbol: String, startedAt: Date, minutes: Int)? = nil, quickDrinks: [SipTrackActivityAttributes.QuickDrink]? = nil, pushSamples: [[String: Any]]? = nil) {
+    func update(bac: Double, drinkCount: Int, stageName: String, stageColorHex: String, elapsedMinutes: Int, safeToDriveAt: Date?, soberAt: Date?, startedAt: Date?, hydrationBalance: Int? = nil, currentDrink: (name: String, symbol: String, startedAt: Date, minutes: Int)? = nil, quickDrinks: [SipTrackActivityAttributes.QuickDrink]? = nil, photoNudgeUntil: Date? = nil, pushSamples: [[String: Any]]? = nil) {
         guard let activity = currentActivity() else { return }
         let state = SipTrackActivityAttributes.ContentState(
             bac: bac,
@@ -132,7 +133,8 @@ final class LiveActivityManager {
             currentDrinkSymbol: currentDrink?.symbol,
             currentDrinkStartedAt: currentDrink?.startedAt,
             currentDrinkMinutes: currentDrink?.minutes,
-            actionText: actionText
+            actionText: actionText,
+            photoNudgeUntil: photoNudgeUntil
         )
         let content = ActivityContent(state: state, staleDate: Date().addingTimeInterval(600))
         if let alert = pendingAlert {
