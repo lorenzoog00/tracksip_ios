@@ -71,6 +71,8 @@ nonisolated enum PhotoNoticeGate {
 /// over one already up: two capture sessions at once fail or keep pausing each other.
 enum NightCameraPresence {
     private static var onScreen: Set<UUID> = []
+    /// Run once the last camera has gone (`whenGone`).
+    private static var waiting: [() -> Void] = []
 
     static var isShowing: Bool { !onScreen.isEmpty }
 
@@ -80,6 +82,21 @@ enum NightCameraPresence {
 
     static func disappeared(_ id: UUID) {
         onScreen.remove(id)
+        guard onScreen.isEmpty, !waiting.isEmpty else { return }
+        let due = waiting
+        waiting = []
+        due.forEach { $0() }
+    }
+
+    /// `action` now with no night camera up, or once the last one has gone: "Posted · Undo"
+    /// never comes up over the camera, where it would draw without its Undo and gain it as
+    /// the camera left.
+    static func whenGone(_ action: @escaping () -> Void) {
+        if onScreen.isEmpty {
+            action()
+        } else {
+            waiting.append(action)
+        }
     }
 }
 
@@ -123,7 +140,10 @@ struct NightCameraView: View {
                                                           hasUsername: appState.postingIdentity.mayPost),
                     onPost: { post(shot) },
                     onDiscard: { discard() },
-                    onClose: { close() }
+                    onClose: {
+                        posting.closing()
+                        close()
+                    }
                 )
                 .transition(.opacity)
             } else {
@@ -818,10 +838,19 @@ enum NightPhotoCapture {
                                         seen: appState.userProfile.photoPostsNoticeSeen)
     }
 
-    /// "Posted · Undo", the moment the server confirms a post (`PhotoPostCenter.didPost`),
-    /// as its card turns into the posted one.
-    static func showPosted(_ notice: PostedNotice, appState: AppState) {
+    /// The server confirmed a post (`PhotoPostCenter.didPost`): the success tap now, as the
+    /// preview's button says "Posted" or the card turns into the posted one, and "Posted ·
+    /// Undo" once no night camera is up, its Undo there from its first frame and its 5 s
+    /// counting from then.
+    static func posted(_ notice: PostedNotice, appState: AppState) {
         Haptics.shared.play(.success)
+        NightCameraPresence.whenGone {
+            showPosted(notice, appState: appState)
+        }
+    }
+
+    /// "Posted · Undo".
+    static func showPosted(_ notice: PostedNotice, appState: AppState) {
         let toast = Toast(
             icon: "checkmark",
             tone: .success,

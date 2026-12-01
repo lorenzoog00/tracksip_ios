@@ -51,6 +51,7 @@ final class PostProgress: ObservableObject {
     private var confirmed: Set<String> = []
     private var postedWatch: AnyCancellable?
     private var rejectionWatch: AnyCancellable?
+    private var queueWatch: AnyCancellable?
     private var slowTimer: Task<Void, Never>?
 
     init(center: PhotoPostCenter = .shared) {
@@ -82,6 +83,14 @@ final class PostProgress: ObservableObject {
         }
     }
 
+    /// Close tapped. A rejection said here isn't said again after the camera goes
+    /// (`PhotoPostCenter.lastRejection` is said once, then set back to nil).
+    func closing() {
+        guard case .rejected = phase, let id = assetId,
+              center.lastRejection?.post.localAssetId == id else { return }
+        center.lastRejection = nil
+    }
+
     /// Back to "Post": the shot was discarded.
     func reset() {
         stopWatching()
@@ -99,6 +108,21 @@ final class PostProgress: ObservableObject {
         rejectionWatch = center.$lastRejection.sink { [weak self] rejection in
             guard let self, let rejection, rejection.post.localAssetId == id else { return }
             self.settle(.rejected(rejection.title))
+        }
+        // Out of the queue with neither "Posted" nor a reason: dropped without a word (its
+        // night turned incognito or went while the call was out, or there is no username).
+        // Then it won't "finish on its own": the camera just closes. A post that went
+        // through is held for the feed first and hears `didPost` next; a turned-down one
+        // hears its rejection right after, before the next turn.
+        queueWatch = center.$pending.sink { [weak self] pending in
+            guard !pending.contains(where: { $0.localAssetId == id }) else { return }
+            Task { @MainActor [weak self] in
+                await Task.yield()
+                guard let self, self.assetId == id else { return }
+                let posted = self.confirmed.contains(id)
+                    || self.center.awaitingFeed.contains { $0.localAssetId == id }
+                if !posted { self.settle(.done) }
+            }
         }
         if center.isOffline {
             phase = .slow
@@ -128,6 +152,7 @@ final class PostProgress: ObservableObject {
     private func stopWatching() {
         postedWatch = nil
         rejectionWatch = nil
+        queueWatch = nil
         slowTimer?.cancel()
         slowTimer = nil
     }

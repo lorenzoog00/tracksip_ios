@@ -295,6 +295,54 @@ struct PhotoPostsTests {
         #expect(!reason.isEmpty)
     }
 
+    @Test func closingOnARejectionDoesNotSayItAgain() async throws {
+        let harness = PostHarness()
+        harness.uploader.postError = callableError("INVALID_ARGUMENT", message: "That photo can't be posted.")
+        let progress = PostProgress(center: harness.center)
+        progress.start(posts: true)
+        let asset = try #require(harness.post())
+        progress.finished(.queued(asset))
+        await harness.center.waitUntilIdle()
+        #expect(harness.center.lastRejection != nil)
+        progress.closing()
+        #expect(harness.center.lastRejection == nil)
+    }
+
+    @Test func aPostDroppedWithoutAWordClosesThePreview() async throws {
+        let harness = PostHarness()
+        harness.uploader.holdPosts = true
+        let progress = PostProgress(center: harness.center)
+        progress.start(posts: true)
+        let asset = try #require(harness.post())
+        progress.finished(.queued(asset))
+        await harness.waitForPostCalls(1)
+        // The night turns incognito while the call is out: the post is taken down, with
+        // neither "Posted" nor a reason.
+        harness.event.incognito = true
+        harness.uploader.releasePosts()
+        await harness.center.waitUntilIdle()
+        await Task.yield()
+        await Task.yield()
+        #expect(progress.phase == .done)
+    }
+
+    @Test func postedWaitsForTheCameraToGo() {
+        let camera = UUID()
+        var shown = 0
+        NightCameraPresence.appeared(camera)
+        NightCameraPresence.whenGone { shown += 1 }
+        // Not over the camera.
+        #expect(shown == 0)
+        NightCameraPresence.disappeared(camera)
+        #expect(shown == 1)
+        // Shown once, not again.
+        NightCameraPresence.disappeared(camera)
+        #expect(shown == 1)
+        // With no camera up: at once.
+        NightCameraPresence.whenGone { shown += 1 }
+        #expect(shown == 2)
+    }
+
     @Test func aShotKeptOnThePhoneSaysSavedAndOneThatFailedClosesForItsToast() {
         let progress = PostProgress(center: PostHarness().center)
         progress.start(posts: false)
