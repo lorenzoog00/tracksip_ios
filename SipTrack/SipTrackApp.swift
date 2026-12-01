@@ -41,6 +41,7 @@ struct SipTrackApp: App {
                 .environmentObject(countryDetector)
                 .preferredColorScheme(.dark)
                 .task {
+                    PostTrace.log("launch", "build=\(AppVersion.current)")
                     firebase.startListening()
                     // Photos still queued from the last run.
                     PhotoPostCenter.shared.resume()
@@ -53,6 +54,9 @@ struct SipTrackApp: App {
                     }
                 }
                 .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
+                    PostTrace.log("active")
+                    // What the post trace holds that the server hasn't had yet.
+                    firebase.sendPostTrace()
                     Haptics.shared.prepare()
                     appState.refreshWaterReminder()
                     appState.refreshLiveState()
@@ -68,7 +72,11 @@ struct SipTrackApp: App {
                         }
                     }
                 }
+                .onReceive(NotificationCenter.default.publisher(for: UIApplication.willTerminateNotification)) { _ in
+                    PostTrace.log("terminate")
+                }
                 .onReceive(NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification)) { _ in
+                    PostTrace.log("background")
                     Haptics.shared.stop()
                     appState.refreshLiveState()
                     LiveActivityRefresh.schedule(active: appState.activeEvent != nil)

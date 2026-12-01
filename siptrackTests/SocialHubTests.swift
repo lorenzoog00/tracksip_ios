@@ -361,6 +361,20 @@ struct SocialHubTests {
         #expect(AppVersion.footer(shortVersion: nil, build: "42") == "Tracksip — (42)")
     }
 
+    // MARK: - The post trace
+
+    @Test func thePostTraceKeepsLinesUntilTheyAreSent() throws {
+        let tag = "trace-test-\(UUID().uuidString.prefix(8))"
+        PostTrace.log(tag, "photo=abc123")
+        let batch = try #require(PostTrace.unsent())
+        #expect(batch.text.contains("\(tag) photo=abc123"))
+        #expect(batch.text.count <= PostTrace.maxSend)
+        PostTrace.markSent(lines: batch.lines)
+        #expect(PostTrace.unsent()?.text.contains(tag) != true)
+        // Only the end of an id goes in a line.
+        #expect(PostTrace.short("AbCdEfGhIjKlMnOpQrSt") == "OpQrSt")
+    }
+
     // MARK: - Friends' bubbles
 
     @Test func anEndedBubbleSaysHowLongAgo() {

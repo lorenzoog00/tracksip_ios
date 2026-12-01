@@ -1573,6 +1573,18 @@ extension FirebaseManager {
         Task { _ = try? await self.callFunction("postNightPhoto", data: ["warm": true]) }
     }
 
+    /// Sends the post trace lines the server hasn't had (`PostTrace`) with the warm-up call.
+    /// Any error leaves them for the next try.
+    func sendPostTrace() {
+        guard PostTrace.enabled, isSignedIn, let batch = PostTrace.unsent() else { return }
+        Task {
+            do {
+                _ = try await self.callFunction("postNightPhoto", data: ["warm": true, "trace": batch.text])
+                PostTrace.markSent(lines: batch.lines)
+            } catch {}
+        }
+    }
+
     /// One of my posts as stored, straight from the server (never the cache), or nil while
     /// it isn't there. The owner may always read their own photos.
     func storedNightPhoto(startedAt: Int64, photoId: String) async throws -> PhotoPost? {

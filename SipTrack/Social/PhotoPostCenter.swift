@@ -633,6 +633,7 @@ final class PhotoPostCenter: ObservableObject {
         ))
         links.append(PostLink(localAssetId: asset.id, startedAt: startedAt, photoId: photoId))
         takenThisLaunch.insert(photoId)
+        PostTrace.log("enqueue", "photo=\(PostTrace.short(photoId)) event=\(PostTrace.short(event.id)) night=\(startedAt)")
         save()
         resume()
         return asset
@@ -685,6 +686,7 @@ final class PhotoPostCenter: ObservableObject {
         }
         let done = pending.filter { posted.contains($0.photoId) }
         guard !done.isEmpty else { return }
+        PostTrace.log("reconcile", "cleared=" + done.map { PostTrace.short($0.photoId) }.joined(separator: ","))
         for entry in done {
             // Brought by the listener, often before the call answers (the server reads twice
             // more after storing it): its card shows what was uploaded at once, and a photo
@@ -696,6 +698,7 @@ final class PhotoPostCenter: ObservableObject {
             }
             let shared = eventLookup(entry.eventId).map { !$0.isIncognito } ?? false
             if takenThisLaunch.remove(entry.photoId) != nil, shared {
+                PostTrace.log("didPost", "photo=\(PostTrace.short(entry.photoId)) from=listener")
                 didPost.send(PostedNotice(photoId: entry.photoId, localAssetId: entry.localAssetId))
             }
         }
@@ -709,7 +712,9 @@ final class PhotoPostCenter: ObservableObject {
     @discardableResult
     func confirmIfStored(photoId: String, startedAt: Int64) async -> Bool {
         guard index(of: photoId) != nil else { return true }
-        guard let post = try? await uploader.stored(startedAt: startedAt, photoId: photoId) else { return false }
+        let found = try? await uploader.stored(startedAt: startedAt, photoId: photoId)
+        PostTrace.log("check", "photo=\(PostTrace.short(photoId)) found=\(found != nil)")
+        guard let post = found else { return false }
         guard let i = index(of: photoId) else { return true }
         PostedPhotoCache.shared.store(try? Data(contentsOf: mainFile(photoId)), for: post.mainURL)
         PostedPhotoCache.shared.store(try? Data(contentsOf: insetFile(photoId)), for: post.insetURL)
@@ -949,6 +954,7 @@ final class PhotoPostCenter: ObservableObject {
         pending[start].state = .uploading
         pending[start].attempts += 1
         save()
+        PostTrace.log("upload", "photo=\(PostTrace.short(entry.photoId)) attempt=\(pending[start].attempts)")
 
         inFlightPhotoId = entry.photoId
         // Locking the phone now doesn't freeze the call halfway.
@@ -975,6 +981,13 @@ final class PhotoPostCenter: ObservableObject {
             callError = error
         }
         lookout.cancel()
+        if let callError {
+            let error = callError as NSError
+            PostTrace.log("answer", "photo=\(PostTrace.short(entry.photoId)) ok=false "
+                + "status=\(PostRetryPolicy.status(callError)) code=\(error.domain):\(error.code)")
+        } else {
+            PostTrace.log("answer", "photo=\(PostTrace.short(entry.photoId)) ok=true parsed=\(answer != nil)")
+        }
         hold.end()
         inFlightPhotoId = nil
         lastCallAt = now()
@@ -983,7 +996,10 @@ final class PhotoPostCenter: ObservableObject {
         waiters.forEach { $0.resume() }
 
         // Deleted, or seen posted, while the call was out: nothing left to do here.
-        guard let i = index(of: entry.photoId) else { return }
+        guard let i = index(of: entry.photoId) else {
+            PostTrace.log("answer-after", "photo=\(PostTrace.short(entry.photoId)) already-gone")
+            return
+        }
         guard let failure = callError else {
             if let answer {
                 PostedPhotoCache.shared.store(payload.mainJpeg, for: answer.mainURL)
@@ -1034,6 +1050,7 @@ final class PhotoPostCenter: ObservableObject {
             // has posted. The entry stands in as "Posted" until the feed shows the post
             // (its answer unreadable, or its night not listed yet). Added before the entry
             // leaves, so no update ever has it in neither list.
+            PostTrace.log("posted", "photo=\(PostTrace.short(entry.photoId)) shown answer=\(answer != nil)")
             if let answer, answer.id == entry.photoId,
                !confirmed.contains(where: { $0.id == answer.id }) {
                 confirmed.append(answer)
@@ -1041,9 +1058,11 @@ final class PhotoPostCenter: ObservableObject {
             holdForFeed(entry)
             removeEntry(photoId: entry.photoId)
             if takenThisLaunch.remove(entry.photoId) != nil {
+                PostTrace.log("didPost", "photo=\(PostTrace.short(entry.photoId)) from=answer")
                 didPost.send(PostedNotice(photoId: entry.photoId, localAssetId: entry.localAssetId))
             }
         } else {
+            PostTrace.log("posted", "photo=\(PostTrace.short(entry.photoId)) takenDown")
             removeEntry(photoId: entry.photoId)
             links.removeAll { $0.photoId == entry.photoId }
             queueDelete(PendingDelete(startedAt: entry.startedAt, photoId: entry.photoId))
