@@ -638,11 +638,15 @@ exports.postNightPhoto = onCall(
             uid: request.auth.uid, trace,
           }));
         }
-        return nightPhotos.warmUp({
+        const answer = await nightPhotos.warmUp({
           db: getFirestore(),
           uid: request.auth.uid,
           warmSafeSearch,
         });
+        // The app drops the lines it sent only once it is told they were
+        // logged: a server from before this change answers without `traced`,
+        // and the lines are sent again.
+        return trace ? {...answer, traced: true} : answer;
       }
       return nightPhotos.postNightPhoto({
         db: getFirestore(),
