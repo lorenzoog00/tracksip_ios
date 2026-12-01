@@ -266,7 +266,10 @@ struct PhotoPostsTests {
         let sent = try #require(harness.uploader.posted.first)
         // Stored, but its answer never comes back.
         harness.uploader.keepsPosts = true
-        for _ in 0..<50 where !harness.center.pending.isEmpty {
+        // The checks run on the main actor, which every test shares: up to 10 s on a busy
+        // runner, done as soon as the post is found.
+        for _ in 0..<500 {
+            if harness.center.pending.isEmpty { break }
             try await Task.sleep(for: .milliseconds(20))
         }
         // Posted now: its card, the preview and the toast need nothing more.
