@@ -6,6 +6,7 @@
 import Testing
 import Foundation
 import UIKit
+import Combine
 @testable import siptrack
 
 @MainActor
@@ -641,35 +642,67 @@ struct PhotoPostsTests {
         #expect(harness.uploader.posted.filter { $0.photoId == failed.photoId }.count == 2)
     }
 
-    @Test func aPostedPhotoStaysOnItsWayUntilTheFeedShowsIt() async throws {
+    @Test func aPostedPhotoShowsPostedFromTheServersAnswerUntilTheFeedHasIt() async throws {
         let harness = PostHarness()
+        var notices: [PostedNotice] = []
+        let watch = harness.center.didPost.sink { notices.append($0) }
+        defer { watch.cancel() }
         let asset = try #require(harness.post())
         await harness.center.waitUntilIdle()
         let sent = try #require(harness.uploader.posted.first)
-        // Out of the queue, but still shown as on its way: the card never blinks out.
+        // Out of the queue and posted at once, as the server answered: never "Posting…"
+        // once it has posted, and the "Posted · Undo" toast goes with it.
         #expect(harness.center.pending.isEmpty)
-        #expect(harness.center.awaitingFeed.map(\.localAssetId) == [asset.id])
-        #expect(PhotoFeedOrdering.onTheirWay(pending: harness.center.pending,
-                                             awaitingFeed: harness.center.awaitingFeed).map(\.photoId)
-                == [sent.photoId])
+        #expect(harness.center.awaitingFeed.isEmpty)
+        #expect(harness.center.confirmed.map(\.id) == [sent.photoId])
+        #expect(notices == [PostedNotice(photoId: sent.photoId, localAssetId: asset.id)])
+        // The feed shows it under its night until the listener has it.
+        let shown = PhotoFeedOrdering.adding(confirmed: harness.center.confirmed, to: [:])
+        #expect(shown["me_\(sent.startedAt)"]?.map(\.id) == [sent.photoId])
 
-        // My night's listener brings it: the posted card takes over.
+        // My night's listener brings it: its own copy takes over.
         harness.center.reconcile(with: [PhotoPost(
             id: sent.photoId, owner: "me", startedAt: sent.startedAt, takenAt: sent.takenAt,
             mainURL: URL(string: "https://storage.example.com/m.jpg")!, insetURL: nil,
             drinkName: nil, drinkIcon: nil, drinkNumber: 1, bac: nil
         )])
-        #expect(harness.center.awaitingFeed.isEmpty)
+        #expect(harness.center.confirmed.isEmpty)
     }
 
-    @Test func deletingAPostedPhotoStopsShowingItOnItsWay() async throws {
+    @Test func aPostWhoseAnswerCantBeReadStaysAsPostedUntilTheFeedShowsIt() async throws {
+        let harness = PostHarness()
+        harness.uploader.answersUnreadably = true
+        let asset = try #require(harness.post())
+        await harness.center.waitUntilIdle()
+        let sent = try #require(harness.uploader.posted.first)
+        // Its card stands in for the posted one ("Posted"): the card never blinks out.
+        #expect(harness.center.pending.isEmpty)
+        #expect(harness.center.confirmed.isEmpty)
+        #expect(harness.center.awaitingFeed.map(\.localAssetId) == [asset.id])
+        #expect(PhotoFeedOrdering.onTheirWay(pending: harness.center.pending,
+                                             awaitingFeed: harness.center.awaitingFeed).map(\.photoId)
+                == [sent.photoId])
+    }
+
+    @Test func deletingAPostedPhotoStopsShowingIt() async throws {
         let harness = PostHarness()
         let asset = try #require(harness.post())
         await harness.center.waitUntilIdle()
-        #expect(harness.center.awaitingFeed.count == 1)
+        #expect(harness.center.confirmed.count == 1)
         await harness.center.delete(localAssetId: asset.id)
-        #expect(harness.center.awaitingFeed.isEmpty)
+        #expect(harness.center.confirmed.isEmpty)
         #expect(harness.uploader.deleted.count == 1)
+    }
+
+    @Test func aConfirmedPostKeepsItsPlaceInTheFeedOnce() {
+        let post = PhotoPost(
+            id: "p1", owner: "me", startedAt: 1_800_000_000_000, takenAt: Date(timeIntervalSince1970: 1_800_000_100),
+            mainURL: URL(string: "https://storage.example.com/p1.jpg")!, insetURL: nil,
+            drinkName: nil, drinkIcon: nil, drinkNumber: 1, bac: nil
+        )
+        // Already delivered by the listener: not added twice.
+        let delivered = PhotoFeedOrdering.adding(confirmed: [post], to: ["me_1800000000000": [post]])
+        #expect(delivered["me_1800000000000"]?.count == 1)
     }
 
     @Test func onTheirWayListsEachPostOnceOldestFirst() {

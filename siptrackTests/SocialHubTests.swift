@@ -464,9 +464,16 @@ struct SocialHubTests {
         #expect(!nudge.shows(on: nil, at: now))
     }
 
-    @Test func aPhotoShowsClearWhilePostingAndDimsOnlyOnceItCouldNotPost() {
-        #expect(PendingPostLook.photoOpacity(failed: false) == 1)
-        #expect(PendingPostLook.photoOpacity(failed: true) < 1)
+    @Test func aPhotoIsBlurredWhilePostingClearOncePostedAndDimmedWhenItCouldNot() {
+        #expect(PendingPostLook.stage(failed: false, posted: false) == .posting)
+        #expect(PendingPostLook.stage(failed: false, posted: true) == .posted)
+        #expect(PendingPostLook.stage(failed: true, posted: false) == .failed)
+        #expect(PendingPostLook.photoBlur(.posting) > 0)
+        #expect(PendingPostLook.photoBlur(.posted) == 0)
+        #expect(PendingPostLook.photoBlur(.failed) == 0)
+        #expect(PendingPostLook.photoOpacity(.posting) == 1)
+        #expect(PendingPostLook.photoOpacity(.posted) == 1)
+        #expect(PendingPostLook.photoOpacity(.failed) < 1)
     }
 
     @Test func aNightFromAnotherTabReplacesTheNightsStack() {

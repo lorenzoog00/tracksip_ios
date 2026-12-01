@@ -307,6 +307,7 @@ struct FeedView: View {
         PendingPostCard(
             post: queued,
             profile: friends.myProfile,
+            posted: photoFeed.myPostedAwaiting.contains(queued.photoId),
             onDelete: { confirmDelete(localAssetId: queued.localAssetId) }
         )
     }

@@ -891,10 +891,29 @@ struct PhotoPostCard: View {
 
 /// How one of my photos on its way looks next to posted ones.
 nonisolated enum PendingPostLook {
-    /// Clear while posting ("Posting…" and its spinner say it isn't out yet); dimmed once
-    /// it couldn't post.
-    static func photoOpacity(failed: Bool) -> Double {
-        failed ? 0.55 : 1
+    /// Where a post on its way stands, for its card.
+    nonisolated enum Stage: Equatable {
+        /// Waiting or uploading: blurred, "Posting…" and a spinner.
+        case posting
+        /// Posted, its answer unread, the feed's copy not here yet: clear, "Posted ✓".
+        case posted
+        /// Out of retries: dimmed, "Couldn't post" and Retry.
+        case failed
+    }
+
+    static func stage(failed: Bool, posted: Bool) -> Stage {
+        if failed { return .failed }
+        return posted ? .posted : .posting
+    }
+
+    /// Blurred while it posts (the owner's call, 2026-12-01): it isn't out yet.
+    static func photoBlur(_ stage: Stage) -> CGFloat {
+        stage == .posting ? 14 : 0
+    }
+
+    /// Dimmed only once it couldn't post.
+    static func photoOpacity(_ stage: Stage) -> Double {
+        stage == .failed ? 0.55 : 1
     }
 }
 
@@ -904,6 +923,9 @@ struct PendingPostCard: View {
     let post: QueuedPost
     /// Mine, once Social has it.
     let profile: FriendProfile?
+    /// It has posted, but the server's answer couldn't be read, so this card stands in
+    /// for the posted one until the feed brings it (`PhotoFeedStore.myPostedAwaiting`).
+    var posted = false
     /// "Delete photo" (the caller confirms).
     let onDelete: () -> Void
 
@@ -911,6 +933,7 @@ struct PendingPostCard: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     private var failed: Bool { post.state == .failed }
+    private var stage: PendingPostLook.Stage { PendingPostLook.stage(failed: failed, posted: posted) }
 
     private var stamp: PhotoStamp {
         PhotoStamp(drinkName: post.drinkName, drinkIcon: post.drinkIcon,
@@ -928,6 +951,8 @@ struct PendingPostCard: View {
                         Image(uiImage: photo)
                             .resizable()
                             .scaledToFill()
+                            // Opaque, so the blur never shows a pale rim at the corners.
+                            .blur(radius: PendingPostLook.photoBlur(stage), opaque: true)
                     } else {
                         AppColors.surface
                     }
@@ -936,12 +961,11 @@ struct PendingPostCard: View {
                     PhotoStampChip(stamp: stamp)
                         .padding(10)
                 }
-                // Posting, the photo shows as it will look posted: dimmed, it read as
-                // blurred. Only one that couldn't post steps back.
-                .opacity(PendingPostLook.photoOpacity(failed: failed))
+                .opacity(PendingPostLook.photoOpacity(stage))
+                .animation(.easeOut(duration: 0.25), value: stage)
                 .clipShape(RoundedRectangle(cornerRadius: PhotoPostCard.photoRadius, style: .continuous))
                 .accessibilityElement(children: .ignore)
-                .accessibilityLabel("Your photo, \(stamp.spokenText), \(failed ? "couldn't post" : "posting")")
+                .accessibilityLabel("Your photo, \(stamp.spokenText), \(spokenStage)")
                 .accessibilityAddTraits(.isImage)
         }
         .task(id: post.localAssetId) {
@@ -1004,12 +1028,27 @@ struct PendingPostCard: View {
             .lineLimit(1)
     }
 
+    private var spokenStage: String {
+        switch stage {
+        case .posting: return "posting"
+        case .posted: return "posted"
+        case .failed: return "couldn't post"
+        }
+    }
+
     @ViewBuilder
     private var statusLabel: some View {
         if failed {
             Text("Couldn't post")
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(AppColors.danger)
+                .lineLimit(1)
+                .fixedSize()
+        } else if posted {
+            Label("Posted", systemImage: "checkmark")
+                .font(.caption)
+                .foregroundStyle(AppColors.textSecondary)
+                .labelStyle(.titleAndIcon)
                 .lineLimit(1)
                 .fixedSize()
         } else {

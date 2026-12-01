@@ -41,6 +41,12 @@ nonisolated struct QueuedPost: Codable, Equatable, Identifiable {
     var notLiveYetSince: Date? = nil
 }
 
+/// A post the server has just confirmed: the "Posted · Undo" toast's (`PhotoPostCenter.didPost`).
+nonisolated struct PostedNotice: Equatable {
+    let photoId: String
+    let localAssetId: String
+}
+
 /// A photo on this phone and the post made from it.
 nonisolated struct PostLink: Codable, Equatable {
     var localAssetId: String
@@ -392,11 +398,19 @@ final class PhotoPostCenter: ObservableObject {
 
     /// Waiting, uploading and failed posts, oldest first.
     @Published private(set) var pending: [QueuedPost] = []
-    /// Posts that went through but that my night's listener hasn't delivered yet, as they
-    /// last stood in the queue. The feed keeps showing them as on their way, so a card never
+    /// Posts the server has confirmed, as its answer described them, until my night's
+    /// listener brings them. The feed shows them as posted cards meanwhile, so a post is
+    /// never "Posting…" once it has posted, however long the listener takes. Each goes when
+    /// `reconcile` sees it, or it is deleted; never stored (after a relaunch the listener
+    /// has it).
+    @Published private(set) var confirmed: [PhotoPost] = []
+    /// Posts that went through but whose answer couldn't be read, as they last stood in the
+    /// queue: shown as "Posted" until my night's listener brings them, so a card never
     /// blinks out before the posted one takes its place. Each goes when `reconcile` sees it
     /// posted, or after `postedHold` at the latest; never stored.
     @Published private(set) var awaitingFeed: [QueuedPost] = []
+    /// Each post as the server confirms it: the "Posted · Undo" toast.
+    let didPost = PassthroughSubject<PostedNotice, Never>()
     /// The last post given up as `.rejected`. The UI says its `title` ("That photo can't be
     /// posted.", or the server's reason) once and sets it back to nil.
     @Published var lastRejection: PostRejection?
@@ -613,6 +627,9 @@ final class PhotoPostCenter: ObservableObject {
     /// posted one kept for the feed has been shown, so it goes too.
     func reconcile(with posts: [PhotoPost]) {
         let posted = Set(posts.map(\.id))
+        if confirmed.contains(where: { posted.contains($0.id) }) {
+            confirmed.removeAll { posted.contains($0.id) }
+        }
         if awaitingFeed.contains(where: { posted.contains($0.photoId) }) {
             awaitingFeed.removeAll { posted.contains($0.photoId) }
         }
@@ -643,6 +660,7 @@ final class PhotoPostCenter: ObservableObject {
         deleteLocal(localAssetId)
         awaitingFeed.removeAll { $0.localAssetId == localAssetId }
         let link = links.first { $0.localAssetId == localAssetId }
+        if let photoId = link?.photoId { confirmed.removeAll { $0.id == photoId } }
         var target = link.map { PendingDelete(startedAt: $0.startedAt, photoId: $0.photoId) }
         var mayBeOnServer = link != nil
         var uploading = false
@@ -668,6 +686,7 @@ final class PhotoPostCenter: ObservableObject {
 
     /// Deletes one of my posts from the feed, and its photo on this phone when it is here.
     func deletePost(_ post: PhotoPost) async {
+        confirmed.removeAll { $0.id == post.id }
         if let link = links.first(where: { $0.photoId == post.id && $0.startedAt == post.startedAt }) {
             await delete(localAssetId: link.localAssetId)
             return
@@ -689,6 +708,7 @@ final class PhotoPostCenter: ObservableObject {
         wakeTask = nil
         nextWakeAt = nil
         pending = []
+        confirmed = []
         awaitingFeed = []
         links = []
         pendingDeletes = []
@@ -860,8 +880,9 @@ final class PhotoPostCenter: ObservableObject {
         // Locking the phone now doesn't freeze the call halfway.
         let hold = BackgroundHold("Posting a night photo")
         var callError: Error?
+        var answer: PhotoPost?
         do {
-            _ = try await uploader.post(payload)
+            answer = try await uploader.post(payload)
         } catch {
             callError = error
         }
@@ -875,7 +896,7 @@ final class PhotoPostCenter: ObservableObject {
         // Deleted, or seen posted, while the call was out: nothing left to do here.
         guard let i = index(of: entry.photoId) else { return }
         guard let failure = callError else {
-            posted(pending[i])
+            posted(pending[i], answer: answer)
             return
         }
         let kind = PostRetryPolicy.classify(failure)
@@ -905,12 +926,19 @@ final class PhotoPostCenter: ObservableObject {
     /// `entry` just posted. Normally it shows as "Posting…" until the feed brings it. If
     /// its night turned incognito or was deleted while the call was out, the post must not
     /// stay up: a delete by the same photoId is queued, and sent before the drain ends.
-    private func posted(_ entry: QueuedPost) {
+    private func posted(_ entry: QueuedPost, answer: PhotoPost?) {
         if let event = eventLookup(entry.eventId), !event.isIncognito {
-            // Still "Posting…" on the feed until the listener brings the post: no gap.
-            // Added before the entry leaves, so no update ever has it in neither list.
-            holdForFeed(entry)
+            // The posted card from the server's answer, at once: never "Posting…" once it
+            // has posted. Without a readable answer, "Posted" on its card until the
+            // listener brings it. Added before the entry leaves, so no update ever has it
+            // in neither list.
+            if let answer, answer.id == entry.photoId {
+                if !confirmed.contains(where: { $0.id == answer.id }) { confirmed.append(answer) }
+            } else {
+                holdForFeed(entry)
+            }
             removeEntry(photoId: entry.photoId)
+            didPost.send(PostedNotice(photoId: entry.photoId, localAssetId: entry.localAssetId))
         } else {
             removeEntry(photoId: entry.photoId)
             links.removeAll { $0.photoId == entry.photoId }
