@@ -118,6 +118,8 @@ struct FeedView: View {
     @ObservedObject private var pickerFocus = ReactionPickerFocus.shared
     /// The post whose photo is being pinched, if any (`PhotoZoom`).
     @ObservedObject private var zoom = PhotoZoom.shared
+    /// For "Waiting for network" on my posts on their way.
+    @ObservedObject private var postCenter = PhotoPostCenter.shared
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// The top of the feed's scroll id.
@@ -308,6 +310,7 @@ struct FeedView: View {
             post: queued,
             profile: friends.myProfile,
             posted: photoFeed.myPostedAwaiting.contains(queued.photoId),
+            offline: postCenter.isOffline,
             onDelete: { confirmDelete(localAssetId: queued.localAssetId) }
         )
     }

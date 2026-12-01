@@ -409,8 +409,16 @@ final class PhotoPostCenter: ObservableObject {
     /// blinks out before the posted one takes its place. Each goes when `reconcile` sees it
     /// posted, or after `postedHold` at the latest; never stored.
     @Published private(set) var awaitingFeed: [QueuedPost] = []
-    /// Each post as the server confirms it: the "Posted · Undo" toast.
+    /// Each post taken since the app opened, as the server confirms it: the "Posted · Undo"
+    /// toast.
     let didPost = PassthroughSubject<PostedNotice, Never>()
+    /// The phone has no network: a post waiting to go says "Waiting for network".
+    @Published private(set) var isOffline = false
+    /// Photos taken since the app opened: only these announce "Posted · Undo" when they
+    /// land. One from before a relaunch (a call the app died during, or a retry) just turns
+    /// into its posted card: the server answers a resend of a stored post as posted, and
+    /// the toast would be about a shot taken long before.
+    private var takenThisLaunch: Set<String> = []
     /// The last post given up as `.rejected`. The UI says its `title` ("That photo can't be
     /// posted.", or the server's reason) once and sets it back to nil.
     @Published var lastRejection: PostRejection?
@@ -583,6 +591,7 @@ final class PhotoPostCenter: ObservableObject {
             state: .waiting
         ))
         links.append(PostLink(localAssetId: asset.id, startedAt: startedAt, photoId: photoId))
+        takenThisLaunch.insert(photoId)
         save()
         resume()
         return asset
@@ -709,6 +718,7 @@ final class PhotoPostCenter: ObservableObject {
         nextWakeAt = nil
         pending = []
         confirmed = []
+        takenThisLaunch = []
         awaitingFeed = []
         links = []
         pendingDeletes = []
@@ -773,6 +783,7 @@ final class PhotoPostCenter: ObservableObject {
     private func pathChanged(satisfied: Bool) {
         let wasSatisfied = pathWasSatisfied
         pathWasSatisfied = satisfied
+        if isOffline == satisfied { isOffline = !satisfied }
         // Only a return: the first report says where the network stands, and launch and
         // the foreground run the queue already.
         guard satisfied, wasSatisfied == false else { return }
@@ -938,7 +949,9 @@ final class PhotoPostCenter: ObservableObject {
                 holdForFeed(entry)
             }
             removeEntry(photoId: entry.photoId)
-            didPost.send(PostedNotice(photoId: entry.photoId, localAssetId: entry.localAssetId))
+            if takenThisLaunch.remove(entry.photoId) != nil {
+                didPost.send(PostedNotice(photoId: entry.photoId, localAssetId: entry.localAssetId))
+            }
         } else {
             removeEntry(photoId: entry.photoId)
             links.removeAll { $0.photoId == entry.photoId }

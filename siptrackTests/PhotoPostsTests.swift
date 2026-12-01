@@ -382,6 +382,9 @@ struct PhotoPostsTests {
 
     @Test func deletingDuringAnUploadWaitsThenDeletesThePost() async throws {
         let harness = PostHarness()
+        var notices: [PostedNotice] = []
+        let watch = harness.center.didPost.sink { notices.append($0) }
+        defer { watch.cancel() }
         harness.uploader.holdPosts = true
         let asset = try #require(harness.post())
         await harness.waitForPostCalls(1)
@@ -397,6 +400,36 @@ struct PhotoPostsTests {
         #expect(harness.uploader.posted.count == 1)
         #expect(harness.center.pending.isEmpty)
         #expect(harness.queuedJPEGs().isEmpty)
+        // Undone while it was going up: never "Posted", and no posted card.
+        #expect(notices.isEmpty)
+        #expect(harness.center.confirmed.isEmpty)
+    }
+
+    @Test func aRelaunchMidUploadResendsTheSameIdWithoutASecondToast() async throws {
+        let harness = PostHarness()
+        harness.uploader.holdPosts = true
+        try #require(harness.post() != nil)
+        await harness.waitForPostCalls(1)
+        let first = try #require(harness.uploader.posted.first)
+
+        // The app dies with the call out. The next launch sends the same photo again, and
+        // the server answers a stored post as posted.
+        let relaunched = harness.makeCenter()
+        var notices: [PostedNotice] = []
+        let watch = relaunched.didPost.sink { notices.append($0) }
+        defer { watch.cancel() }
+        harness.uploader.holdPosts = false
+        relaunched.resume()
+        await relaunched.waitUntilIdle()
+        #expect(harness.uploader.posted.count == 2)
+        #expect(harness.uploader.posted.last?.photoId == first.photoId)
+        // Its card turns posted, without a toast about a shot from before the relaunch.
+        #expect(relaunched.confirmed.map(\.id) == [first.photoId])
+        #expect(relaunched.pending.isEmpty)
+        #expect(notices.isEmpty)
+
+        harness.uploader.releasePosts()
+        await harness.center.waitUntilIdle()
     }
 
     @Test func anUploadedPhotoIsDeletedOnBothSides() async throws {

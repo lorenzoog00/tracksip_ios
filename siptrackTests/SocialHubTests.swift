@@ -465,10 +465,16 @@ struct SocialHubTests {
     }
 
     @Test func aPhotoIsBlurredWhilePostingClearOncePostedAndDimmedWhenItCouldNot() {
-        #expect(PendingPostLook.stage(failed: false, posted: false) == .posting)
-        #expect(PendingPostLook.stage(failed: false, posted: true) == .posted)
-        #expect(PendingPostLook.stage(failed: true, posted: false) == .failed)
+        // Its call out, or a first try about to go: "Posting…".
+        #expect(PendingPostLook.stage(.uploading, attempts: 1, posted: false, offline: false) == .posting)
+        #expect(PendingPostLook.stage(.waiting, attempts: 0, posted: false, offline: false) == .posting)
+        // After a try that didn't go through, or offline: "Waiting to post", never a spinner.
+        #expect(PendingPostLook.stage(.waiting, attempts: 1, posted: false, offline: false) == .waiting)
+        #expect(PendingPostLook.stage(.waiting, attempts: 0, posted: false, offline: true) == .waiting)
+        #expect(PendingPostLook.stage(.waiting, attempts: 1, posted: true, offline: false) == .posted)
+        #expect(PendingPostLook.stage(.failed, attempts: 4, posted: false, offline: true) == .failed)
         #expect(PendingPostLook.photoBlur(.posting) > 0)
+        #expect(PendingPostLook.photoBlur(.waiting) > 0)
         #expect(PendingPostLook.photoBlur(.posted) == 0)
         #expect(PendingPostLook.photoBlur(.failed) == 0)
         #expect(PendingPostLook.photoOpacity(.posting) == 1)

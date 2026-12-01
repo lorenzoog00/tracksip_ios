@@ -891,24 +891,31 @@ struct PhotoPostCard: View {
 
 /// How one of my photos on its way looks next to posted ones.
 nonisolated enum PendingPostLook {
-    /// Where a post on its way stands, for its card.
+    /// Where a post on its way stands, for its card: one at a time.
     nonisolated enum Stage: Equatable {
-        /// Waiting or uploading: blurred, "Posting…" and a spinner.
+        /// Its call is out, or about to go: blurred, "Posting…" and a spinner.
         case posting
+        /// A try didn't go through, or the phone is offline: blurred, "Waiting to post" and
+        /// "Retry now". Never a spinner that runs on with nothing happening.
+        case waiting
         /// Posted, its answer unread, the feed's copy not here yet: clear, "Posted ✓".
         case posted
         /// Out of retries: dimmed, "Couldn't post" and Retry.
         case failed
     }
 
-    static func stage(failed: Bool, posted: Bool) -> Stage {
-        if failed { return .failed }
-        return posted ? .posted : .posting
+    static func stage(_ state: QueuedPost.State, attempts: Int, posted: Bool, offline: Bool) -> Stage {
+        if state == .failed { return .failed }
+        if posted { return .posted }
+        if state == .uploading { return .posting }
+        // Waiting: a first try goes within seconds; after a try that didn't go through, or
+        // with no network, it waits out its back-off.
+        return attempts > 0 || offline ? .waiting : .posting
     }
 
-    /// Blurred while it posts (the owner's call, 2026-12-01): it isn't out yet.
+    /// Blurred until it's out (the owner's call, 2026-12-01).
     static func photoBlur(_ stage: Stage) -> CGFloat {
-        stage == .posting ? 14 : 0
+        stage == .posting || stage == .waiting ? 14 : 0
     }
 
     /// Dimmed only once it couldn't post.
@@ -926,6 +933,9 @@ struct PendingPostCard: View {
     /// It has posted, but the server's answer couldn't be read, so this card stands in
     /// for the posted one until the feed brings it (`PhotoFeedStore.myPostedAwaiting`).
     var posted = false
+    /// The phone has no network (`PhotoPostCenter.isOffline`): a waiting post says so
+    /// rather than spin.
+    var offline = false
     /// "Delete photo" (the caller confirms).
     let onDelete: () -> Void
 
@@ -933,7 +943,11 @@ struct PendingPostCard: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     private var failed: Bool { post.state == .failed }
-    private var stage: PendingPostLook.Stage { PendingPostLook.stage(failed: failed, posted: posted) }
+    private var stage: PendingPostLook.Stage {
+        PendingPostLook.stage(post.state, attempts: post.attempts, posted: posted, offline: offline)
+    }
+    /// Retry (couldn't post) or Retry now (waiting), by the name and status.
+    private var showsRetry: Bool { stage == .failed || stage == .waiting }
 
     private var stamp: PhotoStamp {
         PhotoStamp(drinkName: post.drinkName, drinkIcon: post.drinkIcon,
@@ -993,12 +1007,12 @@ struct PendingPostCard: View {
                     }
                 }
                 Spacer(minLength: 0)
-                if failed && !dynamicTypeSize.isAccessibilitySize {
+                if showsRetry && !dynamicTypeSize.isAccessibilitySize {
                     retryButton
                 }
                 menu
             }
-            if failed && dynamicTypeSize.isAccessibilitySize {
+            if showsRetry && dynamicTypeSize.isAccessibilitySize {
                 retryButton
                     .padding(.leading, 52)
             }
@@ -1031,6 +1045,7 @@ struct PendingPostCard: View {
     private var spokenStage: String {
         switch stage {
         case .posting: return "posting"
+        case .waiting: return "waiting to post"
         case .posted: return "posted"
         case .failed: return "couldn't post"
         }
@@ -1051,6 +1066,12 @@ struct PendingPostCard: View {
                 .labelStyle(.titleAndIcon)
                 .lineLimit(1)
                 .fixedSize()
+        } else if stage == .waiting {
+            Text(offline ? "Waiting for network" : "Waiting to post")
+                .font(.caption)
+                .foregroundStyle(AppColors.textSecondary)
+                .lineLimit(1)
+                .fixedSize()
         } else {
             HStack(spacing: 5) {
                 ProgressView()
@@ -1066,12 +1087,18 @@ struct PendingPostCard: View {
         }
     }
 
+    /// "Retry" on one that couldn't post; "Retry now" on one waiting out its back-off,
+    /// which sends every waiting post now (the 5 s spacing still holds).
     private var retryButton: some View {
         Button {
             Haptics.shared.play(.selection)
-            PhotoPostCenter.shared.retry(post.localAssetId)
+            if failed {
+                PhotoPostCenter.shared.retry(post.localAssetId)
+            } else {
+                PhotoPostCenter.shared.makeDueNow()
+            }
         } label: {
-            PillLabel(title: "Retry", color: AppColors.accent)
+            PillLabel(title: failed ? "Retry" : "Retry now", color: AppColors.accent)
         }
         .buttonStyle(PostPressStyle())
         .accessibilityHint("Tries posting this photo again")
