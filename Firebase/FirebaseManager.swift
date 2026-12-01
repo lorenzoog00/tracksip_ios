@@ -465,7 +465,7 @@ final class FirebaseManager: ObservableObject {
         let batch = db.batch()
         batch.deleteDocument(db.collection("shared_nights").document(uid))
         if let startedAt {
-            batch.deleteDocument(endedSharedNight(uid: uid, startedAtMs: SharedNight.ms(startedAt)))
+            batch.deleteDocument(endedSharedNight(uid: uid, startedAtMs: SharedNight.startMs(ofLocalNight: startedAt)))
         }
         try await batch.commit()
     }
@@ -481,7 +481,7 @@ final class FirebaseManager: ObservableObject {
     /// made incognito after a newer night replaced it in the main doc).
     func deleteEndedSharedNight(startedAt: Date) async throws {
         guard let uid = currentUserId() else { return }
-        try await endedSharedNight(uid: uid, startedAtMs: SharedNight.ms(startedAt)).delete()
+        try await endedSharedNight(uid: uid, startedAtMs: SharedNight.startMs(ofLocalNight: startedAt)).delete()
     }
 
     private func endedSharedNight(uid: String, startedAtMs: Int64) -> DocumentReference {

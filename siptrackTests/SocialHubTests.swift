@@ -361,6 +361,24 @@ struct SocialHubTests {
         #expect(AppVersion.footer(shortVersion: nil, build: "42") == "Tracksip — (42)")
     }
 
+    // MARK: - Friends' bubbles
+
+    @Test func anEndedBubbleSaysHowLongAgo() {
+        let end = Date(timeIntervalSince1970: 1_800_000_000)
+        #expect(LiveNowLabel.ended(since: end, now: end.addingTimeInterval(20)) == "ended now")
+        #expect(LiveNowLabel.ended(since: end, now: end.addingTimeInterval(12 * 60)) == "ended 12m")
+        #expect(LiveNowLabel.ended(since: end, now: end.addingTimeInterval(2 * 3600 + 300)) == "ended 2h")
+        // A bad date never traps.
+        #expect(LiveNowLabel.ended(since: .distantFuture, now: end) == "ended now")
+    }
+
+    @Test func theNightSheetGroupsDrinksInTheOrderTheyWereHad() {
+        #expect(FriendNightPeek.drinkSummary(["Beer", "Tequila", "Beer"]) == "2 × Beer · 1 × Tequila")
+        #expect(FriendNightPeek.drinkSummary([]) == "")
+        #expect(FriendNightPeek.total(1) == "1 drink")
+        #expect(FriendNightPeek.total(3) == "3 drinks")
+    }
+
     // MARK: - Which stack a route opens on
 
     @Test func nightScreensOpenOnNights() {
@@ -464,9 +482,22 @@ struct SocialHubTests {
         #expect(!nudge.shows(on: nil, at: now))
     }
 
-    @Test func aPhotoShowsClearWhilePostingAndDimsOnlyOnceItCouldNotPost() {
-        #expect(PendingPostLook.photoOpacity(failed: false) == 1)
-        #expect(PendingPostLook.photoOpacity(failed: true) < 1)
+    @Test func aPhotoIsBlurredWhilePostingClearOncePostedAndDimmedWhenItCouldNot() {
+        // Its call out, or a first try about to go: "Posting…".
+        #expect(PendingPostLook.stage(.uploading, attempts: 1, posted: false, offline: false) == .posting)
+        #expect(PendingPostLook.stage(.waiting, attempts: 0, posted: false, offline: false) == .posting)
+        // After a try that didn't go through, or offline: "Waiting to post", never a spinner.
+        #expect(PendingPostLook.stage(.waiting, attempts: 1, posted: false, offline: false) == .waiting)
+        #expect(PendingPostLook.stage(.waiting, attempts: 0, posted: false, offline: true) == .waiting)
+        #expect(PendingPostLook.stage(.waiting, attempts: 1, posted: true, offline: false) == .posted)
+        #expect(PendingPostLook.stage(.failed, attempts: 4, posted: false, offline: true) == .failed)
+        #expect(PendingPostLook.photoBlur(.posting) > 0)
+        #expect(PendingPostLook.photoBlur(.waiting) > 0)
+        #expect(PendingPostLook.photoBlur(.posted) == 0)
+        #expect(PendingPostLook.photoBlur(.failed) == 0)
+        #expect(PendingPostLook.photoOpacity(.posting) == 1)
+        #expect(PendingPostLook.photoOpacity(.posted) == 1)
+        #expect(PendingPostLook.photoOpacity(.failed) < 1)
     }
 
     @Test func aNightFromAnotherTabReplacesTheNightsStack() {

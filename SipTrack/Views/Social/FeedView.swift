@@ -104,6 +104,10 @@ struct FeedView: View {
     @State private var threadOwnerName = ""
     /// The night pushed from the Live now row or a post's "● Live".
     @State private var openedNight: FeedItem?
+    /// A friend's night from the Live now row, in a half sheet (`FriendNightPeekSheet`).
+    @State private var peekedNight: FeedItem?
+    /// "Open night" in that sheet: pushed once the sheet has gone.
+    @State private var nightToOpen: FeedItem?
     /// The friend whose profile was pushed by tapping a post's avatar or name.
     @State private var openedProfile: FriendProfile?
     /// The floating control has its new-night sheet or camera up, or still closing.
@@ -118,6 +122,8 @@ struct FeedView: View {
     @ObservedObject private var pickerFocus = ReactionPickerFocus.shared
     /// The post whose photo is being pinched, if any (`PhotoZoom`).
     @ObservedObject private var zoom = PhotoZoom.shared
+    /// For "Waiting for network" on my posts on their way.
+    @ObservedObject private var postCenter = PhotoPostCenter.shared
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// The top of the feed's scroll id.
@@ -155,7 +161,7 @@ struct FeedView: View {
                             .id(Self.topID)
                         if !liveRow.isEmpty {
                             LiveNowRow(items: liveRow, now: now) { item in
-                                openedNight = item
+                                peekedNight = item
                             }
                             .padding(.bottom, Rhythm.afterLiveRow)
                         }
@@ -232,6 +238,16 @@ struct FeedView: View {
         .sheet(item: $thread) { key in
             NightThreadSheet(key: key, ownerName: threadOwnerName)
         }
+        .sheet(item: $peekedNight, onDismiss: {
+            guard let next = nightToOpen else { return }
+            nightToOpen = nil
+            openedNight = next
+        }) { item in
+            FriendNightPeekSheet(item: item) {
+                nightToOpen = item
+                peekedNight = nil
+            }
+        }
         .friendActionDialogs(actions)
         // A deleted post the listener no longer delivers needs no hiding any more.
         .onChange(of: photoFeed.items.map(\.id)) { _, ids in
@@ -242,6 +258,7 @@ struct FeedView: View {
         .onAppear { reportCovered() }
         .onChange(of: thread) { _, _ in reportCovered() }
         .onChange(of: openedNight?.id) { _, _ in reportCovered() }
+        .onChange(of: peekedNight?.id) { _, _ in reportCovered() }
         .onChange(of: openedProfile?.uid) { _, _ in reportCovered() }
         .onChange(of: postControlCovered) { _, _ in reportCovered() }
         // The report and block alerts are presented too: a pushed thread can't land on them.
@@ -254,6 +271,7 @@ struct FeedView: View {
     /// Social tapped again: a night or profile pushed from here pops, an open reaction
     /// picker closes, and the feed goes back to its top, the newest photos.
     private func returnToTop(_ proxy: ScrollViewProxy) {
+        peekedNight = nil
         openedNight = nil
         openedProfile = nil
         ReactionPickerFocus.dismiss(reduceMotion: reduceMotion)
@@ -267,7 +285,7 @@ struct FeedView: View {
     private var feedOwnCoverUp: Bool {
         let alertUp = actions.blockTarget != nil || actions.thanksTarget != nil
             || actions.reportTarget != nil || actions.removeTarget != nil
-        return thread != nil || openedNight != nil || openedProfile != nil || alertUp
+        return thread != nil || openedNight != nil || openedProfile != nil || peekedNight != nil || alertUp
     }
 
     /// That, or the floating control's new-night sheet or camera.
@@ -307,6 +325,8 @@ struct FeedView: View {
         PendingPostCard(
             post: queued,
             profile: friends.myProfile,
+            posted: photoFeed.myPostedAwaiting.contains(queued.photoId),
+            offline: postCenter.isOffline,
             onDelete: { confirmDelete(localAssetId: queued.localAssetId) }
         )
     }

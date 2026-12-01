@@ -1075,6 +1075,11 @@ private struct ToastView: View {
     @AccessibilityFocusState private var focus: Focus?
     /// Where the card is in the toast window: the only place the window takes touches.
     @State private var cardFrame: CGRect = .zero
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    /// At accessibility sizes the button goes under the message: side by side, a whole
+    /// "Undo" left the message too little room, and "Posted" broke as "Post-ed".
+    private var stacksAction: Bool { hasAction && dynamicTypeSize.isAccessibilitySize }
 
     var body: some View {
         card
@@ -1109,7 +1114,7 @@ private struct ToastView: View {
     private var card: some View {
         row
             .padding(.leading, 14)
-            .padding(.trailing, hasAction ? 6 : 16)
+            .padding(.trailing, hasAction && !stacksAction ? 6 : 16)
             .frame(minHeight: 44)
             .background { cardShape.fill(Self.fill) }
             .overlay { cardBorder }
@@ -1122,11 +1127,24 @@ private struct ToastView: View {
             .allowsHitTesting(false)
     }
 
+    @ViewBuilder
     private var row: some View {
-        HStack(spacing: 12) {
-            icon
-            messageText
-            actionButton
+        if stacksAction {
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(spacing: 12) {
+                    icon
+                    messageText
+                }
+                actionButton
+                    // Its word lines up with the icon on the left edge, its 44 pt target intact.
+                    .padding(.leading, -12)
+            }
+        } else {
+            HStack(spacing: 12) {
+                icon
+                messageText
+                actionButton
+            }
         }
     }
 
@@ -1157,15 +1175,21 @@ private struct ToastView: View {
                 actionLabel(action.title)
             }
             .buttonStyle(.plain)
+            // First to get its room in the row; the message takes what is left.
+            .layoutPriority(1)
             .accessibilityFocused($focus, equals: Focus.action)
             .modifier(ToastMagicTap(perform: magicTap))
         }
     }
 
+    /// Never cut short ("U…"): the button keeps its whole width, and the message wraps
+    /// beside it instead.
     private func actionLabel(_ title: String) -> some View {
         Text(title)
             .font(.subheadline.weight(.semibold))
             .foregroundStyle(AppColors.accent)
+            .lineLimit(1)
+            .fixedSize()
             .padding(.horizontal, 12)
             .frame(minWidth: 44, minHeight: 44)
             .contentShape(Rectangle())

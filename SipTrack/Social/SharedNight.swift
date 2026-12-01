@@ -80,7 +80,7 @@ nonisolated struct SharedNight: Equatable {
 
         let expiresAt = (event.endTime ?? lastDrinkAt).addingTimeInterval(lifetime)
         return SharedNight(
-            startedAt: event.startTime,
+            startedAt: wholeSecond(event.startTime),
             endedAt: event.endTime,
             lastDrinkAt: lastDrinkAt,
             expiresAt: expiresAt,
@@ -191,6 +191,24 @@ nonisolated struct SharedNight: Equatable {
     /// The start in ms: `started_at` in Firestore, the id of the night's ended copy
     /// (`shared_nights/{uid}/ended/{startedAtMs}`) and the second half of its `NightKey`.
     var startedAtMs: Int64 { SharedNight.ms(startedAt) }
+
+    /// A night started on this phone, as every key built from it takes it: whole seconds.
+    /// The phone stores its nights with `.iso8601`, which drops fractions of a second, so a
+    /// start with them came back up to a second earlier after a relaunch and moved its keys
+    /// (`started_at`, its photos' folder, its ended copy, its thread): photos posted before
+    /// the relaunch were left in a folder nobody looks at. Only for this phone's own nights:
+    /// a night read from Firestore keeps the exact `started_at` it was written with, which
+    /// the rules compare with the photos' folder.
+    static func wholeSecond(_ date: Date) -> Date {
+        let seconds = date.timeIntervalSince1970
+        guard seconds.isFinite else { return date }
+        return Date(timeIntervalSince1970: seconds.rounded(.down))
+    }
+
+    /// `started_at` for a night started on this phone (`wholeSecond`).
+    static func startMs(ofLocalNight start: Date) -> Int64 {
+        ms(wholeSecond(start))
+    }
 
     /// Never traps: a non-finite or out-of-range date gives 0.
     static func ms(_ date: Date) -> Int64 {
