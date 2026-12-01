@@ -630,6 +630,14 @@ exports.postNightPhoto = onCall(
       // The app sends this when a night camera opens, so the instance is
       // warm by the time the photo comes.
       if (nightPhotos.isWarmUp(request.data)) {
+        // The app's own record of its posting steps, when it sends one: read
+        // in the logs to follow a post that looked stuck on a phone.
+        const trace = nightPhotos.traceOf(request.data);
+        if (trace) {
+          console.log("POST_TRACE", JSON.stringify({
+            uid: request.auth.uid, trace,
+          }));
+        }
         return nightPhotos.warmUp({
           db: getFirestore(),
           uid: request.auth.uid,

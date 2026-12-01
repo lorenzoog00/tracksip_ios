@@ -4,7 +4,8 @@ const {Timestamp, FieldValue} = require("firebase-admin/firestore");
 const {
   postNightPhoto, deleteNightPhoto, deletePhotosOfDeletedNight,
   deletePhotosOfDeletedEndedCopy, deletePhotosOfNight, deleteAllPhotos,
-  sweepNightPhotos, reportedPost, isWarmUp, warmUp,
+  sweepNightPhotos, reportedPost, isWarmUp, warmUp, traceOf,
+  MAX_TRACE_CHARS,
 } = require("./night-photos");
 
 const JPEG = Buffer.concat([
@@ -1758,3 +1759,15 @@ test("a warm-up that can't finish still answers, so the post just runs cold",
       });
       assert.deepEqual(answer, {warm: true});
     });
+
+test("a warm-up's trace is a non-empty string, cut at its limit", () => {
+  assert.equal(traceOf({warm: true, trace: "12:00:01.250 enqueue p1"}),
+      "12:00:01.250 enqueue p1");
+  assert.equal(traceOf({warm: true}), null);
+  assert.equal(traceOf({warm: true, trace: ""}), null);
+  assert.equal(traceOf({warm: true, trace: ["a"]}), null);
+  assert.equal(traceOf({warm: true, trace: 7}), null);
+  assert.equal(traceOf(null), null);
+  const long = "x".repeat(MAX_TRACE_CHARS + 500);
+  assert.equal(traceOf({warm: true, trace: long}).length, MAX_TRACE_CHARS);
+});
