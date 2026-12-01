@@ -167,14 +167,10 @@ struct ActiveEventView: View {
             if activeId != eventId, showCamera { showCamera = false }
         }
         .fullScreenCover(isPresented: $showCamera) {
+            // Posts from its own preview, then closes; the count above follows
+            // `nightPhotoRevision`.
             NightCameraView(
                 event: event,
-                onCaptured: { main, inset in
-                    // Closes at once; the photo is saved and posted behind it, and the
-                    // count above follows `nightPhotoRevision`.
-                    showCamera = false
-                    NightPhotoCapture.post(main: main, inset: inset, event: event, appState: appState)
-                },
                 onClose: { showCamera = false }
             )
             .environmentObject(appState)

@@ -853,8 +853,41 @@ async function reportedPost({db, bucket, uid, targetUid, data, reportId}) {
   };
 }
 
+/**
+ * Whether a postNightPhoto request is the app's warm-up: it sends
+ * `{warm: true}` when a night camera opens.
+ * @param {object} data the request payload
+ * @return {boolean}
+ */
+function isWarmUp(data) {
+  return !!data && typeof data === "object" && data.warm === true;
+}
+
+/**
+ * Gets this instance ready for the photo about to come. A cold instance
+ * answered the first post of a session in about 4 s, a warm one in about 1 s
+ * (measured 2026-12-01), and to the person who just tapped Post those seconds
+ * look like a post that is stuck. Makes the first read a post makes, which
+ * opens the Firestore channel, and loads the Vision client. Stores nothing,
+ * counts as no attempt, and never fails: a warm-up that couldn't finish just
+ * leaves the post to do the work itself.
+ * @param {object} params
+ * @param {object} params.db Firestore
+ * @param {string} params.uid the caller
+ * @param {Function} params.warmSafeSearch loads the Vision client
+ * @return {Promise<{warm: boolean}>}
+ */
+async function warmUp({db, uid, warmSafeSearch}) {
+  await Promise.allSettled([
+    db.doc(`public_profiles/${uid}`).get(),
+    Promise.resolve().then(warmSafeSearch),
+  ]);
+  return {warm: true};
+}
+
 module.exports = {
   REPORT_COPY_TTL_MS, reportedPost, postReportId,
+  isWarmUp, warmUp,
   postNightPhoto, deleteNightPhoto, deletePhotosOfNight,
   deletePhotosOfDeletedNight, deletePhotosOfDeletedEndedCopy,
   deleteAllPhotos, sweepNightPhotos,

@@ -161,13 +161,9 @@ struct HubPostControl: View {
                 // Only the running night: one that has ended (from the watch, say) or been
                 // deleted takes no more photos.
                 if let event = appState.activeEvent, event.id == request.eventId {
+                    // Posts from its own preview, then closes.
                     NightCameraView(
                         event: event,
-                        onCaptured: { main, inset in
-                            // Closes at once; the photo is saved and posted behind it.
-                            cameraRequest = nil
-                            NightPhotoCapture.post(main: main, inset: inset, event: event, appState: appState)
-                        },
                         onClose: { cameraRequest = nil }
                     )
                     .environmentObject(appState)

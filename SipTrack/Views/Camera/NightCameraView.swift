@@ -71,6 +71,8 @@ nonisolated enum PhotoNoticeGate {
 /// over one already up: two capture sessions at once fail or keep pausing each other.
 enum NightCameraPresence {
     private static var onScreen: Set<UUID> = []
+    /// Run once the last camera has gone (`whenGone`).
+    private static var waiting: [() -> Void] = []
 
     static var isShowing: Bool { !onScreen.isEmpty }
 
@@ -80,6 +82,21 @@ enum NightCameraPresence {
 
     static func disappeared(_ id: UUID) {
         onScreen.remove(id)
+        guard onScreen.isEmpty, !waiting.isEmpty else { return }
+        let due = waiting
+        waiting = []
+        due.forEach { $0() }
+    }
+
+    /// `action` now with no night camera up, or once the last one has gone: "Posted · Undo"
+    /// never comes up over the camera, where it would draw without its Undo and gain it as
+    /// the camera left.
+    static func whenGone(_ action: @escaping () -> Void) {
+        if onScreen.isEmpty {
+            action()
+        } else {
+            waiting.append(action)
+        }
     }
 }
 
@@ -87,13 +104,12 @@ enum NightCameraPresence {
 /// The back camera fills a 3:4 frame rounded like a post, the front sits top-left as a
 /// small inset with a white edge (tap it, or Swap, to make it the big one), and the stamp
 /// shows above the shutter exactly as friends will see it. Whichever camera is big when
-/// the shutter fires is the big photo of the post. There is no preview or confirm step:
-/// the photos go straight to `onCaptured` (the big one, then the small one, or nil when
-/// only the back camera could run) and the caller closes the camera.
+/// the shutter fires is the big photo of the post. After the shutter the photo shows as it
+/// will post (`PostPreviewScreen`): "Post" sends it and follows it until it is out, then the
+/// camera closes; ✕ drops it and goes back to the camera. Nothing is saved or queued
+/// before Post.
 struct NightCameraView: View {
     let event: NightEvent
-    /// The big photo, then the small one (`CapturePair`).
-    let onCaptured: (UIImage, UIImage?) -> Void
     let onClose: () -> Void
 
     @EnvironmentObject var appState: AppState
@@ -107,19 +123,41 @@ struct NightCameraView: View {
     @State private var controlsHeight: CGFloat = 0
     /// This camera in `NightCameraPresence`.
     @State private var presenceID = UUID()
+    /// The shot on the preview, until Post or ✕.
+    @State private var shot: TakenShot?
+    /// Its Post button, once tapped.
+    @StateObject private var posting = PostProgress()
 
     var body: some View {
         ZStack {
             Color.black.ignoresSafeArea()
-            content
-            // Drawn in the camera itself, not presented: a sheet can fail to come up when
-            // UIKit hosts the camera (the lock-screen button), and the shutter stays off
-            // until "Got it" either way.
-            if noticeOwed {
-                postingNotice
-                    .transition(.opacity)
+            if let shot {
+                PostPreviewScreen(
+                    shot: shot,
+                    phase: posting.phase,
+                    keepsOnPhone: NightPhotoCapture.keepsOnPhone(liveNight, appState: appState),
+                    privateLine: PhotoPosting.privateLine(isIncognito: liveNight.isIncognito,
+                                                          hasUsername: appState.postingIdentity.mayPost),
+                    onPost: { post(shot) },
+                    onDiscard: { discard() },
+                    onClose: {
+                        posting.closing()
+                        close()
+                    }
+                )
+                .transition(.opacity)
+            } else {
+                content
+                // Drawn in the camera itself, not presented: a sheet can fail to come up when
+                // UIKit hosts the camera (the lock-screen button), and the shutter stays off
+                // until "Got it" either way.
+                if noticeOwed {
+                    postingNotice
+                        .transition(.opacity)
+                }
             }
         }
+        .animation(.easeOut(duration: 0.2), value: shot?.id)
         .animation(.easeOut(duration: 0.2), value: noticeOwed)
         .overlay {
             Color.white
@@ -132,6 +170,20 @@ struct NightCameraView: View {
             NightCameraPresence.appeared(presenceID)
             access = CameraAccess.current
             if access == .authorized { camera.start() }
+            // The post comes a moment later: wake the server now.
+            NightPhotoCapture.warmUp(liveNight, appState: appState)
+        }
+        .onChange(of: posting.phase) { _, phase in
+            switch phase {
+            case .posted:
+                closeSoon(after: PostProgress.closeAfterPosted)
+            case .saved:
+                closeSoon(after: PostProgress.closeAfterSaved)
+            case .done:
+                close()
+            case .ready, .posting, .slow, .rejected:
+                break
+            }
         }
         .onDisappear {
             NightCameraPresence.disappeared(presenceID)
@@ -152,7 +204,8 @@ struct NightCameraView: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.willEnterForegroundNotification)) { _ in
             access = CameraAccess.current
-            if access == .authorized { camera.start() }
+            // Not under the preview: the camera rests until ✕.
+            if access == .authorized, shot == nil { camera.start() }
         }
     }
 
@@ -188,11 +241,56 @@ struct NightCameraView: View {
                                  seen: appState.userProfile.photoPostsNoticeSeen)
     }
 
-    /// Stops the camera, dropping a shot still being taken so it can't post after Close,
-    /// then closes.
+    /// Stops the camera, dropping a shot still being taken (or one on the preview, never
+    /// posted), then closes. A shot already sent goes on posting from the queue.
     private func close() {
         camera.stop()
         onClose()
+    }
+
+    private func closeSoon(after delay: Duration) {
+        Task { @MainActor in
+            try? await Task.sleep(for: delay)
+            close()
+        }
+    }
+
+    // MARK: - Preview
+
+    /// Post (or Save): the shot goes through `NightPhotoCapture.post`, and the button
+    /// follows it (`PostProgress`).
+    private func post(_ shot: TakenShot) {
+        guard posting.phase == .ready else { return }
+        let night = liveNight
+        let posts = !NightPhotoCapture.keepsOnPhone(night, appState: appState)
+        posting.start(posts: posts)
+        let progress = posting
+        let appState = self.appState
+        Task { @MainActor in
+            let outcome = await NightPhotoCapture.post(main: shot.main, inset: shot.inset, event: night,
+                                                       stamp: shot.stamp, appState: appState)
+            progress.finished(outcome)
+        }
+    }
+
+    /// ✕ on the preview: the shot is dropped and the camera comes back.
+    private func discard() {
+        guard posting.phase == .ready else { return }
+        Haptics.shared.play(.selection)
+        shot = nil
+        posting.reset()
+        if access == .authorized { camera.start() }
+    }
+
+    /// The stamp as it is at the shutter: what the preview shows and what posts.
+    private var stampNow: PhotoStamp {
+        PhotoStamp.make(
+            eventId: event.id,
+            entries: appState.entries,
+            drinkTypes: appState.allDrinkTypes,
+            bac: currentBAC,
+            showBAC: appState.userProfile.showBACOnPhotos
+        )
     }
 
     /// Over the whole camera until "Got it", the notice's only answer (owner decision): the
@@ -496,13 +594,16 @@ struct NightCameraView: View {
         // The controller itself, not the state object: the view may be gone when the shot
         // lands, and reading a state object then would make a fresh controller.
         let controller = self.camera
-        let deliver = self.onCaptured
+        let stamp = stampNow
+        let showPreview: (TakenShot) -> Void = { shot = $0 }
         Task { @MainActor in
             do {
                 // Throws `.cancelled` if the camera was closed or stopped meanwhile. Comes
                 // back arranged as the preview was when the shutter fired.
                 let photos = try await controller.capture()
-                deliver(photos.main, photos.inset)
+                showPreview(TakenShot(main: photos.main, inset: photos.inset, stamp: stamp))
+                // Resting under the preview; ✕ starts it again.
+                controller.stop()
             } catch DualCameraError.cancelled {
                 // Closed while the shot was out: the photos are dropped, without a word.
             } catch {
@@ -637,9 +738,10 @@ struct NightCameraView: View {
 // MARK: - After the shot
 
 /// What every night camera (the hub's, the night screen's, the lock screen's) does with a
-/// shot once it has started closing: saves it to the night and, unless it stays on the
-/// phone (`keepsOnPhone`: incognito, no username, the night over, or the notice owed),
-/// posts it, then says "Posted" with Undo for 5 s in a toast, which dims nothing and never
+/// shot once Post (or Save) is tapped on its preview: saves it to the night and, unless it
+/// stays on the phone (`keepsOnPhone`: incognito, no username, the night over, or the
+/// notice owed), queues it; once the server confirms it, "Posted" with Undo shows for 5 s
+/// in a toast (`showPosted`), which dims nothing and never
 /// takes a notice's place, so shots in quick succession each get their own (the newest
 /// wins). A photo kept on the phone is saved with only a light tap, and "Saved to your
 /// night" for VoiceOver: never "Posted".
@@ -650,9 +752,18 @@ enum NightPhotoCapture {
     /// How long "Posted" offers Undo.
     static let undoSeconds: Double = 5
 
+    /// Wakes `postNightPhoto` as a night camera opens on a night that posts, at most once a
+    /// minute (`PostWarmUp`): the post a moment later then lands on a warm server.
+    static func warmUp(_ night: NightEvent, appState: AppState) {
+        guard !keepsOnPhone(night, appState: appState) else { return }
+        FirebaseManager.shared.warmPostNightPhoto()
+    }
+
     /// `main` is the big photo of the post, `inset` the small one, as the camera arranged
-    /// them at the shutter.
-    static func post(main: UIImage, inset: UIImage?, event: NightEvent, appState: AppState) {
+    /// them at the shutter; `stamp` the one the preview showed. Says what became of it.
+    @discardableResult
+    static func post(main: UIImage, inset: UIImage?, event: NightEvent, stamp: PhotoStamp,
+                     appState: AppState) async -> CaptureOutcome {
         // The night as it is now: it may have turned incognito while the camera was up.
         let current = appState.events.first { $0.id == event.id } ?? event
         let night: NightEvent
@@ -664,15 +775,7 @@ enum NightPhotoCapture {
         } else {
             night = current
         }
-        // The stamp the camera showed, read at the shot rather than once the photo is made.
-        let stamp = PhotoStamp.make(
-            eventId: night.id,
-            entries: appState.entries,
-            drinkTypes: appState.allDrinkTypes,
-            bac: appState.currentBAC(for: night.id),
-            showBAC: appState.userProfile.showBACOnPhotos
-        )
-        Task { @MainActor in
+        do {
             let outcome = await PhotoPostCenter.shared.postCapture(main: main, inset: inset, event: night, stamp: stamp)
             // An open night screen recounts its photos.
             appState.nightPhotoRevision += 1
@@ -716,6 +819,7 @@ enum NightPhotoCapture {
                     message: "Couldn't save this photo."
                 ))
             }
+            return outcome
         }
     }
 
@@ -734,10 +838,19 @@ enum NightPhotoCapture {
                                         seen: appState.userProfile.photoPostsNoticeSeen)
     }
 
-    /// "Posted · Undo", the moment the server confirms a post (`PhotoPostCenter.didPost`),
-    /// as its card turns into the posted one.
-    static func showPosted(_ notice: PostedNotice, appState: AppState) {
+    /// The server confirmed a post (`PhotoPostCenter.didPost`): the success tap now, as the
+    /// preview's button says "Posted" or the card turns into the posted one, and "Posted ·
+    /// Undo" once no night camera is up, its Undo there from its first frame and its 5 s
+    /// counting from then.
+    static func posted(_ notice: PostedNotice, appState: AppState) {
         Haptics.shared.play(.success)
+        NightCameraPresence.whenGone {
+            showPosted(notice, appState: appState)
+        }
+    }
+
+    /// "Posted · Undo".
+    static func showPosted(_ notice: PostedNotice, appState: AppState) {
         let toast = Toast(
             icon: "checkmark",
             tone: .success,

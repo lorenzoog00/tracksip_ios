@@ -251,6 +251,119 @@ struct PhotoPostsTests {
         #expect(UIImage(data: small)?.size == CGSize(width: 400, height: 300))
     }
 
+    // MARK: - The preview's Post button
+
+    @Test func thePreviewsButtonFollowsItsShotUntilTheServerConfirmsIt() async throws {
+        let harness = PostHarness()
+        harness.uploader.holdPosts = true
+        let progress = PostProgress(center: harness.center)
+        #expect(progress.phase == .ready)
+        progress.start(posts: true)
+        let asset = try #require(harness.post())
+        progress.finished(.queued(asset))
+        // Going up: "Posting…".
+        #expect(progress.phase == .posting)
+        await harness.waitForPostCalls(1)
+        harness.uploader.releasePosts()
+        await harness.center.waitUntilIdle()
+        #expect(progress.phase == .posted)
+    }
+
+    @Test func aQuickAnswerIsNeverMissed() async throws {
+        let harness = PostHarness()
+        let progress = PostProgress(center: harness.center)
+        progress.start(posts: true)
+        let asset = try #require(harness.post())
+        // Confirmed before the button hears which photo is its own.
+        await harness.center.waitUntilIdle()
+        progress.finished(.queued(asset))
+        #expect(progress.phase == .posted)
+    }
+
+    @Test func aPostTheServerTurnsDownSaysWhyOnThePreview() async throws {
+        let harness = PostHarness()
+        harness.uploader.postError = callableError("INVALID_ARGUMENT", message: "That photo can't be posted.")
+        let progress = PostProgress(center: harness.center)
+        progress.start(posts: true)
+        let asset = try #require(harness.post())
+        progress.finished(.queued(asset))
+        await harness.center.waitUntilIdle()
+        guard case .rejected(let reason) = progress.phase else {
+            Issue.record("Expected the rejection, got \(progress.phase)")
+            return
+        }
+        #expect(!reason.isEmpty)
+    }
+
+    @Test func closingOnARejectionDoesNotSayItAgain() async throws {
+        let harness = PostHarness()
+        harness.uploader.postError = callableError("INVALID_ARGUMENT", message: "That photo can't be posted.")
+        let progress = PostProgress(center: harness.center)
+        progress.start(posts: true)
+        let asset = try #require(harness.post())
+        progress.finished(.queued(asset))
+        await harness.center.waitUntilIdle()
+        #expect(harness.center.lastRejection != nil)
+        progress.closing()
+        #expect(harness.center.lastRejection == nil)
+    }
+
+    @Test func aPostDroppedWithoutAWordClosesThePreview() async throws {
+        let harness = PostHarness()
+        harness.uploader.holdPosts = true
+        let progress = PostProgress(center: harness.center)
+        progress.start(posts: true)
+        let asset = try #require(harness.post())
+        progress.finished(.queued(asset))
+        await harness.waitForPostCalls(1)
+        // The night turns incognito while the call is out: the post is taken down, with
+        // neither "Posted" nor a reason.
+        harness.event.incognito = true
+        harness.uploader.releasePosts()
+        await harness.center.waitUntilIdle()
+        await Task.yield()
+        await Task.yield()
+        #expect(progress.phase == .done)
+    }
+
+    @Test func postedWaitsForTheCameraToGo() {
+        let camera = UUID()
+        var shown = 0
+        NightCameraPresence.appeared(camera)
+        NightCameraPresence.whenGone { shown += 1 }
+        // Not over the camera.
+        #expect(shown == 0)
+        NightCameraPresence.disappeared(camera)
+        #expect(shown == 1)
+        // Shown once, not again.
+        NightCameraPresence.disappeared(camera)
+        #expect(shown == 1)
+        // With no camera up: at once.
+        NightCameraPresence.whenGone { shown += 1 }
+        #expect(shown == 2)
+    }
+
+    @Test func aShotKeptOnThePhoneSaysSavedAndOneThatFailedClosesForItsToast() {
+        let progress = PostProgress(center: PostHarness().center)
+        progress.start(posts: false)
+        progress.finished(.savedPrivately)
+        #expect(progress.phase == .saved)
+        progress.reset()
+        #expect(progress.phase == .ready)
+        progress.start(posts: true)
+        progress.finished(.notSaved)
+        #expect(progress.phase == .done)
+    }
+
+    @Test func theServerIsWokenAtMostOnceAMinute() {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        #expect(PostWarmUp.isDue(last: nil, now: now))
+        #expect(!PostWarmUp.isDue(last: now.addingTimeInterval(-30), now: now))
+        #expect(PostWarmUp.isDue(last: now.addingTimeInterval(-60), now: now))
+        // A clock set back never blocks it.
+        #expect(PostWarmUp.isDue(last: now.addingTimeInterval(600), now: now))
+    }
+
     // MARK: - Retry policy
 
     private func callableError(_ status: String?, message: String = "x") -> NSError {
