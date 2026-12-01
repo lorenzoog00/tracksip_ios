@@ -44,6 +44,7 @@
 		5A7C1E3D9B2F4A60C8D1E705 /* SharedNightTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A7C1E3D9B2F4A60C8D1E706 /* SharedNightTests.swift */; };
 		5A7C1E3D9B2F4A60C8D1E7A1 /* IncognitoTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A7C1E3D9B2F4A60C8D1E7A2 /* IncognitoTests.swift */; };
 		7D3E9B1F4A2C5806E1F7A9B1 /* SocialHubTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D3E9B1F4A2C5806E1F7A9B2 /* SocialHubTests.swift */; };
+		B1C5E7A02FB0A00100D1E5E1 /* LiveBubblesScreenshotTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1C5E7A02FB0A00100D1E5E0 /* LiveBubblesScreenshotTests.swift */; };
 		9C4F2A7E1B6D3085F2A8C0D1 /* PhotoPostsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9C4F2A7E1B6D3085F2A8C0D2 /* PhotoPostsTests.swift */; };
 		D77C112605A0000000000002 /* NightReview.swift in Sources */ = {isa = PBXBuildFile; fileRef = D77C112605A0000000000001 /* NightReview.swift */; };
 		D77C112605A0000000000004 /* NightPhotoStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = D77C112605A0000000000003 /* NightPhotoStore.swift */; };
@@ -319,6 +320,7 @@
 		5A7C1E3D9B2F4A60C8D1E706 /* SharedNightTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SharedNightTests.swift; sourceTree = "<group>"; };
 		5A7C1E3D9B2F4A60C8D1E7A2 /* IncognitoTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IncognitoTests.swift; sourceTree = "<group>"; };
 		7D3E9B1F4A2C5806E1F7A9B2 /* SocialHubTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SocialHubTests.swift; sourceTree = "<group>"; };
+		B1C5E7A02FB0A00100D1E5E0 /* LiveBubblesScreenshotTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveBubblesScreenshotTests.swift; sourceTree = "<group>"; };
 		9C4F2A7E1B6D3085F2A8C0D2 /* PhotoPostsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhotoPostsTests.swift; sourceTree = "<group>"; };
 		D77C112605A0000000000001 /* NightReview.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NightReview.swift; sourceTree = "<group>"; };
 		D77C112605A0000000000003 /* NightPhotoStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NightPhotoStore.swift; sourceTree = "<group>"; };
@@ -1040,6 +1042,7 @@
 				6B8D2F4E0C3A5B71D9E2F8C4 /* PushRegistrationTests.swift */,
 				5A7C1E3D9B2F4A60C8D1E7A2 /* IncognitoTests.swift */,
 				7D3E9B1F4A2C5806E1F7A9B2 /* SocialHubTests.swift */,
+				B1C5E7A02FB0A00100D1E5E0 /* LiveBubblesScreenshotTests.swift */,
 				9C4F2A7E1B6D3085F2A8C0D2 /* PhotoPostsTests.swift */,
 				2C30CB933200000000000005 /* PhoneNumbersTests.swift */,
 				2C30CB933200000000000007 /* ContactPhonesTests.swift */,
@@ -1522,6 +1525,7 @@
 				6B8D2F4E0C3A5B71D9E2F8C3 /* PushRegistrationTests.swift in Sources */,
 				5A7C1E3D9B2F4A60C8D1E7A1 /* IncognitoTests.swift in Sources */,
 				7D3E9B1F4A2C5806E1F7A9B1 /* SocialHubTests.swift in Sources */,
+				B1C5E7A02FB0A00100D1E5E1 /* LiveBubblesScreenshotTests.swift in Sources */,
 				9C4F2A7E1B6D3085F2A8C0D1 /* PhotoPostsTests.swift in Sources */,
 				7C1D5A9E3B2F4608A1D4E7F2 /* HapticsPreferenceTests.swift in Sources */,
 				8E3F7C2B5D4A6810C3F6A9B4 /* HapticSpecTests.swift in Sources */,
