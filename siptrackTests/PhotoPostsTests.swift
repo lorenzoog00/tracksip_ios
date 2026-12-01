@@ -2068,6 +2068,27 @@ extension PhotoPostsTests {
         #expect(size.height <= 1080 && size.width < size.height)
     }
 
+    @Test func aPinchGrowsThePhotoButNeverShrinksIt() {
+        #expect(PhotoPinch.scale(for: 0.5) == 1)
+        #expect(PhotoPinch.scale(for: 1.8) == 1.8)
+        #expect(PhotoPinch.scale(for: 9) == PhotoPinch.maxScale)
+        // The feed behind it dims as it grows, never fully black.
+        #expect(PhotoPinch.dim(for: 1) == 0)
+        #expect(PhotoPinch.dim(for: 1.2) > 0)
+        #expect(PhotoPinch.dim(for: PhotoPinch.maxScale) == 0.75)
+    }
+
+    @Test func onlyThePinchedPostIsRaised() {
+        let zoom = PhotoZoom()
+        zoom.set("a", zooming: true)
+        #expect(zoom.postId == "a")
+        // Another card letting go doesn't drop the one still pinched.
+        zoom.set("b", zooming: false)
+        #expect(zoom.postId == "a")
+        zoom.set("a", zooming: false)
+        #expect(zoom.postId == nil)
+    }
+
     @Test func holdingTheBigPhotoHidesTheSmallOneOnlyWhenThereIsOne() {
         #expect(PostWholePhoto.minimumPress == .milliseconds(250))
         #expect(!PostWholePhoto.hidesInset(hasInset: true, held: false, voiceOver: false))
