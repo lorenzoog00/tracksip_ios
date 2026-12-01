@@ -221,13 +221,14 @@ struct NightBACChartCard: View {
         case .landscapeRight: returnOrientation = .landscapeRight
         default: returnOrientation = nil
         }
+        // The rest of the app is portrait only; the chart may turn while it is up.
+        AppOrientation.allow([.portrait, .landscape], in: chartScene)
         isExpanded = true
     }
 
     private func restoreOrientation() {
-        if let returnOrientation {
-            chartScene?.requestGeometryUpdate(.iOS(interfaceOrientations: returnOrientation))
-        }
+        AppOrientation.allow(.portrait, in: chartScene)
+        chartScene?.requestGeometryUpdate(.iOS(interfaceOrientations: .portrait))
         chartScene = nil
         returnOrientation = nil
     }

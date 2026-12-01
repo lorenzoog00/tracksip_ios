@@ -361,6 +361,17 @@ struct SocialHubTests {
         #expect(AppVersion.footer(shortVersion: nil, build: "42") == "Tracksip — (42)")
     }
 
+    // MARK: - Orientation
+
+    @Test func iPhoneStaysPortraitUnlessTheChartAllowsMore() {
+        // The night camera and every other screen: portrait only.
+        #expect(AppOrientation.mask(isPad: false, allowed: .portrait) == .portrait)
+        // The full-screen chart widens it while it is up.
+        #expect(AppOrientation.mask(isPad: false, allowed: [.portrait, .landscape]) == [.portrait, .landscape])
+        // iPad keeps every orientation for Split View.
+        #expect(AppOrientation.mask(isPad: true, allowed: .portrait) == .all)
+    }
+
     // MARK: - The post trace
 
     @Test func thePostTraceKeepsLinesUntilTheyAreSent() throws {
