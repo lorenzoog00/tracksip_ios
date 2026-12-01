@@ -40,6 +40,7 @@ const {
   validateRequest,
   isProTester,
   assertPromptFits,
+  EVERYONE_PAID,
 } = require("./report-policy");
 const {
   loadMorningContext,
@@ -158,6 +159,7 @@ exports.requestReport = onCall(
         data: request.data,
         purchase,
         tester: isProTester(request.auth.uid, proTesters.value()),
+        everyonePaid: EVERYONE_PAID,
         generate: async (kind, data) => {
           if (morning) {
             const client = new (anthropicSdk().Anthropic)({
@@ -263,6 +265,7 @@ exports.lookupDrink = onCall(
         data: request.data,
         purchase,
         tester: isProTester(request.auth.uid, proTesters.value()),
+        everyonePaid: EVERYONE_PAID,
         generate: async (prompt) => {
           const client = new (anthropicSdk().Anthropic)({
             apiKey: claudeKey.value(),

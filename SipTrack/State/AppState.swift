@@ -568,6 +568,7 @@ final class AppState: ObservableObject {
                     - totalDrinks(for: eventId),
                 currentDrink: latestDrinkForLockScreen(eventId: eventId),
                 quickDrinks: lockScreenQuickDrinks(for: eventId),
+                photoNudgeUntil: photoNudgeUntil(for: event),
                 pushSamples: lockScreenPushSamples(for: event, currentBAC: resolvedBAC)
             )
         }
@@ -633,7 +634,19 @@ final class AppState: ObservableObject {
     /// Whether night photos may post, for the cameras: unknown until my profile has
     /// answered (photos may post meanwhile), then whether there is a username. Set by the
     /// friends store (`FriendsStore.postingIdentity`).
-    @Published var postingIdentity: PostingIdentity = .unknown
+    @Published var postingIdentity: PostingIdentity = .unknown {
+        // Known to have no username: nothing would post, so no "Add photo".
+        didSet {
+            if !postingIdentity.mayPost, let nudge = photoNudge {
+                setPhotoNudge(nil)
+                updateLiveActivity(for: nudge.eventId)
+            }
+        }
+    }
+    /// "Add photo" on the camera buttons after a drink (`PhotoNudge`): the Live Activity's
+    /// and the hub dock's. Cleared when it runs out or a photo is taken on that night.
+    @Published private(set) var photoNudge: PhotoNudge?
+    private var photoNudgeExpiry: Task<Void, Never>?
     /// What was last written to `shared_nights/{uid}`; nil after incognito so the whole
     /// night is re-sent when incognito turns off.
     private var lastSentSharedNight: SharedNight?
@@ -1048,7 +1061,7 @@ final class AppState: ObservableObject {
 
         let weeklyContent = UNMutableNotificationContent()
         weeklyContent.title = "Weekly Report Ready"
-        weeklyContent.body = "Your weekly health analysis is available in AI Coach."
+        weeklyContent.body = "Your weekly health analysis is available in Coach."
         weeklyContent.sound = .default
         var weeklyComps = DateComponents()
         weeklyComps.weekday = 2
@@ -1063,7 +1076,7 @@ final class AppState: ObservableObject {
 
         let monthlyContent = UNMutableNotificationContent()
         monthlyContent.title = "Monthly Review Ready"
-        monthlyContent.body = "Your monthly health review is available in AI Coach."
+        monthlyContent.body = "Your monthly health review is available in Coach."
         monthlyContent.sound = .default
         var monthlyComps = DateComponents()
         monthlyComps.day = 1
@@ -1393,7 +1406,7 @@ final class AppState: ObservableObject {
         }
     }
 
-    // MARK: - AI Coach
+    // MARK: - Coach
 
     func setAIReportsEnabled(_ enabled: Bool) {
         guard userProfile.aiReportsEnabled != enabled else { return }
@@ -2039,6 +2052,8 @@ final class AppState: ObservableObject {
         Haptics.shared.play(.pourEnd)
         scheduleUndo(entry)
         checkWarnings(after: entry, eventId: eventId)
+        // Before the lock screen updates, so its camera button says "Add photo" with it.
+        nudgePhoto(afterDrinkOn: eventId)
         // Move the shared clock to now, so the new drink's card starts from its
         // own timestamp instead of a tick that predates it.
         bacTick = Date()
@@ -2047,6 +2062,44 @@ final class AppState: ObservableObject {
         WatchBridge.shared.pushState()
         syncSharedNight()
         return entry.id
+    }
+
+    private func nudgePhoto(afterDrinkOn eventId: String) {
+        let incognito = events.first { $0.id == eventId }?.isIncognito ?? true
+        guard let nudge = PhotoNudge.after(drinkOn: eventId, activeEventId: activeEvent?.id, incognito: incognito,
+                                           identity: postingIdentity, now: Date())
+        else { return }
+        setPhotoNudge(nudge)
+    }
+
+    /// A photo taken on `eventId`'s night: its camera buttons stop saying "Add photo".
+    func photoTaken(on eventId: String) {
+        guard photoNudge?.eventId == eventId else { return }
+        setPhotoNudge(nil)
+        updateLiveActivity(for: eventId)
+    }
+
+    /// Replaces the nudge, and takes it off both camera buttons when it runs out. While the
+    /// app is suspended the lock screen checks the time itself whenever it redraws.
+    private func setPhotoNudge(_ nudge: PhotoNudge?) {
+        photoNudge = nudge
+        photoNudgeExpiry?.cancel()
+        photoNudgeExpiry = nil
+        guard let nudge else { return }
+        photoNudgeExpiry = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(max(0, nudge.until.timeIntervalSinceNow)))
+            guard !Task.isCancelled, let self, self.photoNudge == nudge else { return }
+            self.photoNudge = nil
+            self.updateLiveActivity(for: nudge.eventId)
+        }
+    }
+
+    /// When the lock screen's camera stops saying "Add photo", or nil when it doesn't.
+    private func photoNudgeUntil(for event: NightEvent) -> Date? {
+        guard let nudge = photoNudge, nudge.shows(on: event.id, at: Date()),
+              !event.isIncognito, postingIdentity.mayPost
+        else { return nil }
+        return nudge.until
     }
 
     func updateEntry(_ entry: DrinkEntry) {

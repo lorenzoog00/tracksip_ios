@@ -16,16 +16,22 @@ final class AdManager: NSObject, ObservableObject, FullScreenContentDelegate {
 
     private override init() {}
 
+    /// No ads while the whole app is free (`StoreManager.everyoneHasPro`): the SDK never
+    /// starts and nothing loads. Consent (UMP, then ATT) still runs as before, for the
+    /// install attribution the ad campaigns use.
+    nonisolated static var showsAds: Bool { !StoreManager.everyoneHasPro }
+
     // MARK: - SDK init
 
     func initialize() {
+        guard Self.showsAds else { return }
         MobileAds.shared.start(completionHandler: nil)
     }
 
     // MARK: - App Open Ad
 
     func loadAppOpenAd() async {
-        guard ConsentManager.shared.canRequestAds else { return }
+        guard Self.showsAds, ConsentManager.shared.canRequestAds else { return }
         guard !appOpenAdReady else { return }
         do {
             appOpenAd = try await AppOpenAd.load(
@@ -61,7 +67,7 @@ final class AdManager: NSObject, ObservableObject, FullScreenContentDelegate {
     // MARK: - Interstitial Ad
 
     func loadInterstitialAd() async {
-        guard ConsentManager.shared.canRequestAds else { return }
+        guard Self.showsAds, ConsentManager.shared.canRequestAds else { return }
         guard !interstitialReady else { return }
         do {
             interstitialAd = try await InterstitialAd.load(

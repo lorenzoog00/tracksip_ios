@@ -143,6 +143,7 @@ async function lookupDrink({
   data,
   purchase,
   tester = false,
+  everyonePaid = false,
   generate,
   now = Date.now,
 }) {
@@ -153,7 +154,7 @@ async function lookupDrink({
   const owner = purchase ? db.doc(`purchase_owners/${purchase.key}`) : null;
   // A listed tester is billed as paid without a verifiable receipt; the
   // purchase itself stays null, so nothing is bound in `purchase_owners`.
-  const pro = !!purchase || tester;
+  const pro = everyonePaid || !!purchase || tester;
   const reserved = await db.runTransaction(async (tx) => {
     const [deleted, counters] = await Promise.all([
       tx.get(deletion),

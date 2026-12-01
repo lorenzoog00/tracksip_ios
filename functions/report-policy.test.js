@@ -8,6 +8,7 @@ const {
   isProTester,
   DAILY_REPORT_CAP,
   MONTHLY_REPORT_CAP,
+  EVERYONE_PAID,
 } = require("./report-policy");
 
 test("the tester allowlist matches whole uids and nothing else", () => {
@@ -79,6 +80,12 @@ test("free reports cannot exceed five nights by resetting client profile", () =>
       reserveQuota(usage, "night", false, Date.UTC(2026, 9, 1)).total,
       1,
   );
+});
+
+test("the whole app is free: every caller gets the paid tier", () => {
+  // Owner's call, 2026-12-01. index.js passes this to requestReport and
+  // lookupDrink; false brings the free limits back.
+  assert.equal(EVERYONE_PAID, true);
 });
 
 test("paid access still enforces daily and monthly spending limits", () => {

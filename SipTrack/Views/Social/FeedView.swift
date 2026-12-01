@@ -116,6 +116,8 @@ struct FeedView: View {
     @StateObject private var actions = FriendActionCoordinator()
     /// Any open reaction picker; closed by a scroll or a tap elsewhere in the feed.
     @ObservedObject private var pickerFocus = ReactionPickerFocus.shared
+    /// The post whose photo is being pinched, if any (`PhotoZoom`).
+    @ObservedObject private var zoom = PhotoZoom.shared
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// The top of the feed's scroll id.
@@ -161,6 +163,8 @@ struct FeedView: View {
                         ForEach(posts) { item in
                             postCard(item, now: now)
                                 .padding(.bottom, Rhythm.betweenPosts)
+                                // A pinched photo draws over the posts around it.
+                                .zIndex(zoom.postId == item.id ? 1 : 0)
                         }
                         // Only once friends are known, so it never flashes up at a cold
                         // start before the friends list has loaded.
@@ -188,6 +192,10 @@ struct FeedView: View {
                         including: pickerFocus.isOpen ? .all : .subviews
                     )
                 }
+                // While a photo is pinched: it may grow past the feed's edges, and the feed
+                // holds still under it.
+                .scrollClipDisabled(zoom.postId != nil)
+                .scrollDisabled(zoom.postId != nil)
                 .onScrollPhaseChange { _, phase in
                     if phase.isScrolling { ReactionPickerFocus.dismiss(reduceMotion: reduceMotion) }
                 }
@@ -207,6 +215,9 @@ struct FeedView: View {
                 room: $postControlRoom,
                 onCoveredChange: { postControlCovered = $0 }
             )
+            // Steps aside while a photo is pinched, so nothing sits on it.
+            .opacity(zoom.postId == nil ? 1 : 0)
+            .animation(.easeOut(duration: 0.2), value: zoom.postId == nil)
         }
         .navigationDestination(isPresented: openedNightBinding) {
             if let openedNight {

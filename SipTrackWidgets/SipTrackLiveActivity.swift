@@ -46,7 +46,7 @@ struct SipTrackLiveActivity: Widget {
                             islandDrinkButton(drink: drink, eventId: context.state.eventId)
                         }
                         islandWaterButton(eventId: context.state.eventId)
-                        islandCameraButton(eventId: context.state.eventId)
+                        islandCameraButton(eventId: context.state.eventId, nudged: context.state.nudgesPhoto)
                     }
                     .padding(.horizontal, 4)
                     .padding(.bottom, 4)
@@ -116,18 +116,20 @@ struct SipTrackLiveActivity: Widget {
 
     // OpenNightCameraIntent brings the app forward (after unlock) and asks it
     // for the camera; see the intent for why this is not a Link.
-    private func islandCameraButton(eventId: String) -> some View {
+    /// Gold with a black camera for a while after a drink (`nudgesPhoto`).
+    private func islandCameraButton(eventId: String, nudged: Bool) -> some View {
         Button(intent: OpenNightCameraIntent(eventId: eventId)) {
             Image(systemName: "camera.fill")
                 .font(.system(size: 14, weight: .semibold))
-                .foregroundStyle(.white)
+                .foregroundStyle(nudged ? Color.black : Color.white)
                 .frame(width: 44, height: 38)
-                .background(.white.opacity(0.12))
+                .background(nudged ? PhotoNudgeStyle.gold : Color.white.opacity(0.12))
                 .clipShape(RoundedRectangle(cornerRadius: 8))
-                .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(.white.opacity(0.2), lineWidth: 0.5))
+                .overlay(RoundedRectangle(cornerRadius: 8)
+                    .strokeBorder(nudged ? Color.clear : Color.white.opacity(0.2), lineWidth: 0.5))
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("Take a photo")
+        .accessibilityLabel(nudged ? "Add a photo" : "Take a photo")
     }
 }
 
@@ -340,20 +342,31 @@ private struct LockScreenContent: View {
     }
 
     /// A plain glass circle, top right. Quiet so the BAC stays the loudest thing on
-    /// the card; 44 pt so it is an easy target. OpenNightCameraIntent brings the
-    /// app forward and asks it for the camera; see the intent for why not a Link.
+    /// the card; 44 pt so it is an easy target. For a while after a drink it turns gold
+    /// with "Add photo" under it (`nudgesPhoto`): still, since a Live Activity can't run
+    /// an animation. OpenNightCameraIntent brings the app forward and asks it for the
+    /// camera; see the intent for why not a Link.
     private var lockCameraButton: some View {
-        Button(intent: OpenNightCameraIntent(eventId: context.state.eventId)) {
-            Image(systemName: "camera.fill")
-                .font(.system(size: 17, weight: .semibold))
-                .foregroundStyle(.white)
-                .frame(width: 44, height: 44)
-                .background(.white.opacity(0.12), in: Circle())
-                .overlay(Circle().strokeBorder(.white.opacity(0.2), lineWidth: 0.75))
-                .contentShape(Circle())
+        let nudged = context.state.nudgesPhoto
+        return Button(intent: OpenNightCameraIntent(eventId: context.state.eventId)) {
+            VStack(spacing: 2) {
+                Image(systemName: "camera.fill")
+                    .font(.system(size: 17, weight: .semibold))
+                    .foregroundStyle(nudged ? Color.black : Color.white)
+                    .frame(width: 44, height: 44)
+                    .background(nudged ? PhotoNudgeStyle.gold : Color.white.opacity(0.12), in: Circle())
+                    .overlay(Circle().strokeBorder(nudged ? Color.clear : Color.white.opacity(0.2), lineWidth: 0.75))
+                if nudged {
+                    Text("Add photo")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(PhotoNudgeStyle.gold)
+                        .fixedSize()
+                }
+            }
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("Take a photo")
+        .accessibilityLabel(nudged ? "Add a photo" : "Take a photo")
     }
 }
 
@@ -385,6 +398,22 @@ private struct HydrationBadge: View {
 }
 
 // MARK: - Color hex helper (local to widget extension)
+
+// MARK: - Photo nudge
+
+/// The camera buttons' look for a while after a drink: the app's gold.
+private enum PhotoNudgeStyle {
+    static let gold = Color(hex: "#F0A830")
+}
+
+private extension SipTrackActivityAttributes.ContentState {
+    /// "Add photo" on the camera buttons: checked against the time whenever the card
+    /// draws, so it goes at the latest with the next update after it runs out.
+    var nudgesPhoto: Bool {
+        guard let until = photoNudgeUntil else { return false }
+        return until > Date()
+    }
+}
 
 private extension Color {
     init(hex: String) {

@@ -12,8 +12,13 @@ final class StoreManager: ObservableObject {
         "com.lorenzoog.siptrack.pro.lifetime",
     ]
 
+    /// The whole app is free (owner, 2026-12-01): every gate, limit and ad reads `isPro`,
+    /// and this makes it true for everyone. The StoreKit code stays, so setting it to
+    /// false brings the paywall, the free limits and the ads back.
+    nonisolated static let everyoneHasPro = true
+
     @Published var products: [Product] = []
-    @Published var isPro: Bool = false
+    @Published var isPro: Bool = StoreManager.everyoneHasPro
     @Published var activePeriod: SubscriptionPeriod? = nil
     @Published var loadError: String? = nil
     @Published var isLoadingProducts: Bool = false
@@ -136,7 +141,7 @@ final class StoreManager: ObservableObject {
             break
         }
         guard !Task.isCancelled, generation == refreshGeneration else { return }
-        isPro = hasPro
+        isPro = Self.everyoneHasPro || hasPro
         activePeriod = detectedPeriod
         entitlementResolved = true
     }

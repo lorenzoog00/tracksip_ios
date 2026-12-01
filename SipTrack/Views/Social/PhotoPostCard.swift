@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import Combine
 
 // MARK: - Status
 
@@ -44,13 +45,48 @@ nonisolated enum PostStatusLabel {
     }
 }
 
-/// A double tap on a photo: the default reaction, with a haptic and a pulse on its pill in
-/// the reaction bar. Never a celebration over the photo (App Store 1.4.3: the moment, not
-/// the drink), and never named after a toast.
+/// A double tap on a photo: the default reaction, with a haptic, a pulse on its pill in the
+/// reaction bar, and a big 🍻 that pops on the photo and fades (`ReactionPop`; the owner's
+/// call on 2026-11-30, over the earlier "no overlay" rule). Never named after a toast.
 nonisolated enum PhotoDoubleTap {
     static let reaction: Reaction = .beer
     /// The VoiceOver action that does the same.
     static let actionName = "React"
+}
+
+/// Pinching a post's photo: it grows under the fingers above the rest of the feed, which
+/// dims, and springs back on release. No double-tap zoom: a double tap reacts.
+nonisolated struct PhotoPinch: Equatable {
+    var scale: CGFloat
+    var anchor: UnitPoint
+
+    static let maxScale: CGFloat = 4
+
+    /// Never smaller than the photo, never past `maxScale`.
+    static func scale(for magnification: CGFloat) -> CGFloat {
+        min(max(magnification, 1), maxScale)
+    }
+
+    /// How dark the feed around it goes: deeper as the photo grows, at most 0.75.
+    static func dim(for scale: CGFloat) -> Double {
+        min(0.75, max(0, Double(scale - 1) * 1.5))
+    }
+}
+
+/// Which post's photo is being pinched, for the feed around it: that post draws above the
+/// others, the feed stops scrolling, and the dock steps aside.
+final class PhotoZoom: ObservableObject {
+    static let shared = PhotoZoom()
+
+    @Published private(set) var postId: String?
+
+    func set(_ id: String, zooming: Bool) {
+        if zooming {
+            if postId != id { postId = id }
+        } else if postId == id {
+            postId = nil
+        }
+    }
 }
 
 /// Holding a post's big photo shows it whole: the small photo fades out once the finger has
@@ -213,8 +249,11 @@ struct PhotoPostCard: View {
     /// When a sideways drag on the inset last let go, so the lift that ends it isn't taken
     /// for a tap.
     @State private var insetDragEndedAt: Date?
-    /// The last double tap, which pulses its reaction's pill.
+    /// The last double tap, which pulses its reaction's pill and pops it on the photo.
     @State private var reactionBump: ReactionBump?
+    /// The pinch under way on the photo; springs back to nothing when it ends.
+    @GestureState(resetTransaction: Transaction(animation: .spring(response: 0.35, dampingFraction: 0.82)))
+    private var pinch: PhotoPinch? = nil
     /// Reloads asked for per photo ("Tap to retry", or VoiceOver's "Reload photo").
     @State private var reloads: [URL: Int] = [:]
     /// The photos that couldn't load, so VoiceOver can say so and offer a reload.
@@ -261,6 +300,8 @@ struct PhotoPostCard: View {
                 // edge at accessibility text sizes (`Self.stackedReach`) takes the tap.
                 .zIndex(1)
             photo(live: live)
+                // Pinched, above the header and the reactions too.
+                .zIndex(pinch == nil ? 0 : 2)
             footer
                 // 44 pt hit targets inside, 32 pt visuals: keep the visual rhythm.
                 .padding(.vertical, -4)
@@ -275,6 +316,11 @@ struct PhotoPostCard: View {
             insetDragBlocksTap = false
             endBigPhotoHold()
             wholePhotoForVoiceOver = false
+            PhotoZoom.shared.set(item.id, zooming: false)
+        }
+        .onChange(of: pinch == nil) { _, ended in
+            PhotoZoom.shared.set(item.id, zooming: !ended)
+            if !ended { ReactionPickerFocus.dismiss(reduceMotion: reduceMotion) }
         }
         .onChange(of: store.key) { _, _ in holdStore() }
         .onChange(of: scenePhase) { _, phase in
@@ -631,12 +677,32 @@ struct PhotoPostCard: View {
                     .padding(10)
                     .allowsHitTesting(false)
             }
+            .overlay {
+                ReactionPop(reaction: PhotoDoubleTap.reaction, trigger: reactionBump?.id, reduceMotion: reduceMotion)
+            }
             .clipShape(shape)
             .contentShape(shape)
             // The hold on the big photo is that photo's own (`layer`), under this: a tap lifts
             // before the hold starts, so a double tap reacts and never hides the small photo.
             .onTapGesture(count: 2) {
                 doubleTapReact()
+            }
+            // Two fingers, alongside everything else: one-finger scrolling, taps, the hold
+            // and the inset's drag never see it.
+            .simultaneousGesture(pinchGesture)
+            .scaleEffect(pinch?.scale ?? 1, anchor: pinch?.anchor ?? .center)
+            .shadow(color: .black.opacity(pinch == nil ? 0 : 0.45), radius: pinch == nil ? 0 : 24,
+                    y: pinch == nil ? 0 : 8)
+            // The rest of the feed dims behind the pinched photo, deeper as it grows. Far past
+            // the screen's edges, so it covers wherever the photo sits.
+            .background {
+                if let pinch {
+                    Color.black
+                        .opacity(PhotoPinch.dim(for: pinch.scale))
+                        .frame(width: 6000, height: 6000)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                }
             }
             // One element: who, the stamp and when, like
             // "@mariana's photo, Margarita, drink 3, BAC 0.061 percent, live, 4 minutes ago".
@@ -650,6 +716,14 @@ struct PhotoPostCard: View {
             .onChange(of: photoFocused) { _, focused in
                 // VoiceOver moved on: the small photo is back.
                 if !focused, wholePhotoForVoiceOver { wholePhotoForVoiceOver = false }
+            }
+    }
+
+    /// Two fingers grow the photo about where they first came down.
+    private var pinchGesture: some Gesture {
+        MagnifyGesture(minimumScaleDelta: 0.01)
+            .updating($pinch) { value, pinch, _ in
+                pinch = PhotoPinch(scale: PhotoPinch.scale(for: value.magnification), anchor: value.startAnchor)
             }
     }
 
@@ -811,6 +885,15 @@ struct PhotoPostCard: View {
 
 // MARK: - Pending post
 
+/// How one of my photos on its way looks next to posted ones.
+nonisolated enum PendingPostLook {
+    /// Clear while posting ("Posting…" and its spinner say it isn't out yet); dimmed once
+    /// it couldn't post.
+    static func photoOpacity(failed: Bool) -> Double {
+        failed ? 0.55 : 1
+    }
+}
+
 /// One of my photos still on its way, from the copy on this phone (the inset already in
 /// it): "Posting…", or "Couldn't post" with Retry once its retries have run out.
 struct PendingPostCard: View {
@@ -849,8 +932,9 @@ struct PendingPostCard: View {
                     PhotoStampChip(stamp: stamp)
                         .padding(10)
                 }
-                // Not out yet: a touch dimmer than a posted photo.
-                .opacity(failed ? 0.55 : 0.8)
+                // Posting, the photo shows as it will look posted: dimmed, it read as
+                // blurred. Only one that couldn't post steps back.
+                .opacity(PendingPostLook.photoOpacity(failed: failed))
                 .clipShape(RoundedRectangle(cornerRadius: PhotoPostCard.photoRadius, style: .continuous))
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel("Your photo, \(stamp.spokenText), \(failed ? "couldn't post" : "posting")")
@@ -1363,5 +1447,47 @@ private struct PostPressStyle: ButtonStyle {
             .opacity(configuration.isPressed ? 0.8 : 1)
             .scaleEffect(configuration.isPressed && !reduceMotion ? 0.97 : 1)
             .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: configuration.isPressed)
+    }
+}
+
+// MARK: - Double-tap pop
+
+/// The reaction a double tap sends, big on the photo: it pops in, holds a moment and fades,
+/// about a second in all. A plain fade under Reduce Motion. Drawn only, never in the way.
+private struct ReactionPop: View {
+    let reaction: Reaction
+    /// Changes with each double tap.
+    let trigger: Int?
+    let reduceMotion: Bool
+
+    private struct Frame {
+        var scale: CGFloat
+        var opacity: Double
+    }
+
+    var body: some View {
+        Text(reaction.emoji)
+            .font(.system(size: 96))
+            .shadow(color: .black.opacity(0.35), radius: 12, y: 4)
+            .keyframeAnimator(initialValue: Frame(scale: reduceMotion ? 1 : 0.4, opacity: 0),
+                              trigger: trigger) { content, frame in
+                content
+                    .scaleEffect(frame.scale)
+                    .opacity(frame.opacity)
+            } keyframes: { _ in
+                KeyframeTrack(\.scale) {
+                    SpringKeyframe(reduceMotion ? 1 : 1.15, duration: 0.25, spring: .bouncy)
+                    SpringKeyframe(1, duration: 0.2)
+                    LinearKeyframe(1, duration: 0.35)
+                    LinearKeyframe(reduceMotion ? 1 : 0.92, duration: 0.25)
+                }
+                KeyframeTrack(\.opacity) {
+                    LinearKeyframe(1, duration: 0.1)
+                    LinearKeyframe(1, duration: 0.65)
+                    LinearKeyframe(0, duration: 0.3)
+                }
+            }
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
     }
 }

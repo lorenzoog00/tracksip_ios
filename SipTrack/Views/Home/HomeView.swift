@@ -315,7 +315,7 @@ struct HomeView: View {
 
         LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
             FeatureCard(
-                title: "AI Coach",
+                title: "Coach",
                 icon: "brain.head.profile",
                 accent: Color(hex: "#BF5AF2"),
                 locked: !appState.isPro,

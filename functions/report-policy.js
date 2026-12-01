@@ -34,6 +34,13 @@ const FREE_LIMITS = {
 // is how the app knows not to show an allowance.
 const PRO_LIMITS = {};
 
+// The whole app is free (owner's call, 2026-12-01): every caller gets the paid
+// tier above, so the free limits only apply again if this goes back to false.
+// It lifts the per-kind caps and nothing else: the monthly budget and the
+// daily ceiling still bound what one user may cost, and a free caller still
+// binds no purchase. index.js passes it to `requestReport` and `lookupDrink`.
+const EVERYONE_PAID = true;
+
 // What one user may cost us in model spend per month. The report caps below
 // are counts, so this file states the arithmetic that ties them to money and
 // `maxMonthlySpendMxn()` is asserted against the budget by the tests. Change
@@ -348,6 +355,7 @@ module.exports = {
   MAX_INPUT_TOKENS,
   MAX_PROMPT_CHARS,
   FREE_LIMITS,
+  EVERYONE_PAID,
   PRO_LIMITS,
   DAILY_REPORT_CAP,
   MONTHLY_REPORT_CAP,
