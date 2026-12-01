@@ -1048,7 +1048,7 @@ final class AppState: ObservableObject {
 
         let weeklyContent = UNMutableNotificationContent()
         weeklyContent.title = "Weekly Report Ready"
-        weeklyContent.body = "Your weekly health analysis is available in AI Coach."
+        weeklyContent.body = "Your weekly health analysis is available in Coach."
         weeklyContent.sound = .default
         var weeklyComps = DateComponents()
         weeklyComps.weekday = 2
@@ -1063,7 +1063,7 @@ final class AppState: ObservableObject {
 
         let monthlyContent = UNMutableNotificationContent()
         monthlyContent.title = "Monthly Review Ready"
-        monthlyContent.body = "Your monthly health review is available in AI Coach."
+        monthlyContent.body = "Your monthly health review is available in Coach."
         monthlyContent.sound = .default
         var monthlyComps = DateComponents()
         monthlyComps.day = 1
@@ -1393,7 +1393,7 @@ final class AppState: ObservableObject {
         }
     }
 
-    // MARK: - AI Coach
+    // MARK: - Coach
 
     func setAIReportsEnabled(_ enabled: Bool) {
         guard userProfile.aiReportsEnabled != enabled else { return }

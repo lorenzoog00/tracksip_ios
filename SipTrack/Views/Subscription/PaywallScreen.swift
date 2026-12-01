@@ -52,7 +52,7 @@ struct PaywallFeature: Hashable {
 
 enum PaywallFeatures {
     static let pro: [PaywallFeature] = [
-        PaywallFeature(icon: "sparkles", title: "AI Coach"),
+        PaywallFeature(icon: "sparkles", title: "Coach"),
         PaywallFeature(icon: "chart.bar.fill", title: "Stats"),
         PaywallFeature(icon: "calendar", title: "Calendar"),
         PaywallFeature(icon: "arrow.left.arrow.right", title: "Compare periods"),

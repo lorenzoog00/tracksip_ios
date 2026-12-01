@@ -20,7 +20,10 @@ struct SettingsView: View {
     var body: some View {
         List {
             SettingsHeaderSection()
-            SettingsProSection()
+            // Nothing to buy while the whole app is free.
+            if !StoreManager.everyoneHasPro {
+                SettingsProSection()
+            }
             SettingsYouSection()
             SettingsAppSection()
             SettingsHelpSection()
