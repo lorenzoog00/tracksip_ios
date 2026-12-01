@@ -361,6 +361,29 @@ struct SocialHubTests {
         #expect(AppVersion.footer(shortVersion: nil, build: "42") == "Tracksip — (42)")
     }
 
+    // MARK: - The post trace
+
+    @Test func thePostTraceKeepsLinesUntilTheyAreSent() throws {
+        // Other tests' lines first, so this one is in the next batch.
+        for _ in 0..<100 {
+            guard let earlier = PostTrace.unsent() else { break }
+            PostTrace.markSent(lines: earlier.lines)
+        }
+        let tag = "trace-test-\(UUID().uuidString.prefix(8))"
+        PostTrace.log(tag, "photo=abc123")
+        let batch = try #require(PostTrace.unsent())
+        #expect(batch.text.contains("\(tag) photo=abc123"))
+        #expect(batch.text.count <= PostTrace.maxSend)
+        // A server that doesn't log traces answers without `traced`: the lines stay.
+        PostTrace.handleAnswer(["warm": true], lines: batch.lines)
+        #expect(PostTrace.unsent()?.text.contains(tag) == true)
+        // One that logged them says so: exactly those lines go.
+        PostTrace.handleAnswer(["warm": true, "traced": true], lines: batch.lines)
+        #expect(PostTrace.unsent()?.text.contains(tag) != true)
+        // Only the end of an id goes in a line.
+        #expect(PostTrace.short("AbCdEfGhIjKlMnOpQrSt") == "OpQrSt")
+    }
+
     // MARK: - Friends' bubbles
 
     @Test func anEndedBubbleSaysHowLongAgo() {
@@ -491,6 +514,15 @@ struct SocialHubTests {
         #expect(PendingPostLook.stage(.waiting, attempts: 0, posted: false, offline: true) == .waiting)
         #expect(PendingPostLook.stage(.waiting, attempts: 1, posted: true, offline: false) == .posted)
         #expect(PendingPostLook.stage(.failed, attempts: 4, posted: false, offline: true) == .failed)
+        // Nothing sent a while after the shot: it says it is waiting, never spins on.
+        let shot = Date(timeIntervalSince1970: 1_800_000_000)
+        #expect(PendingPostLook.stage(.waiting, attempts: 0, posted: false, offline: false,
+                                      takenAt: shot, now: shot.addingTimeInterval(5)) == .posting)
+        #expect(PendingPostLook.stage(.waiting, attempts: 0, posted: false, offline: false,
+                                      takenAt: shot, now: shot.addingTimeInterval(20)) == .waiting)
+        // A call that is out still spins, however long it takes.
+        #expect(PendingPostLook.stage(.uploading, attempts: 1, posted: false, offline: false,
+                                      takenAt: shot, now: shot.addingTimeInterval(60)) == .posting)
         #expect(PendingPostLook.photoBlur(.posting) > 0)
         #expect(PendingPostLook.photoBlur(.waiting) > 0)
         #expect(PendingPostLook.photoBlur(.posted) == 0)
