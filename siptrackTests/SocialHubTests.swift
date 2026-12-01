@@ -365,7 +365,10 @@ struct SocialHubTests {
 
     @Test func thePostTraceKeepsLinesUntilTheyAreSent() throws {
         // Other tests' lines first, so this one is in the next batch.
-        while let earlier = PostTrace.unsent() { PostTrace.markSent(lines: earlier.lines) }
+        for _ in 0..<100 {
+            guard let earlier = PostTrace.unsent() else { break }
+            PostTrace.markSent(lines: earlier.lines)
+        }
         let tag = "trace-test-\(UUID().uuidString.prefix(8))"
         PostTrace.log(tag, "photo=abc123")
         let batch = try #require(PostTrace.unsent())
