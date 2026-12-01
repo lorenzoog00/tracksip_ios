@@ -125,7 +125,7 @@ nonisolated enum PostingIdentity: Equatable {
 }
 
 /// "Add photo" on the camera buttons for a while after a drink: the Live Activity's and
-/// the hub dock's. Only where the photo would post (the night running, not incognito, a
+/// the tab bar's. Only where the photo would post (the night running, not incognito, a
 /// username or a profile not loaded yet), and gone once a photo is taken on that night.
 /// It only points at the camera: no card, sound or haptic, and nothing about drinking.
 nonisolated struct PhotoNudge: Equatable {
