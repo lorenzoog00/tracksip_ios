@@ -124,7 +124,30 @@ enum PushRegistration {
     }
 }
 
+/// Which ways the app may turn. Every screen is laid out for portrait (the night camera
+/// held sideways drew its preview on its side), so iPhone stays portrait, except while the
+/// full-screen BAC chart is up: it widens `allowed` and asks for landscape itself. iPad
+/// keeps every orientation, which Split View needs.
+enum AppOrientation {
+    static var allowed: UIInterfaceOrientationMask = .portrait
+
+    nonisolated static func mask(isPad: Bool, allowed: UIInterfaceOrientationMask) -> UIInterfaceOrientationMask {
+        isPad ? .all : allowed
+    }
+
+    /// Changes `allowed` and has the scene ask again.
+    static func allow(_ mask: UIInterfaceOrientationMask, in scene: UIWindowScene?) {
+        allowed = mask
+        scene?.windows.forEach { $0.rootViewController?.setNeedsUpdateOfSupportedInterfaceOrientations() }
+    }
+}
+
 final class AppDelegate: NSObject, UIApplicationDelegate {
+    func application(_ application: UIApplication,
+                     supportedInterfaceOrientationsFor window: UIWindow?) -> UIInterfaceOrientationMask {
+        AppOrientation.mask(isPad: UIDevice.current.userInterfaceIdiom == .pad, allowed: AppOrientation.allowed)
+    }
+
     func application(
         _ application: UIApplication,
         didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil
