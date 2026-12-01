@@ -1562,6 +1562,18 @@ extension FirebaseManager {
         return PhotoPost.parse(r, id: payload.photoId, owner: currentUserId() ?? "", startedAt: payload.startedAt)
     }
 
+    /// When `warmPostNightPhoto` last went out.
+    private var lastPostWarmUp: Date?
+
+    /// Wakes `postNightPhoto` (a cold instance took about 4 s to answer a post), at most
+    /// once a minute. Fire and forget: every answer and error is ignored. A server that
+    /// doesn't know `warm` refuses the call, which still starts the instance.
+    func warmPostNightPhoto(now: Date = Date()) {
+        guard PostWarmUp.isDue(last: lastPostWarmUp, now: now), isSignedIn else { return }
+        lastPostWarmUp = now
+        Task { _ = try? await self.callFunction("postNightPhoto", data: ["warm": true]) }
+    }
+
     /// Deletes one of my posts. Deleting one that is already gone is fine.
     func deleteNightPhoto(startedAt: Int64, photoId: String) async throws {
         _ = try await callFunction("deleteNightPhoto", data: ["startedAt": startedAt, "photoId": photoId])
