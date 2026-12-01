@@ -1157,15 +1157,21 @@ private struct ToastView: View {
                 actionLabel(action.title)
             }
             .buttonStyle(.plain)
+            // First to get its room in the row; the message takes what is left.
+            .layoutPriority(1)
             .accessibilityFocused($focus, equals: Focus.action)
             .modifier(ToastMagicTap(perform: magicTap))
         }
     }
 
+    /// Never cut short ("U…"): the button keeps its whole width, and the message wraps
+    /// beside it instead.
     private func actionLabel(_ title: String) -> some View {
         Text(title)
             .font(.subheadline.weight(.semibold))
             .foregroundStyle(AppColors.accent)
+            .lineLimit(1)
+            .fixedSize()
             .padding(.horizontal, 12)
             .frame(minWidth: 44, minHeight: 44)
             .contentShape(Rectangle())
