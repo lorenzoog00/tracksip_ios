@@ -174,6 +174,7 @@ struct NightCameraView: View {
             NightPhotoCapture.warmUp(liveNight, appState: appState)
         }
         .onChange(of: posting.phase) { _, phase in
+            PostTrace.log("preview", "\(phase)")
             switch phase {
             case .posted:
                 closeSoon(after: PostProgress.closeAfterPosted)
@@ -786,6 +787,11 @@ enum NightPhotoCapture {
                 // "Posted · Undo" comes when the server confirms it (`showPosted`), never
                 // before: until then its card on the hub says "Posting…".
                 Haptics.shared.play(.light)
+                // The trace of this post reaches the server even if the app ends soon after.
+                Task { @MainActor in
+                    try? await Task.sleep(for: .seconds(20))
+                    FirebaseManager.shared.sendPostTrace()
+                }
                 UIAccessibility.post(
                     notification: .announcement,
                     argument: NSAttributedString(
@@ -843,6 +849,7 @@ enum NightPhotoCapture {
     /// Undo" once no night camera is up, its Undo there from its first frame and its 5 s
     /// counting from then.
     static func posted(_ notice: PostedNotice, appState: AppState) {
+        PostTrace.log("heard", "photo=\(PostTrace.short(notice.photoId)) camera=\(NightCameraPresence.isShowing)")
         Haptics.shared.play(.success)
         NightCameraPresence.whenGone {
             showPosted(notice, appState: appState)
@@ -851,6 +858,7 @@ enum NightPhotoCapture {
 
     /// "Posted · Undo".
     static func showPosted(_ notice: PostedNotice, appState: AppState) {
+        PostTrace.log("toast", "photo=\(PostTrace.short(notice.photoId))")
         let toast = Toast(
             icon: "checkmark",
             tone: .success,

@@ -289,6 +289,7 @@ final class PhotoFeedStore: ObservableObject {
                 self.centerAwaiting = Set(awaiting.map(\.photoId))
                 self.centerConfirmed = confirmed
                 self.rebuild()
+                self.traceFeed()
             }
             .store(in: &cancellables)
 
@@ -375,6 +376,24 @@ final class PhotoFeedStore: ObservableObject {
         }
     }
 
+    /// My posts on their way as the feed has them, for `PostTrace`: each one's state and
+    /// whether the feed shows it posted (+), my nights, and the ones listened to.
+    private func traceFeed() {
+        guard PostTrace.enabled, uid != nil else { return }
+        let shown = Set(items.map(\.post.id))
+        let center = centerPending
+            .map { "\(PostTrace.short($0.photoId)):\($0.state.rawValue):\($0.attempts)\(shown.contains($0.photoId) ? "+" : "-")" }
+            .joined(separator: ",")
+        let cards = myPending.map { PostTrace.short($0.photoId) }.joined(separator: ",")
+        let confirmedIds = centerConfirmed
+            .map { "\(PostTrace.short($0.id))\(shown.contains($0.id) ? "+" : "-")" }
+            .joined(separator: ",")
+        let mineNights = mine.map { "\($0.night.startedAtMs)" }.joined(separator: ",")
+        let listening = watched.values.filter { $0.owner == uid }.map { "\($0.startedAt)" }.joined(separator: ",")
+        PostTrace.log("feed", "queue=[\(center)] cards=[\(cards)] postedCards=\(myPostedAwaiting.count) "
+            + "confirmed=[\(confirmedIds)] mine=[\(mineNights)] listening=[\(listening)]")
+    }
+
     // MARK: - Listeners
 
     /// One listener per unexpired night of mine or of a friend I haven't blocked. Nights
@@ -431,6 +450,9 @@ final class PhotoFeedStore: ObservableObject {
     private func apply(_ delivered: [PhotoPost], failed: Bool, key: String,
                        target: PhotoNightTarget, session s: Int) {
         answered.insert(key)
+        if target.owner == uid {
+            PostTrace.log("photos", "night=\(target.startedAt) count=\(delivered.count) failed=\(failed)")
+        }
         if failed {
             // Unreadable means the night isn't visible (just expired, or hidden): nothing
             // to show, like FriendsStore's night listener. The dead listener is tried

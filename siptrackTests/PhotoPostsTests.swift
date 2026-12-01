@@ -251,6 +251,70 @@ struct PhotoPostsTests {
         #expect(UIImage(data: small)?.size == CGSize(width: 400, height: 300))
     }
 
+    // MARK: - A post found on the server
+
+    @Test func aPostWhoseAnswerNeverComesIsFoundOnTheServer() async throws {
+        let harness = PostHarness()
+        harness.storedCheck = StoredPostCheck(after: .milliseconds(20), every: .milliseconds(20))
+        harness.relaunch()
+        var notices: [PostedNotice] = []
+        let watch = harness.center.didPost.sink { notices.append($0) }
+        defer { watch.cancel() }
+        harness.uploader.holdPosts = true
+        let asset = try #require(harness.post())
+        await harness.waitForPostCalls(1)
+        let sent = try #require(harness.uploader.posted.first)
+        // Stored, but its answer never comes back.
+        harness.uploader.keepsPosts = true
+        // The checks run on the main actor, which every test shares: up to 10 s on a busy
+        // runner, done as soon as the post is found.
+        for _ in 0..<500 {
+            if harness.center.pending.isEmpty { break }
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        // Posted now: its card, the preview and the toast need nothing more.
+        #expect(harness.center.pending.isEmpty)
+        #expect(harness.center.confirmed.map(\.id) == [sent.photoId])
+        #expect(notices == [PostedNotice(photoId: sent.photoId, localAssetId: asset.id)])
+        let found = try #require(harness.center.confirmed.first)
+        #expect(harness.center.photoCache.image(for: found.mainURL) != nil)
+
+        // The answer turning up late changes nothing.
+        harness.uploader.releasePosts()
+        await harness.center.waitUntilIdle()
+        #expect(notices.count == 1)
+        #expect(harness.uploader.posted.count == 1)
+    }
+
+    @Test func aCallThatFailsAfterStoringIsNotSentAgain() async throws {
+        let harness = PostHarness()
+        var notices: [PostedNotice] = []
+        let watch = harness.center.didPost.sink { notices.append($0) }
+        defer { watch.cancel() }
+        // A dropped connection on the way back (no status, so a hiccup), though the server
+        // has it all the same.
+        harness.uploader.postError = NSError(domain: NSURLErrorDomain, code: NSURLErrorNetworkConnectionLost)
+        harness.uploader.keepsPosts = true
+        let payloadPhoto = try #require(harness.post())
+        await harness.center.waitUntilIdle()
+        let sent = try #require(harness.uploader.posted.first)
+        #expect(harness.center.pending.isEmpty)
+        #expect(harness.center.confirmed.map(\.id) == [sent.photoId])
+        #expect(notices.map(\.localAssetId) == [payloadPhoto.id])
+        #expect(harness.uploader.posted.count == 1)
+    }
+
+    @Test func aPostNotOnTheServerKeepsWaiting() async throws {
+        let harness = PostHarness()
+        harness.uploader.postError = NSError(domain: NSURLErrorDomain, code: NSURLErrorNetworkConnectionLost)
+        try #require(harness.post() != nil)
+        await harness.center.waitUntilIdle()
+        // Looked for, not there: it waits for its retry as before.
+        #expect(harness.uploader.storedLookups >= 1)
+        #expect(harness.center.pending.first?.state == .waiting)
+        #expect(harness.center.confirmed.isEmpty)
+    }
+
     // MARK: - The preview's Post button
 
     @Test func thePreviewsButtonFollowsItsShotUntilTheServerConfirmsIt() async throws {
@@ -805,7 +869,7 @@ struct PhotoPostsTests {
         // hides it once it does), and the card has the uploaded photo at once.
         #expect(harness.center.awaitingFeed.map(\.photoId) == [sent.photoId])
         let answered = try #require(harness.center.confirmed.first)
-        #expect(PostedPhotoCache.shared.image(for: answered.mainURL) != nil)
+        #expect(harness.center.photoCache.image(for: answered.mainURL) != nil)
         // The feed shows it under its night until the listener has it.
         let shown = PhotoFeedOrdering.adding(confirmed: harness.center.confirmed, to: [:])
         #expect(shown["me_\(sent.startedAt)"]?.map(\.id) == [sent.photoId])
@@ -839,7 +903,7 @@ struct PhotoPostsTests {
         #expect(notices == [PostedNotice(photoId: sent.photoId, localAssetId: asset.id)])
         #expect(harness.center.pending.isEmpty)
         // Its card draws what was uploaded, at once.
-        #expect(PostedPhotoCache.shared.image(for: delivered.mainURL) != nil)
+        #expect(harness.center.photoCache.image(for: delivered.mainURL) != nil)
 
         // The call coming back says nothing more.
         harness.uploader.releasePosts()
@@ -1888,6 +1952,19 @@ private final class FakeUploader: PhotoUploading {
     var answersUnreadably = false
     var holdPosts = false
     private var held: [CheckedContinuation<Void, Never>] = []
+    /// The server stored every post sent, whatever became of its call.
+    var keepsPosts = false
+    private(set) var storedLookups = 0
+
+    func stored(startedAt: Int64, photoId: String) async throws -> PhotoPost? {
+        storedLookups += 1
+        guard keepsPosts, let sent = posted.first(where: { $0.photoId == photoId }) else { return nil }
+        return PhotoPost(
+            id: sent.photoId, owner: "me", startedAt: sent.startedAt, takenAt: sent.takenAt,
+            mainURL: URL(string: "https://storage.example.com/stored-\(sent.photoId).jpg")!, insetURL: nil,
+            drinkName: sent.drinkName, drinkIcon: sent.drinkIcon, drinkNumber: sent.drinkNumber, bac: sent.bac
+        )
+    }
 
     func post(_ payload: PostPayload) async throws -> PhotoPost? {
         posted.append(payload)
@@ -1942,6 +2019,9 @@ private final class PostHarness {
     private(set) var center: PhotoPostCenter!
 
     var queueFile: URL { folder.appendingPathComponent("queue.json") }
+    /// How soon a center looks for a post on the server while its call is out.
+    var storedCheck = StoredPostCheck.standard
+    let photoCache = PostedPhotoCache()
 
     init() {
         let start = Date(timeIntervalSince1970: 1_799_990_000.4567)
@@ -1978,7 +2058,10 @@ private final class PostHarness {
             readQueue: { [weak self] url in
                 guard self?.queueReadable ?? true else { throw CocoaError(.fileReadNoPermission) }
                 return try PhotoPostCenter.readQueueFile(at: url)
-            }
+            },
+            storedCheck: storedCheck,
+            // Its own, so parallel tests never evict each other's photos.
+            photoCache: photoCache
         )
     }
 

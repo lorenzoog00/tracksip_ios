@@ -904,13 +904,19 @@ nonisolated enum PendingPostLook {
         case failed
     }
 
-    static func stage(_ state: QueuedPost.State, attempts: Int, posted: Bool, offline: Bool) -> Stage {
+    /// A first try goes within seconds of the shot; past this, a post not yet sent says so.
+    static let firstTryWindow: TimeInterval = 15
+
+    static func stage(_ state: QueuedPost.State, attempts: Int, posted: Bool, offline: Bool,
+                      takenAt: Date = .distantFuture, now: Date = Date()) -> Stage {
         if state == .failed { return .failed }
         if posted { return .posted }
         if state == .uploading { return .posting }
-        // Waiting: a first try goes within seconds; after a try that didn't go through, or
-        // with no network, it waits out its back-off.
-        return attempts > 0 || offline ? .waiting : .posting
+        // Waiting: a first try goes within seconds; after a try that didn't go through, with
+        // no network, or with nothing sent a while after the shot, it says it is waiting.
+        // A spinner only turns while something is actually happening.
+        let firstTryLate = now.timeIntervalSince(takenAt) > firstTryWindow
+        return attempts > 0 || offline || firstTryLate ? .waiting : .posting
     }
 
     /// Blurred until it's out (the owner's call, 2026-12-01).
@@ -936,6 +942,8 @@ struct PendingPostCard: View {
     /// The phone has no network (`PhotoPostCenter.isOffline`): a waiting post says so
     /// rather than spin.
     var offline = false
+    /// The feed's clock, for a first try that never went (`PendingPostLook.firstTryWindow`).
+    var now = Date()
     /// "Delete photo" (the caller confirms).
     let onDelete: () -> Void
 
@@ -944,7 +952,8 @@ struct PendingPostCard: View {
 
     private var failed: Bool { post.state == .failed }
     private var stage: PendingPostLook.Stage {
-        PendingPostLook.stage(post.state, attempts: post.attempts, posted: posted, offline: offline)
+        PendingPostLook.stage(post.state, attempts: post.attempts, posted: posted, offline: offline,
+                              takenAt: post.takenAt, now: now)
     }
     /// Retry (couldn't post) or Retry now (waiting), by the name and status.
     private var showsRetry: Bool { stage == .failed || stage == .waiting }
