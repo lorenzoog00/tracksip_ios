@@ -75,6 +75,10 @@ struct SipTrackApp: App {
                 .onReceive(NotificationCenter.default.publisher(for: UIApplication.willTerminateNotification)) { _ in
                     PostTrace.log("terminate")
                 }
+                // Killed for memory leaves no "background" line, like a crash; this tells them apart.
+                .onReceive(NotificationCenter.default.publisher(for: UIApplication.didReceiveMemoryWarningNotification)) { _ in
+                    PostTrace.log("memory")
+                }
                 .onReceive(NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification)) { _ in
                     PostTrace.log("background")
                     Haptics.shared.stop()

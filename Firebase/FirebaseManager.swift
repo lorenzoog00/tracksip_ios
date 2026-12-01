@@ -1574,13 +1574,14 @@ extension FirebaseManager {
     }
 
     /// Sends the post trace lines the server hasn't had (`PostTrace`) with the warm-up call.
-    /// Any error leaves them for the next try.
+    /// They go only once the server says it logged them; anything else leaves them for the
+    /// next try.
     func sendPostTrace() {
         guard PostTrace.enabled, isSignedIn, let batch = PostTrace.unsent() else { return }
         Task {
             do {
-                _ = try await self.callFunction("postNightPhoto", data: ["warm": true, "trace": batch.text])
-                PostTrace.markSent(lines: batch.lines)
+                let answer = try await self.callFunction("postNightPhoto", data: ["warm": true, "trace": batch.text])
+                PostTrace.handleAnswer(answer, lines: batch.lines)
             } catch {}
         }
     }

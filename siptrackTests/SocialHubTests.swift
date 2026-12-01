@@ -369,7 +369,11 @@ struct SocialHubTests {
         let batch = try #require(PostTrace.unsent())
         #expect(batch.text.contains("\(tag) photo=abc123"))
         #expect(batch.text.count <= PostTrace.maxSend)
-        PostTrace.markSent(lines: batch.lines)
+        // A server that doesn't log traces answers without `traced`: the lines stay.
+        PostTrace.handleAnswer(["warm": true], lines: batch.lines)
+        #expect(PostTrace.unsent()?.text.contains(tag) == true)
+        // One that logged them says so: exactly those lines go.
+        PostTrace.handleAnswer(["warm": true, "traced": true], lines: batch.lines)
         #expect(PostTrace.unsent()?.text.contains(tag) != true)
         // Only the end of an id goes in a line.
         #expect(PostTrace.short("AbCdEfGhIjKlMnOpQrSt") == "OpQrSt")

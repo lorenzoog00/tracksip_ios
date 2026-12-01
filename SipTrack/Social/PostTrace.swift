@@ -51,6 +51,14 @@ nonisolated enum PostTrace {
         return (picked.joined(separator: "\n"), picked.count)
     }
 
+    /// The server's answer to a send of `lines` lines: only one saying it logged them
+    /// (`traced: true`) lets them go. A server that doesn't know traces answers without it,
+    /// and the lines wait for the next try.
+    static func handleAnswer(_ answer: [String: Any], lines count: Int) {
+        guard answer["traced"] as? Bool == true else { return }
+        markSent(lines: count)
+    }
+
     /// The first `lines` unsent lines went through; lines logged meanwhile stay.
     static func markSent(lines count: Int) {
         lock.lock()
