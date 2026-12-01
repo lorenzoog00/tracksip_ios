@@ -152,7 +152,8 @@ struct HubPostControl: View {
         }
         // Each counts from appearing until its onDismiss (`unclosed`).
         .sheet(isPresented: $showCreateEvent, onDismiss: { closed(.newNight) }) {
-            CreateEventView(staysOnHub: true)
+            // Started here, the night opens on Nights like anywhere else.
+            CreateEventView()
                 .onAppear { opened(.newNight) }
         }
         .fullScreenCover(item: $cameraRequest, onDismiss: { closed(.camera) }) { request in
