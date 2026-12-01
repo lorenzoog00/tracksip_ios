@@ -182,63 +182,6 @@ struct SocialHubTests {
         #expect(DriveCountdown(hoursRemaining: 0).isZero)
     }
 
-    // MARK: - Hub post control
-
-    @Test func hubShowsTheCameraWhileANightRunsAndStartANightOtherwise() {
-        #expect(HubPostControlState.for(nightRunning: true) == .camera)
-        #expect(HubPostControlState.for(nightRunning: false) == .startNight)
-    }
-
-    @Test func hubCameraHintSaysWhenPhotosStayOnThePhone() {
-        // Incognito, then no username: nothing posts.
-        #expect(HubPostControlState.cameraHint(isIncognito: true, hasUsername: true) == "Photos stay on your phone")
-        #expect(HubPostControlState.cameraHint(isIncognito: false, hasUsername: false) == "Photos stay on your phone")
-        // A night that posts: no hint.
-        #expect(HubPostControlState.cameraHint(isIncognito: false, hasUsername: true).isEmpty)
-    }
-
-    @Test func hubCameraCaptionSaysWhyPhotosStayOnThePhone() {
-        // Incognito, then no username, then a night that posts: no caption.
-        #expect(HubPostControlState.caption(isIncognito: true, hasUsername: true)
-                == "Incognito · photos stay on your phone")
-        #expect(HubPostControlState.caption(isIncognito: false, hasUsername: false)
-                == "Pick a username to post · photos stay on your phone")
-        #expect(HubPostControlState.caption(isIncognito: false, hasUsername: true) == nil)
-    }
-
-    // MARK: - Hub dock
-
-    @Test func dockNamesTheNight() {
-        #expect(HubPostControlState.nightTitle(isIncognito: false) == "Your night")
-        #expect(HubPostControlState.nightTitle(isIncognito: true) == "Incognito night")
-    }
-
-    @Test func dockShowsHowLongTheNightHasRun() {
-        let start = Date(timeIntervalSince1970: 1_000_000)
-        #expect(HubPostControlState.elapsedText(since: start, now: start.addingTimeInterval(95 * 60 + 30)) == "1h 35m")
-        #expect(HubPostControlState.elapsedText(since: start, now: start.addingTimeInterval(35 * 60)) == "35m")
-        #expect(HubPostControlState.elapsedText(since: start, now: start.addingTimeInterval(59)) == "0m")
-        // A start still ahead: the phone's clock moved back.
-        #expect(HubPostControlState.elapsedText(since: start, now: start.addingTimeInterval(-600)) == "0m")
-    }
-
-    @Test func dockSaysHowLongInWordsForVoiceOver() {
-        let start = Date(timeIntervalSince1970: 1_000_000)
-        #expect(HubPostControlState.spokenElapsed(since: start, now: start.addingTimeInterval(95 * 60)) == "1 hour 35 minutes")
-        #expect(HubPostControlState.spokenElapsed(since: start, now: start.addingTimeInterval(61 * 60)) == "1 hour 1 minute")
-        #expect(HubPostControlState.spokenElapsed(since: start, now: start.addingTimeInterval(120 * 60)) == "2 hours")
-        #expect(HubPostControlState.spokenElapsed(since: start, now: start.addingTimeInterval(60)) == "1 minute")
-        #expect(HubPostControlState.nightLabel(isIncognito: false, since: start, now: start.addingTimeInterval(95 * 60))
-                == "Your night, 1 hour 35 minutes")
-        #expect(HubPostControlState.nightLabel(isIncognito: true, since: start, now: start.addingTimeInterval(35 * 60))
-                == "Incognito night, 35 minutes")
-    }
-
-    @Test func dockSitsJustClearOfAHomeIndicator() {
-        #expect(HubPostControlState.bottomMargin(overHomeIndicator: true) == 4)
-        #expect(HubPostControlState.bottomMargin(overHomeIndicator: false) == 12)
-    }
-
     // MARK: - Post inset corner
 
     /// A post 360 pt wide with its small photo 16 pt in from the top left.

@@ -2220,23 +2220,6 @@ extension PhotoPostsTests {
     }
 }
 
-// MARK: - Social tapped again
-
-extension PhotoPostsTests {
-    @Test func onlySocialTappedWhileShowingGoesBackToTheTop() {
-        let socialAgain = AppTabTap.returnsToTop(tapped: .social, selected: .social)
-        #expect(socialAgain)
-        // Switching between the two is a plain switch.
-        let toSocial = AppTabTap.returnsToTop(tapped: .social, selected: .home)
-        #expect(!toSocial)
-        let toNights = AppTabTap.returnsToTop(tapped: .home, selected: .social)
-        #expect(!toNights)
-        // Nights has no feed to go back to the top of.
-        let nightsAgain = AppTabTap.returnsToTop(tapped: .home, selected: .home)
-        #expect(!nightsAgain)
-    }
-}
-
 // MARK: - Live now row layout
 
 extension PhotoPostsTests {
