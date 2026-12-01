@@ -41,6 +41,27 @@ nonisolated struct QueuedPost: Codable, Equatable, Identifiable {
     var notLiveYetSince: Date? = nil
 }
 
+/// My own posts' photos as this phone uploaded them, under the URLs the server gave them:
+/// the posted card draws them at once (`PostPhotoImage`), so the photo just taken goes from
+/// blurred to sharp instead of through a load of what was just sent. Memory only.
+nonisolated final class PostedPhotoCache: @unchecked Sendable {
+    static let shared = PostedPhotoCache()
+    private let cache = NSCache<NSURL, UIImage>()
+
+    init() {
+        cache.countLimit = 24
+    }
+
+    func store(_ jpeg: Data?, for url: URL?) {
+        guard let jpeg, let url, let image = UIImage(data: jpeg) else { return }
+        cache.setObject(image, forKey: url as NSURL)
+    }
+
+    func image(for url: URL) -> UIImage? {
+        cache.object(forKey: url as NSURL)
+    }
+}
+
 /// A post the server has just confirmed: the "Posted · Undo" toast's (`PhotoPostCenter.didPost`).
 nonisolated struct PostedNotice: Equatable {
     let photoId: String
@@ -393,8 +414,6 @@ final class PhotoPostCenter: ObservableObject {
 
     /// The server refuses a post less than 5 s after my previous one.
     static let spacing: TimeInterval = 5
-    /// The longest a posted photo is kept as on its way, waiting for the feed to show it.
-    static let postedHold: TimeInterval = 30
 
     /// Waiting, uploading and failed posts, oldest first.
     @Published private(set) var pending: [QueuedPost] = []
@@ -404,10 +423,11 @@ final class PhotoPostCenter: ObservableObject {
     /// `reconcile` sees it, or it is deleted; never stored (after a relaunch the listener
     /// has it).
     @Published private(set) var confirmed: [PhotoPost] = []
-    /// Posts that went through but whose answer couldn't be read, as they last stood in the
-    /// queue: shown as "Posted" until my night's listener brings them, so a card never
-    /// blinks out before the posted one takes its place. Each goes when `reconcile` sees it
-    /// posted, or after `postedHold` at the latest; never stored.
+    /// Posts that went through, as they last stood in the queue. Each stands in as a
+    /// "Posted" card until the feed shows the post itself (from `confirmed`, or once my
+    /// night's listener brings it; the feed decides from what it shows), so a posted photo
+    /// is never on no card, even while its night isn't listed yet. Each goes when
+    /// `reconcile` sees it posted, it is deleted, or its night goes; never stored.
     @Published private(set) var awaitingFeed: [QueuedPost] = []
     /// Each post taken since the app opened, as the server confirms it: the "Posted · Undo"
     /// toast.
@@ -644,20 +664,28 @@ final class PhotoPostCenter: ObservableObject {
         }
         let done = pending.filter { posted.contains($0.photoId) }
         guard !done.isEmpty else { return }
+        for entry in done {
+            // Brought by the listener, often before the call answers (the server reads twice
+            // more after storing it): its card shows what was uploaded at once, and a photo
+            // taken since the app opened still says "Posted · Undo", once. The call coming
+            // back then finds nothing left to do.
+            if let post = posts.first(where: { $0.id == entry.photoId }) {
+                PostedPhotoCache.shared.store(try? Data(contentsOf: mainFile(entry.photoId)), for: post.mainURL)
+                PostedPhotoCache.shared.store(try? Data(contentsOf: insetFile(entry.photoId)), for: post.insetURL)
+            }
+            let shared = eventLookup(entry.eventId).map { !$0.isIncognito } ?? false
+            if takenThisLaunch.remove(entry.photoId) != nil, shared {
+                didPost.send(PostedNotice(photoId: entry.photoId, localAssetId: entry.localAssetId))
+            }
+        }
         done.forEach { removeEntry(photoId: $0.photoId) }
         save()
     }
 
-    /// Keeps `entry`, which just posted, as on its way until the feed shows it.
+    /// Keeps `entry`, which just posted, standing in as "Posted" until the feed shows it.
     private func holdForFeed(_ entry: QueuedPost) {
         guard !awaitingFeed.contains(where: { $0.photoId == entry.photoId }) else { return }
         awaitingFeed.append(entry)
-        let photoId = entry.photoId
-        let hold = Self.postedHold
-        Task { @MainActor [weak self] in
-            try? await Task.sleep(for: .seconds(hold))
-            self?.awaitingFeed.removeAll { $0.photoId == photoId }
-        }
     }
 
     // MARK: Deleting
@@ -907,6 +935,10 @@ final class PhotoPostCenter: ObservableObject {
         // Deleted, or seen posted, while the call was out: nothing left to do here.
         guard let i = index(of: entry.photoId) else { return }
         guard let failure = callError else {
+            if let answer {
+                PostedPhotoCache.shared.store(payload.mainJpeg, for: answer.mainURL)
+                PostedPhotoCache.shared.store(payload.insetJpeg, for: answer.insetURL)
+            }
             posted(pending[i], answer: answer)
             return
         }
@@ -934,20 +966,22 @@ final class PhotoPostCenter: ObservableObject {
         save()
     }
 
-    /// `entry` just posted. Normally it shows as "Posting…" until the feed brings it. If
-    /// its night turned incognito or was deleted while the call was out, the post must not
-    /// stay up: a delete by the same photoId is queued, and sent before the drain ends.
+    /// `entry` just posted, `answer` the server's description of it (nil if unreadable).
+    /// Normally its posted card shows at once (`confirmed`), with "Posted · Undo" for a
+    /// photo taken since the app opened. If its night turned incognito or was deleted while
+    /// the call was out, the post must not stay up: a delete by the same photoId is queued,
+    /// and sent before the drain ends.
     private func posted(_ entry: QueuedPost, answer: PhotoPost?) {
         if let event = eventLookup(entry.eventId), !event.isIncognito {
             // The posted card from the server's answer, at once: never "Posting…" once it
-            // has posted. Without a readable answer, "Posted" on its card until the
-            // listener brings it. Added before the entry leaves, so no update ever has it
-            // in neither list.
-            if let answer, answer.id == entry.photoId {
-                if !confirmed.contains(where: { $0.id == answer.id }) { confirmed.append(answer) }
-            } else {
-                holdForFeed(entry)
+            // has posted. The entry stands in as "Posted" until the feed shows the post
+            // (its answer unreadable, or its night not listed yet). Added before the entry
+            // leaves, so no update ever has it in neither list.
+            if let answer, answer.id == entry.photoId,
+               !confirmed.contains(where: { $0.id == answer.id }) {
+                confirmed.append(answer)
             }
+            holdForFeed(entry)
             removeEntry(photoId: entry.photoId)
             if takenThisLaunch.remove(entry.photoId) != nil {
                 didPost.send(PostedNotice(photoId: entry.photoId, localAssetId: entry.localAssetId))

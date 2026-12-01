@@ -686,9 +686,13 @@ struct PhotoPostsTests {
         // Out of the queue and posted at once, as the server answered: never "Posting…"
         // once it has posted, and the "Posted · Undo" toast goes with it.
         #expect(harness.center.pending.isEmpty)
-        #expect(harness.center.awaitingFeed.isEmpty)
         #expect(harness.center.confirmed.map(\.id) == [sent.photoId])
         #expect(notices == [PostedNotice(photoId: sent.photoId, localAssetId: asset.id)])
+        // Its entry stands in as "Posted" until the feed shows the post itself (the feed
+        // hides it once it does), and the card has the uploaded photo at once.
+        #expect(harness.center.awaitingFeed.map(\.photoId) == [sent.photoId])
+        let answered = try #require(harness.center.confirmed.first)
+        #expect(PostedPhotoCache.shared.image(for: answered.mainURL) != nil)
         // The feed shows it under its night until the listener has it.
         let shown = PhotoFeedOrdering.adding(confirmed: harness.center.confirmed, to: [:])
         #expect(shown["me_\(sent.startedAt)"]?.map(\.id) == [sent.photoId])
@@ -699,6 +703,35 @@ struct PhotoPostsTests {
             mainURL: URL(string: "https://storage.example.com/m.jpg")!, insetURL: nil,
             drinkName: nil, drinkIcon: nil, drinkNumber: 1, bac: nil
         )])
+        #expect(harness.center.confirmed.isEmpty)
+        #expect(harness.center.awaitingFeed.isEmpty)
+    }
+
+    @Test func aPostTheListenerShowsWhileItsCallIsOutStillSaysPostedOnce() async throws {
+        let harness = PostHarness()
+        var notices: [PostedNotice] = []
+        let watch = harness.center.didPost.sink { notices.append($0) }
+        defer { watch.cancel() }
+        harness.uploader.holdPosts = true
+        let asset = try #require(harness.post())
+        await harness.waitForPostCalls(1)
+        let sent = try #require(harness.uploader.posted.first)
+        // The server stored it, and my night's listener brings it before the call answers.
+        let delivered = PhotoPost(
+            id: sent.photoId, owner: "me", startedAt: sent.startedAt, takenAt: sent.takenAt,
+            mainURL: URL(string: "https://storage.example.com/listener-\(sent.photoId).jpg")!, insetURL: nil,
+            drinkName: nil, drinkIcon: nil, drinkNumber: 1, bac: nil
+        )
+        harness.center.reconcile(with: [delivered])
+        #expect(notices == [PostedNotice(photoId: sent.photoId, localAssetId: asset.id)])
+        #expect(harness.center.pending.isEmpty)
+        // Its card draws what was uploaded, at once.
+        #expect(PostedPhotoCache.shared.image(for: delivered.mainURL) != nil)
+
+        // The call coming back says nothing more.
+        harness.uploader.releasePosts()
+        await harness.center.waitUntilIdle()
+        #expect(notices.count == 1)
         #expect(harness.center.confirmed.isEmpty)
     }
 

@@ -358,8 +358,10 @@ final class PhotoFeedStore: ObservableObject {
         let next = PhotoFeedOrdering.items(posts: shown, nights: nights, mine: mine,
                                            hidden: hidden, blocked: blocked)
         if next != items { items = next }
-        let posted = Set(shown.values.joined().map(\.id))
-        let queued: [QueuedPost] = uid == nil ? [] : centerPending.filter { !posted.contains($0.photoId) }
+        // What the feed shows, not what it has: a post of a night not listed yet is on no
+        // posted card, so its entry keeps standing in for it.
+        let inFeed = Set(next.map(\.post.id))
+        let queued: [QueuedPost] = uid == nil ? [] : centerPending.filter { !inFeed.contains($0.photoId) }
         if queued != myPending { myPending = queued }
         let awaiting = uid == nil ? [] : centerAwaiting.intersection(queued.map(\.photoId))
         if awaiting != myPostedAwaiting { myPostedAwaiting = awaiting }

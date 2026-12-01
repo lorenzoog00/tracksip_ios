@@ -1447,8 +1447,17 @@ private struct PostPhotoImage: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        AsyncImage(url: url, transaction: transaction) { phase in
-            content(phase)
+        Group {
+            // One of mine this phone just uploaded: drawn at once, never loaded again.
+            if let uploaded = PostedPhotoCache.shared.image(for: url) {
+                Image(uiImage: uploaded)
+                    .resizable()
+                    .scaledToFill()
+            } else {
+                AsyncImage(url: url, transaction: transaction) { phase in
+                    content(phase)
+                }
+            }
         }
         // The whole frame in every phase, on the surface, which stays put: the sweep
         // crosses it while the photo loads, and the photo fades in over it.
