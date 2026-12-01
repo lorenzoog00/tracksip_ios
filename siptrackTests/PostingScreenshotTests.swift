@@ -25,26 +25,30 @@ struct PostingScreenshotTests {
 
     private static let small = Phone(name: "375", size: CGSize(width: 375, height: 667),
                                      safeArea: UIEdgeInsets(top: 20, left: 0, bottom: 0, right: 0))
-    private static let large = Phone(name: "440", size: CGSize(width: 440, height: 956),
-                                     safeArea: UIEdgeInsets(top: 62, left: 0, bottom: 34, right: 0))
 
     private final class PhoneWindow: UIWindow {
         var phoneSafeArea = UIEdgeInsets.zero
         override var safeAreaInsets: UIEdgeInsets { phoneSafeArea }
     }
 
-    /// "Posted · Undo" over the hub with its dock up: Undo whole, never "U…".
+    /// "Posted · Undo" over the hub with its dock up: Undo whole, never "U…". At this
+    /// simulator's own screen size, so the toast window (the whole screen) lines up with
+    /// the drawing under it.
     @Test func rendersPostedToastAboveTheHubDock() async throws {
         let connected = await Self.windowScene()
         let scene = try #require(connected, "Tests must run hosted in the app")
         let directory = try Self.outputDirectory()
         let state = Self.appStateWithNight()
+        let appWindow = scene.windows.first { $0.isKeyWindow } ?? scene.windows.first
+        let screen = scene.screen.bounds.size
+        let simulator = Phone(name: "\(Int(screen.width))", size: screen,
+                              safeArea: appWindow?.safeAreaInsets ?? .zero)
 
         let sizes: [(name: String, category: UIContentSizeCategory, text: DynamicTypeSize)] = [
             ("default", .large, .large),
             ("ax5", .accessibilityExtraExtraExtraLarge, .accessibility5),
         ]
-        for phone in [Self.small, Self.large] {
+        for phone in [simulator] {
             for size in sizes {
                 let content = ZStack(alignment: .bottom) {
                     AppColors.background.ignoresSafeArea()
