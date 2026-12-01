@@ -44,11 +44,14 @@ final class AppState: ObservableObject {
     /// Bumped when a photo is saved from outside the night screen (the lock-screen
     /// camera), so an open night screen recounts its photos.
     @Published var nightPhotoRevision = 0
-    /// Social or Nights (`.home`), switched by AppTabSwitcher at the top of both root screens.
+    /// The tab on screen, switched by the bottom bar (`AppTabBar`).
     @Published var selectedTab: AppTab = .launch
-    /// Bumped each time Social is tapped in AppTabSwitcher while it is already showing;
-    /// the hub feed answers by going back to its top.
+    /// Bumped each time Social is tapped in the bar while it is already showing; the hub
+    /// feed answers by popping what it pushed and going back to its top.
     @Published var socialReselect = 0
+    /// Bumped each time Nights is tapped in the bar while its root is already showing; the
+    /// Nights screen answers by going back to its top.
+    @Published var nightsReselect = 0
     @Published var failedReportEventIds: Set<String> = []
     @Published var coachReports: [CoachReport] = []
     @Published var generatingCoachReportId: String? = nil
@@ -87,7 +90,7 @@ final class AppState: ObservableObject {
 
     /// Set by CreateEventView so RootView pushes the new event immediately.
     @Published var pendingEventRoute: Route? = nil
-    /// A friend-request push was tapped: RootView switches to Social, which opens My friends.
+    /// A friend-request push was tapped: the tabs switch to Search, which opens My friends.
     @Published var pendingOpenFriends = false
     /// A friend link (universal or siptrack://u/) was opened: RootView switches to Social,
     /// which presents the add-friend sheet and clears this when it is dismissed.
@@ -648,7 +651,7 @@ final class AppState: ObservableObject {
         }
     }
     /// "Add photo" on the camera buttons after a drink (`PhotoNudge`): the Live Activity's
-    /// and the hub dock's. Cleared when it runs out or a photo is taken on that night.
+    /// and the tab bar's. Cleared when it runs out or a photo is taken on that night.
     @Published private(set) var photoNudge: PhotoNudge?
     private var photoNudgeExpiry: Task<Void, Never>?
     /// What was last written to `shared_nights/{uid}`; nil after incognito so the whole

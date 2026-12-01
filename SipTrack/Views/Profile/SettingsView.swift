@@ -3,14 +3,14 @@ import UIKit
 
 // MARK: - Settings
 
-/// Everything the user can change, in one place. The Social bar avatar, the Nights
-/// header and `Route.profile` open it. Each row pushes its own page, and every switch
+/// Everything the user can change, in one place. The Settings tab's root, also opened by
+/// the Nights header and `Route.profile`. Each row pushes its own page, and every switch
 /// saves as it flips: there is no Save button anywhere in Settings.
 struct SettingsView: View {
     @EnvironmentObject private var firebase: FirebaseManager
-    /// Social's stack has no `Route` table of its own, so Settings brings one when it
-    /// is pushed there: Getting Started and its "Show me" links are `Route`s. The night
-    /// routes in it open on Nights (`RouteHost`).
+    /// The Settings tab's stack has no `Route` table of its own, so Settings brings one as
+    /// its root: Getting Started and its "Show me" links are `Route`s. The night routes in
+    /// it open on Nights (`RouteHost`).
     private let registersRoutes: Bool
 
     init(registersRoutes: Bool = false) {
@@ -64,9 +64,10 @@ struct SettingsPageView: View {
     }
 }
 
-/// Social's copy of the `Route` table. Settings, its pages and Getting Started push here;
-/// a night screen never does (`RouteHost.opensOnNights`): it opens on Nights.
-private struct RouteDestinations: ViewModifier {
+/// The `Route` table for the Settings and Search tabs' stacks. Settings, its pages and
+/// Getting Started push here; a night screen never does (`RouteHost.opensOnNights`): it
+/// opens on Nights.
+struct RouteDestinations: ViewModifier {
     let isEnabled: Bool
 
     @ViewBuilder
@@ -85,9 +86,9 @@ private struct RouteDestinations: ViewModifier {
     }
 }
 
-/// A night route that reached Social's stack anyway (links on Social send it straight to
+/// A night route that reached another tab's stack anyway (links there send it straight to
 /// Nights; this is the backstop): hands it to Nights, which switches tabs, then pops
-/// itself once the push has finished and Social is out of sight.
+/// itself once the push has finished and that tab is out of sight.
 private struct OpenOnNights: View {
     @EnvironmentObject private var appState: AppState
     @Environment(\.dismiss) private var dismiss

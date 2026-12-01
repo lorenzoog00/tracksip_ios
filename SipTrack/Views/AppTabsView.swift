@@ -1,0 +1,428 @@
+import SwiftUI
+
+/// The four tabs, each with its own navigation stack, kept alive side by side so each keeps
+/// its place, over the bottom bar (`AppTabBarHost`). Social, Search and Settings are built the
+/// first time they are chosen and kept after, so Social's listeners don't start for people
+/// who never open it.
+struct AppTabsView: View {
+    @EnvironmentObject var appState: AppState
+    @EnvironmentObject var countryDetector: LocationCountryDetector
+    /// Nights' stack. RootView holds it: it resets it when sign-in changes and puts the
+    /// lock-screen camera's night on it.
+    @Binding var path: NavigationPath
+    /// The tabs built so far.
+    @State private var visited: Set<AppTab> = []
+    /// Changing one rebuilds that tab's stack, popping every screen pushed on it.
+    @State private var searchStackID = UUID()
+    @State private var settingsStackID = UUID()
+    /// Search's and Settings' roots with nothing pushed over them.
+    @State private var rootsShowing: Set<AppTab> = []
+
+    var body: some View {
+        ZStack {
+            nights
+                .tabLayer(.home, selected: appState.selectedTab)
+            if built(.social) {
+                SocialRootView()
+                    .tabLayer(.social, selected: appState.selectedTab)
+            }
+            if built(.search) {
+                search
+                    .tabLayer(.search, selected: appState.selectedTab)
+            }
+            if built(.settings) {
+                settings
+                    .tabLayer(.settings, selected: appState.selectedTab)
+            }
+        }
+        .appTabBar(onReselect: reselect)
+        .onChange(of: appState.selectedTab, initial: true) { _, tab in
+            _ = visited.insert(tab)
+        }
+        // A tapped friend-request push: Search, which opens My friends (`SearchTabRoot`).
+        // Also on the way in, for a tap that came before the tabs were on screen.
+        .onChange(of: appState.pendingOpenFriends, initial: true) { _, open in
+            if open { appState.selectedTab = .search }
+        }
+    }
+
+    private func built(_ tab: AppTab) -> Bool {
+        visited.contains(tab) || appState.selectedTab == tab
+    }
+
+    private var nights: some View {
+        NavigationStack(path: $path) {
+            HomeView()
+                .task {
+                    if appState.shouldAttemptCountryDetection {
+                        countryDetector.requestOnce()
+                    }
+                }
+                .navigationDestination(for: Route.self) { route in
+                    RouteDestinationView(route: route)
+                }
+        }
+        .onChange(of: appState.pendingSummaryEventId) { _, newValue in
+            guard let eventId = newValue else { return }
+            appState.selectedTab = .home
+            if !path.isEmpty { path.removeLast() }
+            path.append(Route.summary(eventId))
+            appState.pendingSummaryEventId = nil
+        }
+        .onChange(of: appState.pendingEventRoute) { _, route in
+            guard let route else { return }
+            // Read before switching: whether the link came from another tab.
+            let fromAnotherTab = appState.selectedTab != .home
+            appState.selectedTab = .home
+            if RouteHost.replacesNightsStack(with: route, fromAnotherTab: fromAnotherTab) {
+                var nightOnly = NavigationPath()
+                nightOnly.append(route)
+                if path != nightOnly { path = nightOnly }
+            } else {
+                path.append(route)
+            }
+            appState.pendingEventRoute = nil
+        }
+    }
+
+    private var search: some View {
+        NavigationStack {
+            SearchTabRoot()
+                .onAppear { _ = rootsShowing.insert(.search) }
+                .onDisappear { _ = rootsShowing.remove(.search) }
+        }
+        .id(searchStackID)
+    }
+
+    private var settings: some View {
+        NavigationStack {
+            // Brings the Route table this stack has no other way to get; the night routes in
+            // it open on Nights (`RouteHost`).
+            SettingsView(registersRoutes: true)
+                .liveNightPill()
+                .onAppear { _ = rootsShowing.insert(.settings) }
+                .onDisappear { _ = rootsShowing.remove(.settings) }
+        }
+        .id(settingsStackID)
+    }
+
+    /// The tab on screen tapped again in the bar.
+    private func reselect(_ tab: AppTab) {
+        let atRoot: Bool
+        switch tab {
+        case .home: atRoot = path.isEmpty
+        case .social: atRoot = true
+        case .search, .settings: atRoot = rootsShowing.contains(tab)
+        }
+        switch AppTabReselect.action(for: tab, atRoot: atRoot) {
+        case .feedToTop:
+            appState.socialReselect &+= 1
+        case .popToRoot:
+            popToRoot(tab)
+        case .scrollToTop:
+            // Search's and Settings' roots stay where they are.
+            if tab == .home { appState.nightsReselect &+= 1 }
+        }
+    }
+
+    private func popToRoot(_ tab: AppTab) {
+        switch tab {
+        case .home: path = NavigationPath()
+        case .social: appState.socialReselect &+= 1
+        case .search: searchStackID = UUID()
+        case .settings: settingsStackID = UUID()
+        }
+    }
+}
+
+private extension View {
+    /// One tab in the stack of tabs: seen, touched and read by VoiceOver only while chosen.
+    func tabLayer(_ tab: AppTab, selected: AppTab) -> some View {
+        opacity(selected == tab ? 1 : 0)
+            .allowsHitTesting(selected == tab)
+            .accessibilityHidden(selected != tab)
+    }
+}
+
+// MARK: - Search tab
+
+/// The Search tab's root: My friends at the top, the way in Social's toolbar used to have,
+/// over the user search.
+private struct SearchTabRoot: View {
+    @EnvironmentObject var appState: AppState
+    @EnvironmentObject var friends: FriendsStore
+    @State private var showFriends = false
+
+    var body: some View {
+        VStack(spacing: 0) {
+            friendsRow
+            UserSearchView()
+        }
+        .background(AppColors.background.ignoresSafeArea())
+        .liveNightPill()
+        .navigationDestination(isPresented: $showFriends) { MyFriendsView() }
+        .modifier(RouteDestinations(isEnabled: true))
+        .onAppear(perform: openFriendsIfRequested)
+        .onChange(of: appState.pendingOpenFriends) { _, _ in openFriendsIfRequested() }
+    }
+
+    private var friendsRow: some View {
+        Button {
+            showFriends = true
+        } label: {
+            HStack(spacing: 12) {
+                Image(systemName: "person.2.fill")
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(AppColors.accent)
+                    .accessibilityHidden(true)
+                Text("My friends")
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(AppColors.text)
+                Spacer(minLength: 8)
+                if friends.pendingCount > 0 {
+                    Text("\(friends.pendingCount)")
+                        .font(.system(size: 12, weight: .bold))
+                        .foregroundStyle(Color.white)
+                        .padding(.horizontal, 6)
+                        .frame(minWidth: 20, minHeight: 20)
+                        .background(AppColors.danger, in: Capsule())
+                }
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(AppColors.textTertiary)
+            }
+            .padding(14)
+            .background(AppColors.surface)
+            .clipShape(RoundedRectangle(cornerRadius: 12))
+            .padding(.horizontal, 16)
+            .padding(.top, 8)
+            .padding(.bottom, 4)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(friendsLabel)
+    }
+
+    private var friendsLabel: String {
+        switch friends.pendingCount {
+        case 0: return "My friends"
+        case 1: return "My friends, 1 friend request"
+        default: return "My friends, \(friends.pendingCount) friend requests"
+        }
+    }
+
+    private func openFriendsIfRequested() {
+        guard appState.pendingOpenFriends else { return }
+        appState.pendingOpenFriends = false
+        showFriends = true
+    }
+}
+
+// MARK: - Host
+
+extension View {
+    /// The tab bar along the bottom of the tabs, and what its centre button opens.
+    func appTabBar(onReselect: @escaping (AppTab) -> Void) -> some View {
+        modifier(AppTabBarHost(onReselect: onReselect))
+    }
+}
+
+/// Puts the bar in the bottom safe area, so every tab's content stops above it (and scrolls
+/// under its glass), and presents the centre's camera and New Night sheet from here, a view
+/// that stays while the bar hides, so hiding it never takes them down. Toasts sit above the
+/// bar while it shows. The bar hides while a screen asks (`hidesAppTabBar`) or the keyboard is
+/// up, at once, and comes back with a short slide.
+struct AppTabBarHost: ViewModifier {
+    let onReselect: (AppTab) -> Void
+
+    @EnvironmentObject private var appState: AppState
+    @ObservedObject private var visibility = AppTabBarVisibility.shared
+    @ObservedObject private var keyboard = KeyboardPresence.shared
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    @State private var shown = true
+    /// Between the bar and the bottom of the safe area (`AppTabBarLayout.bottomMargin`).
+    @State private var margin = AppTabBarLayout.bottomMargin(overHomeIndicator: false)
+    @State private var showCreateEvent = false
+    /// Which night the open camera saves to.
+    @State private var cameraRequest: CameraRequest?
+    /// The sheet and the camera from appearing until their onDismiss has run, a moment after
+    /// their binding clears: the centre opens nothing new while one is still on its way down,
+    /// since a cover presented then can be dropped.
+    @State private var unclosed: Set<AppTabBarCover> = []
+
+    private var wantsBar: Bool {
+        AppTabBarLayout.shows(hiddenByScreen: visibility.hiddenByScreen, keyboardUp: keyboard.isUp)
+    }
+
+    private var isCovering: Bool {
+        showCreateEvent || cameraRequest != nil
+    }
+
+    func body(content: Content) -> some View {
+        content
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                AppTabBarSlot(shown: shown, margin: margin, reduceMotion: reduceMotion,
+                              onTap: tap, onCenter: centerTapped)
+            }
+            // Outside the inset, so it measures the screen's own safe area.
+            .background { homeIndicatorProbe }
+            // "Posted · Undo" and the rest sit above the bar.
+            .raisesToasts(by: AppTabBarLayout.toastRoom(margin: margin), active: shown)
+            .onChange(of: wantsBar, initial: true) { _, wants in
+                updateShown(wants)
+            }
+            // Each counts from appearing until its onDismiss (`unclosed`).
+            .sheet(isPresented: $showCreateEvent, onDismiss: { closed(.newNight) }) {
+                // Started here, the night opens on Nights like anywhere else.
+                CreateEventView()
+                    .onAppear { opened(.newNight) }
+            }
+            .fullScreenCover(item: $cameraRequest, onDismiss: { closed(.camera) }) { request in
+                AppTabBarCamera(request: request, onClose: { cameraRequest = nil })
+                    .environmentObject(appState)
+                    .onAppear { opened(.camera) }
+            }
+            // A close SwiftUI never reports mustn't block the centre for good: well past any
+            // dismissal, let go.
+            .task(id: isCovering) {
+                guard !isCovering, !unclosed.isEmpty else { return }
+                try? await Task.sleep(for: .seconds(2))
+                guard !Task.isCancelled, !isCovering else { return }
+                unclosed.removeAll()
+            }
+            // The camera closes with its night.
+            .onChange(of: appState.activeEvent?.id) { _, id in
+                if let request = cameraRequest, request.eventId != id { cameraRequest = nil }
+            }
+    }
+
+    /// Gone at once, so it never rides up with the keyboard or lingers over the night screen;
+    /// back with a short slide, or a fade under Reduce Motion.
+    private func updateShown(_ wants: Bool) {
+        guard wants != shown else { return }
+        if wants {
+            let animation: Animation = reduceMotion
+                ? .easeOut(duration: 0.2)
+                : .spring(response: 0.35, dampingFraction: 0.85)
+            withAnimation(animation) { shown = true }
+        } else {
+            var instant = Transaction()
+            instant.disablesAnimations = true
+            withTransaction(instant) { shown = false }
+        }
+    }
+
+    /// Reaches down into the safe area under the bar: any room there is a home indicator's.
+    private var homeIndicatorProbe: some View {
+        Color.clear
+            .ignoresSafeArea(.container, edges: .bottom)
+            .onGeometryChange(for: Bool.self, of: { $0.safeAreaInsets.bottom > 0 }) { overIndicator in
+                margin = AppTabBarLayout.bottomMargin(overHomeIndicator: overIndicator)
+            }
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+    }
+
+    private func tap(_ tab: AppTab) {
+        switch AppTabTap.action(tapped: tab, selected: appState.selectedTab) {
+        case .select:
+            Haptics.shared.play(.selection)
+            appState.selectedTab = tab
+        case .reselect:
+            Haptics.shared.play(.light)
+            onReselect(tab)
+        }
+    }
+
+    /// The camera on the running night, or the New Night sheet.
+    private func centerTapped() {
+        guard !isCovering, unclosed.isEmpty else { return }
+        Haptics.shared.play(.light)
+        if let night = appState.activeEvent {
+            cameraRequest = CameraRequest(eventId: night.id)
+        } else {
+            showCreateEvent = true
+        }
+    }
+
+    private func opened(_ cover: AppTabBarCover) {
+        unclosed.insert(cover)
+    }
+
+    /// The sheet or the camera has fully gone.
+    private func closed(_ cover: AppTabBarCover) {
+        unclosed.remove(cover)
+    }
+}
+
+/// The centre's new-night sheet and camera.
+private nonisolated enum AppTabBarCover: Hashable {
+    case newNight, camera
+}
+
+/// The bar fed from the app's state, or nothing while hidden.
+private struct AppTabBarSlot: View {
+    @EnvironmentObject var appState: AppState
+    @EnvironmentObject var friends: FriendsStore
+    let shown: Bool
+    let margin: CGFloat
+    let reduceMotion: Bool
+    let onTap: (AppTab) -> Void
+    let onCenter: () -> Void
+
+    var body: some View {
+        VStack(spacing: 0) {
+            if shown {
+                AppTabBar(
+                    selected: appState.selectedTab,
+                    nightRunning: appState.activeEvent != nil,
+                    profile: friends.myProfile,
+                    pendingRequests: friends.pendingCount,
+                    friendsOut: friends.liveCount > 0,
+                    nudgesPhoto: nudgesPhoto,
+                    cameraHint: cameraHint,
+                    onTap: onTap,
+                    onCenter: onCenter
+                )
+                .padding(.bottom, margin)
+                .transition(barTransition)
+            }
+        }
+        .frame(maxWidth: .infinity)
+    }
+
+    private var barTransition: AnyTransition {
+        reduceMotion ? AnyTransition.opacity : AnyTransition.move(edge: .bottom).combined(with: .opacity)
+    }
+
+    /// A gold ring round the camera for a while after a drink (`PhotoNudge`), where the photo
+    /// would post.
+    private var nudgesPhoto: Bool {
+        guard let night = appState.activeEvent, let nudge = appState.photoNudge else { return false }
+        return nudge.shows(on: night.id, at: Date()) && !night.isIncognito && appState.postingIdentity.mayPost
+    }
+
+    private var cameraHint: String {
+        guard let night = appState.activeEvent else { return "" }
+        return AppTabBarCenter.cameraHint(isIncognito: night.isIncognito,
+                                          hasUsername: appState.postingIdentity.mayPost)
+    }
+}
+
+/// The centre's camera. Only the running night: one that has ended (from the watch, say) or
+/// been deleted takes no more photos.
+private struct AppTabBarCamera: View {
+    @EnvironmentObject var appState: AppState
+    let request: CameraRequest
+    let onClose: () -> Void
+
+    var body: some View {
+        if let event = appState.activeEvent, event.id == request.eventId {
+            // Posts from its own preview, then closes.
+            NightCameraView(event: event, onClose: onClose)
+        } else {
+            // The night is over or gone: nothing to take a photo for.
+            NightGoneCover()
+        }
+    }
+}
