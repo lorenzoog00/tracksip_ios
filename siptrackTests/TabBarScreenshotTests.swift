@@ -1,0 +1,261 @@
+//
+//  TabBarScreenshotTests.swift
+//  siptrackTests
+//
+
+import Foundation
+import SwiftUI
+import Testing
+import UIKit
+@testable import siptrack
+
+/// Draws the bottom tab bar and the live night pill as the owner sees them, for a look
+/// without a device: the bar over Social and over Nights, with a night running (the white
+/// camera) and with none (the gold Start a night disc), at the default and a large
+/// accessibility text size; and the pill with a night running, and with none, where nothing
+/// draws. The PNGs land in `build/paywall-shots/tabbar/`, which CI uploads with the
+/// `paywall-shots` artifact. Only a missing image fails; how they look is for a person.
+@Suite(.serialized)
+@MainActor
+struct TabBarScreenshotTests {
+    private struct Phone {
+        let name: String
+        let size: CGSize
+        let safeArea: UIEdgeInsets
+    }
+
+    private final class PhoneWindow: UIWindow {
+        var phoneSafeArea = UIEdgeInsets.zero
+        override var safeAreaInsets: UIEdgeInsets { phoneSafeArea }
+    }
+
+    private static let sizes: [(name: String, text: DynamicTypeSize)] = [
+        ("default", .large),
+        ("ax3", .accessibility3),
+    ]
+
+    private static let me = FriendProfile(uid: "me", username: "you", photoURL: nil, avatarColor: "#F0A830")
+
+    /// The bar along the bottom of this simulator's screen, its home indicator under it.
+    @Test func rendersTheBar() async throws {
+        let connected = await Self.windowScene()
+        let scene = try #require(connected, "Tests must run hosted in the app")
+        let directory = try Self.outputDirectory()
+        let phone = Self.bottomStrip(in: scene)
+        let margin = AppTabBarLayout.bottomMargin(overHomeIndicator: phone.safeArea.bottom > 0)
+
+        let tabs: [(name: String, tab: AppTab)] = [("social", .social), ("nights", .home)]
+        let nights: [(name: String, running: Bool)] = [("night", true), ("no-night", false)]
+        for tab in tabs {
+            for night in nights {
+                for size in Self.sizes {
+                    let bar = Self.bar(selected: tab.tab, nightRunning: night.running)
+                    let image = try await Self.render(Self.overBackdrop(bar, margin: margin, text: size.text),
+                                                      phone: phone, in: scene)
+                    try Self.save(image, as: "bar-\(tab.name)-\(night.name)-\(size.name).png", in: directory)
+                }
+            }
+        }
+
+        // The post-drink ring round the camera, and Social's friend-request count.
+        let nudged = Self.bar(selected: .home, nightRunning: true, nudgesPhoto: true)
+        let nudgedImage = try await Self.render(Self.overBackdrop(nudged, margin: margin, text: .large),
+                                                phone: phone, in: scene)
+        try Self.save(nudgedImage, as: "bar-nights-night-nudge-default.png", in: directory)
+        let requests = Self.bar(selected: .social, nightRunning: false, pendingRequests: 3)
+        let requestsImage = try await Self.render(Self.overBackdrop(requests, margin: margin, text: .large),
+                                                  phone: phone, in: scene)
+        try Self.save(requestsImage, as: "bar-social-requests-default.png", in: directory)
+    }
+
+    /// The pill at the top of Social with a night running, a driving night too, and with no
+    /// night, where nothing draws.
+    @Test func rendersTheLiveNightPill() async throws {
+        let connected = await Self.windowScene()
+        let scene = try #require(connected, "Tests must run hosted in the app")
+        let directory = try Self.outputDirectory()
+        let phone = Self.topStrip(in: scene)
+        let state = Self.appState(night: Self.night(driving: false))
+
+        for size in Self.sizes {
+            let pill = LiveNightPill(night: Self.night(driving: false), bac: 0.062)
+                .modifier(LiveNightPillPlacement())
+            let image = try await Self.render(Self.underStatusBar(pill, state: state, text: size.text),
+                                              phone: phone, in: scene)
+            try Self.save(image, as: "pill-night-\(size.name).png", in: directory)
+        }
+
+        let driving = LiveNightPill(night: Self.night(driving: true), bac: 0.031)
+            .modifier(LiveNightPillPlacement())
+        let drivingImage = try await Self.render(Self.underStatusBar(driving, state: state, text: .large),
+                                                 phone: phone, in: scene)
+        try Self.save(drivingImage, as: "pill-driving-default.png", in: directory)
+
+        // The real slot with no night running: nothing.
+        let empty = Self.appState(night: nil)
+        let none = ZStack(alignment: .top) {
+            AppColors.background.ignoresSafeArea()
+        }
+        .liveNightPill()
+        let noneImage = try await Self.render(Self.underStatusBar(none, state: empty, text: .large),
+                                              phone: phone, in: scene)
+        try Self.save(noneImage, as: "pill-none-default.png", in: directory)
+    }
+
+    // MARK: - Scene
+
+    private static let now = Date()
+
+    private static func bar(selected: AppTab, nightRunning: Bool, nudgesPhoto: Bool = false,
+                            pendingRequests: Int = 0) -> AppTabBar {
+        AppTabBar(
+            selected: selected,
+            nightRunning: nightRunning,
+            profile: me,
+            pendingRequests: pendingRequests,
+            friendsOut: true,
+            nudgesPhoto: nudgesPhoto,
+            cameraHint: "",
+            onTap: { _ in },
+            onCenter: {}
+        )
+    }
+
+    /// The dark app background with a photo in it, so the glass shows over a picture as well
+    /// as over the dark.
+    private static func overBackdrop(_ bar: AppTabBar, margin: CGFloat, text: DynamicTypeSize) -> some View {
+        ZStack(alignment: .bottom) {
+            ZStack(alignment: .top) {
+                AppColors.background
+                RoundedRectangle(cornerRadius: 20, style: .continuous)
+                    .fill(LinearGradient(
+                        colors: [Color(red: 0.36, green: 0.30, blue: 0.78), Color(red: 0.96, green: 0.55, blue: 0.20)],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    ))
+                    .frame(height: 150)
+                    .padding(.horizontal, 16)
+                    .padding(.top, 24)
+            }
+            .ignoresSafeArea()
+            bar
+                .padding(.bottom, margin)
+        }
+        .environment(\.dynamicTypeSize, text)
+        .preferredColorScheme(.dark)
+    }
+
+    private static func underStatusBar(_ content: some View, state: AppState,
+                                       text: DynamicTypeSize) -> some View {
+        ZStack(alignment: .top) {
+            AppColors.background.ignoresSafeArea()
+            content
+        }
+        .environment(\.dynamicTypeSize, text)
+        .environmentObject(state)
+        .preferredColorScheme(.dark)
+    }
+
+    private static func night(driving: Bool) -> NightEvent {
+        let start = now.addingTimeInterval(-89 * 60 - 20)
+        return NightEvent(
+            id: "tabbar-night", userId: nil, name: nil, startTime: start, endTime: nil,
+            drivingMode: driving, bacLimit: nil, notes: nil, aiReport: nil, createdAt: start
+        )
+    }
+
+    private static func appState(night: NightEvent?) -> AppState {
+        let state = AppState(store: StoreManager())
+        state.entries = []
+        state.waterEntries = []
+        state.foodEntries = []
+        state.events = night.map { [$0] } ?? []
+        state.selectedTab = .social
+        state.bacTick = now
+        return state
+    }
+
+    /// The bottom 240 pt of this simulator's screen, with its bottom safe area.
+    private static func bottomStrip(in scene: UIWindowScene) -> Phone {
+        let screen = scene.screen.bounds.size
+        let bottom = appWindow(in: scene)?.safeAreaInsets.bottom ?? 0
+        return Phone(name: "\(Int(screen.width))", size: CGSize(width: screen.width, height: 240),
+                     safeArea: UIEdgeInsets(top: 0, left: 0, bottom: bottom, right: 0))
+    }
+
+    /// The top 160 pt of this simulator's screen, with its status bar's safe area.
+    private static func topStrip(in scene: UIWindowScene) -> Phone {
+        let screen = scene.screen.bounds.size
+        let top = appWindow(in: scene)?.safeAreaInsets.top ?? 20
+        return Phone(name: "\(Int(screen.width))", size: CGSize(width: screen.width, height: 160),
+                     safeArea: UIEdgeInsets(top: top, left: 0, bottom: 0, right: 0))
+    }
+
+    private static func appWindow(in scene: UIWindowScene) -> UIWindow? {
+        scene.windows.first { $0.isKeyWindow } ?? scene.windows.first
+    }
+
+    // MARK: - Drawing
+
+    private static func render<Content: View>(_ content: Content, phone: Phone,
+                                              in scene: UIWindowScene) async throws -> UIImage {
+        let bounds = CGRect(origin: .zero, size: phone.size)
+        let window = PhoneWindow(windowScene: scene)
+        window.phoneSafeArea = phone.safeArea
+        window.frame = bounds
+        window.overrideUserInterfaceStyle = .dark
+        window.windowLevel = UIWindow.Level(rawValue: UIWindow.Level.alert.rawValue + 1)
+        window.rootViewController = UIHostingController(rootView: content)
+        window.isHidden = false
+        defer {
+            window.isHidden = true
+            window.rootViewController = nil
+        }
+        window.layoutIfNeeded()
+        // Layout, and the glass settling.
+        try await Task.sleep(for: .milliseconds(900))
+        window.layoutIfNeeded()
+
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = scene.screen.scale
+        format.preferredRange = .standard
+        let renderer = UIGraphicsImageRenderer(bounds: bounds, format: format)
+        return renderer.image { _ in
+            _ = window.drawHierarchy(in: bounds, afterScreenUpdates: true)
+        }
+    }
+
+    private static func save(_ image: UIImage, as name: String, in directory: URL) throws {
+        let png = try #require(image.pngData(), "\(name): no PNG")
+        try png.write(to: directory.appendingPathComponent(name), options: .atomic)
+        print("TABBAR-SHOT \(name)")
+        #expect(!png.isEmpty)
+    }
+
+    private static func windowScene() async -> UIWindowScene? {
+        for _ in 0..<50 {
+            let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+            if let active = scenes.first(where: { $0.activationState == .foregroundActive }) {
+                return active
+            }
+            try? await Task.sleep(for: .milliseconds(100))
+        }
+        return UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
+    }
+
+    private static func outputDirectory() throws -> URL {
+        #if targetEnvironment(simulator)
+        let directory = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .appendingPathComponent("build", isDirectory: true)
+            .appendingPathComponent("paywall-shots", isDirectory: true)
+            .appendingPathComponent("tabbar", isDirectory: true)
+        #else
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("tabbar-shots", isDirectory: true)
+        #endif
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        return directory
+    }
+}
