@@ -679,9 +679,17 @@ enum NightPhotoCapture {
             // The camera buttons stop saying "Add photo" once the night has its photo.
             if case .notSaved = outcome {} else { appState.photoTaken(on: night.id) }
             switch outcome {
-            case .queued(let asset):
-                Haptics.shared.play(.success)
-                showPosted(asset, appState: appState)
+            case .queued:
+                // "Posted · Undo" comes when the server confirms it (`showPosted`), never
+                // before: until then its card on the hub says "Posting…".
+                Haptics.shared.play(.light)
+                UIAccessibility.post(
+                    notification: .announcement,
+                    argument: NSAttributedString(
+                        string: "Posting",
+                        attributes: [.accessibilitySpeechQueueAnnouncement: true]
+                    )
+                )
             case .savedPrivately:
                 Haptics.shared.play(.light)
                 // No toast on an incognito night, so VoiceOver hears it said. Queued behind
@@ -726,7 +734,10 @@ enum NightPhotoCapture {
                                         seen: appState.userProfile.photoPostsNoticeSeen)
     }
 
-    private static func showPosted(_ asset: StoryAsset, appState: AppState) {
+    /// "Posted · Undo", the moment the server confirms a post (`PhotoPostCenter.didPost`),
+    /// as its card turns into the posted one.
+    static func showPosted(_ notice: PostedNotice, appState: AppState) {
+        Haptics.shared.play(.success)
         let toast = Toast(
             icon: "checkmark",
             tone: .success,
@@ -734,7 +745,7 @@ enum NightPhotoCapture {
             action: ToastAction("Undo") {
                 Task { @MainActor in
                     // Takes the photo off the night and the post off the feed.
-                    await PhotoPostCenter.shared.delete(localAssetId: asset.id)
+                    await PhotoPostCenter.shared.delete(localAssetId: notice.localAssetId)
                     appState.nightPhotoRevision += 1
                 }
             }

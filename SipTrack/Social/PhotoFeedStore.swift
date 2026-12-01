@@ -87,6 +87,18 @@ nonisolated enum PhotoFeedOrdering {
         nightsKnown && friendNights.isSubset(of: answered)
     }
 
+    /// The listener's posts with my posts the server has confirmed but the listener hasn't
+    /// brought yet (`PhotoPostCenter.confirmed`), each under its night and once.
+    static func adding(confirmed: [PhotoPost], to posts: [String: [PhotoPost]]) -> [String: [PhotoPost]] {
+        var result = posts
+        for post in confirmed {
+            let key = NightKey(owner: post.owner, startedAt: post.startedAt).id
+            if result[key]?.contains(where: { $0.id == post.id }) == true { continue }
+            result[key, default: []].append(post)
+        }
+        return result
+    }
+
     /// My posts on their way, oldest first: the queue's, then those posted but not yet
     /// delivered by the feed (`PhotoPostCenter.awaitingFeed`), each once.
     static func onTheirWay(pending: [QueuedPost], awaitingFeed: [QueuedPost]) -> [QueuedPost] {
@@ -195,6 +207,9 @@ final class PhotoFeedStore: ObservableObject {
     /// through but haven't been delivered yet, so a card never blinks out before its posted
     /// one shows. Empty while signed out.
     @Published private(set) var myPending: [QueuedPost] = []
+    /// Those of `myPending` that have posted, but whose answer couldn't be read: their
+    /// cards say "Posted" until the listener brings the post.
+    @Published private(set) var myPostedAwaiting: Set<String> = []
     /// Friends' nights are known and every one's photos have answered once: only then may
     /// the feed say it has no photos from friends. Stays true until the account changes.
     @Published private(set) var friendPhotosLoaded = false
@@ -222,6 +237,11 @@ final class PhotoFeedStore: ObservableObject {
     private var hidden: Set<String> = []
     /// `PhotoPostCenter.pending` with its `awaitingFeed`, as last published.
     private var centerPending: [QueuedPost] = []
+    /// `PhotoPostCenter.awaitingFeed`'s ids, as last published.
+    private var centerAwaiting: Set<String> = []
+    /// `PhotoPostCenter.confirmed`: my posts as the server answered, until the listener
+    /// brings them.
+    private var centerConfirmed: [PhotoPost] = []
     /// FriendsStore's `nightsKnown` as last published.
     private var nightsKnown = false
     /// Nights whose photo listener has answered at least once (posts or a failure).
@@ -262,10 +282,12 @@ final class PhotoFeedStore: ObservableObject {
             .store(in: &cancellables)
 
         let center = PhotoPostCenter.shared
-        Publishers.CombineLatest(center.$pending, center.$awaitingFeed)
-            .sink { [weak self] pending, awaiting in
+        Publishers.CombineLatest3(center.$pending, center.$awaitingFeed, center.$confirmed)
+            .sink { [weak self] pending, awaiting, confirmed in
                 guard let self else { return }
                 self.centerPending = PhotoFeedOrdering.onTheirWay(pending: pending, awaitingFeed: awaiting)
+                self.centerAwaiting = Set(awaiting.map(\.photoId))
+                self.centerConfirmed = confirmed
                 self.rebuild()
             }
             .store(in: &cancellables)
@@ -332,12 +354,17 @@ final class PhotoFeedStore: ObservableObject {
     }
 
     private func rebuild() {
-        let next = PhotoFeedOrdering.items(posts: posts, nights: nights, mine: mine,
+        let shown = uid == nil ? posts : PhotoFeedOrdering.adding(confirmed: centerConfirmed, to: posts)
+        let next = PhotoFeedOrdering.items(posts: shown, nights: nights, mine: mine,
                                            hidden: hidden, blocked: blocked)
         if next != items { items = next }
-        let posted = Set(posts.values.joined().map(\.id))
-        let queued: [QueuedPost] = uid == nil ? [] : centerPending.filter { !posted.contains($0.photoId) }
+        // What the feed shows, not what it has: a post of a night not listed yet is on no
+        // posted card, so its entry keeps standing in for it.
+        let inFeed = Set(next.map(\.post.id))
+        let queued: [QueuedPost] = uid == nil ? [] : centerPending.filter { !inFeed.contains($0.photoId) }
         if queued != myPending { myPending = queued }
+        let awaiting = uid == nil ? [] : centerAwaiting.intersection(queued.map(\.photoId))
+        if awaiting != myPostedAwaiting { myPostedAwaiting = awaiting }
         if !friendPhotosLoaded, uid != nil {
             let mineKeys = Set(mine.map(\.id))
             let friendNights = Set(watched.keys).subtracting(mineKeys)

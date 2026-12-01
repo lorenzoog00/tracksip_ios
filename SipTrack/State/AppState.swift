@@ -379,6 +379,9 @@ final class AppState: ObservableObject {
         stomachState: StomachState = .empty,
         incognito: Bool? = nil
     ) -> NightEvent {
+        // Whole seconds, as the phone stores it: a start with fractions of a second came
+        // back different after a relaunch and moved the night's keys (`SharedNight.wholeSecond`).
+        let startTime = SharedNight.wholeSecond(startTime)
         // The night friends see until this one replaces it.
         ensureEndedCopy(of: sharedNightEvent())
         // A new night ends the previous night's check-in, notification included.

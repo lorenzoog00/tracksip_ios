@@ -74,6 +74,7 @@
 		E34D6123C210440E9E1B4413 /* DrinkLookupTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E34D6123C210440E9E1B4414 /* DrinkLookupTests.swift */; };
 		E34D6123C210440E9E1B4417 /* AppDatesTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E34D6123C210440E9E1B4418 /* AppDatesTests.swift */; };
 		E2E812588FC9455192A150D0 /* siptrackTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = CAF9F98AA68F4B26B64B7E55 /* siptrackTests.swift */; };
+		B1C5E7A02FB0A00100D1E5D1 /* PostingScreenshotTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1C5E7A02FB0A00100D1E5D0 /* PostingScreenshotTests.swift */; };
 		EFB0728D3D5C4E0EB8F0A888 /* BACCalculatorFoodTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 05D89EE3EAB14D6EB6AF92BD /* BACCalculatorFoodTests.swift */; };
 		19A3D1F4240845CD897E3D12 /* BACCalculatorCoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 94366D3F8A174A8A9ED74019 /* BACCalculatorCoreTests.swift */; };
 		A1B2C3D4E5F6A7B8C9D0E1F2 /* AIInsightsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D4E5F6A7B8C9D0E1F3 /* AIInsightsTests.swift */; };
@@ -350,6 +351,7 @@
 		E34D6123C210440E9E1B4414 /* DrinkLookupTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DrinkLookupTests.swift; sourceTree = "<group>"; };
 		E34D6123C210440E9E1B4418 /* AppDatesTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppDatesTests.swift; sourceTree = "<group>"; };
 		CAF9F98AA68F4B26B64B7E55 /* siptrackTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = siptrackTests.swift; sourceTree = "<group>"; };
+		B1C5E7A02FB0A00100D1E5D0 /* PostingScreenshotTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PostingScreenshotTests.swift; sourceTree = "<group>"; };
 		05D89EE3EAB14D6EB6AF92BD /* BACCalculatorFoodTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BACCalculatorFoodTests.swift; sourceTree = "<group>"; };
 		94366D3F8A174A8A9ED74019 /* BACCalculatorCoreTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BACCalculatorCoreTests.swift; sourceTree = "<group>"; };
 		A1B2C3D4E5F6A7B8C9D0E1F3 /* AIInsightsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AIInsightsTests.swift; sourceTree = "<group>"; };
@@ -1009,6 +1011,7 @@
 			isa = PBXGroup;
 			children = (
 				CAF9F98AA68F4B26B64B7E55 /* siptrackTests.swift */,
+				B1C5E7A02FB0A00100D1E5D0 /* PostingScreenshotTests.swift */,
 				05D89EE3EAB14D6EB6AF92BD /* BACCalculatorFoodTests.swift */,
 				94366D3F8A174A8A9ED74019 /* BACCalculatorCoreTests.swift */,
 				E34D6123C210440E9E1B4404 /* ReportAlcoholDoseTests.swift */,
@@ -1496,6 +1499,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				E2E812588FC9455192A150D0 /* siptrackTests.swift in Sources */,
+				B1C5E7A02FB0A00100D1E5D1 /* PostingScreenshotTests.swift in Sources */,
 				EFB0728D3D5C4E0EB8F0A888 /* BACCalculatorFoodTests.swift in Sources */,
 				19A3D1F4240845CD897E3D12 /* BACCalculatorCoreTests.swift in Sources */,
 				E34D6123C210440E9E1B4403 /* ReportAlcoholDoseTests.swift in Sources */,

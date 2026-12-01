@@ -62,6 +62,42 @@ struct SharedNightTests {
 
     // MARK: - build
 
+    /// The phone stores its nights with `.iso8601`, which drops fractions of a second: a
+    /// night's keys must come out the same before and after, or photos posted before a
+    /// relaunch end up in a folder nobody looks at.
+    @Test func aNightKeepsItsKeysWhenThePhoneStoresIt() throws {
+        let fractional = Date(timeIntervalSince1970: 1_796_105_668.411)
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        let stored = try decoder.decode([Date].self, from: encoder.encode([fractional]))[0]
+        #expect(SharedNight.startMs(ofLocalNight: fractional) == 1_796_105_668_000)
+        #expect(SharedNight.startMs(ofLocalNight: stored) == SharedNight.startMs(ofLocalNight: fractional))
+
+        func night(startingAt date: Date) -> SharedNight {
+            let event = NightEvent(
+                id: "e1", userId: "u", name: nil, startTime: date, endTime: nil,
+                drivingMode: false, bacLimit: nil, notes: nil, aiReport: nil, createdAt: date
+            )
+            return SharedNight.build(event: event, entries: [], drinkTypes: [], points: [])
+        }
+        let before = night(startingAt: fractional)
+        let after = night(startingAt: stored)
+        #expect(before.startedAtMs == after.startedAtMs)
+        #expect(before.firestoreData()["started_at"] as? Int64 == 1_796_105_668_000)
+    }
+
+    @Test func aFriendsNightKeepsTheExactStartItWasWrittenWith() {
+        // Read from Firestore: the rules compare its photos' folder with this exact value.
+        let night = SharedNight(
+            startedAt: Date(timeIntervalSince1970: 1_796_105_668.031), endedAt: nil,
+            lastDrinkAt: Date(timeIntervalSince1970: 1_796_105_668), expiresAt: Date(timeIntervalSince1970: 1_796_192_068),
+            samples: [], drinks: []
+        )
+        #expect(night.startedAtMs == 1_796_105_668_031)
+    }
+
     @Test func buildSamplesAndDrinks() {
         let n = SharedNight.build(
             event: event(),

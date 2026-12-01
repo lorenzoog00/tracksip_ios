@@ -6,6 +6,7 @@
 import Testing
 import Foundation
 import UIKit
+import Combine
 @testable import siptrack
 
 @MainActor
@@ -381,6 +382,9 @@ struct PhotoPostsTests {
 
     @Test func deletingDuringAnUploadWaitsThenDeletesThePost() async throws {
         let harness = PostHarness()
+        var notices: [PostedNotice] = []
+        let watch = harness.center.didPost.sink { notices.append($0) }
+        defer { watch.cancel() }
         harness.uploader.holdPosts = true
         let asset = try #require(harness.post())
         await harness.waitForPostCalls(1)
@@ -396,6 +400,36 @@ struct PhotoPostsTests {
         #expect(harness.uploader.posted.count == 1)
         #expect(harness.center.pending.isEmpty)
         #expect(harness.queuedJPEGs().isEmpty)
+        // Undone while it was going up: never "Posted", and no posted card.
+        #expect(notices.isEmpty)
+        #expect(harness.center.confirmed.isEmpty)
+    }
+
+    @Test func aRelaunchMidUploadResendsTheSameIdWithoutASecondToast() async throws {
+        let harness = PostHarness()
+        harness.uploader.holdPosts = true
+        try #require(harness.post() != nil)
+        await harness.waitForPostCalls(1)
+        let first = try #require(harness.uploader.posted.first)
+
+        // The app dies with the call out. The next launch sends the same photo again, and
+        // the server answers a stored post as posted.
+        let relaunched = harness.makeCenter()
+        var notices: [PostedNotice] = []
+        let watch = relaunched.didPost.sink { notices.append($0) }
+        defer { watch.cancel() }
+        harness.uploader.holdPosts = false
+        relaunched.resume()
+        await relaunched.waitUntilIdle()
+        #expect(harness.uploader.posted.count == 2)
+        #expect(harness.uploader.posted.last?.photoId == first.photoId)
+        // Its card turns posted, without a toast about a shot from before the relaunch.
+        #expect(relaunched.confirmed.map(\.id) == [first.photoId])
+        #expect(relaunched.pending.isEmpty)
+        #expect(notices.isEmpty)
+
+        harness.uploader.releasePosts()
+        await harness.center.waitUntilIdle()
     }
 
     @Test func anUploadedPhotoIsDeletedOnBothSides() async throws {
@@ -641,35 +675,100 @@ struct PhotoPostsTests {
         #expect(harness.uploader.posted.filter { $0.photoId == failed.photoId }.count == 2)
     }
 
-    @Test func aPostedPhotoStaysOnItsWayUntilTheFeedShowsIt() async throws {
+    @Test func aPostedPhotoShowsPostedFromTheServersAnswerUntilTheFeedHasIt() async throws {
         let harness = PostHarness()
+        var notices: [PostedNotice] = []
+        let watch = harness.center.didPost.sink { notices.append($0) }
+        defer { watch.cancel() }
         let asset = try #require(harness.post())
         await harness.center.waitUntilIdle()
         let sent = try #require(harness.uploader.posted.first)
-        // Out of the queue, but still shown as on its way: the card never blinks out.
+        // Out of the queue and posted at once, as the server answered: never "Posting…"
+        // once it has posted, and the "Posted · Undo" toast goes with it.
         #expect(harness.center.pending.isEmpty)
-        #expect(harness.center.awaitingFeed.map(\.localAssetId) == [asset.id])
-        #expect(PhotoFeedOrdering.onTheirWay(pending: harness.center.pending,
-                                             awaitingFeed: harness.center.awaitingFeed).map(\.photoId)
-                == [sent.photoId])
+        #expect(harness.center.confirmed.map(\.id) == [sent.photoId])
+        #expect(notices == [PostedNotice(photoId: sent.photoId, localAssetId: asset.id)])
+        // Its entry stands in as "Posted" until the feed shows the post itself (the feed
+        // hides it once it does), and the card has the uploaded photo at once.
+        #expect(harness.center.awaitingFeed.map(\.photoId) == [sent.photoId])
+        let answered = try #require(harness.center.confirmed.first)
+        #expect(PostedPhotoCache.shared.image(for: answered.mainURL) != nil)
+        // The feed shows it under its night until the listener has it.
+        let shown = PhotoFeedOrdering.adding(confirmed: harness.center.confirmed, to: [:])
+        #expect(shown["me_\(sent.startedAt)"]?.map(\.id) == [sent.photoId])
 
-        // My night's listener brings it: the posted card takes over.
+        // My night's listener brings it: its own copy takes over.
         harness.center.reconcile(with: [PhotoPost(
             id: sent.photoId, owner: "me", startedAt: sent.startedAt, takenAt: sent.takenAt,
             mainURL: URL(string: "https://storage.example.com/m.jpg")!, insetURL: nil,
             drinkName: nil, drinkIcon: nil, drinkNumber: 1, bac: nil
         )])
+        #expect(harness.center.confirmed.isEmpty)
         #expect(harness.center.awaitingFeed.isEmpty)
     }
 
-    @Test func deletingAPostedPhotoStopsShowingItOnItsWay() async throws {
+    @Test func aPostTheListenerShowsWhileItsCallIsOutStillSaysPostedOnce() async throws {
+        let harness = PostHarness()
+        var notices: [PostedNotice] = []
+        let watch = harness.center.didPost.sink { notices.append($0) }
+        defer { watch.cancel() }
+        harness.uploader.holdPosts = true
+        let asset = try #require(harness.post())
+        await harness.waitForPostCalls(1)
+        let sent = try #require(harness.uploader.posted.first)
+        // The server stored it, and my night's listener brings it before the call answers.
+        let delivered = PhotoPost(
+            id: sent.photoId, owner: "me", startedAt: sent.startedAt, takenAt: sent.takenAt,
+            mainURL: URL(string: "https://storage.example.com/listener-\(sent.photoId).jpg")!, insetURL: nil,
+            drinkName: nil, drinkIcon: nil, drinkNumber: 1, bac: nil
+        )
+        harness.center.reconcile(with: [delivered])
+        #expect(notices == [PostedNotice(photoId: sent.photoId, localAssetId: asset.id)])
+        #expect(harness.center.pending.isEmpty)
+        // Its card draws what was uploaded, at once.
+        #expect(PostedPhotoCache.shared.image(for: delivered.mainURL) != nil)
+
+        // The call coming back says nothing more.
+        harness.uploader.releasePosts()
+        await harness.center.waitUntilIdle()
+        #expect(notices.count == 1)
+        #expect(harness.center.confirmed.isEmpty)
+    }
+
+    @Test func aPostWhoseAnswerCantBeReadStaysAsPostedUntilTheFeedShowsIt() async throws {
+        let harness = PostHarness()
+        harness.uploader.answersUnreadably = true
+        let asset = try #require(harness.post())
+        await harness.center.waitUntilIdle()
+        let sent = try #require(harness.uploader.posted.first)
+        // Its card stands in for the posted one ("Posted"): the card never blinks out.
+        #expect(harness.center.pending.isEmpty)
+        #expect(harness.center.confirmed.isEmpty)
+        #expect(harness.center.awaitingFeed.map(\.localAssetId) == [asset.id])
+        #expect(PhotoFeedOrdering.onTheirWay(pending: harness.center.pending,
+                                             awaitingFeed: harness.center.awaitingFeed).map(\.photoId)
+                == [sent.photoId])
+    }
+
+    @Test func deletingAPostedPhotoStopsShowingIt() async throws {
         let harness = PostHarness()
         let asset = try #require(harness.post())
         await harness.center.waitUntilIdle()
-        #expect(harness.center.awaitingFeed.count == 1)
+        #expect(harness.center.confirmed.count == 1)
         await harness.center.delete(localAssetId: asset.id)
-        #expect(harness.center.awaitingFeed.isEmpty)
+        #expect(harness.center.confirmed.isEmpty)
         #expect(harness.uploader.deleted.count == 1)
+    }
+
+    @Test func aConfirmedPostKeepsItsPlaceInTheFeedOnce() {
+        let post = PhotoPost(
+            id: "p1", owner: "me", startedAt: 1_800_000_000_000, takenAt: Date(timeIntervalSince1970: 1_800_000_100),
+            mainURL: URL(string: "https://storage.example.com/p1.jpg")!, insetURL: nil,
+            drinkName: nil, drinkIcon: nil, drinkNumber: 1, bac: nil
+        )
+        // Already delivered by the listener: not added twice.
+        let delivered = PhotoFeedOrdering.adding(confirmed: [post], to: ["me_1800000000000": [post]])
+        #expect(delivered["me_1800000000000"]?.count == 1)
     }
 
     @Test func onTheirWayListsEachPostOnceOldestFirst() {
@@ -2094,8 +2193,10 @@ extension PhotoPostsTests {
         #expect(!PostWholePhoto.hidesInset(hasInset: true, held: false, voiceOver: false))
         #expect(PostWholePhoto.hidesInset(hasInset: true, held: true, voiceOver: false))
         #expect(PostWholePhoto.hidesInset(hasInset: true, held: false, voiceOver: true))
+        // Pinched, the big photo shows alone too.
+        #expect(PostWholePhoto.hidesInset(hasInset: true, held: false, voiceOver: false, pinching: true))
         // A post from one camera has nothing to hide.
-        #expect(!PostWholePhoto.hidesInset(hasInset: false, held: true, voiceOver: true))
+        #expect(!PostWholePhoto.hidesInset(hasInset: false, held: true, voiceOver: true, pinching: true))
         // VoiceOver's action says what it does next.
         #expect(PostWholePhoto.actionName(showingWhole: false) == "Show whole photo")
         #expect(PostWholePhoto.actionName(showingWhole: true) == "Show both photos")

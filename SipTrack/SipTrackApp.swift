@@ -5,6 +5,7 @@ import FirebaseAppCheck
 import FirebaseAuth
 import GoogleSignIn
 import BackgroundTasks
+import Combine
 
 @main
 struct SipTrackApp: App {
@@ -74,6 +75,10 @@ struct SipTrackApp: App {
                 }
                 .onChange(of: store.isPro) { _, _ in
                     appState.syncSubscriptionFromStore()
+                }
+                // A post the server has just confirmed, from wherever it was taken.
+                .onReceive(PhotoPostCenter.shared.didPost) { notice in
+                    NightPhotoCapture.showPosted(notice, appState: appState)
                 }
                 .onOpenURL { url in
                     // Phone auth's reCAPTCHA fallback returns through a URL.

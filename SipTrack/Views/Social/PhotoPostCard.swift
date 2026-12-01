@@ -98,10 +98,10 @@ nonisolated enum PostWholePhoto {
     /// The small photo's fade out and back; none under Reduce Motion.
     static let fade: TimeInterval = 0.15
 
-    /// Whether the small photo is out of sight: the big one held, or VoiceOver showing it
-    /// whole. Never on a post without a small photo.
-    static func hidesInset(hasInset: Bool, held: Bool, voiceOver: Bool) -> Bool {
-        hasInset && (held || voiceOver)
+    /// Whether the small photo is out of sight: the big one held or pinched, or VoiceOver
+    /// showing it whole. Never on a post without a small photo.
+    static func hidesInset(hasInset: Bool, held: Bool, voiceOver: Bool, pinching: Bool = false) -> Bool {
+        hasInset && (held || voiceOver || pinching)
     }
 
     /// VoiceOver's action, named for what it does next.
@@ -251,6 +251,8 @@ struct PhotoPostCard: View {
     @State private var insetDragEndedAt: Date?
     /// The last double tap, which pulses its reaction's pill and pops it on the photo.
     @State private var reactionBump: ReactionBump?
+    /// A pinch is under way: the small photo fades out until it ends.
+    @State private var pinchHidesInset = false
     /// The pinch under way on the photo; springs back to nothing when it ends.
     @GestureState(resetTransaction: Transaction(animation: .spring(response: 0.35, dampingFraction: 0.82)))
     private var pinch: PhotoPinch? = nil
@@ -321,6 +323,8 @@ struct PhotoPostCard: View {
         .onChange(of: pinch == nil) { _, ended in
             PhotoZoom.shared.set(item.id, zooming: !ended)
             if !ended { ReactionPickerFocus.dismiss(reduceMotion: reduceMotion) }
+            // The big photo alone while it's pinched, faded like a hold.
+            fadeInset { pinchHidesInset = !ended }
         }
         .onChange(of: store.key) { _, _ in holdStore() }
         .onChange(of: scenePhase) { _, phase in
@@ -419,7 +423,7 @@ struct PhotoPostCard: View {
     /// The small photo is out of sight: the big one held, or VoiceOver showing it whole.
     private var insetHidden: Bool {
         PostWholePhoto.hidesInset(hasInset: item.post.insetURL != nil, held: holdingBigPhoto,
-                                  voiceOver: wholePhotoForVoiceOver)
+                                  voiceOver: wholePhotoForVoiceOver, pinching: pinchHidesInset)
     }
 
     /// A press on the big photo, from touch-down to lift. Held `PostWholePhoto.minimumPress`,
@@ -887,10 +891,36 @@ struct PhotoPostCard: View {
 
 /// How one of my photos on its way looks next to posted ones.
 nonisolated enum PendingPostLook {
-    /// Clear while posting ("Posting…" and its spinner say it isn't out yet); dimmed once
-    /// it couldn't post.
-    static func photoOpacity(failed: Bool) -> Double {
-        failed ? 0.55 : 1
+    /// Where a post on its way stands, for its card: one at a time.
+    nonisolated enum Stage: Equatable {
+        /// Its call is out, or about to go: blurred, "Posting…" and a spinner.
+        case posting
+        /// A try didn't go through, or the phone is offline: blurred, "Waiting to post" and
+        /// "Retry now". Never a spinner that runs on with nothing happening.
+        case waiting
+        /// Posted, its answer unread, the feed's copy not here yet: clear, "Posted ✓".
+        case posted
+        /// Out of retries: dimmed, "Couldn't post" and Retry.
+        case failed
+    }
+
+    static func stage(_ state: QueuedPost.State, attempts: Int, posted: Bool, offline: Bool) -> Stage {
+        if state == .failed { return .failed }
+        if posted { return .posted }
+        if state == .uploading { return .posting }
+        // Waiting: a first try goes within seconds; after a try that didn't go through, or
+        // with no network, it waits out its back-off.
+        return attempts > 0 || offline ? .waiting : .posting
+    }
+
+    /// Blurred until it's out (the owner's call, 2026-12-01).
+    static func photoBlur(_ stage: Stage) -> CGFloat {
+        stage == .posting || stage == .waiting ? 14 : 0
+    }
+
+    /// Dimmed only once it couldn't post.
+    static func photoOpacity(_ stage: Stage) -> Double {
+        stage == .failed ? 0.55 : 1
     }
 }
 
@@ -900,6 +930,12 @@ struct PendingPostCard: View {
     let post: QueuedPost
     /// Mine, once Social has it.
     let profile: FriendProfile?
+    /// It has posted, but the server's answer couldn't be read, so this card stands in
+    /// for the posted one until the feed brings it (`PhotoFeedStore.myPostedAwaiting`).
+    var posted = false
+    /// The phone has no network (`PhotoPostCenter.isOffline`): a waiting post says so
+    /// rather than spin.
+    var offline = false
     /// "Delete photo" (the caller confirms).
     let onDelete: () -> Void
 
@@ -907,6 +943,11 @@ struct PendingPostCard: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     private var failed: Bool { post.state == .failed }
+    private var stage: PendingPostLook.Stage {
+        PendingPostLook.stage(post.state, attempts: post.attempts, posted: posted, offline: offline)
+    }
+    /// Retry (couldn't post) or Retry now (waiting), by the name and status.
+    private var showsRetry: Bool { stage == .failed || stage == .waiting }
 
     private var stamp: PhotoStamp {
         PhotoStamp(drinkName: post.drinkName, drinkIcon: post.drinkIcon,
@@ -924,6 +965,8 @@ struct PendingPostCard: View {
                         Image(uiImage: photo)
                             .resizable()
                             .scaledToFill()
+                            // Opaque, so the blur never shows a pale rim at the corners.
+                            .blur(radius: PendingPostLook.photoBlur(stage), opaque: true)
                     } else {
                         AppColors.surface
                     }
@@ -932,12 +975,11 @@ struct PendingPostCard: View {
                     PhotoStampChip(stamp: stamp)
                         .padding(10)
                 }
-                // Posting, the photo shows as it will look posted: dimmed, it read as
-                // blurred. Only one that couldn't post steps back.
-                .opacity(PendingPostLook.photoOpacity(failed: failed))
+                .opacity(PendingPostLook.photoOpacity(stage))
+                .animation(.easeOut(duration: 0.25), value: stage)
                 .clipShape(RoundedRectangle(cornerRadius: PhotoPostCard.photoRadius, style: .continuous))
                 .accessibilityElement(children: .ignore)
-                .accessibilityLabel("Your photo, \(stamp.spokenText), \(failed ? "couldn't post" : "posting")")
+                .accessibilityLabel("Your photo, \(stamp.spokenText), \(spokenStage)")
                 .accessibilityAddTraits(.isImage)
         }
         .task(id: post.localAssetId) {
@@ -965,12 +1007,12 @@ struct PendingPostCard: View {
                     }
                 }
                 Spacer(minLength: 0)
-                if failed && !dynamicTypeSize.isAccessibilitySize {
+                if showsRetry && !dynamicTypeSize.isAccessibilitySize {
                     retryButton
                 }
                 menu
             }
-            if failed && dynamicTypeSize.isAccessibilitySize {
+            if showsRetry && dynamicTypeSize.isAccessibilitySize {
                 retryButton
                     .padding(.leading, 52)
             }
@@ -1000,12 +1042,34 @@ struct PendingPostCard: View {
             .lineLimit(1)
     }
 
+    private var spokenStage: String {
+        switch stage {
+        case .posting: return "posting"
+        case .waiting: return "waiting to post"
+        case .posted: return "posted"
+        case .failed: return "couldn't post"
+        }
+    }
+
     @ViewBuilder
     private var statusLabel: some View {
         if failed {
             Text("Couldn't post")
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(AppColors.danger)
+                .lineLimit(1)
+                .fixedSize()
+        } else if posted {
+            Label("Posted", systemImage: "checkmark")
+                .font(.caption)
+                .foregroundStyle(AppColors.textSecondary)
+                .labelStyle(.titleAndIcon)
+                .lineLimit(1)
+                .fixedSize()
+        } else if stage == .waiting {
+            Text(offline ? "Waiting for network" : "Waiting to post")
+                .font(.caption)
+                .foregroundStyle(AppColors.textSecondary)
                 .lineLimit(1)
                 .fixedSize()
         } else {
@@ -1023,12 +1087,18 @@ struct PendingPostCard: View {
         }
     }
 
+    /// "Retry" on one that couldn't post; "Retry now" on one waiting out its back-off,
+    /// which sends every waiting post now (the 5 s spacing still holds).
     private var retryButton: some View {
         Button {
             Haptics.shared.play(.selection)
-            PhotoPostCenter.shared.retry(post.localAssetId)
+            if failed {
+                PhotoPostCenter.shared.retry(post.localAssetId)
+            } else {
+                PhotoPostCenter.shared.makeDueNow()
+            }
         } label: {
-            PillLabel(title: "Retry", color: AppColors.accent)
+            PillLabel(title: failed ? "Retry" : "Retry now", color: AppColors.accent)
         }
         .buttonStyle(PostPressStyle())
         .accessibilityHint("Tries posting this photo again")
@@ -1377,8 +1447,17 @@ private struct PostPhotoImage: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        AsyncImage(url: url, transaction: transaction) { phase in
-            content(phase)
+        Group {
+            // One of mine this phone just uploaded: drawn at once, never loaded again.
+            if let uploaded = PostedPhotoCache.shared.image(for: url) {
+                Image(uiImage: uploaded)
+                    .resizable()
+                    .scaledToFill()
+            } else {
+                AsyncImage(url: url, transaction: transaction) { phase in
+                    content(phase)
+                }
+            }
         }
         // The whole frame in every phase, on the surface, which stays put: the sweep
         // crosses it while the photo loads, and the photo fades in over it.
