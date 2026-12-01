@@ -427,8 +427,8 @@ struct SocialHubTests {
     }
 
     @Test func theLaunchLogoNeverHoldsTheAppLong() {
-        #expect(LaunchCover.maxWait <= .seconds(3))
-        #expect(LaunchCover.spinnerDelay < LaunchCover.maxWait)
+        // A slow bar connection never holds anyone on the logo.
+        #expect(LaunchCover.maxWait <= .seconds(2))
     }
 
     @Test func aPhotoShowsClearWhilePostingAndDimsOnlyOnceItCouldNotPost() {

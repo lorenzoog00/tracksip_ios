@@ -4,13 +4,12 @@ import Combine
 /// The logo kept over the app at a cold launch, from the system launch screen (the same
 /// logo on the same background, in the same place) until the screen under it shows real
 /// content: not "Connecting…", not a "Choose a username" the next snapshot takes back,
-/// not a feed still filling in. Never longer than `maxWait`, so offline or on a slow
-/// network the app opens on what it has. RootView owns it.
+/// not a feed still filling in. Firestore answers from the phone's cache first, so with
+/// anything cached that's a moment. Never longer than `maxWait`: on a slow bar connection
+/// the app opens on what it has rather than waiting for the network. RootView owns it.
 nonisolated enum LaunchCover {
     /// The longest the logo stays.
-    static let maxWait: Duration = .seconds(3)
-    /// Still waiting after this long, a small spinner under the logo says it's working.
-    static let spinnerDelay: Duration = .seconds(1)
+    static let maxWait: Duration = .seconds(2)
     /// The logo fades out over this long.
     static let fade: Double = 0.3
 }
@@ -69,7 +68,6 @@ struct LaunchCoverHost: ViewModifier {
     @EnvironmentObject private var friends: FriendsStore
     @ObservedObject private var feed = LaunchFeedState.shared
     @State private var shown = true
-    @State private var spinnerShown = false
 
     private var readiness: LaunchReadiness {
         LaunchReadiness(
@@ -88,7 +86,7 @@ struct LaunchCoverHost: ViewModifier {
         content
             .overlay {
                 if shown {
-                    LaunchCoverView(showsSpinner: spinnerShown)
+                    LaunchCoverView()
                         .transition(.opacity)
                 }
             }
@@ -101,13 +99,9 @@ struct LaunchCoverHost: ViewModifier {
             }
     }
 
-    /// The logo's clock: a spinner under it after `spinnerDelay`, and gone by `maxWait`
-    /// whatever has loaded.
+    /// Gone by `maxWait` whatever has loaded.
     private func hold() async {
-        try? await Task.sleep(for: LaunchCover.spinnerDelay)
-        guard !Task.isCancelled, shown else { return }
-        withAnimation(.easeIn(duration: 0.2)) { spinnerShown = true }
-        try? await Task.sleep(for: LaunchCover.maxWait - LaunchCover.spinnerDelay)
+        try? await Task.sleep(for: LaunchCover.maxWait)
         guard !Task.isCancelled else { return }
         end()
     }
@@ -122,24 +116,14 @@ struct LaunchCoverHost: ViewModifier {
 /// size, centred on the whole screen as the system draws it (Info.plist `UILaunchScreen`),
 /// so the hand-over can't be seen.
 struct LaunchCoverView: View {
-    let showsSpinner: Bool
-
     var body: some View {
         ZStack {
             Color("LaunchBackground")
             Image("LaunchLogo")
-            if showsSpinner {
-                // Under the 120-pt logo, which stays centred.
-                ProgressView()
-                    .tint(AppColors.textSecondary)
-                    .offset(y: 100)
-                    .transition(.opacity)
-            }
         }
         .ignoresSafeArea()
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Tracksip")
-        .accessibilityValue(showsSpinner ? Text("Loading") : Text(""))
         .accessibilityAddTraits(.isModal)
     }
 }
