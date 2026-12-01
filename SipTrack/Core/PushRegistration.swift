@@ -11,8 +11,9 @@ nonisolated enum PushRoute: Equatable, Sendable {
     case add(username: String)
     /// Social, where someone without a profile picks a username.
     case social
-    /// The comment sheet of one night: a reaction, comment, reply or mention on it.
-    case thread(owner: String, startedAt: Int64)
+    /// The comment sheet of one night, or of one of its photos when `photoId` is set:
+    /// a reaction, comment, reply or mention on it.
+    case thread(owner: String, startedAt: Int64, photoId: String? = nil)
 
     init(userInfo: [AnyHashable: Any]) {
         switch userInfo["route"] as? String {
@@ -28,13 +29,20 @@ nonisolated enum PushRoute: Equatable, Sendable {
             // The owner is a path segment of the thread doc id, so no slash.
             if let owner = userInfo["owner"] as? String, !owner.isEmpty, !owner.contains("/"),
                let startedAt = Self.millis(userInfo["started_at"]) {
-                self = .thread(owner: owner, startedAt: startedAt)
+                // A photo id is letters and digits only (no "/" or "_"); anything else
+                // opens the night's thread.
+                let photoId = (userInfo["photo_id"] as? String).flatMap { Self.isValidPhotoId($0) ? $0 : nil }
+                self = .thread(owner: owner, startedAt: startedAt, photoId: photoId)
             } else {
                 self = .social
             }
         default:
             self = .friends
         }
+    }
+
+    private static func isValidPhotoId(_ id: String) -> Bool {
+        !id.isEmpty && id.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber) }
     }
 
     /// Epoch milliseconds as APNs hands them over: an NSNumber from the JSON, or a

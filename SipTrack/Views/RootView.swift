@@ -19,7 +19,64 @@ struct RestoringProfileView: View {
     }
 }
 
-enum AppTab: Hashable { case home, social }
+/// The screen for each `Route`. Registered at the root of the Nights stack, and by
+/// Settings when it is pushed on Social's stack, which has no table of its own. There
+/// `host` is `.social`, and the night routes never get here (`RouteHost.pushes`).
+struct RouteDestinationView: View {
+    @EnvironmentObject var appState: AppState
+    let route: Route
+    var host: RouteHost = .nights
+
+    var body: some View {
+        Group {
+            switch route {
+            case .event(let id):
+                ActiveEventView(eventId: id)
+            case .guidedEvent(let id, let target):
+                ActiveEventView(eventId: id, guideTarget: target)
+            case .summary(let id):
+                SummaryView(eventId: id)
+            case .stories(let id):
+                StoriesView(eventId: id)
+            case .calendar:
+                CalendarView()
+            case .dashboard:
+                DashboardView()
+            case .challenges:
+                ChallengesView()
+            case .drinks:
+                DrinksView()
+            case .guidedDrinkCalories:
+                DrinksView(highlightsCalories: true)
+            case .profile:
+                SettingsView()
+            case .guidedProfile(let target):
+                SettingsPageView(page: target.settingsPage, guideTarget: target)
+            case .settings(let page):
+                SettingsPageView(page: page)
+            case .gettingStarted:
+                if let userID = appState.currentUserId {
+                    GettingStartedView(userID: userID, host: host)
+                        .id(userID)
+                }
+            case .auth(let signUp):
+                AuthView(startOnSignUp: signUp)
+            case .coach:
+                CoachView()
+            }
+        }
+    }
+}
+
+enum AppTab: Hashable {
+    /// The Nights screen (the old Home); the case name stays `home`.
+    case home, social
+}
+
+extension AppTab {
+    /// The screen the app opens on, and returns to after a sign-out.
+    static let launch: AppTab = .social
+}
 
 /// Covers the whole app when this version is below `RequiredUpdate`'s
 /// minimum. No close button: the only way out is the App Store.
@@ -131,6 +188,10 @@ struct RootView: View {
             return
         }
 
+        // A night camera is already up (the hub's or the night screen's): that one serves,
+        // and the screen under it stays where it is.
+        if LockScreenCamera.isShowing { return }
+
         // The night screen underneath, so closing the camera lands there.
         appState.selectedTab = .home
         var nightOnly = NavigationPath()
@@ -141,12 +202,71 @@ struct RootView: View {
         // Up to about 6 s of attempts.
         for _ in 0..<12 {
             if Task.isCancelled || LockScreenCamera.isShowing { return }
-            let presented = LockScreenCamera.present(eventId: night.id) {
-                appState.nightPhotoRevision += 1
-                Haptics.shared.play(.success)
+            let presented = LockScreenCamera.present(event: night, appState: appState) { main, inset in
+                NightPhotoCapture.post(main: main, inset: inset, event: night, appState: appState)
             }
             try? await Task.sleep(for: .milliseconds(presented ? 700 : 300))
         }
+    }
+
+    /// The "Heads up" after a drink (stage change, pace, driving limit). Shown here, the
+    /// one view that is always alive, so it appears once wherever the drink was added:
+    /// the night screen, the Social hub, the lock screen or the watch.
+    private func presentDrinkWarnings(count: Int) {
+        guard count > 0 else { return }
+        NoticeCenter.shared.show(Notice(
+            icon: "exclamationmark.triangle.fill",
+            tone: .danger,
+            title: "Heads up",
+            message: appState.activeWarnings.map(\.message).joined(separator: "\n\n"),
+            actions: [NoticeAction("Got it") {
+                appState.dismissWarnings()
+                // The same drink's water nudge waited behind this.
+                presentWaterNudge(appState.showWaterNudge)
+            }]
+        ))
+    }
+
+    /// The water nudge after a drink, from here for the same reason. Never over a pending
+    /// "Heads up": one notice shows at a time, and the nudge would replace the warning,
+    /// which then stays undismissed. "Got it" brings the nudge instead.
+    private func presentWaterNudge(_ nudging: Bool) {
+        guard nudging, WarningQueue.shouldShowWaterNudge(activeWarnings: appState.activeWarnings) else { return }
+        NoticeCenter.shared.show(Notice(
+            icon: "drop.fill",
+            tone: .water,
+            title: "Water break",
+            message: "You're falling behind on water. A glass now paces the rest of the night.",
+            actions: [
+                NoticeAction("Add a glass") {
+                    if let eventId = appState.activeEvent?.id {
+                        appState.addWater(eventId: eventId)
+                    }
+                    appState.dismissWaterNudge()
+                },
+                NoticeAction("Not now", kind: .quiet) { appState.dismissWaterNudge() }
+            ]
+        ))
+    }
+
+    /// The nudge is still owed (neither of its buttons pressed) but nothing is on screen:
+    /// a warning held it back, or another notice replaced it and has gone. Never over a
+    /// pending "Heads up" or any other notice.
+    private func representWaterNudgeIfNeeded() {
+        guard WarningQueue.shouldRepresentWaterNudge(
+            showWaterNudge: appState.showWaterNudge,
+            activeWarnings: appState.activeWarnings,
+            noticeShowing: NoticeCenter.shared.current != nil
+        ) else { return }
+        presentWaterNudge(true)
+    }
+
+    /// The notice on screen has gone. A "Heads up" only leaves through "Got it", which
+    /// clears the warnings, so warnings still pending here mean another notice pushed it
+    /// off: it comes back first. Otherwise a nudge still owed.
+    private func noticeCleared() {
+        presentDrinkWarnings(count: appState.activeWarnings.count)
+        representWaterNudgeIfNeeded()
     }
 
     /// Read live from UIKit, unlike `scenePhase` inside a running task.
@@ -210,43 +330,7 @@ struct RootView: View {
                                 }
                             }
                             .navigationDestination(for: Route.self) { route in
-                                Group {
-                                switch route {
-                                case .event(let id):
-                                    ActiveEventView(eventId: id)
-                                case .guidedEvent(let id, let target):
-                                    ActiveEventView(eventId: id, guideTarget: target)
-                                case .summary(let id):
-                                    SummaryView(eventId: id)
-                                case .stories(let id):
-                                    StoriesView(eventId: id)
-                                case .calendar:
-                                    CalendarView()
-                                case .dashboard:
-                                    DashboardView()
-                                case .challenges:
-                                    ChallengesView()
-                                case .drinks:
-                                    DrinksView()
-                                case .guidedDrinkCalories:
-                                    DrinksView(highlightsCalories: true)
-                                case .profile:
-                                    ProfileView()
-                                case .guidedProfile(let target):
-                                    ProfileView(guideTarget: target)
-                                case .gettingStarted:
-                                    if let userID = appState.currentUserId {
-                                        GettingStartedView(userID: userID)
-                                            .id(userID)
-                                    }
-                                case .subscription:
-                                    ProView(presentation: .pushed)
-                                case .auth(let signUp):
-                                    AuthView(startOnSignUp: signUp)
-                                case .coach:
-                                    CoachView()
-                                }
-                                }
+                                RouteDestinationView(route: route)
                             }
                     }
                     .onChange(of: appState.pendingSummaryEventId) { _, newValue in
@@ -258,8 +342,16 @@ struct RootView: View {
                     }
                     .onChange(of: appState.pendingEventRoute) { _, route in
                         guard let route else { return }
+                        // Read before switching: whether the link came from another tab.
+                        let fromAnotherTab = appState.selectedTab != .home
                         appState.selectedTab = .home
-                        path.append(route)
+                        if RouteHost.replacesNightsStack(with: route, fromAnotherTab: fromAnotherTab) {
+                            var nightOnly = NavigationPath()
+                            nightOnly.append(route)
+                            if path != nightOnly { path = nightOnly }
+                        } else {
+                            path.append(route)
+                        }
                         appState.pendingEventRoute = nil
                     }
                     .opacity(appState.selectedTab == .home ? 1 : 0)
@@ -293,9 +385,14 @@ struct RootView: View {
             }
         }
         .preferredColorScheme(.dark)
+        // Toasts ("Posted" with Undo) at the bottom, in a window of their own over the app,
+        // so one shows over any sheet or cover. None draws while a notice (a safety warning
+        // above all) or the update wall is up, so those always cover a toast.
+        .toastHost()
         // Hosted here, outside the navigation stack, so a notice covers the
-        // navigation bar rather than leaving it stranded above the backdrop.
-        .noticeHost()
+        // navigation bar rather than leaving it stranded above the backdrop. The
+        // fallback host: it draws whenever no sheet with a host of its own is up.
+        .rootNoticeHost()
         // Above the notice host so nothing can sit on top of it. Re-checked
         // on every return to the foreground, so raising the minimum in
         // Firestore reaches people who leave the app open in the background.
@@ -308,12 +405,20 @@ struct RootView: View {
             guard !Task.isCancelled else { return }
             updateRequired = required
         }
+        // Toasts draw in a window over this one, so they are told to stay off the wall.
+        .onChange(of: updateRequired) { _, required in
+            ToastCenter.shared.setWalled(required)
+        }
         .onChange(of: appState.cameraRequest) { _, _ in handleCameraRequest() }
         .task(id: pendingCamera?.id) { await presentPendingCamera() }
         .onAppear {
             handleCameraRequest()
             handleFriendLink()
             handlePendingThread()
+            // A warning or nudge raised before this view existed (a watch or lock-screen
+            // drink during launch) would otherwise wait for the next drink.
+            presentDrinkWarnings(count: appState.activeWarnings.count)
+            representWaterNudgeIfNeeded()
         }
         .onChange(of: appState.pendingFriendLink) { _, _ in handleFriendLink() }
         .onChange(of: appState.pendingThread) { _, _ in handlePendingThread() }
@@ -335,6 +440,14 @@ struct RootView: View {
                 actions: [NoticeAction("OK") { appState.reportErrorMessage = nil }]
             ))
         }
+        .onChange(of: appState.activeWarnings.count) { _, count in presentDrinkWarnings(count: count) }
+        .onChange(of: appState.showWaterNudge) { _, nudging in presentWaterNudge(nudging) }
+        // A nudge held back by a warning, or pushed off screen by another notice, comes
+        // back once nothing is in front of it.
+        .onChange(of: appState.activeWarnings.isEmpty) { _, empty in
+            if empty { representWaterNudgeIfNeeded() }
+        }
+        .modifier(OnNoticeCleared { noticeCleared() })
         .onChange(of: firebase.isSignedIn) { _, signedIn in
             // Re-check the country on every fresh login. Sign-out → sign-in
             // re-arms the one-shot detector; the next HomeView.task fires it.
@@ -345,9 +458,11 @@ struct RootView: View {
                 handlePendingThread()
             }
             if !signedIn {
-                appState.selectedTab = .home
+                appState.selectedTab = .launch
                 appState.pendingFriendLink = nil
                 appState.pendingThread = nil
+                // A "Posted" toast's Undo belongs to the account that posted.
+                ToastCenter.shared.dismissAll()
             }
         }
         // `path` is state on RootView, so it outlives the NavigationStack that
@@ -407,6 +522,21 @@ struct RootView: View {
             )
             .presentationDetents([.medium, .large])
             .presentationDragIndicator(.visible)
+        }
+    }
+}
+
+/// Calls `action` each time the notice on screen goes away, in the view update after
+/// it, so the dismissed notice's own handler has already run. A modifier of its own so
+/// RootView's body isn't rebuilt for every notice.
+private struct OnNoticeCleared: ViewModifier {
+    let action: () -> Void
+
+    @ObservedObject private var notices = NoticeCenter.shared
+
+    func body(content: Content) -> some View {
+        content.onChange(of: notices.current?.id) { _, id in
+            if id == nil { action() }
         }
     }
 }

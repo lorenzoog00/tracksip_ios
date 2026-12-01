@@ -12,7 +12,16 @@ func showSocialNotice(title: String, message: String) {
     ))
 }
 
-/// The Home | Social switch at the top of both root screens, in the navigation
+/// What a tap on a segment of the Social | Nights switch does besides switching.
+enum AppTabTap {
+    /// Social tapped while Social is already showing: the hub goes back to its top, the
+    /// newest photos, like a tab bar item tapped again. Nights tapped again does nothing.
+    static func returnsToTop(tapped: AppTab, selected: AppTab) -> Bool {
+        tapped == .social && selected == .social
+    }
+}
+
+/// The Social | Nights switch at the top of both root screens, in the navigation
 /// bar's centre so it sits in the same spot on each. White pill on the selected
 /// side; Social carries the friend-request count, or a green dot while a friend
 /// is out.
@@ -23,8 +32,8 @@ struct AppTabSwitcher: View {
 
     var body: some View {
         HStack(spacing: 2) {
-            segment(.home, title: "Home", icon: "house.fill")
             segment(.social, title: "Social", icon: "person.2.fill")
+            segment(.home, title: "Nights", icon: "moon.stars.fill")
         }
         .padding(3)
         .background(.ultraThinMaterial, in: Capsule())
@@ -34,7 +43,14 @@ struct AppTabSwitcher: View {
 
     private func segment(_ tab: AppTab, title: String, icon: String) -> some View {
         let selected = appState.selectedTab == tab
+        let hint: String = AppTabTap.returnsToTop(tapped: tab, selected: appState.selectedTab)
+            ? "Goes back to the top" : ""
         return Button {
+            if AppTabTap.returnsToTop(tapped: tab, selected: appState.selectedTab) {
+                Haptics.shared.play(.light)
+                appState.socialReselect &+= 1
+                return
+            }
             guard !selected else { return }
             Haptics.shared.play(.selection)
             appState.selectedTab = tab
@@ -44,6 +60,10 @@ struct AppTabSwitcher: View {
                     .font(.system(size: 13, weight: .semibold))
                 Text(title)
                     .font(.system(size: 15, weight: .semibold))
+                    // The navigation bar's centre can propose less than the word needs,
+                    // which broke "Social" over two lines; the switch keeps its size.
+                    .lineLimit(1)
+                    .fixedSize()
                 if tab == .social { socialIndicator(selected: selected) }
             }
             .foregroundStyle(selected ? Color.black : AppColors.textSecondary)
@@ -60,6 +80,7 @@ struct AppTabSwitcher: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(accessibilityTitle(tab, title: title))
+        .accessibilityHint(hint)
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 

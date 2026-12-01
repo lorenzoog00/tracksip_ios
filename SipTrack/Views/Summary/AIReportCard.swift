@@ -803,7 +803,7 @@ struct NightAnalysisCard: View {
     }
 
     private var enableAIRow: some View {
-        NavigationLink(value: Route.profile) {
+        NavigationLink(value: Route.enableAIReports) {
             Text(MorningPlanDisplay.enableAILine)
                 .font(.footnote)
                 .multilineTextAlignment(.leading)
@@ -820,8 +820,8 @@ struct NightAnalysisCard: View {
             cardHeader
             themeAccentRule
             if appState.userProfile.aiReportsEnabled != true && event?.aiReport == nil {
-                NavigationLink(value: Route.profile) {
-                    Text("Enable AI reports in Profile to share your night data with Anthropic.")
+                NavigationLink(value: Route.enableAIReports) {
+                    Text("Enable AI reports in Settings to share your night data with Anthropic.")
                         .font(.footnote)
                         .padding()
                 }

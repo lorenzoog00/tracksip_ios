@@ -131,6 +131,13 @@ test("every shape the iOS client pushes is accepted", async () => {
     ...PROFILE, height_cm: 180, age: 30, country_code: "MX",
     favorite_drink_ids: ["beer"], ai_reports_enabled: true,
   }));
+  // The photo settings, on create and then on update.
+  await assertSucceeds(setDoc(doc(client, "users/alice/profiles/photos"), {
+    ...PROFILE, show_bac_on_photos: false, photo_posts_notice_seen: true,
+  }));
+  await assertSucceeds(updateDoc(doc(client, "users/alice/profiles/photos"), {
+    show_bac_on_photos: true, photo_posts_notice_seen: false,
+  }));
 });
 
 test("wrong types and unknown fields are rejected, not silently stored", async () => {
@@ -162,6 +169,11 @@ test("wrong types and unknown fields are rejected, not silently stored", async (
   await assertFails(setDoc(doc(client, "users/alice/profiles/alice"), {
     ...PROFILE, favorite_drink_ids: "beer",
   }));
+  for (const key of ["show_bac_on_photos", "photo_posts_notice_seen"]) {
+    await assertFails(setDoc(doc(client, "users/alice/profiles/alice"), {
+      ...PROFILE, [key]: "no",
+    }));
+  }
 });
 
 test("the spend ledger cannot be reset or deleted by its owner", async () => {
@@ -283,7 +295,10 @@ test("deletion during generation never recreates user report or job", async () =
               authDeleted = true;
             },
           },
-          bucket: {file: () => ({delete: async () => {}})},
+          bucket: {
+            file: () => ({delete: async () => {}}),
+            deleteFiles: async () => {},
+          },
           uid: "alice",
           authTime: Date.now() / 1000,
         });
@@ -308,12 +323,19 @@ test("deletion during generation never recreates user report or job", async () =
 test("deleting an account removes every social trace of it", async () => {
   await seed();
   const deletedFiles = [];
+  const deletedPrefixes = [];
   const bucket = {
     file: (name) => ({
       delete: async (options) => deletedFiles.push({name, options}),
     }),
+    deleteFiles: async (options) => deletedPrefixes.push(options.prefix),
   };
   const writes = {
+    "night_photos/A/nights/1": {count: 1},
+    "night_photos/A/nights/1/photos/P1": {photo_id: "P1"},
+    "night_photos/B/nights/1": {count: 1},
+    "night_photos/B/nights/1/photos/P2": {photo_id: "P2"},
+    "night_threads/A_1_P1": {owner: "A", started_at: 1, photo_id: "P1"},
     "public_profiles/A": {username: "a"},
     "public_profiles/B": {username: "b"},
     "usernames/a": {uid: "A"},
@@ -382,6 +404,8 @@ test("deleting an account removes every social trace of it", async () => {
     "push_tokens/A", "notification_prefs/A", "night_start_pushes/A",
     "night_threads/A_1",
     "night_threads/A_1/comments/c1", "night_threads/A_1/reactions/B",
+    "night_photos/A/nights/1", "night_photos/A/nights/1/photos/P1",
+    "night_threads/A_1_P1",
     "night_threads/B_1/comments/c2", "night_threads/B_1/comments/c4",
     "night_threads/B_1/reactions/A", "night_threads/B_1/limits/A",
   ]) {
@@ -410,12 +434,14 @@ test("deleting an account removes every social trace of it", async () => {
     "notification_prefs/B", "night_threads/B_1",
     "night_threads/B_1/comments/c3", "night_threads/B_1/reactions/D",
     "shared_nights/B/ended/1", "profile_stats/B",
+    "night_photos/B/nights/1", "night_photos/B/nights/1/photos/P2",
   ]) {
     assert.equal(await exists(kept), true, kept);
   }
   assert.deepEqual(deletedFiles, [
     {name: "avatars/A.jpg", options: {ignoreNotFound: true}},
   ]);
+  assert.deepEqual(deletedPrefixes, ["night_photos/A/"]);
 });
 
 test("a retried deletion still releases a handle whose profile is gone", async () => {
@@ -425,7 +451,10 @@ test("a retried deletion still releases a handle whose profile is gone", async (
   await deleteAccount({
     db,
     auth: {deleteUser: async () => {}},
-    bucket: {file: () => ({delete: async () => {}})},
+    bucket: {
+      file: () => ({delete: async () => {}}),
+      deleteFiles: async () => {},
+    },
     uid: "A",
     authTime: Date.now() / 1000,
   });
@@ -1547,6 +1576,159 @@ test("ended copies: strangers, anon and a tombstoned owner's friends see none", 
   await assertFails(getDocs(unexpiredEnded(erin, "alice")));
 });
 
+// --- Photo posts: night_photos/{uid}/nights/{started}/photos/{photoId} -----
+// Visibility follows the shared night (started_at S here, a real time, as the
+// rules compare string(started_at) with the path id).
+const PHOTOS = `night_photos/alice/nights/${S}/photos`;
+const seedLiveNight = (uid, started, expires) =>
+  env.withSecurityRulesDisabled(async (ctx) => {
+    await setDoc(doc(ctx.firestore(), `shared_nights/${uid}`),
+        {...NIGHT, started_at: started, expires_at: expires});
+  });
+const seedPhoto = (path = `${PHOTOS}/p1`) =>
+  env.withSecurityRulesDisabled(async (ctx) => {
+    await setDoc(doc(ctx.firestore(), path),
+        {uid: "alice", expires_at: futureTs()});
+  });
+
+test("photo posts: owner and friends read while the night is visible", async () => {
+  await seedFriendship("alice", "bob");
+  await seedLiveNight("alice", S, futureTs());
+  await seedPhoto();
+  for (const uid of ["alice", "bob"]) {
+    const fs = env.authenticatedContext(uid).firestore();
+    await assertSucceeds(getDoc(doc(fs, `${PHOTOS}/p1`)));
+  }
+  const bob = env.authenticatedContext("bob").firestore();
+  const listed = await assertSucceeds(getDocs(collection(bob, PHOTOS)));
+  assert.deepEqual(listed.docs.map((d) => d.id), ["p1"]);
+});
+
+test("photo posts: a friend runs the app's query, newest first, 50 at most", async () => {
+  await seedFriendship("alice", "bob");
+  await seedLiveNight("alice", S, futureTs());
+  await env.withSecurityRulesDisabled(async (ctx) => {
+    for (const [id, takenAt] of [["p1", S + 1000], ["p2", S + 3000],
+      ["p3", S + 2000]]) {
+      await setDoc(doc(ctx.firestore(), `${PHOTOS}/${id}`),
+          {taken_at: takenAt, main_url: "m", drink_number: 1,
+            expires_at: futureTs()});
+    }
+  });
+  // PhotoFeedStore's listener: order(by: "taken_at", descending: true),
+  // limit(to: 50).
+  const appQuery = (fs) => query(collection(fs, PHOTOS),
+      orderBy("taken_at", "desc"), limit(50));
+  for (const uid of ["bob", "alice"]) {
+    const fs = env.authenticatedContext(uid).firestore();
+    const listed = await assertSucceeds(getDocs(appQuery(fs)));
+    assert.deepEqual(listed.docs.map((d) => d.id), ["p2", "p3", "p1"]);
+  }
+  await assertFails(getDocs(appQuery(
+      env.authenticatedContext("carol").firestore())));
+});
+
+test("photo posts: an ended copy keeps the night's photos visible", async () => {
+  await seedFriendship("alice", "bob");
+  // A newer night T replaced the main doc; night S lives on as its copy.
+  await seedLiveNight("alice", S + 1000, futureTs());
+  await seedPhoto();
+  const bob = env.authenticatedContext("bob").firestore();
+  await assertFails(getDoc(doc(bob, `${PHOTOS}/p1`)));
+  await seedEnded("alice", S, futureTs());
+  await assertSucceeds(getDoc(doc(bob, `${PHOTOS}/p1`)));
+  await assertSucceeds(getDocs(collection(bob, PHOTOS)));
+  // Once the copy expires the photos hide again.
+  await seedEnded("alice", S, pastTs());
+  await assertFails(getDoc(doc(bob, `${PHOTOS}/p1`)));
+  await assertFails(getDocs(collection(bob, PHOTOS)));
+});
+
+test("photo posts: hidden once the night is gone or expired", async () => {
+  await seedFriendship("alice", "bob");
+  await seedPhoto();
+  const bob = env.authenticatedContext("bob").firestore();
+  const alice = env.authenticatedContext("alice").firestore();
+  // No main doc and no ended copy.
+  await assertFails(getDoc(doc(bob, `${PHOTOS}/p1`)));
+  await assertFails(getDocs(collection(bob, PHOTOS)));
+  // The main doc has expired.
+  await seedLiveNight("alice", S, pastTs());
+  await assertFails(getDoc(doc(bob, `${PHOTOS}/p1`)));
+  await assertFails(getDocs(collection(bob, PHOTOS)));
+  // The owner still reads their own.
+  await assertSucceeds(getDoc(doc(alice, `${PHOTOS}/p1`)));
+  await assertSucceeds(getDocs(collection(alice, PHOTOS)));
+});
+
+test("photo posts: strangers, anon, tombstoned owners and every client write fail", async () => {
+  await seedFriendship("alice", "bob");
+  await seedFriendship("bob", "carol"); // directional: not alice's friend
+  await seedLiveNight("alice", S, futureTs());
+  await seedPhoto();
+  const bob = env.authenticatedContext("bob").firestore();
+  const alice = env.authenticatedContext("alice").firestore();
+  for (const fs of [
+    env.authenticatedContext("carol").firestore(),
+    env.unauthenticatedContext().firestore(),
+  ]) {
+    await assertFails(getDoc(doc(fs, `${PHOTOS}/p1`)));
+    await assertFails(getDocs(collection(fs, PHOTOS)));
+  }
+  // Nobody writes, not even the owner, on any level of the path.
+  for (const fs of [alice, bob]) {
+    await assertFails(setDoc(doc(fs, `${PHOTOS}/p2`), {uid: "alice"}));
+    await assertFails(updateDoc(doc(fs, `${PHOTOS}/p1`), {caption: "x"}));
+    await assertFails(deleteDoc(doc(fs, `${PHOTOS}/p1`)));
+    await assertFails(setDoc(
+        doc(fs, `night_photos/alice/nights/${S}`), {expires_at: futureTs()}));
+    // The attempt counters are server-only, the owner's own included.
+    await assertFails(setDoc(doc(fs, "night_photos/alice"), {last_at: 0}));
+    await assertFails(getDoc(doc(fs, "night_photos/alice")));
+    await assertFails(getDoc(doc(fs, `night_photos/alice/nights/${S}`)));
+  }
+  await assertSucceeds(getDoc(doc(bob, `${PHOTOS}/p1`)));
+  await env.withSecurityRulesDisabled(async (ctx) => {
+    await setDoc(doc(ctx.firestore(), "account_deletions/alice"), {a: 1});
+  });
+  await assertFails(getDoc(doc(bob, `${PHOTOS}/p1`)));
+  await assertFails(getDocs(collection(bob, PHOTOS)));
+});
+
+test("photo threads: summary readable only while the photo exists", async () => {
+  await seedFriendship("alice", "bob");
+  await seedLiveNight("alice", S, futureTs());
+  await seedPhoto();
+  const photoKey = `night_threads/alice_${S}_p1`;
+  await env.withSecurityRulesDisabled(async (ctx) => {
+    const fs = ctx.firestore();
+    await setDoc(doc(fs, photoKey), {owner: "alice", started_at: S});
+    await setDoc(doc(fs, `${photoKey}/reactions/bob`),
+        {uid: "bob", emoji: "beer"});
+    await setDoc(doc(fs, `night_threads/alice_${S}`),
+        {owner: "alice", started_at: S});
+  });
+  const bob = env.authenticatedContext("bob").firestore();
+  const alice = env.authenticatedContext("alice").firestore();
+  await assertSucceeds(getDoc(doc(bob, photoKey)));
+  await assertSucceeds(getDoc(doc(bob, `${photoKey}/reactions/bob`)));
+  await assertSucceeds(getDoc(doc(alice, photoKey)));
+  await assertFails(getDoc(
+      doc(env.authenticatedContext("carol").firestore(), photoKey)));
+  // The two-part night key keeps working as before.
+  await assertSucceeds(getDoc(doc(bob, `night_threads/alice_${S}`)));
+  // Photo deleted: the thread summary and reaction hide.
+  await env.withSecurityRulesDisabled(async (ctx) => {
+    await deleteDoc(doc(ctx.firestore(), `${PHOTOS}/p1`));
+  });
+  await assertFails(getDoc(doc(bob, photoKey)));
+  await assertFails(getDoc(doc(bob, `${photoKey}/reactions/bob`)));
+  await assertFails(getDoc(doc(alice, photoKey)));
+  // A thread for a photo that never existed is hidden too.
+  await assertFails(getDoc(doc(bob, `night_threads/alice_${S}_nope`)));
+  await assertSucceeds(getDoc(doc(bob, `night_threads/alice_${S}`)));
+});
+
 // --- Friends v1: reports, push tokens, request pushes -----------------------
 const {
   reportUser,
@@ -2622,6 +2804,268 @@ test("interactions: a comment report must match a visible comment", async () => 
   assert.equal(await countDocs("reports"), 0);
 });
 
+test("interactions: reporting a comment on a photo thread", async () => {
+  await commentsSetup();
+  await seedPostedPhoto();
+  const said = await interactions.addComment({db, uid: "C",
+    data: {owner: "A", startedAt: T, photoId: P1, text: "rude on a photo"},
+    notify: makeNotify().notify, now: 1000000});
+  assert.deepEqual(
+      await reportComment("B",
+          {targetUid: "C", commentId: said.id, photoId: P1}),
+      {status: "reported"});
+  const reports = await db.collection("reports").get();
+  assert.equal(reports.docs[0].data().comment.night, `A_${T}_${P1}`);
+  assert.equal(reports.docs[0].data().comment.text, "rude on a photo");
+  const fails = (data, code, message) => assert.rejects(
+      reportComment("B", {targetUid: "C", commentId: said.id, ...data}),
+      (e) => e.code === code && (!message || e.message === message));
+  // The comment isn't in the night's own thread.
+  await fails({}, "not-found", "That comment is already gone.");
+  await fails({photoId: "a/b"}, "invalid-argument");
+  await fails({photoId: "photoTwo2"}, "not-found",
+      "This photo is no longer available.");
+  assert.equal(await countDocs("reports"), 1);
+});
+
+test("reportUser: a post report keeps a copy of the photo files", async () => {
+  await commentsSetup();
+  await seedPostedPhoto();
+  const copies = [];
+  const tokensCleared = [];
+  const bucket = {file: (name) => ({
+    name, copy: async (dest) => copies.push([name, dest.name]),
+    setMetadata: async (value) => tokensCleared.push([name, value]),
+  })};
+  assert.deepEqual(await reportUser({db, bucket, uid: "B",
+    data: {kind: "post", targetUid: "A", startedAt: T, photoId: P1}}),
+  {status: "reported"});
+  const reports = await db.collection("reports").get();
+  const stored = reports.docs[0].data();
+  assert.equal(stored.kind, "post");
+  assert.equal(stored.post.photo_id, P1);
+  assert.equal(stored.post.main_copy, `reports/photos/${reports.docs[0].id}/main.jpg`);
+  assert.deepEqual(copies.map((c) => c[1]),
+      [`reports/photos/${reports.docs[0].id}/main.jpg`]);
+  assert.deepEqual(tokensCleared, [[
+    `reports/photos/${reports.docs[0].id}/main.jpg`,
+    {metadata: {firebaseStorageDownloadTokens: null}},
+  ]]);
+  assert.equal(stored.post_copy_expires_at,
+      stored.created_at + 30 * 24 * 3600 * 1000);
+  // One report per reporter and photo: a repeat copies nothing again.
+  assert.equal(reports.docs[0].id, `B_A_${T}_${P1}`);
+  assert.deepEqual(await reportUser({db, bucket, uid: "B",
+    data: {kind: "post", targetUid: "A", startedAt: T, photoId: P1}}),
+  {status: "reported"});
+  assert.equal(await countDocs("reports"), 1);
+  assert.equal(copies.length, 1);
+});
+
+const nightPhotos = require("../night-photos");
+
+test("night photos: the sweep drops a post report's fields after 30 days", async () => {
+  const DAY = 24 * 3600 * 1000;
+  const now = Date.now();
+  const post = {photo_id: P1, main_copy: "reports/photos/r/main.jpg"};
+  await db.doc("reports/old").set({kind: "post", created_at: now - 31 * DAY,
+    target_uid: "A", post, post_copy_expires_at: now - DAY});
+  await db.doc("reports/new").set({kind: "post", created_at: now - 29 * DAY,
+    target_uid: "A", post, post_copy_expires_at: now + DAY});
+  await db.doc("reports/talk").set({kind: "comment",
+    created_at: now - 31 * DAY, target_uid: "A", comment: {text: "hi"}});
+  await nightPhotos.sweepNightPhotos({
+    db, bucket: {getFiles: async () => [[]]}, now,
+  });
+  const read = async (id) => (await db.doc(`reports/${id}`).get()).data();
+  // Both go, so the cleared report never matches the sweep's query again.
+  assert.deepEqual(await read("old"),
+      {kind: "post", created_at: now - 31 * DAY, target_uid: "A"});
+  assert.deepEqual((await read("new")).post, post);
+  assert.deepEqual((await read("talk")).comment, {text: "hi"});
+  // The sweep left its cursor: nothing to resume.
+  assert.deepEqual((await db.doc("sweeps/night_photos").get()).data(),
+      {after: null});
+});
+
+test("night photos: the sweep deletes the files of a night no longer visible", async () => {
+  const now = Date.now();
+  const id = "AbCdEfGhIjKlMnOpQrSt";
+  // Night T is A's live night; night T - 1000 left no unexpired trace.
+  await seedSharedNight("A");
+  await db.doc(`shared_nights/A/ended/${T - 1000}`).set({
+    started_at: T - 1000, expires_at: inMs(-60 * 1000),
+  });
+  for (const started of [T, T - 1000]) {
+    await db.doc(`night_photos/A/nights/${started}/photos/${id}`)
+        .set({taken_at: started, expires_at: inMs(3600 * 1000)});
+  }
+  const deleted = [];
+  const file = (name) => ({
+    name, metadata: {timeCreated: new Date(now - 60 * 1000).toISOString()},
+    delete: async () => deleted.push(name),
+  });
+  const files = [
+    file(`night_photos/A/${T}/${id}_main.jpg`),
+    file(`night_photos/A/${T - 1000}/${id}_main.jpg`),
+    file(`night_photos/A/${T - 1000}/${id}_inset.jpg`),
+  ];
+  const bucket = {getFiles: async ({prefix}) =>
+    [prefix === "night_photos/" ? files : [], null]};
+  await nightPhotos.sweepNightPhotos({db, bucket, now});
+  assert.deepEqual(deleted, [
+    `night_photos/A/${T - 1000}/${id}_main.jpg`,
+    `night_photos/A/${T - 1000}/${id}_inset.jpg`,
+  ]);
+});
+
+// night photos: posting, with a fake bucket and SafeSearch
+const POST_ID = "AbCdEfGhIjKlMnOpQrSt";
+const POST_JPEG = Buffer.concat([
+  Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(64, 7),
+]).toString("base64");
+const postBucket = () => {
+  const saved = [];
+  return {
+    saved,
+    name: "demo-siptrack.appspot.com",
+    file: (name) => ({save: async () => saved.push(name)}),
+  };
+};
+const postPhoto = (data, {bucket = postBucket(), now = Date.now()} = {}) =>
+  nightPhotos.postNightPhoto({
+    db, bucket, uid: "A", now,
+    data: {
+      photoId: POST_ID, startedAt: T, takenAt: now - 1000,
+      mainJpegBase64: POST_JPEG, drinkNumber: 1, ...data,
+    },
+    safeSearch: async () => ({
+      adult: "VERY_UNLIKELY", violence: "VERY_UNLIKELY", racy: "UNLIKELY",
+    }),
+  });
+const POST_PATH = `night_photos/A/nights/${T}/photos/${POST_ID}`;
+
+test("night photos: a post is stored once, however often it is sent", async () => {
+  await claim("A", "alice");
+  await seedSharedNight("A");
+  const now = Date.now();
+  const bucket = postBucket();
+  const post = await postPhoto({}, {bucket, now});
+  assert.equal(post.id, POST_ID);
+  assert.deepEqual(bucket.saved, [`night_photos/A/${T}/${POST_ID}_main.jpg`]);
+  assert.equal(await exists(POST_PATH), true);
+  const again = postBucket();
+  assert.deepEqual(await postPhoto({}, {bucket: again, now: now + 1000}), post);
+  assert.deepEqual(again.saved, []);
+  const counter = (await db.doc(`night_photos/A/nights/${T}`).get()).data();
+  assert.equal(counter.count, 1);
+  // The caller's own doc holds the gap and window, TTL'd after 48 h.
+  const user = (await db.doc("night_photos/A").get()).data();
+  assert.equal(user.window_attempts, 1);
+  assert.equal(user.expires_at.toMillis(),
+      user.window_start + 48 * 3600 * 1000);
+});
+
+test("night photos: an offline photo follows its night to the ended copy", async () => {
+  await claim("A", "alice");
+  const now = Date.now();
+  const MIN = 60 * 1000;
+  // The main doc moved on to a newer night; the ended copy keeps this one.
+  await seedSharedNight("A", {started_at: T + 1000});
+  const copyExpires = inMs(2 * 3600 * 1000);
+  await db.doc(`shared_nights/A/ended/${T}`).set({
+    started_at: T, ended_at: now - 5 * MIN, last_drink_at: T,
+    samples: [], drinks: [], expires_at: copyExpires,
+  });
+  await postPhoto({takenAt: now - 6 * MIN}, {now});
+  const stored = (await db.doc(POST_PATH).get()).data();
+  assert.equal(stored.expires_at.toMillis(),
+      copyExpires.toMillis() + 48 * 3600 * 1000);
+  const fails = (data, code, message) => assert.rejects(
+      postPhoto({photoId: "ZyXwVuTsRqPoNmLkJiHg", ...data},
+          {now: now + 10 * 1000}),
+      (e) => e.code === code && e.message === message);
+  // Taken more than a minute after the night ended.
+  await fails({takenAt: now - 3 * MIN}, "out-of-range", "This night is over.");
+  // The main doc holds the night but it expired.
+  await db.doc(`shared_nights/A/ended/${T}`).delete();
+  await seedSharedNight("A", {expires_at: inMs(-MIN)});
+  await fails({}, "out-of-range", "This night is over.");
+  // No trace of the night at all.
+  await db.doc("shared_nights/A").delete();
+  await fails({}, "failed-precondition", "Start a night to post.");
+});
+
+test("night photos: a delete during a post wins", async () => {
+  await claim("A", "alice");
+  await seedSharedNight("A");
+  const night = (await db.doc("shared_nights/A").get()).data();
+  const now = Date.now();
+  const OTHER = "ZyXwVuTsRqPoNmLkJiHg";
+  const removed = [];
+  const fileBucket = (onSave = async () => {}) => ({
+    name: "demo-siptrack.appspot.com",
+    file: (name) => ({
+      save: async () => onSave(),
+      delete: async () => removed.push(name),
+    }),
+  });
+  const deletePhoto = (photoId) => nightPhotos.deleteNightPhoto({
+    db, bucket: fileBucket(), uid: "A", data: {startedAt: T, photoId}, now,
+  });
+  const post = (photoId, {bucket, safeSearch, at}) =>
+    nightPhotos.postNightPhoto({
+      db, bucket, uid: "A", now: at,
+      data: {photoId, startedAt: T, takenAt: now - 1000,
+        mainJpegBase64: POST_JPEG, drinkNumber: 1},
+      safeSearch,
+    });
+  const clean = {
+    adult: "VERY_UNLIKELY", violence: "VERY_UNLIKELY", racy: "UNLIKELY",
+  };
+  const deleted = (e) => e.code === "out-of-range" &&
+    e.message === "This photo was deleted.";
+
+  // Deleted while SafeSearch runs: nothing is stored.
+  await assert.rejects(post(POST_ID, {
+    bucket: fileBucket(), at: now,
+    safeSearch: async () => {
+      await deletePhoto(POST_ID);
+      return clean;
+    },
+  }), deleted);
+  assert.equal(await exists(POST_PATH), false);
+  const tomb = (await db.doc(
+      `night_photos/A/nights/${T}/deleted/${POST_ID}`).get()).data();
+  assert.equal(tomb.deleted_at, now);
+  assert.equal(tomb.expires_at.toMillis(),
+      night.expires_at.toMillis() + 48 * 3600 * 1000);
+  // A retry of it is refused too.
+  await assert.rejects(post(POST_ID, {
+    bucket: fileBucket(), at: now + 10000, safeSearch: async () => clean,
+  }), deleted);
+
+  // Deleted during the upload (the delete finds no doc yet): the post takes
+  // itself back once its doc is written.
+  await assert.rejects(post(OTHER, {
+    bucket: fileBucket(() => deletePhoto(OTHER)), at: now + 20000,
+    safeSearch: async () => clean,
+  }), deleted);
+  assert.equal(await exists(`night_photos/A/nights/${T}/photos/${OTHER}`),
+      false);
+  assert.ok(removed.includes(`night_photos/A/${T}/${OTHER}_main.jpg`));
+  const counter = (await db.doc(`night_photos/A/nights/${T}`).get()).data();
+  assert.equal(counter.attempts, 2);
+  assert.equal(counter.count, 1);
+
+  // No client reads a tombstone, not even the owner's.
+  const owner = env.authenticatedContext("A").firestore();
+  await assertFails(getDoc(doc(owner,
+      `night_photos/A/nights/${T}/deleted/${POST_ID}`)));
+  await assertFails(getDocs(collection(owner,
+      `night_photos/A/nights/${T}/deleted`)));
+});
+
 // interactions: thread pushes and notification prefs
 const threadPushes = (result = {status: 200, reason: ""}) => {
   const sent = [];
@@ -2793,9 +3237,10 @@ test("interactions: deleteThreadOfNight removes only the deleted night's thread"
   await db.doc("night_threads/A_5").set({owner: "A", started_at: 5});
   await db.doc("night_threads/A_5/comments/old").set({uid: "B"});
 
-  await interactions.deleteThreadOfNight({
-    db, uid: "A", night: (await db.doc("shared_nights/A").get()).data(),
-  });
+  // As the trigger sees it: the doc is already gone.
+  const night = (await db.doc("shared_nights/A").get()).data();
+  await db.doc("shared_nights/A").delete();
+  await interactions.deleteThreadOfNight({db, uid: "A", night});
 
   assert.equal(await exists(`night_threads/A_${T}`), false);
   for (const sub of ["reactions", "comments", "limits"]) {
@@ -2835,6 +3280,21 @@ test("interactions: deleting the main doc keeps a thread its ended copy shows", 
   await interactions.deleteThreadOfNight({db, uid: "A", night});
   assert.equal(await exists(`night_threads/A_${T}`), false);
   assert.equal(await countDocs(`night_threads/A_${T}/comments`), 0);
+});
+
+test("interactions: a retried cleanup keeps a night that came back", async () => {
+  // Incognito on deleted the main doc; the cleanup failed and is retried
+  // after incognito was turned off again: the night is live once more.
+  await seedSharedNight("A");
+  await seedThreadDocs(`A_${T}`);
+  const night = (await db.doc("shared_nights/A").get()).data();
+  await interactions.deleteThreadOfNight({db, uid: "A", night});
+  assert.equal(await exists(`night_threads/A_${T}/comments/c1`), true);
+  // Same for a deleted ended copy that is back.
+  await db.doc("shared_nights/A").delete();
+  await seedEndedCopy("A", T);
+  await interactions.deleteThreadOfEndedCopy({db, uid: "A", started: `${T}`});
+  assert.equal(await exists(`night_threads/A_${T}/comments/c1`), true);
 });
 
 test("interactions: deleting an ended copy takes its thread unless the main doc holds it", async () => {
@@ -3494,4 +3954,196 @@ test("night start: nothing without a profile, friends, or once deleting", async 
   assert.deepEqual(await nightPushes(),
       {sent: [], outcome: {sent: 0, skipped: "deleting"}});
   assert.equal(await exists("night_start_pushes/A"), false);
+});
+
+// interactions: threads of one photo post
+const P1 = "photoOne1";
+const seedPostedPhoto = (photoId = P1, owner = "A") =>
+  db.doc(`night_photos/${owner}/nights/${T}/photos/${photoId}`)
+      .set({uid: owner, expires_at: inMs(3600 * 1000)});
+const reactOnPhoto = (uid, emoji, photoId = P1, {notify = makeNotify().notify,
+  now} = {}) => interactions.reactToNight({db, uid,
+  data: {owner: "A", startedAt: T, photoId, emoji}, notify, now});
+const photoThreadDoc = async (photoId = P1) =>
+  (await db.doc(`night_threads/A_${T}_${photoId}`).get()).data();
+
+test("photo threads: react, comment and read a friend's photo", async () => {
+  await commentsSetup();
+  await seedPostedPhoto();
+  assert.deepEqual(await reactOnPhoto("B", "beer"), {emoji: "beer"});
+  const said = await interactions.addComment({db, uid: "C",
+    data: {owner: "A", startedAt: T, photoId: P1, text: "nice one"},
+    notify: makeNotify().notify, now: 1000000});
+
+  const doc = await photoThreadDoc();
+  assert.equal(doc.owner, "A");
+  assert.equal(doc.started_at, T);
+  assert.equal(doc.photo_id, P1);
+  assert.equal(doc.reactions.beer, 1);
+  assert.equal(doc.comment_count, 1);
+
+  const read = await interactions.getNightThread({db, uid: "B",
+    data: {owner: "A", startedAt: T, photoId: P1}});
+  assert.deepEqual(read.reactions.map((r) => [r.uid, r.emoji]),
+      [["B", "beer"]]);
+  assert.deepEqual(read.comments.map((c) => [c.id, c.text]),
+      [[said.id, "nice one"]]);
+
+  // The night's own thread is untouched, and reads empty.
+  assert.equal(await exists(`night_threads/A_${T}`), false);
+  const night = await interactions.getNightThread({db, uid: "B",
+    data: {owner: "A", startedAt: T}});
+  assert.deepEqual(night, {reactions: [], comments: []});
+
+  await interactions.deleteComment({db, uid: "C",
+    data: {owner: "A", startedAt: T, photoId: P1, commentId: said.id}});
+  assert.equal((await photoThreadDoc()).comment_count, 0);
+  assert.equal(await exists(`night_threads/A_${T}_${P1}/comments/${said.id}`),
+      false);
+});
+
+test("photo threads: a deleted photo can't be reacted to or commented on", async () => {
+  await commentsSetup();
+  const gone = (e) => e.code === "not-found" &&
+    e.message === "This photo is no longer available.";
+  await assert.rejects(reactOnPhoto("B", "beer"), gone);
+  await assert.rejects(interactions.addComment({db, uid: "B",
+    data: {owner: "A", startedAt: T, photoId: P1, text: "hi"},
+    notify: makeNotify().notify}), gone);
+  await assert.rejects(interactions.getNightThread({db, uid: "B",
+    data: {owner: "A", startedAt: T, photoId: P1}}), gone);
+  await assert.rejects(interactions.deleteComment({db, uid: "B",
+    data: {owner: "A", startedAt: T, photoId: P1, commentId: "c1"}}), gone);
+  assert.equal(await exists(`night_threads/A_${T}_${P1}`), false);
+  // A stranger still hits the night's own check first.
+  await claim("X", "xavier");
+  await assert.rejects(reactOnPhoto("X", "beer"),
+      (e) => e.code === "permission-denied");
+});
+
+test("photo threads: an invalid photoId is rejected", async () => {
+  await commentsSetup();
+  for (const photoId of ["p_1", "", 42, "a/b"]) {
+    await assert.rejects(reactOnPhoto("B", "beer", photoId),
+        (e) => e.code === "invalid-argument");
+    await assert.rejects(interactions.addComment({db, uid: "B",
+      data: {owner: "A", startedAt: T, photoId, text: "hi"},
+      notify: makeNotify().notify}),
+    (e) => e.code === "invalid-argument");
+    await assert.rejects(interactions.getNightThread({db, uid: "B",
+      data: {owner: "A", startedAt: T, photoId}}),
+    (e) => e.code === "invalid-argument");
+  }
+});
+
+test("photo thread pushes use photo copy and need the photos feature", async () => {
+  await commentsSetup();
+  await seedPostedPhoto();
+  const withFeatures = (features) => registerPushToken({db, uid: "A",
+    data: {token: PUSH_TOKEN, environment: "production", features}});
+
+  // A token with only "threads" gets no photo push.
+  await withFeatures(["threads"]);
+  let pushes = threadPushes();
+  await reactOnPhoto("B", "beer", P1, {notify: pushes.notify, now: 0});
+  assert.deepEqual(pushes.sent, []);
+
+  // The same token still gets night pushes.
+  pushes = threadPushes();
+  await interactions.reactToNight({db, uid: "B", notify: pushes.notify,
+    now: 0, data: {owner: "A", startedAt: T, emoji: "beer"}});
+  assert.equal(pushes.sent.length, 1);
+  assert.equal(pushes.sent[0].payload.aps.alert.body,
+      "@bobby reacted 🍻 to your night");
+  assert.equal(pushes.sent[0].payload.aps["thread-id"], `A_${T}`);
+  assert.equal("photo_id" in pushes.sent[0].payload, false);
+
+  // With "photos" the photo push arrives, with photo copy and keys.
+  await withFeatures(["threads", "photos"]);
+  pushes = threadPushes();
+  await reactOnPhoto("C", "beer", P1, {notify: pushes.notify,
+    now: 16 * 60 * 1000});
+  assert.equal(pushes.sent.length, 1);
+  assert.deepEqual(pushes.sent[0].payload, {
+    aps: {
+      "alert": {body: "@carla reacted 🍻 to your photo"},
+      "sound": "default",
+      "thread-id": `A_${T}_${P1}`,
+    },
+    route: "thread",
+    owner: "A",
+    started_at: T,
+    photo_id: P1,
+  });
+});
+
+test("photo thread copy for each kind", async () => {
+  await registerPushToken({db, uid: "A", data: {token: PUSH_TOKEN,
+    environment: "production", features: ["photos"]}});
+  const {sent, notify} = threadPushes();
+  const onPhoto = {...ON_OLIVES, photoId: P1};
+  await notify("A", "reaction", {...onPhoto, emoji: "🍻", others: 1});
+  await notify("A", "reaction", {...onPhoto, emoji: "🍻", others: 4});
+  await notify("A", "comment", {...onPhoto, text: "nice one"});
+  await notify("A", "reply", {...onPhoto, text: "same"});
+  await notify("A", "reply", {...onPhoto, from: "olive", text: "thanks"});
+  await notify("A", "mention", {...onPhoto, text: "@alice look"});
+  assert.deepEqual(sent.map((s) => s.payload.aps.alert.body), [
+    "@bobby and 1 other reacted to your photo",
+    "@bobby and 4 others reacted to your photo",
+    "@bobby commented on your photo: nice one",
+    "@bobby on @olive's photo: same",
+    "@olive replied on their photo: thanks",
+    "@bobby mentioned you on @olive's photo: @alice look",
+  ]);
+});
+
+test("photo threads: comment limits and reaction pushes count per night", async () => {
+  await commentsSetup();
+  const P2 = "photoTwo2";
+  await seedPostedPhoto(P1);
+  await seedPostedPhoto(P2);
+  const say = (uid, text, now, photoId) => interactions.addComment({db, uid,
+    data: {owner: "A", startedAt: T, text, ...(photoId ? {photoId} : {})},
+    notify: makeNotify().notify, now});
+  const slow = (e) => e.code === "resource-exhausted" &&
+    e.message === "Slow down a little.";
+
+  // One limit doc per person on the night, never on a photo's thread.
+  await say("B", "one", 1000000, P1);
+  const limit = (await db.doc(`night_threads/A_${T}/limits/B`).get()).data();
+  assert.equal(limit.count, 1);
+  assert.equal(await exists(`night_threads/A_${T}_${P1}/limits/B`), false);
+  assert.equal(await exists(`night_threads/A_${T}`), false);
+  // The gap holds across the night's photos and its own thread.
+  await assert.rejects(say("B", "two", 1001000, P2), slow);
+  await assert.rejects(say("B", "two", 1001000), slow);
+  await say("B", "two", 1003000, P2);
+  await say("B", "three", 1006000);
+  assert.equal(
+      (await db.doc(`night_threads/A_${T}/limits/B`).get()).data().count, 3);
+  await db.doc(`night_threads/A_${T}/limits/B`).update({count: 50});
+  await assert.rejects(say("B", "again", 2000000, P1),
+      (e) => e.code === "resource-exhausted" &&
+        e.message === "That's the comment limit for this night.");
+
+  // One reaction push per reactor per night across photos.
+  const reacted = async (uid, photoId, now) => {
+    const pushes = makeNotify();
+    await reactOnPhoto(uid, "beer", photoId, {notify: pushes.notify, now});
+    return pushes.calls.length;
+  };
+  const minute = 60 * 1000;
+  assert.equal(await reacted("B", P1, 0), 1);
+  assert.equal(await reacted("B", P2, minute), 0);
+  assert.equal(await reacted("C", P2, 2 * minute), 0);
+  assert.equal(await reacted("C", P1, 16 * minute), 1);
+  const gate = (await db.doc(
+      `night_threads/A_${T}/limits/photo_reactions`).get()).data();
+  assert.deepEqual(gate.pushed_reactors, ["B", "C"]);
+  assert.equal(gate.last_reaction_push_at, 16 * minute);
+  // The night's own thread keeps its own gate.
+  const night = makeNotify();
+  await react("B", "beer", {notify: night.notify, now: 17 * minute});
+  assert.equal(night.calls.length, 1);
 });

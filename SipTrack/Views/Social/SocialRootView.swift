@@ -24,19 +24,52 @@ struct SocialRootView: View {
     /// Changing this rebuilds the navigation stack: every pushed screen pops and
     /// every sheet presented inside it closes.
     @State private var stackID = UUID()
+    /// The screen kept while the floating control on the connecting or choose-username
+    /// screen has its new-night sheet or camera up, so the profile landing never tears them
+    /// down mid-use. Cleared once they have fully closed (their onDismiss has run), not as
+    /// they start to.
+    @State private var heldStage: RootStage?
+    /// The screen kept while the account is being deleted from Settings pushed here (see
+    /// `FirebaseManager.isDeletingAccount`), so the Account page stays to show how it went.
+    @State private var deletionHeldStage: RootStage?
+    /// The room the floating control takes at the bottom of the connecting or
+    /// choose-username screen, kept under their scroll.
+    @State private var interimControlRoom = HubPostControl.estimatedHeight + HubPostControl.bottomMargin
+    /// Photos posted to every night FriendsStore shows; follows FriendsStore once started.
+    @StateObject private var photoFeed = PhotoFeedStore()
+
+    /// Which of Social's root screens shows.
+    private enum RootStage {
+        /// Before the first profile snapshot (offline at a cold start, say): a missing
+        /// profile is not "no username" yet.
+        case connecting
+        case chooseUsername
+        case feed
+    }
+
+    private var liveStage: RootStage {
+        guard friends.profileLoaded else { return .connecting }
+        return friends.myProfile == nil ? .chooseUsername : .feed
+    }
+
+    private var stage: RootStage { heldStage ?? deletionHeldStage ?? liveStage }
 
     var body: some View {
         NavigationStack {
             Group {
-            if !friends.profileLoaded {
-                // Before the first snapshot a missing profile is not "no username" yet.
-                ZStack {
-                    AppColors.background.ignoresSafeArea()
-                    ProgressView().tint(AppColors.accent)
-                }
-            } else if friends.myProfile == nil {
-                ChooseUsernameView(mode: .create)
-            } else {
+            switch stage {
+            case .connecting:
+                connecting
+            case .chooseUsername:
+                // The camera only while a night runs: without a username nothing posts, so
+                // there is no "Start a night" here.
+                ChooseUsernameView(mode: .create, bottomRoom: usernameControlShown ? interimControlRoom : 0)
+                    .overlay(alignment: .bottom) {
+                        interimPostControl(shown: usernameControlShown)
+                            // Stays down behind the keyboard while the username is typed.
+                            .ignoresSafeArea(.keyboard, edges: .bottom)
+                    }
+            case .feed:
                 feed
                     .sheet(isPresented: friendLinkBinding) {
                         if let name = appState.pendingFriendLink {
@@ -84,13 +117,67 @@ struct SocialRootView: View {
             }
             }
             // On every Social root state, choosing a username included, so there is
-            // always a way back to Home.
+            // always a way back to Nights.
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .principal) { AppTabSwitcher() }
             }
         }
         .id(stackID)
+        // The delete removes the profile before it returns; without this the stage flips
+        // to "Choose a username" and takes Settings and the Account page with it.
+        .onChange(of: firebase.isDeletingAccount) { _, deleting in
+            deletionHeldStage = deleting ? stage : nil
+        }
+        // Once; later calls are ignored.
+        .onAppear { photoFeed.start(friends: friends) }
+        .modifier(PhotoRejectionNotice())
+    }
+
+    /// Before the profile has loaded: "Connecting…" over two posts still loading, never a
+    /// bare spinner or a blank, with the hub's floating control (tracking needs no social
+    /// profile), so the hub looks like itself while it connects and a night can be started
+    /// and a photo taken offline.
+    private var connecting: some View {
+        ZStack {
+            AppColors.background.ignoresSafeArea()
+            ScrollView {
+                // The feed's own spacing: 28 pt between posts.
+                VStack(alignment: .leading, spacing: 0) {
+                    Text("Connecting…")
+                        .font(.caption)
+                        .foregroundStyle(AppColors.textSecondary)
+                        .padding(.bottom, 8)
+                    PostSkeletonCard()
+                        .padding(.bottom, 28)
+                    PostSkeletonCard()
+                }
+                .padding(.horizontal, 16)
+                .padding(.top, 12)
+                .padding(.bottom, 12 + interimControlRoom)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .overlay(alignment: .bottom) {
+                interimPostControl(shown: true)
+            }
+        }
+    }
+
+    /// The camera over the username form while a night is running, so it is reachable from
+    /// the launch screen.
+    private var usernameControlShown: Bool {
+        appState.activeEvent != nil
+    }
+
+    /// The hub's floating control on the connecting and choose-username screens. The feed has
+    /// its own; while this one's sheet or camera is up or still closing, the screen it is on
+    /// stays (`heldStage`), even if the night ends meanwhile.
+    private func interimPostControl(shown: Bool) -> some View {
+        HubPostControl(
+            isShown: shown && appState.selectedTab == .social,
+            room: $interimControlRoom,
+            onCoveredChange: { covered in heldStage = covered ? stage : nil }
+        )
     }
 
     /// Attached to the feed only, so a user still choosing a username sees the sheet after.
@@ -212,14 +299,14 @@ struct SocialRootView: View {
                     }
                     .buttonStyle(.plain)
                 }
-                FeedView(isCovered: $feedCovered, onAddFriend: { showSearch = true })
+                FeedView(photoFeed: photoFeed, isCovered: $feedCovered, onAddFriend: { showSearch = true })
             }
         }
         // State-driven rather than value-less NavigationLinks, so a pushed thread can
         // pop every one of them (and whatever they pushed) by clearing these.
         .navigationDestination(isPresented: $showSearch) { searchDestination }
         .navigationDestination(isPresented: $showFriends) { MyFriendsView() }
-        .navigationDestination(isPresented: $showProfile) { SocialProfileView() }
+        .navigationDestination(isPresented: $showProfile) { SettingsView(registersRoutes: true) }
         .onAppear(perform: openFriendsIfRequested)
         .onChange(of: appState.pendingOpenFriends) { _, _ in openFriendsIfRequested() }
         .navigationTitle("Social")
@@ -234,15 +321,18 @@ struct SocialRootView: View {
                 .accessibilityLabel("Find friends")
             }
             ToolbarItem(placement: .topBarTrailing) {
-                if let me = friends.myProfile {
-                    Button {
-                        showProfile = true
-                    } label: {
+                Button {
+                    showProfile = true
+                } label: {
+                    if let me = friends.myProfile {
                         AvatarView(profile: me, size: 30)
+                    } else {
+                        Image(systemName: "person.crop.circle")
+                            .font(.system(size: 24))
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Your profile")
                 }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Settings")
             }
         }
     }
@@ -256,5 +346,32 @@ struct SocialRootView: View {
     // One destination for the toolbar magnifier and the empty-state button.
     @ViewBuilder private var searchDestination: some View {
         UserSearchView()
+    }
+}
+
+/// A toast once for each photo the server turned down for good: "That's the photo limit for
+/// this night." or "This night is over." in the server's words, "That photo can't be
+/// posted." for anything else (SafeSearch, say), then clears it. A toast, never a notice,
+/// so it can't take the place of a notice already up (a safety warning above all). A
+/// modifier of its own so SocialRootView isn't rebuilt whenever the photo queue changes.
+private struct PhotoRejectionNotice: ViewModifier {
+    @ObservedObject private var posts = PhotoPostCenter.shared
+
+    func body(content: Content) -> some View {
+        content
+            // One turned down before this view existed is still owed.
+            .onAppear { announce() }
+            .onChange(of: posts.lastRejection) { _, _ in announce() }
+    }
+
+    private func announce() {
+        guard let rejection = posts.lastRejection else { return }
+        posts.lastRejection = nil
+        let title = rejection.title.hasSuffix(".") ? rejection.title : rejection.title + "."
+        ToastCenter.shared.show(Toast(
+            icon: "exclamationmark.triangle.fill",
+            tone: .danger,
+            message: "\(title) It's still saved in your night."
+        ))
     }
 }

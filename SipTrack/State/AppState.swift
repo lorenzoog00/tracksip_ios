@@ -1,3 +1,4 @@
+import Foundation
 import SwiftUI
 import StoreKit
 import Combine
@@ -43,8 +44,11 @@ final class AppState: ObservableObject {
     /// Bumped when a photo is saved from outside the night screen (the lock-screen
     /// camera), so an open night screen recounts its photos.
     @Published var nightPhotoRevision = 0
-    /// Home or Social, switched by AppTabSwitcher at the top of both root screens.
-    @Published var selectedTab: AppTab = .home
+    /// Social or Nights (`.home`), switched by AppTabSwitcher at the top of both root screens.
+    @Published var selectedTab: AppTab = .launch
+    /// Bumped each time Social is tapped in AppTabSwitcher while it is already showing;
+    /// the hub feed answers by going back to its top.
+    @Published var socialReselect = 0
     @Published var failedReportEventIds: Set<String> = []
     @Published var coachReports: [CoachReport] = []
     @Published var generatingCoachReportId: String? = nil
@@ -217,6 +221,12 @@ final class AppState: ObservableObject {
         signOutCancellable = FirebaseManager.shared.userDidSignOut
             .receive(on: RunLoop.main)
             .sink { [weak self] _ in
+                // Photos waiting to post belong to the account that took them: never
+                // send them under the next one.
+                PhotoPostCenter.shared.signOut()
+                // Friends' night photos (and avatars) cached on disk by AsyncImage: none
+                // of them stays on this phone for the next account.
+                URLCache.shared.removeAllCachedResponses()
                 self?.currentUserId = nil
                 self?.hasSocialProfile = false
                 self?.lastSentSharedNight = nil
@@ -620,6 +630,10 @@ final class AppState: ObservableObject {
         // The profile stats wait for a username like the shared night does.
         didSet { if hasSocialProfile, !oldValue { publishProfileStats() } }
     }
+    /// Whether night photos may post, for the cameras: unknown until my profile has
+    /// answered (photos may post meanwhile), then whether there is a username. Set by the
+    /// friends store (`FriendsStore.postingIdentity`).
+    @Published var postingIdentity: PostingIdentity = .unknown
     /// What was last written to `shared_nights/{uid}`; nil after incognito so the whole
     /// night is re-sent when incognito turns off.
     private var lastSentSharedNight: SharedNight?
@@ -888,6 +902,9 @@ final class AppState: ObservableObject {
         }
         // An incognito night never counts toward the stats friends see.
         publishProfileStats()
+        // Turned incognito: its queued photos leave the queue (and "Posting…") now, never
+        // to upload.
+        PhotoPostCenter.shared.resume()
     }
 
     // MARK: - AI Report
@@ -1540,7 +1557,7 @@ final class AppState: ObservableObject {
 
     func generateComparisonReport(eventA: NightEvent, eventB: NightEvent) {
         guard userProfile.aiReportsEnabled == true else {
-            reportErrorMessage = "Enable AI reports in Profile to share your night data with Anthropic."
+            reportErrorMessage = "Enable AI reports in Settings to share your night data with Anthropic."
             return
         }
         guard currentUserId != nil else { return }
@@ -1979,6 +1996,9 @@ final class AppState: ObservableObject {
             syncSharedNight()
         }
         publishProfileStats()
+        // Its queued photos leave the queue (and "Posting…") now; any that may have posted
+        // are deleted from the server by the sweep.
+        PhotoPostCenter.shared.resume()
     }
 
     private func updateEvent(id: String, explicitIncognito: Bool = false,
@@ -1992,6 +2012,8 @@ final class AppState: ObservableObject {
 
     // MARK: - Entries
 
+    /// Returns the new entry's id, for an undo offered somewhere other than the toast.
+    @discardableResult
     func addDrink(
         eventId: String,
         drinkTypeId: String,
@@ -2000,7 +2022,7 @@ final class AppState: ObservableObject {
         volumeOverride: Double? = nil,
         abvOverride: Double? = nil,
         servingSizeLabel: String? = nil
-    ) {
+    ) -> String {
         let entry = DrinkEntry(
             id: generateId(),
             eventId: eventId,
@@ -2024,6 +2046,7 @@ final class AppState: ObservableObject {
         push { try await FirebaseManager.shared.pushEntry(entry) }
         WatchBridge.shared.pushState()
         syncSharedNight()
+        return entry.id
     }
 
     func updateEntry(_ entry: DrinkEntry) {
@@ -2505,8 +2528,13 @@ final class AppState: ObservableObject {
             // device-local preference that is neither pushed to nor pulled from
             // Firestore, so `cloud` always carries the default (on). Without this
             // every pull would silently switch haptics back on.
+            //
+            // photoPostsNoticeSeen only ever goes false → true, like onboardingComplete:
+            // a pull that raced "Got it" (or a doc the rules haven't let it reach yet)
+            // must not bring the notice back.
             var merged = cloud
             if userProfile.onboardingComplete { merged.onboardingComplete = true }
+            if userProfile.photoPostsNoticeSeen { merged.photoPostsNoticeSeen = true }
             merged.hapticsEnabled = userProfile.hapticsEnabled
             updateUserProfile(merged)
         } else {

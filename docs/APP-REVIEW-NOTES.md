@@ -122,15 +122,28 @@ ranked between users. Friends can react to a night with one of two fixed emojis 
 and leave short text comments on it; there is no private chat or direct
 messaging.
 
+Photo posts: while a night is being shared, the user can post photos of it. A
+photo is shown only to the user's accepted friends, and only while that night is
+visible to them (it disappears with the night, 24 hours after it closes). Nights
+in Incognito never post photos; they stay on the phone. Both images of a post
+(the photo and the small inset) are screened with SafeSearch on upload, and
+nobody sees a photo before it passes. Friends can react to and comment on each
+photo, report it, or block its author. A report keeps a copy of the photo for
+the developer's review for 30 days, then deletes it. Deleting a night or the
+account deletes its photos, their files and their comments.
+
 User-generated content safeguards (Guideline 1.2):
 - Report: every user (username or profile photo) can be reported from the
-  friends list, search results and incoming requests. Reports email the
+  friends list, search results and incoming requests; a photo post and a
+  comment can be reported from where they appear. Reports email the
   developer. We act on reports within 24 hours, as Apple asks of apps with
   user-generated content.
 - Block: any user can be blocked from the same places. Blocking removes the
   friendship and hides both users from each other in search and the feed.
-- Photo filtering: profile photos are screened with SafeSearch on upload and
-  rejected if adult, violent or racy.
+- Photo filtering: profile photos and night photo posts are screened with
+  SafeSearch on upload and rejected if adult, violent or racy. For a photo
+  post, both images (the photo and the small inset) must pass before anyone
+  sees it.
 - Friends can be removed at any time, and deleting the account removes all of
   the user's social data.
 - Contacts (optional): in Find friends, "Find friends from your contacts"

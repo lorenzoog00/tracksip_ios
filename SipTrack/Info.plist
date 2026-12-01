@@ -54,7 +54,7 @@
 		<string>whatsapp</string>
 	</array>
 	<key>NSCameraUsageDescription</key>
-	<string>Take photos during your night. Tracksip places them on your night's timeline with your BAC at that moment. Photos stay on this iPhone and are not uploaded.</string>
+	<string>Take photos during your night. They post to your friends with your drink and BAC, unless the night is incognito.</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>
 	<string>Save your night video to your photo library when you choose to.</string>
 	<key>BGTaskSchedulerPermittedIdentifiers</key>

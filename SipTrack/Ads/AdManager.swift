@@ -93,8 +93,16 @@ final class AdManager: NSObject, ObservableObject, FullScreenContentDelegate {
 
     // MARK: - FullScreenContentDelegate (reload after dismiss)
 
+    /// No toast draws over an ad (ToastCenter draws toasts in a window above the app's).
+    nonisolated func adWillPresentFullScreenContent(_ ad: FullScreenPresentingAd) {
+        Task { @MainActor in
+            ToastCenter.shared.setFullScreenAd(true)
+        }
+    }
+
     nonisolated func adDidDismissFullScreenContent(_ ad: FullScreenPresentingAd) {
         Task { @MainActor in
+            ToastCenter.shared.setFullScreenAd(false)
             if ad is AppOpenAd {
                 self.appOpenAd = nil
                 await self.loadAppOpenAd()
@@ -107,6 +115,7 @@ final class AdManager: NSObject, ObservableObject, FullScreenContentDelegate {
 
     nonisolated func ad(_ ad: FullScreenPresentingAd, didFailToPresentFullScreenContentWithError error: Error) {
         Task { @MainActor in
+            ToastCenter.shared.setFullScreenAd(false)
             if ad is AppOpenAd {
                 self.appOpenAdReady = false
                 self.appOpenAd = nil

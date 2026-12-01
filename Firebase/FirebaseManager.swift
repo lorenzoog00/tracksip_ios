@@ -29,6 +29,10 @@ final class FirebaseManager: ObservableObject {
     /// friends from contacts. Set in `applySession` and after every link, update
     /// or unlink, since none of those fire the auth state listener.
     @Published private(set) var phoneNumber: String? = nil
+    /// True while `deleteAccount` runs. The server removes the social profile before the
+    /// call returns, so Social holds its screen meanwhile: otherwise its root flips to
+    /// "Choose a username" and pops Settings and the Account page mid-delete.
+    @Published private(set) var isDeletingAccount = false
 
     /// Fires only when the *user* ends their session — Sign Out or Delete Account.
     /// The verification flow signs in and out behind the scenes (see `signUp`);
@@ -590,7 +594,14 @@ final class FirebaseManager: ObservableObject {
     /// stats. A missing key reads as on.
     func pushProfile(_ profile: UserProfile, explicitShareStats: Bool = false) async throws {
         guard let uid = currentUserId() else { return }
-        let data = Self.profilePayload(profile, explicitShareStats: explicitShareStats)
+        var data = Self.profilePayload(profile, explicitShareStats: explicitShareStats)
+        let photoIntents = ProfilePhotoKeys.intents(showBAC: profile.showBACOnPhotos, noticeSeen: profile.photoPostsNoticeSeen)
+        for (key, intent) in photoIntents {
+            switch intent {
+            case .set(let value): data[key] = value
+            case .delete: data[key] = FieldValue.delete()
+            }
+        }
         try await db.collection("users").document(uid).collection("profiles").document(uid)
             .setData(data, merge: true)
     }
@@ -757,6 +768,9 @@ final class FirebaseManager: ObservableObject {
             up.incognitoByDefault = d["incognito_by_default"] as? Bool ?? false
             // Missing in docs from builds before the switch synced: on, the default.
             up.shareStatsWithFriends = d["share_stats_with_friends"] as? Bool ?? true
+            let photoKeys = ProfilePhotoKeys.decode(from: d)
+            up.showBACOnPhotos = photoKeys.showBAC
+            up.photoPostsNoticeSeen = photoKeys.noticeSeen
             profile = up
         }
 
@@ -933,7 +947,7 @@ final class FirebaseManager: ObservableObject {
                                metadata: [String: Any] = [:]) async throws -> [String: Any] {
         guard DataStore.shared.loadUserProfile().aiReportsEnabled == true else {
             throw NSError(domain: "FirebaseManager", code: 403,
-                          userInfo: [NSLocalizedDescriptionKey: "Enable AI reports in Profile before sharing data with Anthropic."])
+                          userInfo: [NSLocalizedDescriptionKey: "Enable AI reports in Settings before sharing data with Anthropic."])
         }
         var data: [String: Any] = ["kind": kind, "id": id, "payload": payload]
         data["metadata"] = metadata.filter { ["period_start", "period_end", "event_a_id", "event_b_id"].contains($0.key) }
@@ -951,7 +965,7 @@ final class FirebaseManager: ObservableObject {
     func lookupDrink(query: String) async throws -> (result: DrinkLookupResult, remaining: Int?) {
         guard DataStore.shared.loadUserProfile().aiReportsEnabled == true else {
             throw NSError(domain: "FirebaseManager", code: 403,
-                          userInfo: [NSLocalizedDescriptionKey: "Enable AI features in Profile before sharing data with Anthropic."])
+                          userInfo: [NSLocalizedDescriptionKey: "Enable AI features in Settings before sharing data with Anthropic."])
         }
         var data: [String: Any] = ["query": try DrinkLookup.normalizedQuery(query)]
         if let signed = await signedProTransaction() {
@@ -1126,6 +1140,8 @@ final class FirebaseManager: ObservableObject {
            Self.requiresPasswordReauth(providerIDs: user.providerData.map(\.providerID)) {
             return .needsPassword
         }
+        isDeletingAccount = true
+        defer { isDeletingAccount = false }
         do {
             // Firebase requires recent auth for account deletion — re-authenticate first.
             let appleAuthorizationCode = try await reauthenticate(user: user, password: password)
@@ -1380,7 +1396,7 @@ extension FirebaseManager {
     /// night reaction/comment pushes and has the switches for them. "nights": it has
     /// the switch for pushes about friends starting a night. The server sends each
     /// kind only to tokens that registered it, so older builds get none.
-    static let pushFeatures = ["threads", "nights"]
+    static let pushFeatures = ["threads", "nights", "photos"]
 
     /// This phone's APNs token, once iOS has handed it over this launch. Sent with
     /// `unregisterPushToken` so sign-out removes only this phone's token.
@@ -1464,10 +1480,9 @@ extension FirebaseManager {
 
     /// Reports one comment on a night; the server stores a copy of its text.
     func reportComment(_ key: NightKey, commentId: String, authorUid: String) async throws {
-        _ = try await callFunction("reportUser", data: [
-            "targetUid": authorUid, "kind": "comment",
-            "owner": key.owner, "startedAt": key.startedAt, "commentId": commentId
-        ])
+        _ = try await callFunction("reportUser", data: key.threadData([
+            "targetUid": authorUid, "kind": "comment", "commentId": commentId
+        ]))
     }
 
     /// `jpegBase64` is a base64 String, or NSNull to remove the photo.
@@ -1478,24 +1493,31 @@ extension FirebaseManager {
 
 // MARK: - Night thread callables
 
+private extension NightKey {
+    /// Callable payload for this thread: owner and startedAt, plus `photoId` only
+    /// when the thread is one photo's.
+    nonisolated func threadData(_ extra: [String: Any]) -> [String: Any] {
+        var data: [String: Any] = ["owner": owner, "startedAt": startedAt]
+        if let photoId { data["photoId"] = photoId }
+        for (k, v) in extra { data[k] = v }
+        return data
+    }
+}
+
 extension FirebaseManager {
     /// nil removes my reaction. Returns my reaction as the server now has it.
     @discardableResult
     func reactToNight(_ key: NightKey, reaction: Reaction?) async throws -> Reaction? {
         let emoji: Any
         if let reaction { emoji = reaction.rawValue } else { emoji = NSNull() }
-        let r = try await callFunction("reactToNight", data: [
-            "owner": key.owner, "startedAt": key.startedAt, "emoji": emoji
-        ])
+        let r = try await callFunction("reactToNight", data: key.threadData(["emoji": emoji]))
         return (r["emoji"] as? String).flatMap { Reaction(rawValue: $0) }
     }
 
     /// The returned comment is mine; the server does not echo uid or username,
     /// so uid is filled in here and username is left empty for the caller.
     func addComment(_ key: NightKey, text: String) async throws -> ThreadComment {
-        let r = try await callFunction("addComment", data: [
-            "owner": key.owner, "startedAt": key.startedAt, "text": text
-        ])
+        let r = try await callFunction("addComment", data: key.threadData(["text": text]))
         guard let comment = ThreadComment.parse(r, uid: currentUserId() ?? "") else {
             throw NSError(domain: "FirebaseManager", code: 500,
                           userInfo: [NSLocalizedDescriptionKey: "Please try again."])
@@ -1504,17 +1526,13 @@ extension FirebaseManager {
     }
 
     func deleteComment(_ key: NightKey, id: String) async throws {
-        _ = try await callFunction("deleteComment", data: [
-            "owner": key.owner, "startedAt": key.startedAt, "commentId": id
-        ])
+        _ = try await callFunction("deleteComment", data: key.threadData(["commentId": id]))
     }
 
     /// Reactions and comments, oldest first, block-filtered by the server.
     func nightThread(_ key: NightKey) async throws
         -> (reactions: [(uid: String, username: String, reaction: Reaction)], comments: [ThreadComment]) {
-        let r = try await callFunction("getNightThread", data: [
-            "owner": key.owner, "startedAt": key.startedAt
-        ])
+        let r = try await callFunction("getNightThread", data: key.threadData([:]))
         let reactions = (r["reactions"] as? [[String: Any]] ?? []).compactMap {
             row -> (uid: String, username: String, reaction: Reaction)? in
             guard let uid = row["uid"] as? String,
@@ -1525,6 +1543,31 @@ extension FirebaseManager {
         }
         let comments = (r["comments"] as? [[String: Any]] ?? []).compactMap { ThreadComment.parse($0) }
         return (reactions: reactions, comments: comments)
+    }
+}
+
+// MARK: - Night photo callables
+
+extension FirebaseManager {
+    /// Posts one photo to my shared night. Idempotent by `photoId`: a retry with the same
+    /// id returns the post already stored. nil when the call succeeded but its answer
+    /// couldn't be read: the post is stored, so this must not throw (a throw would send
+    /// the photo again and again).
+    func postNightPhoto(_ payload: PostPayload) async throws -> PhotoPost? {
+        let r = try await callFunction("postNightPhoto", data: payload.callableData)
+        return PhotoPost.parse(r, id: payload.photoId, owner: currentUserId() ?? "", startedAt: payload.startedAt)
+    }
+
+    /// Deletes one of my posts. Deleting one that is already gone is fine.
+    func deleteNightPhoto(startedAt: Int64, photoId: String) async throws {
+        _ = try await callFunction("deleteNightPhoto", data: ["startedAt": startedAt, "photoId": photoId])
+    }
+
+    /// Reports a friend's photo; the server keeps a copy for review.
+    func reportPost(_ post: PhotoPost) async throws {
+        _ = try await callFunction("reportUser", data: [
+            "targetUid": post.owner, "kind": "post", "startedAt": post.startedAt, "photoId": post.id
+        ])
     }
 }
 

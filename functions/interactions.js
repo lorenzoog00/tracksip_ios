@@ -28,6 +28,10 @@ const MAX_MENTION_LOOKUPS = 10;
 const MENTION_PATTERN =
   /(?:^|\s)@([a-z0-9._]{3,20})(?![a-z0-9_]|\.[a-z0-9._])/g;
 const LINK_PATTERN = /https?:\/\/|www\./i;
+// The doc under a night's limits/ that gates reaction pushes for all of the
+// night's photos. The underscore keeps it apart from the per-person
+// limits/{uid} docs: uids have none.
+const PHOTO_REACTION_PUSHES = "photo_reactions";
 // Thread docs outlive the night by this much. TTL only collects garbage:
 // who may read a thread is decided from the shared night itself (rules and
 // loadNight), whose expiry moves later with every drink.
@@ -45,6 +49,89 @@ function nightKey(owner, startedAt) {
 }
 
 /**
+ * The id of a thread: a night's own (owner and start) or, with a photoId, the
+ * thread of one photo posted in that night.
+ * @param {string} owner the night owner's uid
+ * @param {number} startedAt the shared night's start in ms
+ * @param {?string} [photoId] the photo's id, absent for the night's thread
+ * @return {string} the thread key
+ */
+function threadKey(owner, startedAt, photoId) {
+  if (photoId == null) return nightKey(owner, startedAt);
+  return `${owner}_${startedAt}_${photoId}`;
+}
+
+/**
+ * The night's own thread doc. Every thread of the night, its photos'
+ * included, keeps per-person limits (limits/{uid}) here, so they count per
+ * night; it need not exist itself.
+ * @param {object} db Firestore
+ * @param {string} owner the night owner's uid
+ * @param {number} startedAt the shared night's start in ms
+ * @return {object} the night_threads document reference
+ */
+function nightThreadRef(db, owner, startedAt) {
+  return db.doc(`night_threads/${nightKey(owner, startedAt)}`);
+}
+
+/**
+ * The path of the night's own thread for a photo thread's path, or null for
+ * a night's own thread. Uids and photo ids contain no underscore.
+ * @param {string} path a night_threads document path
+ * @return {?string} the night's thread path
+ */
+function nightOfPhotoThread(path) {
+  const key = path.split("/").pop().split("_");
+  return key.length === 3 ? `night_threads/${key[0]}_${key[1]}` : null;
+}
+
+/**
+ * Reads the optional photoId of a request: null when absent, otherwise it
+ * must be a valid id.
+ * @param {object} data the request payload
+ * @return {?string} the photo id or null
+ */
+function photoIdOf(data) {
+  const photoId = data && data.photoId;
+  if (photoId == null) return null;
+  if (!isValidId(photoId)) {
+    throw new HttpsError("invalid-argument", "That photo isn't valid.");
+  }
+  return photoId;
+}
+
+/**
+ * Throws unless the photo post exists. Called after loadNight, so the caller
+ * is already known to see the night.
+ * @param {object} params
+ * @param {object} params.db Firestore
+ * @param {string} params.owner the night owner's uid
+ * @param {number} params.startedAt the night's start in ms
+ * @param {?string} params.photoId the photo's id; nothing is checked if null
+ */
+async function requirePhoto({db, owner, startedAt, photoId}) {
+  if (photoId === null) return;
+  const photo = await db
+      .doc(`night_photos/${owner}/nights/${startedAt}/photos/${photoId}`).get();
+  if (!photo.exists) {
+    throw new HttpsError("not-found", "This photo is no longer available.");
+  }
+}
+
+/**
+ * The thread doc fields that say which night (and photo) a thread is on.
+ * @param {string} owner the night owner's uid
+ * @param {number} startedAt the night's start in ms
+ * @param {?string} photoId the photo's id or null
+ * @return {object} owner, started_at and, for a photo thread, photo_id
+ */
+function threadIdentity(owner, startedAt, photoId) {
+  return photoId === null ?
+    {owner, started_at: startedAt} :
+    {owner, started_at: startedAt, photo_id: photoId};
+}
+
+/**
  * The unexpired data of one night: the main shared_nights doc while it is
  * still that night, otherwise the ended copy the owner's app wrote under
  * shared_nights/{owner}/ended/{startedAt} (the main doc has moved on to a
@@ -54,19 +141,22 @@ function nightKey(owner, startedAt) {
  * @param {string} params.owner the night owner's uid
  * @param {number} params.startedAt the night's start in ms
  * @param {number} params.now current time in ms
+ * @param {Function} [params.read] (ref) => snapshot; a transaction's get to
+ *     read inside it, plain reads by default
  * @return {Promise<object|null>} the night data, or null if not visible
  */
-async function visibleNight({db, owner, startedAt, now}) {
+async function visibleNight({db, owner, startedAt, now,
+  read = (ref) => ref.get()}) {
   const unexpired = (data) => {
     const expiresAt = data && data.expires_at && data.expires_at.toMillis();
     return expiresAt > now;
   };
-  const main = await db.doc(`shared_nights/${owner}`).get();
+  const main = await read(db.doc(`shared_nights/${owner}`));
   const night = main.exists ? main.data() : null;
   if (night && night.started_at === startedAt && unexpired(night)) {
     return night;
   }
-  const ended = await db.doc(`shared_nights/${owner}/ended/${startedAt}`).get();
+  const ended = await read(db.doc(`shared_nights/${owner}/ended/${startedAt}`));
   const copy = ended.exists ? ended.data() : null;
   return copy && unexpired(copy) ? copy : null;
 }
@@ -157,8 +247,9 @@ async function notifySafely(notify, kind, toUid, payload) {
  * @param {object} params
  * @param {object} params.db Firestore
  * @param {string} params.uid the caller
- * @param {{owner: string, startedAt: number, emoji: ?string}} params.data
- *     the request payload; emoji is a REACTIONS key or null
+ * @param {{owner: string, startedAt: number, photoId: ?string,
+ *     emoji: ?string}} params.data the request payload; emoji is a
+ *     REACTIONS key or null, photoId picks a photo's thread
  * @param {Function} params.notify (toUid, kind, payload) => Promise
  * @param {number} [params.now] current time in ms
  * @return {Promise<{emoji: ?string}>} the caller's reaction afterwards
@@ -171,16 +262,26 @@ async function reactToNight({db, uid, data, notify, now = Date.now()}) {
   if (emoji != null && !Object.hasOwn(REACTIONS, emoji)) {
     throw new HttpsError("invalid-argument", "That reaction isn't allowed.");
   }
+  const photoId = photoIdOf(data);
   const {night, ownerName, viewerName} =
       await loadNight({db, owner, startedAt, uid, now});
+  await requirePhoto({db, owner, startedAt, photoId});
 
-  const threadRef = db.doc(`night_threads/${nightKey(owner, startedAt)}`);
+  const threadRef =
+      db.doc(`night_threads/${threadKey(owner, startedAt, photoId)}`);
   const reactionRef = threadRef.collection("reactions").doc(uid);
+  // A photo's reaction pushes are gated per night, not per photo: one push
+  // per reactor per night, REACTION_PUSH_GAP_MS apart, across the night's
+  // photos. The night's own thread keeps its own gate in its summary.
+  const gateRef = photoId === null ? null :
+    nightThreadRef(db, owner, startedAt)
+        .collection("limits").doc(PHOTO_REACTION_PUSHES);
   const outcome = await db.runTransaction(async (tx) => {
-    const [deleting, thread, existing] = await Promise.all([
+    const [deleting, thread, existing, gateSnap] = await Promise.all([
       tx.get(db.doc(`account_deletions/${uid}`)),
       tx.get(threadRef),
       tx.get(reactionRef),
+      gateRef === null ? null : tx.get(gateRef),
     ]);
     assertNotDeleting(deleting);
 
@@ -198,10 +299,13 @@ async function reactToNight({db, uid, data, notify, now = Date.now()}) {
     if (next) reactors = capped([...reactors, uid]);
 
     // The owner may react to their own night, but never pushes themselves and
-    // never counts as one of the "others" in a grouped push.
+    // never counts as one of the "others" in a grouped push. The waiting
+    // list stays on the thread, so "others" counts this photo's reactors.
     const isOwner = uid === owner;
-    const pushed = summary.pushed_reactors || [];
-    const lastPush = summary.last_reaction_push_at;
+    const gate = gateRef === null ? summary :
+      gateSnap.exists ? gateSnap.data() : {};
+    const pushed = gate.pushed_reactors || [];
+    const lastPush = gate.last_reaction_push_at;
     const mayPush = !isOwner && next !== null && !pushed.includes(uid) &&
         (typeof lastPush !== "number" || now - lastPush >= REACTION_PUSH_GAP_MS);
     let waiting = (summary.unpushed_reactors || []).filter((id) => id !== uid);
@@ -217,16 +321,18 @@ async function reactToNight({db, uid, data, notify, now = Date.now()}) {
     }
 
     tx.set(threadRef, {
-      owner,
-      started_at: startedAt,
+      ...threadIdentity(owner, startedAt, photoId),
       expires_at: threadExpiry(night),
       reactions: counts,
       reactors,
       unpushed_reactors: waiting,
       comment_count: summary.comment_count || 0,
       latest_comments: summary.latest_comments || [],
-      ...update,
+      ...(gateRef === null ? update : {}),
     }, {merge: true});
+    if (gateRef !== null && mayPush) {
+      tx.set(gateRef, {...update, expires_at: threadExpiry(night)});
+    }
     if (next) {
       tx.set(reactionRef, {
         uid,
@@ -247,6 +353,7 @@ async function reactToNight({db, uid, data, notify, now = Date.now()}) {
       owner,
       ownerName,
       startedAt,
+      ...(photoId === null ? {} : {photoId}),
       emoji: REACTIONS[outcome.emoji],
       others: outcome.others,
     });
@@ -257,14 +364,15 @@ async function reactToNight({db, uid, data, notify, now = Date.now()}) {
 /**
  * Validates the night reference every comment call carries.
  * @param {object} data the request payload
- * @return {{owner: string, startedAt: number}} the validated reference
+ * @return {{owner: string, startedAt: number, photoId: ?string}} the
+ *     validated reference; photoId is null for the night's own thread
  */
 function nightRef(data) {
   const {owner, startedAt} = data || {};
   if (!isValidId(owner) || !Number.isFinite(startedAt)) {
     throw new HttpsError("invalid-argument", "That night isn't valid.");
   }
-  return {owner, startedAt};
+  return {owner, startedAt, photoId: photoIdOf(data)};
 }
 
 /**
@@ -379,14 +487,19 @@ async function resolveMentions({db, text, owner, author}) {
  *     the stored comment
  */
 async function addComment({db, uid, data, notify, now = Date.now()}) {
-  const {owner, startedAt} = nightRef(data);
+  const {owner, startedAt, photoId} = nightRef(data);
   const text = cleanCommentText(data.text);
   const {night, ownerName, viewerName} =
       await loadNight({db, owner, startedAt, uid, now});
+  await requirePhoto({db, owner, startedAt, photoId});
   const mentions = await resolveMentions({db, text, owner, author: uid});
 
-  const threadRef = db.doc(`night_threads/${nightKey(owner, startedAt)}`);
-  const limitRef = threadRef.collection("limits").doc(uid);
+  const threadRef =
+      db.doc(`night_threads/${threadKey(owner, startedAt, photoId)}`);
+  // One limit per person per night, across the night's own thread and its
+  // photos' threads.
+  const limitRef =
+      nightThreadRef(db, owner, startedAt).collection("limits").doc(uid);
   const commentRef = threadRef.collection("comments").doc();
   const earlier = await db.runTransaction(async (tx) => {
     const [deleting, thread, limit, before] = await Promise.all([
@@ -415,8 +528,7 @@ async function addComment({db, uid, data, notify, now = Date.now()}) {
       reactions: {}, reactors: [], unpushed_reactors: [],
     };
     tx.set(threadRef, {
-      owner,
-      started_at: startedAt,
+      ...threadIdentity(owner, startedAt, photoId),
       expires_at: threadExpiry(night),
       ...fresh,
       comment_count: (summary.comment_count || 0) + 1,
@@ -439,8 +551,8 @@ async function addComment({db, uid, data, notify, now = Date.now()}) {
   });
 
   await pushComment({
-    db, notify, owner, ownerName, startedAt, uid, viewerName, text, mentions,
-    earlier,
+    db, notify, owner, ownerName, startedAt, photoId, uid, viewerName, text,
+    mentions, earlier,
   });
   return {id: commentRef.id, text, mentions, at: now};
 }
@@ -457,14 +569,15 @@ async function addComment({db, uid, data, notify, now = Date.now()}) {
  * @param {string} params.owner the night owner's uid
  * @param {string} params.ownerName the owner's username
  * @param {number} params.startedAt the night's start in ms
+ * @param {?string} params.photoId the photo's id, null for a night thread
  * @param {string} params.uid the author
  * @param {string} params.viewerName the author's username
  * @param {string} params.text the comment text
  * @param {Array<{uid: string}>} params.mentions the resolved mentions
  * @param {string[]} params.earlier uids of earlier commenters, oldest first
  */
-async function pushComment({db, notify, owner, ownerName, startedAt, uid,
-  viewerName, text, mentions, earlier}) {
+async function pushComment({db, notify, owner, ownerName, startedAt, photoId,
+  uid, viewerName, text, mentions, earlier}) {
   const kinds = new Map();
   if (uid !== owner) kinds.set(owner, "comment");
   for (const id of earlier) if (!kinds.has(id)) kinds.set(id, "reply");
@@ -473,7 +586,10 @@ async function pushComment({db, notify, owner, ownerName, startedAt, uid,
   }
   kinds.delete(uid);
 
-  const payload = {from: viewerName, owner, ownerName, startedAt, text};
+  const payload = {
+    from: viewerName, owner, ownerName, startedAt, text,
+    ...(photoId === null ? {} : {photoId}),
+  };
   await Promise.all([...kinds].map(async ([toUid, kind]) => {
     try {
       const [visible, blocked] = await Promise.all([
@@ -500,14 +616,16 @@ async function pushComment({db, notify, owner, ownerName, startedAt, uid,
  * @return {Promise<{status: string}>} "deleted"
  */
 async function deleteComment({db, uid, data, now = Date.now()}) {
-  const {owner, startedAt} = nightRef(data);
+  const {owner, startedAt, photoId} = nightRef(data);
   const commentId = data.commentId;
   if (!isValidId(commentId)) {
     throw new HttpsError("invalid-argument", "That comment isn't valid.");
   }
   await loadNight({db, owner, startedAt, uid, now});
+  await requirePhoto({db, owner, startedAt, photoId});
 
-  const threadRef = db.doc(`night_threads/${nightKey(owner, startedAt)}`);
+  const threadRef =
+      db.doc(`night_threads/${threadKey(owner, startedAt, photoId)}`);
   const commentRef = threadRef.collection("comments").doc(commentId);
   await db.runTransaction(async (tx) => {
     const [deleting, thread, existing, newest] = await Promise.all([
@@ -567,26 +685,38 @@ async function removeFromThread({db, threadRef, uid}) {
   const reactionRef = threadRef.collection("reactions").doc(uid);
   const limitRef = threadRef.collection("limits").doc(uid);
   const comments = threadRef.collection("comments");
+  // A photo thread's limit and reaction push gate live on its night.
+  const night = nightOfPhotoThread(threadRef.path);
+  const nightLimitRef = night === null ? null :
+    db.doc(`${night}/limits/${uid}`);
+  const gateRef = night === null ? null :
+    db.doc(`${night}/limits/${PHOTO_REACTION_PUSHES}`);
+  const without = (list) => (list || []).filter((id) => id !== uid);
   await db.runTransaction(async (tx) => {
     // One person has at most MAX_COMMENTS_PER_PERSON comments, so this many
     // newest comments always holds the newest LATEST_COMMENTS of others.
-    const [thread, reaction, mine, newest] = await Promise.all([
+    const [thread, reaction, mine, newest, gate] = await Promise.all([
       tx.get(threadRef),
       tx.get(reactionRef),
       tx.get(comments.where("uid", "==", uid)),
       tx.get(comments.orderBy("at", "desc")
           .limit(LATEST_COMMENTS + MAX_COMMENTS_PER_PERSON)),
+      gateRef === null ? null : tx.get(gateRef),
     ]);
     if (reaction.exists) tx.delete(reactionRef);
     for (const doc of mine.docs) tx.delete(doc.ref);
     tx.delete(limitRef);
+    if (nightLimitRef !== null) tx.delete(nightLimitRef);
+    if (gate && gate.exists) {
+      tx.set(gateRef, {pushed_reactors: without(gate.data().pushed_reactors)},
+          {merge: true});
+    }
     if (!thread.exists) return;
 
     const summary = thread.data();
     const counts = {...(summary.reactions || {})};
     const emoji = reaction.exists ? reaction.data().emoji : null;
     if (emoji) counts[emoji] = Math.max(0, (counts[emoji] || 0) - 1);
-    const without = (list) => (list || []).filter((id) => id !== uid);
     tx.set(threadRef, {
       reactions: counts,
       reactors: without(summary.reactors),
@@ -610,10 +740,12 @@ async function removeFromThread({db, threadRef, uid}) {
  * @return {Promise<{reactions: Array, comments: Array}>} the visible thread
  */
 async function getNightThread({db, uid, data, now = Date.now()}) {
-  const {owner, startedAt} = nightRef(data);
+  const {owner, startedAt, photoId} = nightRef(data);
   await loadNight({db, owner, startedAt, uid, now});
+  await requirePhoto({db, owner, startedAt, photoId});
 
-  const threadRef = db.doc(`night_threads/${nightKey(owner, startedAt)}`);
+  const threadRef =
+      db.doc(`night_threads/${threadKey(owner, startedAt, photoId)}`);
   const [reactionDocs, commentDocs] = await Promise.all([
     threadRef.collection("reactions").orderBy("at").limit(500).get(),
     threadRef.collection("comments").orderBy("at").limit(500).get(),
@@ -680,6 +812,21 @@ const THREAD_COPY = {
   mention: ({from, ownerName, text}) =>
     `@${from} mentioned you on @${ownerName}'s night: ${pushText(text)}`,
 };
+// The same kinds for a push about one photo (payload.photoId is set).
+const PHOTO_THREAD_COPY = {
+  reaction: ({from, emoji, others}) => {
+    if (!(others > 0)) return `@${from} reacted ${emoji} to your photo`;
+    const people = others === 1 ? "1 other" : `${others} others`;
+    return `@${from} and ${people} reacted to your photo`;
+  },
+  comment: ({from, text}) =>
+    `@${from} commented on your photo: ${pushText(text)}`,
+  reply: ({from, ownerName, text}) => from === ownerName ?
+    `@${from} replied on their photo: ${pushText(text)}` :
+    `@${from} on @${ownerName}'s photo: ${pushText(text)}`,
+  mention: ({from, ownerName, text}) =>
+    `@${from} mentioned you on @${ownerName}'s photo: ${pushText(text)}`,
+};
 
 /**
  * Builds the notifier reactToNight and addComment call. A switch set to
@@ -694,7 +841,8 @@ const THREAD_COPY = {
  */
 function notifyThread({db, send}) {
   return async (toUid, kind, payload) => {
-    const copy = THREAD_COPY[kind];
+    const isPhoto = payload.photoId != null;
+    const copy = (isPhoto ? PHOTO_THREAD_COPY : THREAD_COPY)[kind];
     if (!copy) throw new Error(`unknown notification kind ${kind}`);
     const ref = db.doc(`push_tokens/${toUid}`);
     const [prefs, snap] = await Promise.all([
@@ -704,27 +852,31 @@ function notifyThread({db, send}) {
     if (prefs.exists && prefs.data()[THREAD_PREF[kind]] === false) return;
     if (!snap.exists) return;
     const {token, environment, features} = snap.data();
-    // An app too old to open a thread, or to switch these pushes off, never
-    // registered the feature and gets none of them.
-    if (!Array.isArray(features) || !features.includes("threads")) return;
+    // An app too old to open a thread (or a photo), or to switch these pushes
+    // off, never registered the feature and gets none of them.
+    const needed = isPhoto ? "photos" : "threads";
+    if (!Array.isArray(features) || !features.includes(needed)) return;
     const result = await send(environment, token, {
       aps: {
         "alert": {body: copy(payload)},
         "sound": "default",
-        // Notification Center groups each night's pushes together.
-        "thread-id": nightKey(payload.owner, payload.startedAt),
+        // Notification Center groups each thread's pushes together.
+        "thread-id": threadKey(payload.owner, payload.startedAt,
+            payload.photoId),
       },
       route: "thread",
       owner: payload.owner,
       started_at: payload.startedAt,
+      ...(isPhoto ? {photo_id: payload.photoId} : {}),
     });
     if (tokenIsDead(result)) await ref.delete();
   };
 }
 
 /**
- * Deletes every thread on a person's nights, reactions, comments and rate
- * limits included. Account deletion runs it: nothing of theirs may stay.
+ * Deletes every thread on a person's nights, reactions, comments, rate
+ * limits and push gates included. Account deletion runs it: nothing of
+ * theirs may stay.
  * @param {object} params
  * @param {object} params.db Firestore
  * @param {string} params.uid the night owner
@@ -734,7 +886,76 @@ async function deleteThreadsFor({db, uid}) {
       .collection("night_threads")
       .where("owner", "==", uid)
       .get();
-  for (const thread of threads.docs) await db.recursiveDelete(thread.ref);
+  // A night with photo threads keeps limits and the photo push gate under
+  // its own key, which may have no thread doc for the query to find.
+  const nights = new Set();
+  for (const thread of threads.docs) {
+    await db.recursiveDelete(thread.ref);
+    const night = nightOfPhotoThread(thread.ref.path);
+    if (night !== null) nights.add(night);
+  }
+  for (const night of nights) await db.recursiveDelete(db.doc(night));
+}
+
+/**
+ * Whether a snapshot is of a doc that exists and has not expired.
+ * @param {object} snap a shared night snapshot
+ * @param {number} now current time in ms
+ * @return {boolean}
+ */
+function unexpiredDoc(snap, now) {
+  const expiresAt = snap.exists && snap.data().expires_at &&
+    snap.data().expires_at.toMillis();
+  return expiresAt > now;
+}
+
+/**
+ * The night a deleted shared_nights doc held, if it is really gone: not
+ * while that night's unexpired ended copy still keeps it on friends' feeds,
+ * nor once the main doc holds it again unexpired (the cleanup is retried,
+ * maybe after incognito was turned off again). Shared by the thread and
+ * photo cleanups so they agree.
+ * @param {object} params
+ * @param {object} params.db Firestore
+ * @param {string} params.uid the night owner
+ * @param {object|undefined} params.night the deleted doc's data, if any
+ * @param {number} [params.now] current time in ms
+ * @return {Promise<?number>} the night's started_at, or null if it stays
+ */
+async function goneNightOfMainDoc({db, uid, night, now = Date.now()}) {
+  const startedAt = night && night.started_at;
+  if (!Number.isFinite(startedAt)) return null;
+  const [main, copy] = await Promise.all([
+    db.doc(`shared_nights/${uid}`).get(),
+    db.doc(`shared_nights/${uid}/ended/${startedAt}`).get(),
+  ]);
+  if (unexpiredDoc(main, now) && main.data().started_at === startedAt) {
+    return null;
+  }
+  if (unexpiredDoc(copy, now)) return null;
+  return startedAt;
+}
+
+/**
+ * The night whose ended copy was deleted, if it is really gone: not while
+ * the main shared_nights doc still holds that same night, nor once the copy
+ * exists again unexpired (the cleanup is retried).
+ * @param {object} params
+ * @param {object} params.db Firestore
+ * @param {string} params.uid the night owner
+ * @param {string} params.started the copy's id: the night's started_at
+ * @param {number} [params.now] current time in ms
+ * @return {Promise<?number>} the night's started_at, or null if it stays
+ */
+async function goneNightOfEndedCopy({db, uid, started, now = Date.now()}) {
+  if (!/^\d+$/.test(started)) return null;
+  const [main, copy] = await Promise.all([
+    db.doc(`shared_nights/${uid}`).get(),
+    db.doc(`shared_nights/${uid}/ended/${started}`).get(),
+  ]);
+  if (main.exists && String(main.data().started_at) === started) return null;
+  if (unexpiredDoc(copy, now)) return null;
+  return Number(started);
 }
 
 /**
@@ -752,12 +973,8 @@ async function deleteThreadsFor({db, uid}) {
  * @param {number} [params.now] current time in ms
  */
 async function deleteThreadOfNight({db, uid, night, now = Date.now()}) {
-  const startedAt = night && night.started_at;
-  if (!Number.isFinite(startedAt)) return;
-  const copy = await db.doc(`shared_nights/${uid}/ended/${startedAt}`).get();
-  const expiresAt = copy.exists && copy.data().expires_at &&
-    copy.data().expires_at.toMillis();
-  if (expiresAt > now) return;
+  const startedAt = await goneNightOfMainDoc({db, uid, night, now});
+  if (startedAt === null) return;
   await db.recursiveDelete(
       db.doc(`night_threads/${nightKey(uid, startedAt)}`));
 }
@@ -770,17 +987,19 @@ async function deleteThreadOfNight({db, uid, night, now = Date.now()}) {
  * @param {object} params.db Firestore
  * @param {string} params.uid the night owner
  * @param {string} params.started the copy's id: the night's started_at
+ * @param {number} [params.now] current time in ms
  */
-async function deleteThreadOfEndedCopy({db, uid, started}) {
-  if (!/^\d+$/.test(started)) return;
-  const main = await db.doc(`shared_nights/${uid}`).get();
-  if (main.exists && String(main.data().started_at) === started) return;
+async function deleteThreadOfEndedCopy({db, uid, started, now = Date.now()}) {
+  const startedAt = await goneNightOfEndedCopy({db, uid, started, now});
+  if (startedAt === null) return;
   await db.recursiveDelete(db.doc(`night_threads/${uid}_${started}`));
 }
 
 module.exports = {
-  REACTIONS, THREAD_GRACE_MS, nightKey, loadNight, visibleNight,
+  REACTIONS, THREAD_GRACE_MS, PHOTO_REACTION_PUSHES,
+  nightKey, threadKey, loadNight, visibleNight,
   reactToNight, addComment, deleteComment, getNightThread,
   notifyThread, deleteThreadsFor, deleteThreadOfNight,
-  deleteThreadOfEndedCopy, removeFromThread,
+  deleteThreadOfEndedCopy, goneNightOfMainDoc, goneNightOfEndedCopy,
+  removeFromThread, photoIdOf, requirePhoto,
 };

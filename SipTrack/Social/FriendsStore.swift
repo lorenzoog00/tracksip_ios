@@ -28,6 +28,14 @@ final class FriendsStore: ObservableObject {
     /// True once the first `public_profiles` snapshot has arrived (even for a missing doc),
     /// so `myProfile == nil` can be told apart from "not loaded yet".
     @Published private(set) var profileLoaded = false
+    /// Friends' nights are known: the friends list has loaded, and every friend's profile
+    /// lookup and both night listeners (the live doc and the ended copies) have answered at
+    /// least once, so an empty `feed` means no nights rather than not loaded yet. Stays
+    /// true until sign-out, so a friend added later doesn't hide what is already shown.
+    @Published private(set) var nightsKnown = false
+    private var friendsListLoaded = false
+    private var nightAnswered: Set<String> = []
+    private var endedAnswered: Set<String> = []
     /// Friend actions shown on the rows before the server and the listeners
     /// confirm them; read through `rowState(for:)`.
     @Published private(set) var pending = PendingFriendActions()
@@ -38,6 +46,13 @@ final class FriendsStore: ObservableObject {
     }
 
     var pendingCount: Int { incoming.count }
+
+    /// Whether this account can post photos: unknown until my profile has answered, then
+    /// whether it has a username.
+    var postingIdentity: PostingIdentity {
+        guard profileLoaded else { return .unknown }
+        return myProfile == nil ? .noUsername : .username
+    }
 
     private weak var appState: AppState?
     private var uid: String?
@@ -157,6 +172,10 @@ final class FriendsStore: ObservableObject {
                     let profile = data.flatMap { Self.profile(uid: uid, data: $0) }
                     self.applyMyProfile(profile, syncNight: true)
                     self.profileLoaded = true
+                    self.appState?.postingIdentity = self.postingIdentity
+                    // Now it is known whether there is a username: without one, photos
+                    // still queued are dropped (kept on the phone) before they can post.
+                    PhotoPostCenter.shared.resume()
                 }
             })
 
@@ -167,6 +186,7 @@ final class FriendsStore: ObservableObject {
                 Task { @MainActor [weak self] in
                     guard let self, self.session == s else { return }
                     self.friendUids = ids
+                    self.friendsListLoaded = true
                     self.syncNightListeners(session: s)
                     self.resolveProfiles(Set(ids), session: s)
                     self.rebuild()
@@ -246,6 +266,10 @@ final class FriendsStore: ObservableObject {
         blockedUids = []
         profiles = [:]
         resolving = []
+        friendsListLoaded = false
+        nightAnswered = []
+        endedAnswered = []
+        nightsKnown = false
         uid = nil
         askedPushForIncoming = false
         // The overrides belong to this account. Their calls' late finishes and
@@ -254,6 +278,7 @@ final class FriendsStore: ObservableObject {
         // No night sync here: signed out, there is nothing to write or delete.
         applyMyProfile(nil, syncNight: false)
         profileLoaded = false
+        appState?.postingIdentity = .unknown
         friends = []
         incoming = []
         outgoing = []
@@ -281,6 +306,9 @@ final class FriendsStore: ObservableObject {
                 if let data, let profile = Self.profile(uid: id, data: data) {
                     self.profiles[id] = profile
                     self.rebuild()
+                } else {
+                    // A profile that can't be read still counts as answered.
+                    self.updateNightsKnown()
                 }
             }
         }
@@ -310,6 +338,17 @@ final class FriendsStore: ObservableObject {
                                ended: endedNights[profile.uid] ?? [])
         }
         settlePending()
+        updateNightsKnown()
+    }
+
+    /// Sets `nightsKnown` once every friend has been looked up and both of their night
+    /// listeners have answered (a failure counts: it says there is nothing to show).
+    private func updateNightsKnown() {
+        guard !nightsKnown, friendsListLoaded else { return }
+        let answered = friendUids.allSatisfy { fid in
+            !resolving.contains(fid) && nightAnswered.contains(fid) && endedAnswered.contains(fid)
+        }
+        if answered { nightsKnown = true }
     }
 
     // MARK: - Friends' nights
@@ -385,6 +424,7 @@ final class FriendsStore: ObservableObject {
                 Task { @MainActor [weak self] in
                     guard let self, self.session == s, self.endedTokens[fid] == token,
                           self.friendUids.contains(fid) else { return }
+                    self.endedAnswered.insert(fid)
                     if failed {
                         // Keep what was shown (the feed still drops it on expiry): a denial
                         // here is usually a bound the server clock has passed, fixed by the
@@ -392,6 +432,7 @@ final class FriendsStore: ObservableObject {
                         self.endedListeners[fid]?.remove()
                         self.endedListeners[fid] = nil
                         self.retryEnded(fid, session: s)
+                        self.updateNightsKnown()
                         return
                     }
                     self.endedFailures[fid] = nil
@@ -424,6 +465,7 @@ final class FriendsStore: ObservableObject {
                 let data = failed ? nil : snap?.data()
                 Task { @MainActor [weak self] in
                     guard let self, self.session == s, self.friendUids.contains(fid) else { return }
+                    self.nightAnswered.insert(fid)
                     // Missing, unreadable (permission denied once expired or hidden) and
                     // expired all mean the same thing: nothing to show. No banner.
                     if !failed {

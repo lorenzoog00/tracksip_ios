@@ -267,7 +267,7 @@ struct EditDrinkView: View {
                     .foregroundStyle(AppColors.textTertiary)
                     .fixedSize(horizontal: false, vertical: true)
             } else {
-                Text("Name any drink — even one that isn't in the list. We'll estimate the pour, ABV and calories for you to check.")
+                Text("Name any drink — even one that isn't in the list. We'll estimate the pour, ABV and calories for you to check. Looked up with AI. Only the name you type is sent.")
                     .font(.system(size: 14))
                     .foregroundStyle(AppColors.textTertiary)
                     .fixedSize(horizontal: false, vertical: true)

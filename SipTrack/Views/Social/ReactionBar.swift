@@ -77,6 +77,14 @@ final class ReactionPickerFocus: ObservableObject {
     }
 }
 
+/// A nudge for one reaction's pill from outside the bar (a double tap on a photo reacted
+/// with it): the pill pulses once. Each nudge has a new `id`, so the same reaction twice
+/// pulses twice.
+nonisolated struct ReactionBump: Equatable {
+    let reaction: Reaction
+    let id: Int
+}
+
 // MARK: - Bar
 
 /// When I can react: both reactions as pills, mine highlighted; tap one to react
@@ -85,6 +93,8 @@ final class ReactionPickerFocus: ObservableObject {
 struct ReactionBar: View {
     @ObservedObject private var store: NightThreadStore
     let canReact: Bool
+    /// Pulses a pill when it changes (`ReactionBump`).
+    let bump: ReactionBump?
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var popping: Reaction?
@@ -98,9 +108,10 @@ struct ReactionBar: View {
     /// Horizontal hit padding around each pill; two neighbours make the 6 pt gap.
     private static let pillHitInset: CGFloat = 3
 
-    init(store: NightThreadStore, canReact: Bool) {
+    init(store: NightThreadStore, canReact: Bool, bump: ReactionBump? = nil) {
         _store = ObservedObject(wrappedValue: store)
         self.canReact = canReact
+        self.bump = bump
     }
 
     var body: some View {
@@ -130,6 +141,16 @@ struct ReactionBar: View {
         .fixedSize()
         .animation(changeAnimation, value: counts)
         .animation(changeAnimation, value: store.myReaction)
+        .onChange(of: bump) { _, now in
+            bumped(now)
+        }
+    }
+
+    /// A nudge from outside: the pill pulses, with no burst. Under Reduce Motion the
+    /// haptic the caller plays is the only feedback.
+    private func bumped(_ bump: ReactionBump?) {
+        guard let bump, !reduceMotion else { return }
+        pop(bump.reaction)
     }
 
     // MARK: Pieces
@@ -145,12 +166,15 @@ struct ReactionBar: View {
                     .font(.caption.weight(.semibold).monospacedDigit())
                     .foregroundStyle(mine ? AppColors.accent : AppColors.text)
                     .contentTransition(.numericText(value: Double(count)))
+                    .scaleEffect(popping == reaction ? 1.25 : 1)
             }
         }
         .lineLimit(1)
         .fixedSize()
         .padding(.horizontal, 9)
-        .frame(height: Self.pillHeight)
+        // Grows with the text at large sizes instead of spilling out of the capsule.
+        .padding(.vertical, 4)
+        .frame(minHeight: Self.pillHeight)
         .background {
             Capsule().fill(mine ? AppColors.accentDim : Color.white.opacity(0.06))
         }
@@ -164,9 +188,9 @@ struct ReactionBar: View {
                     .allowsHitTesting(false)
             }
         }
-        // 44 pt tall hit target; the visible capsule stays 32 pt.
+        // At least 44 pt tall to tap; the visible capsule stays 32 pt at normal sizes.
         .padding(.horizontal, Self.pillHitInset)
-        .frame(height: Self.hitHeight)
+        .frame(minHeight: Self.hitHeight)
         .contentShape(Rectangle())
         .onTapGesture { if canReact { react(reaction) } }
         .accessibilityElement(children: .ignore)
@@ -187,11 +211,12 @@ struct ReactionBar: View {
             .fixedSize()
             .contentTransition(.numericText(value: Double(hidden)))
             .padding(.horizontal, 9)
-            .frame(height: Self.pillHeight)
+            .padding(.vertical, 4)
+            .frame(minHeight: Self.pillHeight)
             .background { Capsule().fill(Color.white.opacity(0.06)) }
             .overlay { Capsule().stroke(AppColors.border, lineWidth: 1) }
             .padding(.horizontal, Self.pillHitInset)
-            .frame(height: Self.hitHeight)
+            .frame(minHeight: Self.hitHeight)
             .accessibilityLabel("\(hidden) more reactions")
     }
 

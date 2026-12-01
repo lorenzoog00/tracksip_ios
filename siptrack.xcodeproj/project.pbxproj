@@ -14,6 +14,12 @@
 		6A2E0000000000000000B001 /* NightThread.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6A2E0000000000000000A001 /* NightThread.swift */; };
 		6A2E0000000000000000B002 /* NightThreadStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6A2E0000000000000000A002 /* NightThreadStore.swift */; };
 		5A7C1E3D9B2F4A60C8D1E7B1 /* SharedNightSync.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A7C1E3D9B2F4A60C8D1E7B2 /* SharedNightSync.swift */; };
+		7A3F00000000000000000A01 /* PhotoStamp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A3F00000000000000000A02 /* PhotoStamp.swift */; };
+		8B4E1C2D3F5A6079E1D2C301 /* PhotoPost.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8B4E1C2D3F5A6079E1D2C302 /* PhotoPost.swift */; };
+		8B4E1C2D3F5A6079E1D2C303 /* PhotoPostCenter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8B4E1C2D3F5A6079E1D2C304 /* PhotoPostCenter.swift */; };
+		8B4E1C2D3F5A6079E1D2C501 /* PhotoFeedStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8B4E1C2D3F5A6079E1D2C502 /* PhotoFeedStore.swift */; };
+		8B4E1C2D3F5A6079E1D2C401 /* DualCamera.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8B4E1C2D3F5A6079E1D2C402 /* DualCamera.swift */; };
+		8B4E1C2D3F5A6079E1D2C403 /* NightCameraView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8B4E1C2D3F5A6079E1D2C404 /* NightCameraView.swift */; };
 		5A7C1E3D9B2F4A60C8D1E7B3 /* SharedNightSyncTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A7C1E3D9B2F4A60C8D1E7B4 /* SharedNightSyncTests.swift */; };
 		5A7C1E3D9B2F4A60C8D1E703 /* FeedOrdering.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A7C1E3D9B2F4A60C8D1E704 /* FeedOrdering.swift */; };
 		2C30CB933200000000000002 /* PhoneNumbers.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2C30CB933200000000000001 /* PhoneNumbers.swift */; };
@@ -37,6 +43,8 @@
 		6A2E0000000000000000B003 /* NightThreadTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6A2E0000000000000000A003 /* NightThreadTests.swift */; };
 		5A7C1E3D9B2F4A60C8D1E705 /* SharedNightTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A7C1E3D9B2F4A60C8D1E706 /* SharedNightTests.swift */; };
 		5A7C1E3D9B2F4A60C8D1E7A1 /* IncognitoTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A7C1E3D9B2F4A60C8D1E7A2 /* IncognitoTests.swift */; };
+		7D3E9B1F4A2C5806E1F7A9B1 /* SocialHubTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D3E9B1F4A2C5806E1F7A9B2 /* SocialHubTests.swift */; };
+		9C4F2A7E1B6D3085F2A8C0D1 /* PhotoPostsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9C4F2A7E1B6D3085F2A8C0D2 /* PhotoPostsTests.swift */; };
 		D77C112605A0000000000002 /* NightReview.swift in Sources */ = {isa = PBXBuildFile; fileRef = D77C112605A0000000000001 /* NightReview.swift */; };
 		D77C112605A0000000000004 /* NightPhotoStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = D77C112605A0000000000003 /* NightPhotoStore.swift */; };
 		D77C112605A0000000000006 /* NightStory.swift in Sources */ = {isa = PBXBuildFile; fileRef = D77C112605A0000000000005 /* NightStory.swift */; };
@@ -101,6 +109,7 @@
 		B101B4E12F9CD648009F7DDD /* BACCalculator.swift in Sources */ = {isa = PBXBuildFile; fileRef = B101B4982F9C2F32009F7DDD /* BACCalculator.swift */; };
 		8E3F7C2B5D4A6810C3F6A9B6 /* HapticSpec.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8E3F7C2B5D4A6810C3F6A9B7 /* HapticSpec.swift */; };
 		7D4E2A9C1B3F5D6E8A0C2E41 /* QuickPicks.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D4E2A9C1B3F5D6E8A0C2E42 /* QuickPicks.swift */; };
+		7D5F3C8A2E1B4D6908A7C3E1 /* DrinkGate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D5F3C8A2E1B4D6908A7C3E2 /* DrinkGate.swift */; };
 		7D4E2A9C1B3F5D6E8A0C2E43 /* QuickPicksTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D4E2A9C1B3F5D6E8A0C2E44 /* QuickPicksTests.swift */; };
 		B1F0A7D32FC10A010011AAAA /* Haptics.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1F0A7D42FC10A010011AAAB /* Haptics.swift */; };
 		B1CC10022FA1000000001002 /* LocationCountryDetector.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1CC10012FA1000000001001 /* LocationCountryDetector.swift */; };
@@ -135,6 +144,7 @@
 		B101B4F82F9CD648009F7DDD /* OnboardingView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B101B4BD2F9C2F32009F7DDD /* OnboardingView.swift */; };
 		D317628791554B1180EF8C30 /* GettingStartedView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D317628791554B1180EF8C31 /* GettingStartedView.swift */; };
 		B101B4F92F9CD648009F7DDD /* ProfileView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B101B4BF2F9C2F32009F7DDD /* ProfileView.swift */; };
+		B1C5E7A02FB0A00100D1E5A1 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1C5E7A02FB0A00100D1E5A0 /* SettingsView.swift */; };
 		B101B4FA2F9CD648009F7DDD /* ProView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B101B4C12F9C2F32009F7DDD /* ProView.swift */; };
 		4D0E9A120000000000000002 /* PaywallScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4D0E9A120000000000000001 /* PaywallScreen.swift */; };
 		B101B4FC2F9CD648009F7DDD /* SummaryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B101B4C42F9C2F32009F7DDD /* SummaryView.swift */; };
@@ -185,6 +195,9 @@
 		5E1B000B000000000000B00B /* FriendProfileView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5E1A000B000000000000A00B /* FriendProfileView.swift */; };
 		5E1B0006000000000000B006 /* FeedView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5E1A0006000000000000A006 /* FeedView.swift */; };
 		6A2F0000000000000000B001 /* FeedPostCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6A2F0000000000000000A001 /* FeedPostCard.swift */; };
+		8B4D1A2C3E5F60718293A402 /* HubNightCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8B4D1A2C3E5F60718293A401 /* HubNightCard.swift */; };
+		8B4D1A2C3E5F60718293A408 /* PhotoPostCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8B4D1A2C3E5F60718293A407 /* PhotoPostCard.swift */; };
+		8B4D1A2C3E5F60718293A40A /* LiveNowRow.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8B4D1A2C3E5F60718293A409 /* LiveNowRow.swift */; };
 		6A2F0000000000000000B002 /* ReactionBar.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6A2F0000000000000000A002 /* ReactionBar.swift */; };
 		6A300000000000000000B001 /* NightThreadSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6A300000000000000000A001 /* NightThreadSheet.swift */; };
 		5E1B0008000000000000B008 /* MyFriendsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5E1A0008000000000000A008 /* MyFriendsView.swift */; };
@@ -276,6 +289,12 @@
 		6A2E0000000000000000A001 /* NightThread.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NightThread.swift; sourceTree = "<group>"; };
 		6A2E0000000000000000A002 /* NightThreadStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NightThreadStore.swift; sourceTree = "<group>"; };
 		5A7C1E3D9B2F4A60C8D1E7B2 /* SharedNightSync.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SharedNightSync.swift; sourceTree = "<group>"; };
+		7A3F00000000000000000A02 /* PhotoStamp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhotoStamp.swift; sourceTree = "<group>"; };
+		8B4E1C2D3F5A6079E1D2C302 /* PhotoPost.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhotoPost.swift; sourceTree = "<group>"; };
+		8B4E1C2D3F5A6079E1D2C304 /* PhotoPostCenter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhotoPostCenter.swift; sourceTree = "<group>"; };
+		8B4E1C2D3F5A6079E1D2C502 /* PhotoFeedStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhotoFeedStore.swift; sourceTree = "<group>"; };
+		8B4E1C2D3F5A6079E1D2C402 /* DualCamera.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DualCamera.swift; sourceTree = "<group>"; };
+		8B4E1C2D3F5A6079E1D2C404 /* NightCameraView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NightCameraView.swift; sourceTree = "<group>"; };
 		5A7C1E3D9B2F4A60C8D1E7B4 /* SharedNightSyncTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SharedNightSyncTests.swift; sourceTree = "<group>"; };
 		5A7C1E3D9B2F4A60C8D1E704 /* FeedOrdering.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FeedOrdering.swift; sourceTree = "<group>"; };
 		2C30CB933200000000000001 /* PhoneNumbers.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneNumbers.swift; sourceTree = "<group>"; };
@@ -298,6 +317,8 @@
 		6A2E0000000000000000A003 /* NightThreadTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NightThreadTests.swift; sourceTree = "<group>"; };
 		5A7C1E3D9B2F4A60C8D1E706 /* SharedNightTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SharedNightTests.swift; sourceTree = "<group>"; };
 		5A7C1E3D9B2F4A60C8D1E7A2 /* IncognitoTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IncognitoTests.swift; sourceTree = "<group>"; };
+		7D3E9B1F4A2C5806E1F7A9B2 /* SocialHubTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SocialHubTests.swift; sourceTree = "<group>"; };
+		9C4F2A7E1B6D3085F2A8C0D2 /* PhotoPostsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhotoPostsTests.swift; sourceTree = "<group>"; };
 		D77C112605A0000000000001 /* NightReview.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NightReview.swift; sourceTree = "<group>"; };
 		D77C112605A0000000000003 /* NightPhotoStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NightPhotoStore.swift; sourceTree = "<group>"; };
 		D77C112605A0000000000005 /* NightStory.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NightStory.swift; sourceTree = "<group>"; };
@@ -361,6 +382,7 @@
 		B101B4982F9C2F32009F7DDD /* BACCalculator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BACCalculator.swift; sourceTree = "<group>"; };
 		8E3F7C2B5D4A6810C3F6A9B7 /* HapticSpec.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HapticSpec.swift; sourceTree = "<group>"; };
 		7D4E2A9C1B3F5D6E8A0C2E42 /* QuickPicks.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QuickPicks.swift; sourceTree = "<group>"; };
+		7D5F3C8A2E1B4D6908A7C3E2 /* DrinkGate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DrinkGate.swift; sourceTree = "<group>"; };
 		7D4E2A9C1B3F5D6E8A0C2E44 /* QuickPicksTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QuickPicksTests.swift; sourceTree = "<group>"; };
 		B1F0A7D42FC10A010011AAAB /* Haptics.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Haptics.swift; sourceTree = "<group>"; };
 		B1CC10012FA1000000001001 /* LocationCountryDetector.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocationCountryDetector.swift; sourceTree = "<group>"; };
@@ -396,6 +418,7 @@
 		D317628791554B1180EF8C31 /* GettingStartedView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GettingStartedView.swift; sourceTree = "<group>"; };
 		B1CC10062FA1000000001006 /* CountryDetectedSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CountryDetectedSheet.swift; sourceTree = "<group>"; };
 		B101B4BF2F9C2F32009F7DDD /* ProfileView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProfileView.swift; sourceTree = "<group>"; };
+		B1C5E7A02FB0A00100D1E5A0 /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
 		B101B4C12F9C2F32009F7DDD /* ProView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProView.swift; sourceTree = "<group>"; };
 		4D0E9A120000000000000001 /* PaywallScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PaywallScreen.swift; sourceTree = "<group>"; };
 		B101B4C42F9C2F32009F7DDD /* SummaryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SummaryView.swift; sourceTree = "<group>"; };
@@ -437,6 +460,9 @@
 		5E1A000B000000000000A00B /* FriendProfileView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FriendProfileView.swift; sourceTree = "<group>"; };
 		5E1A0006000000000000A006 /* FeedView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FeedView.swift; sourceTree = "<group>"; };
 		6A2F0000000000000000A001 /* FeedPostCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FeedPostCard.swift; sourceTree = "<group>"; };
+		8B4D1A2C3E5F60718293A401 /* HubNightCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HubNightCard.swift; sourceTree = "<group>"; };
+		8B4D1A2C3E5F60718293A407 /* PhotoPostCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhotoPostCard.swift; sourceTree = "<group>"; };
+		8B4D1A2C3E5F60718293A409 /* LiveNowRow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveNowRow.swift; sourceTree = "<group>"; };
 		6A2F0000000000000000A002 /* ReactionBar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReactionBar.swift; sourceTree = "<group>"; };
 		6A300000000000000000A001 /* NightThreadSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NightThreadSheet.swift; sourceTree = "<group>"; };
 		5E1A0008000000000000A008 /* MyFriendsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MyFriendsView.swift; sourceTree = "<group>"; };
@@ -579,6 +605,10 @@
 				6A2E0000000000000000A001 /* NightThread.swift */,
 				6A2E0000000000000000A002 /* NightThreadStore.swift */,
 				5A7C1E3D9B2F4A60C8D1E7B2 /* SharedNightSync.swift */,
+				7A3F00000000000000000A02 /* PhotoStamp.swift */,
+				8B4E1C2D3F5A6079E1D2C302 /* PhotoPost.swift */,
+				8B4E1C2D3F5A6079E1D2C304 /* PhotoPostCenter.swift */,
+				8B4E1C2D3F5A6079E1D2C502 /* PhotoFeedStore.swift */,
 				5A7C1E3D9B2F4A60C8D1E704 /* FeedOrdering.swift */,
 				2C30CB933200000000000001 /* PhoneNumbers.swift */,
 				2C30CB933200000000000003 /* ContactPhones.swift */,
@@ -674,6 +704,7 @@
 				B1CC10032FA1000000001003 /* LegalBACLimit.swift */,
 				8E3F7C2B5D4A6810C3F6A9B7 /* HapticSpec.swift */,
 				7D4E2A9C1B3F5D6E8A0C2E42 /* QuickPicks.swift */,
+				7D5F3C8A2E1B4D6908A7C3E2 /* DrinkGate.swift */,
 				B1F0A7D42FC10A010011AAAB /* Haptics.swift */,
 			);
 			path = Core;
@@ -808,6 +839,7 @@
 				B15DA9AB2FAC184E00345F64 /* ForgotPasswordView.swift */,
 				B15DA9A92FAC149800345F64 /* EmailVerificationView.swift */,
 				B101B4BF2F9C2F32009F7DDD /* ProfileView.swift */,
+				B1C5E7A02FB0A00100D1E5A0 /* SettingsView.swift */,
 				4D0E9A110000000000000C03 /* PhotoReviewView.swift */,
 				CC1A2B3D4E5F6A7B8C9D0E10 /* LearnView.swift */,
 			);
@@ -859,6 +891,9 @@
 				5E1A000B000000000000A00B /* FriendProfileView.swift */,
 				5E1A0006000000000000A006 /* FeedView.swift */,
 				6A2F0000000000000000A001 /* FeedPostCard.swift */,
+				8B4D1A2C3E5F60718293A401 /* HubNightCard.swift */,
+				8B4D1A2C3E5F60718293A407 /* PhotoPostCard.swift */,
+				8B4D1A2C3E5F60718293A409 /* LiveNowRow.swift */,
 				6A2F0000000000000000A002 /* ReactionBar.swift */,
 				6A300000000000000000A001 /* NightThreadSheet.swift */,
 				5E1A0008000000000000A008 /* MyFriendsView.swift */,
@@ -872,10 +907,20 @@
 			path = Social;
 			sourceTree = "<group>";
 		};
+		8B4E1C2D3F5A6079E1D2C405 /* Camera */ = {
+			isa = PBXGroup;
+			children = (
+				8B4E1C2D3F5A6079E1D2C402 /* DualCamera.swift */,
+				8B4E1C2D3F5A6079E1D2C404 /* NightCameraView.swift */,
+			);
+			path = Camera;
+			sourceTree = "<group>";
+		};
 		B101B4C72F9C2F32009F7DDD /* Views */ = {
 			isa = PBXGroup;
 			children = (
 				B101B4AD2F9C2F32009F7DDD /* Calendar */,
+				8B4E1C2D3F5A6079E1D2C405 /* Camera */,
 				B101B4AF2F9C2F32009F7DDD /* Challenges */,
 				D73AFE8325134E05A20D23C9 /* Coach */,
 				B101B4B12F9C2F32009F7DDD /* Dashboard */,
@@ -991,6 +1036,8 @@
 				5A7C1E3D9B2F4A60C8D1E7B4 /* SharedNightSyncTests.swift */,
 				6B8D2F4E0C3A5B71D9E2F8C4 /* PushRegistrationTests.swift */,
 				5A7C1E3D9B2F4A60C8D1E7A2 /* IncognitoTests.swift */,
+				7D3E9B1F4A2C5806E1F7A9B2 /* SocialHubTests.swift */,
+				9C4F2A7E1B6D3085F2A8C0D2 /* PhotoPostsTests.swift */,
 				2C30CB933200000000000005 /* PhoneNumbersTests.swift */,
 				2C30CB933200000000000007 /* ContactPhonesTests.swift */,
 				2C30CB93320000000000000C /* PhoneAuthErrorTests.swift */,
@@ -1327,6 +1374,7 @@
 				E34D6123C210440E9E1B4415 /* AppDates.swift in Sources */,
 				8E3F7C2B5D4A6810C3F6A9B6 /* HapticSpec.swift in Sources */,
 				7D4E2A9C1B3F5D6E8A0C2E41 /* QuickPicks.swift in Sources */,
+				7D5F3C8A2E1B4D6908A7C3E1 /* DrinkGate.swift in Sources */,
 				B1F0A7D32FC10A010011AAAA /* Haptics.swift in Sources */,
 				B101B4E22F9CD648009F7DDD /* ChallengeUtils.swift in Sources */,
 				B101B4E32F9CD648009F7DDD /* IntoxicationStage.swift in Sources */,
@@ -1351,6 +1399,12 @@
 				6A2E0000000000000000B001 /* NightThread.swift in Sources */,
 				6A2E0000000000000000B002 /* NightThreadStore.swift in Sources */,
 				5A7C1E3D9B2F4A60C8D1E7B1 /* SharedNightSync.swift in Sources */,
+				7A3F00000000000000000A01 /* PhotoStamp.swift in Sources */,
+				8B4E1C2D3F5A6079E1D2C301 /* PhotoPost.swift in Sources */,
+				8B4E1C2D3F5A6079E1D2C303 /* PhotoPostCenter.swift in Sources */,
+				8B4E1C2D3F5A6079E1D2C501 /* PhotoFeedStore.swift in Sources */,
+				8B4E1C2D3F5A6079E1D2C401 /* DualCamera.swift in Sources */,
+				8B4E1C2D3F5A6079E1D2C403 /* NightCameraView.swift in Sources */,
 				5A7C1E3D9B2F4A60C8D1E703 /* FeedOrdering.swift in Sources */,
 				2C30CB933200000000000002 /* PhoneNumbers.swift in Sources */,
 				2C30CB933200000000000004 /* ContactPhones.swift in Sources */,
@@ -1380,6 +1434,7 @@
 				B101B4F82F9CD648009F7DDD /* OnboardingView.swift in Sources */,
 				D317628791554B1180EF8C30 /* GettingStartedView.swift in Sources */,
 				B101B4F92F9CD648009F7DDD /* ProfileView.swift in Sources */,
+				B1C5E7A02FB0A00100D1E5A1 /* SettingsView.swift in Sources */,
 				B15DA9492FA9733900345F64 /* WaterReminderManager.swift in Sources */,
 				6B8D2F4E0C3A5B71D9E2F8C1 /* PushRegistration.swift in Sources */,
 				B15DA9AE2FAC1A1600345F64 /* GoogleGLogo.swift in Sources */,
@@ -1399,6 +1454,9 @@
 				5E1B000B000000000000B00B /* FriendProfileView.swift in Sources */,
 				5E1B0006000000000000B006 /* FeedView.swift in Sources */,
 				6A2F0000000000000000B001 /* FeedPostCard.swift in Sources */,
+				8B4D1A2C3E5F60718293A402 /* HubNightCard.swift in Sources */,
+				8B4D1A2C3E5F60718293A408 /* PhotoPostCard.swift in Sources */,
+				8B4D1A2C3E5F60718293A40A /* LiveNowRow.swift in Sources */,
 				6A2F0000000000000000B002 /* ReactionBar.swift in Sources */,
 				6A300000000000000000B001 /* NightThreadSheet.swift in Sources */,
 				5E1B0008000000000000B008 /* MyFriendsView.swift in Sources */,
@@ -1459,6 +1517,8 @@
 				5A7C1E3D9B2F4A60C8D1E7B3 /* SharedNightSyncTests.swift in Sources */,
 				6B8D2F4E0C3A5B71D9E2F8C3 /* PushRegistrationTests.swift in Sources */,
 				5A7C1E3D9B2F4A60C8D1E7A1 /* IncognitoTests.swift in Sources */,
+				7D3E9B1F4A2C5806E1F7A9B1 /* SocialHubTests.swift in Sources */,
+				9C4F2A7E1B6D3085F2A8C0D1 /* PhotoPostsTests.swift in Sources */,
 				7C1D5A9E3B2F4608A1D4E7F2 /* HapticsPreferenceTests.swift in Sources */,
 				8E3F7C2B5D4A6810C3F6A9B4 /* HapticSpecTests.swift in Sources */,
 				4D2A9E6B1C7F4053B8E1A6C2 /* CeilingCrossingTests.swift in Sources */,
@@ -1699,7 +1759,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 1.0.11;
+				MARKETING_VERSION = 1.0.12;
 				PRODUCT_BUNDLE_IDENTIFIER = com.lorenzoog.siptrack;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				STRING_CATALOG_GENERATE_SYMBOLS = YES;
@@ -1740,7 +1800,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 1.0.11;
+				MARKETING_VERSION = 1.0.12;
 				PRODUCT_BUNDLE_IDENTIFIER = com.lorenzoog.siptrack;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				STRING_CATALOG_GENERATE_SYMBOLS = YES;
@@ -1763,7 +1823,7 @@
 				DEVELOPMENT_TEAM = 6T5DB8M42N;
 				GENERATE_INFOPLIST_FILE = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
-				MARKETING_VERSION = 1.0.11;
+				MARKETING_VERSION = 1.0.12;
 				PRODUCT_BUNDLE_IDENTIFIER = com.lorenzoog.siptrackTests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				STRING_CATALOG_GENERATE_SYMBOLS = NO;
@@ -1785,7 +1845,7 @@
 				DEVELOPMENT_TEAM = 6T5DB8M42N;
 				GENERATE_INFOPLIST_FILE = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
-				MARKETING_VERSION = 1.0.11;
+				MARKETING_VERSION = 1.0.12;
 				PRODUCT_BUNDLE_IDENTIFIER = com.lorenzoog.siptrackTests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				STRING_CATALOG_GENERATE_SYMBOLS = NO;
@@ -1805,7 +1865,7 @@
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = 6T5DB8M42N;
 				GENERATE_INFOPLIST_FILE = YES;
-				MARKETING_VERSION = 1.0.11;
+				MARKETING_VERSION = 1.0.12;
 				PRODUCT_BUNDLE_IDENTIFIER = com.lorenzoog.siptrackUITests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				STRING_CATALOG_GENERATE_SYMBOLS = NO;
@@ -1825,7 +1885,7 @@
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = 6T5DB8M42N;
 				GENERATE_INFOPLIST_FILE = YES;
-				MARKETING_VERSION = 1.0.11;
+				MARKETING_VERSION = 1.0.12;
 				PRODUCT_BUNDLE_IDENTIFIER = com.lorenzoog.siptrackUITests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				STRING_CATALOG_GENERATE_SYMBOLS = NO;
@@ -1858,7 +1918,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 1.0.11;
+				MARKETING_VERSION = 1.0.12;
 				PRODUCT_BUNDLE_IDENTIFIER = com.lorenzoog.siptrack.watchkitapp;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = watchos;
@@ -1894,7 +1954,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 1.0.11;
+				MARKETING_VERSION = 1.0.12;
 				PRODUCT_BUNDLE_IDENTIFIER = com.lorenzoog.siptrack.watchkitapp;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = watchos;
@@ -1918,7 +1978,7 @@
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = 6T5DB8M42N;
 				GENERATE_INFOPLIST_FILE = YES;
-				MARKETING_VERSION = 1.0.11;
+				MARKETING_VERSION = 1.0.12;
 				PRODUCT_BUNDLE_IDENTIFIER = "com.lorenzoog.SipTrack-Watch-Watch-AppTests";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = watchos;
@@ -1941,7 +2001,7 @@
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = 6T5DB8M42N;
 				GENERATE_INFOPLIST_FILE = YES;
-				MARKETING_VERSION = 1.0.11;
+				MARKETING_VERSION = 1.0.12;
 				PRODUCT_BUNDLE_IDENTIFIER = "com.lorenzoog.SipTrack-Watch-Watch-AppTests";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = watchos;
@@ -1963,7 +2023,7 @@
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = 6T5DB8M42N;
 				GENERATE_INFOPLIST_FILE = YES;
-				MARKETING_VERSION = 1.0.11;
+				MARKETING_VERSION = 1.0.12;
 				PRODUCT_BUNDLE_IDENTIFIER = "com.lorenzoog.SipTrack-Watch-Watch-AppUITests";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = watchos;
@@ -1985,7 +2045,7 @@
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = 6T5DB8M42N;
 				GENERATE_INFOPLIST_FILE = YES;
-				MARKETING_VERSION = 1.0.11;
+				MARKETING_VERSION = 1.0.12;
 				PRODUCT_BUNDLE_IDENTIFIER = "com.lorenzoog.SipTrack-Watch-Watch-AppUITests";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = watchos;
@@ -2018,7 +2078,7 @@
 					"@executable_path/Frameworks",
 					"@executable_path/../../Frameworks",
 				);
-				MARKETING_VERSION = 1.0.11;
+				MARKETING_VERSION = 1.0.12;
 				PRODUCT_BUNDLE_IDENTIFIER = com.lorenzoog.siptrack.SipTrackWidgets;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SKIP_INSTALL = YES;
@@ -2049,7 +2109,7 @@
 					"@executable_path/Frameworks",
 					"@executable_path/../../Frameworks",
 				);
-				MARKETING_VERSION = 1.0.11;
+				MARKETING_VERSION = 1.0.12;
 				PRODUCT_BUNDLE_IDENTIFIER = com.lorenzoog.siptrack.SipTrackWidgets;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SKIP_INSTALL = YES;

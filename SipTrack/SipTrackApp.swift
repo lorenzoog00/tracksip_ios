@@ -1,3 +1,4 @@
+import Foundation
 import SwiftUI
 import FirebaseCore
 import FirebaseAppCheck
@@ -19,6 +20,10 @@ struct SipTrackApp: App {
     /// The autoclosures run when SwiftUI first builds the state objects, which
     /// configures Firebase and builds `AppServices` (see `FirebaseSetup`).
     init() {
+        // Friends' photo posts load through AsyncImage, which caches in the shared
+        // URLCache. Its default size holds only a handful of them, so scrolling back up
+        // the feed downloaded each photo again. Set before anything loads a URL.
+        URLCache.shared = URLCache(memoryCapacity: 50 * 1024 * 1024, diskCapacity: 300 * 1024 * 1024)
         _store    = StateObject(wrappedValue: AppServices.shared.store)
         _appState = StateObject(wrappedValue: AppServices.shared.appState)
         _friends  = StateObject(wrappedValue: AppServices.shared.friends)
@@ -36,6 +41,8 @@ struct SipTrackApp: App {
                 .preferredColorScheme(.dark)
                 .task {
                     firebase.startListening()
+                    // Photos still queued from the last run.
+                    PhotoPostCenter.shared.resume()
                     Task {
                         await store.refreshStatus()
                         appState.syncSubscriptionFromStore()
@@ -49,6 +56,8 @@ struct SipTrackApp: App {
                     appState.refreshWaterReminder()
                     appState.refreshLiveState()
                     appState.refreshOnForeground()
+                    // Back in front: posts waiting out a back-off go now.
+                    PhotoPostCenter.shared.makeDueNow()
                     Task {
                         await store.refreshStatus()
                         appState.syncSubscriptionFromStore()
@@ -202,11 +211,11 @@ final class AppServices {
                 state.pendingFriendLink = username
             case .social:
                 state.selectedTab = .social
-            case .thread(let owner, let startedAt):
+            case .thread(let owner, let startedAt, let photoId):
                 // RootView switches to Social (after a cold-launch sign-in restore) and
                 // the feed opens the comment sheet.
                 AdManager.shared.suppressAppOpenAd(for: 30)
-                state.pendingThread = NightKey(owner: owner, startedAt: startedAt)
+                state.pendingThread = NightKey(owner: owner, startedAt: startedAt, photoId: photoId)
             }
         }
         // Lock-screen buttons. iOS runs these in a background launch and ends it

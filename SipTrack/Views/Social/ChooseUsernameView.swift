@@ -7,6 +7,8 @@ struct ChooseUsernameView: View {
     enum Mode { case create, rename }
 
     var mode: Mode = .create
+    /// Room kept under the form, so it scrolls clear of Social's floating camera.
+    var bottomRoom: CGFloat = 0
 
     @EnvironmentObject var friends: FriendsStore
     @Environment(\.dismiss) private var dismiss
@@ -49,7 +51,7 @@ struct ChooseUsernameView: View {
                         Text(mode == .create ? "Choose a username" : "Change username")
                             .font(.system(size: 26, weight: .bold))
                             .foregroundStyle(AppColors.text)
-                        Text("Friends find you by this name.")
+                        Text("Friends see your posts by this name.")
                             .font(.system(size: 16))
                             .foregroundStyle(AppColors.textSecondary)
                     }
@@ -105,6 +107,7 @@ struct ChooseUsernameView: View {
                     .disabled(!isValid || isSubmitting)
                 }
                 .padding(.horizontal, 20)
+                .padding(.bottom, bottomRoom)
             }
         }
         .navigationTitle(mode == .rename ? "Username" : "")

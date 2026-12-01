@@ -2,6 +2,8 @@ import SwiftUI
 
 struct CreateEventView: View {
     var guideTarget: EventGuideTarget? = nil
+    /// Started from the Social hub: stay there instead of opening the night screen.
+    var staysOnHub = false
     @EnvironmentObject var appState: AppState
     @Environment(\.dismiss) private var dismiss
 
@@ -13,6 +15,9 @@ struct CreateEventView: View {
     @State private var stomachState: StomachState = .empty
     @State private var incognito     = false
     @State private var seededIncognito = false
+    /// Body & limits, pushed from the country banner. Hosted outside the banner so
+    /// picking "Not set" there (which removes the banner) doesn't pop the page.
+    @State private var showsBodyLimits = false
     @FocusState private var nameFocused: Bool
 
     private var country: LegalBACLimit? { appState.userProfile.legalBACLimit }
@@ -40,11 +45,12 @@ struct CreateEventView: View {
                     ScrollView {
                         VStack(spacing: 24) {
 
-                            // Country banner — auto-detected from locale, editable in Profile
+                            // Country banner — auto-detected from locale, editable in Body & limits
                             if let c = country {
                                 LocationBanner(country: c,
                                                driver: appState.userProfile.driverType,
-                                               limit: c.limit(for: appState.userProfile.driverType))
+                                               limit: c.limit(for: appState.userProfile.driverType),
+                                               onChange: { showsBodyLimits = true })
                             }
 
                             // Event name
@@ -196,7 +202,9 @@ struct CreateEventView: View {
                             stomachState: stomachState,
                             incognito: incognito
                         )
-                        appState.pendingEventRoute = guideTarget.map { .guidedEvent(event.id, $0) } ?? .event(event.id)
+                        if !staysOnHub {
+                            appState.pendingEventRoute = guideTarget.map { .guidedEvent(event.id, $0) } ?? .event(event.id)
+                        }
                         dismiss()
                     } label: {
                         Text("Start Night")
@@ -221,6 +229,10 @@ struct CreateEventView: View {
                     seededIncognito = true
                     incognito = appState.userProfile.incognitoByDefault
                 }
+            }
+            // The sheet's own stack has no `Route` table, so the page itself.
+            .navigationDestination(isPresented: $showsBodyLimits) {
+                BodyLimitsSettingsView()
             }
             .navigationTitle("New Night")
             .navigationBarTitleDisplayMode(.inline)
@@ -409,6 +421,7 @@ private struct LocationBanner: View {
     let country: LegalBACLimit
     let driver: DriverType
     let limit: Double
+    let onChange: () -> Void
 
     var body: some View {
         HStack(spacing: 12) {
@@ -445,11 +458,15 @@ private struct LocationBanner: View {
                 }
             }
             Spacer()
-            NavigationLink(value: Route.profile) {
+            Button(action: onChange) {
                 Image(systemName: "chevron.right")
                     .font(.system(size: 14, weight: .semibold))
                     .foregroundStyle(AppColors.textTertiary)
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
             }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Change country or driver type")
         }
         .padding(14)
         .background(AppColors.surface)
@@ -509,7 +526,7 @@ private struct DrivingLimitSection: View {
             }
 
             Text(country == nil
-                 ? "Set your country in Profile so we can auto-apply the local drink-drive limit."
+                 ? "Set your country in Settings so we can auto-apply the local drink-drive limit."
                  : (useCountryLimit
                     ? "Auto-applied from your country and driver tier."
                     : "Manual override — used only for this night."))

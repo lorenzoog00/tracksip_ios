@@ -45,9 +45,28 @@ final class FriendActionCoordinator: ObservableObject {
         submitReport(profile) { try await store.reportComment(commentId, by: profile.uid, on: key) }
     }
 
-    private func submitReport(_ profile: FriendProfile, _ send: @escaping () async throws -> Void) {
-        guard !busy.contains(profile.uid) else { return }
-        busy.insert(profile.uid)
+    /// Reports one photo `profile` posted (the feed has already hidden it); then, like any
+    /// report, thanks and offers to block them. Keyed by the photo, so reporting a second
+    /// photo of theirs while the first report is still out sends it too.
+    func reportPost(_ post: PhotoPost, by profile: FriendProfile) {
+        submitReport(profile, key: Self.reportKey(uid: profile.uid, postId: post.id)) {
+            try await FirebaseManager.shared.reportPost(post)
+        }
+    }
+
+    /// What a report is kept from going twice by: the person, or for a photo the person
+    /// and the photo.
+    static func reportKey(uid: String, postId: String? = nil) -> String {
+        guard let postId else { return uid }
+        return "\(uid)#post:\(postId)"
+    }
+
+    /// Sends a report unless one with the same key (the person's uid by default) is still
+    /// out; then thanks and offers to block `profile`.
+    func submitReport(_ profile: FriendProfile, key: String? = nil, _ send: @escaping () async throws -> Void) {
+        let busyKey = key ?? profile.uid
+        guard !busy.contains(busyKey) else { return }
+        busy.insert(busyKey)
         Task {
             do {
                 try await send()
@@ -55,7 +74,7 @@ final class FriendActionCoordinator: ObservableObject {
             } catch {
                 fail("Couldn't send report", error.localizedDescription)
             }
-            busy.remove(profile.uid)
+            busy.remove(busyKey)
         }
     }
 }

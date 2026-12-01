@@ -106,6 +106,21 @@ nonisolated enum CommentRowKeys {
     }
 }
 
+/// The sheet's title and its "gone" line, for a night's thread or one photo's.
+nonisolated enum NightThreadCopy {
+    /// "Your night" / "@beto's night", or "Your photo" / "@beto's photo"; "Comments" when
+    /// a push opened it before the owner's name loaded.
+    static func title(isPhoto: Bool, isOwn: Bool, ownerName: String) -> String {
+        let noun = isPhoto ? "photo" : "night"
+        if isOwn { return "Your \(noun)" }
+        return ownerName.isEmpty ? "Comments" : "@\(ownerName)'s \(noun)"
+    }
+
+    static func unavailable(isPhoto: Bool) -> String {
+        isPhoto ? "This photo is no longer available" : "This night is no longer available"
+    }
+}
+
 // MARK: - Sheet
 
 /// One night's conversation: the six reactions (yours marked) and who reacted, the
@@ -129,6 +144,8 @@ struct NightThreadSheet: View {
     @State private var reportTarget: ThreadComment?
     @State private var burst: Reaction?
     @State private var burstID = 0
+    /// This sheet holds its store (`NightThreadStore.hold()`) while it is up.
+    @State private var holdsStore = false
 
     private static let bottomID = "thread-bottom"
 
@@ -179,9 +196,20 @@ struct NightThreadSheet: View {
         }
         // The app's notices are hosted under the sheet; show them on it too.
         .noticeHost()
+        // Held, not started: a photo's store stops listening once neither its card nor
+        // this sheet is on screen. A night's store stays pinned by the night's own views.
         .onAppear {
             syncUsername()
-            store.start()
+            if !holdsStore {
+                store.hold()
+                holdsStore = true
+            }
+        }
+        .onDisappear {
+            if holdsStore {
+                store.release()
+                holdsStore = false
+            }
         }
         .onChange(of: friends.myProfile?.username) { _, _ in syncUsername() }
         .onChange(of: composerFocused) { _, focused in
@@ -209,7 +237,7 @@ struct NightThreadSheet: View {
                 .font(.system(size: 28, weight: .semibold))
                 .foregroundStyle(AppColors.textTertiary)
                 .accessibilityHidden(true)
-            Text("This night is no longer available")
+            Text(NightThreadCopy.unavailable(isPhoto: key.photoId != nil))
                 .font(.headline)
                 .foregroundStyle(AppColors.text)
                 .multilineTextAlignment(.center)
@@ -224,7 +252,7 @@ struct NightThreadSheet: View {
         VStack(spacing: 10) {
             VStack(spacing: 2) {
                 // ownerName is "" when a push opened a night whose owner isn't loaded.
-                Text(store.isOwnNight ? "Your night" : (ownerName.isEmpty ? "Comments" : "@\(ownerName)'s night"))
+                Text(NightThreadCopy.title(isPhoto: key.photoId != nil, isOwn: store.isOwnNight, ownerName: ownerName))
                     .font(.headline)
                     .foregroundStyle(AppColors.text)
                     .lineLimit(1)
