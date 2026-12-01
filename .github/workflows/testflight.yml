@@ -171,6 +171,24 @@ jobs:
         id: version
         run: echo "build=$(date -u +%Y%m%d%H%M)" >> "$GITHUB_OUTPUT"
 
+      # The Facebook SDK ships binary XCFrameworks that are downloaded from GitHub
+      # releases on every run, and that download sometimes fails for a moment
+      # (2026-12-01: "badResponseStatusCode(618)"), which failed the whole archive.
+      # Resolving first, with retries, puts them in DerivedData for the archive.
+      - name: Resolve packages
+        run: |
+          for attempt in 1 2 3 4; do
+            if xcodebuild -resolvePackageDependencies -project "$PROJECT" -scheme "$SCHEME"; then
+              exit 0
+            fi
+            if [ "$attempt" -lt 4 ]; then
+              echo "::warning::Resolving packages failed (attempt $attempt of 4); trying again in $((attempt * 30)) s."
+              sleep $((attempt * 30))
+            fi
+          done
+          echo "::error::Resolving packages failed 4 times."
+          exit 1
+
       - name: Archive
         env:
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
