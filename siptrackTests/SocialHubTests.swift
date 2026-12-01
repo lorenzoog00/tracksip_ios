@@ -361,6 +361,24 @@ struct SocialHubTests {
         #expect(AppVersion.footer(shortVersion: nil, build: "42") == "Tracksip — (42)")
     }
 
+    // MARK: - Friends' bubbles
+
+    @Test func anEndedBubbleSaysHowLongAgo() {
+        let end = Date(timeIntervalSince1970: 1_800_000_000)
+        #expect(LiveNowLabel.ended(since: end, now: end.addingTimeInterval(20)) == "ended now")
+        #expect(LiveNowLabel.ended(since: end, now: end.addingTimeInterval(12 * 60)) == "ended 12m")
+        #expect(LiveNowLabel.ended(since: end, now: end.addingTimeInterval(2 * 3600 + 300)) == "ended 2h")
+        // A bad date never traps.
+        #expect(LiveNowLabel.ended(since: .distantFuture, now: end) == "ended now")
+    }
+
+    @Test func theNightSheetGroupsDrinksInTheOrderTheyWereHad() {
+        #expect(FriendNightPeek.drinkSummary(["Beer", "Tequila", "Beer"]) == "2 × Beer · 1 × Tequila")
+        #expect(FriendNightPeek.drinkSummary([]) == "")
+        #expect(FriendNightPeek.total(1) == "1 drink")
+        #expect(FriendNightPeek.total(3) == "3 drinks")
+    }
+
     // MARK: - Which stack a route opens on
 
     @Test func nightScreensOpenOnNights() {

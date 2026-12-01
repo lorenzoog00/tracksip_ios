@@ -32,10 +32,22 @@ nonisolated enum LiveNowLayout {
     }
 }
 
-/// Friends out tonight, above the photos, like story rings: a green ring while their
-/// night is live; dimmed with a grey ring once it has ended (for 24 hours), live first.
-/// This is how a friend who is out but hasn't posted stays in sight. Tapping one opens
-/// their night.
+/// What a Live now bubble says under the name once the night has ended.
+nonisolated enum LiveNowLabel {
+    /// "ended now", "ended 12m", "ended 2h".
+    static func ended(since end: Date, now: Date) -> String {
+        let minutes = FriendNightFormat.wholeMinutes(now.timeIntervalSince(end))
+        if minutes < 1 { return "ended now" }
+        if minutes < 60 { return "ended \(minutes)m" }
+        return "ended \(minutes / 60)h"
+    }
+}
+
+/// Friends out tonight, above the photos, like story rings: a green ring and their BAC
+/// in its stage colour while their night is live; dimmed with a grey ring and "ended 2h"
+/// once it has ended (for 24 hours), live first. Never ordered by BAC, and nothing
+/// compares friends (App Store 1.4.3). This is how a friend who is out but hasn't posted
+/// stays in sight. Tapping one shows their night in a half sheet.
 struct LiveNowRow: View {
     /// `PhotoFeedOrdering.liveRow`: one per friend, live first, then recently ended.
     let items: [FeedItem]
@@ -93,6 +105,10 @@ struct LiveNowRow: View {
                     .truncationMode(.tail)
                     .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                     .padding(.horizontal, 2)
+                status(item, live: live)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                    .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
             }
             .frame(width: column)
             .frame(minHeight: 44)
@@ -100,15 +116,153 @@ struct LiveNowRow: View {
         }
         .buttonStyle(HubCardPressStyle())
         .accessibilityLabel(spokenLabel(item, live: live))
-        .accessibilityHint("Opens their night")
+        .accessibilityHint("Shows their night")
     }
 
-    /// "@ana, live" or "@ana, ended 2h ago".
+    /// Live: their BAC now, in its stage colour. Ended: how long ago.
+    @ViewBuilder
+    private func status(_ item: FeedItem, live: Bool) -> some View {
+        if live {
+            let bac = item.night.bac(at: now)
+            Text(FriendNightFormat.bac(bac))
+                .font(.caption2.weight(.semibold).monospacedDigit())
+                .foregroundStyle(IntoxicationStage.stage(for: bac).color)
+        } else {
+            Text(LiveNowLabel.ended(since: item.night.endedAt ?? item.night.lastDrinkAt, now: now))
+                .font(.caption2)
+                .foregroundStyle(AppColors.textTertiary)
+        }
+    }
+
+    /// "@ana, live, BAC 0.061" or "@ana, ended 2h ago".
     private func spokenLabel(_ item: FeedItem, live: Bool) -> String {
         let who = "@\(item.profile.username)"
-        if live { return "\(who), live" }
+        if live { return "\(who), live, BAC \(FriendNightFormat.bac(item.night.bac(at: now)))" }
         let ended = item.night.endedAt ?? item.night.lastDrinkAt
         let ago = FriendNightFormat.ago(now.timeIntervalSince(ended))
         return ago == "just now" ? "\(who), ended just now" : "\(who), ended \(ago)"
     }
 }
+
+// MARK: - A friend's night at a glance
+
+/// The half sheet's words, apart from the view so they can be checked.
+nonisolated enum FriendNightPeek {
+    /// "2 × Beer · 1 × Tequila", in the order each was first had.
+    static func drinkSummary(_ names: [String]) -> String {
+        var order: [String] = []
+        var counts: [String: Int] = [:]
+        for name in names {
+            if counts[name] == nil { order.append(name) }
+            counts[name, default: 0] += 1
+        }
+        return order.map { "\(counts[$0] ?? 0) × \($0)" }.joined(separator: " · ")
+    }
+
+    /// "1 drink", "3 drinks".
+    static func total(_ count: Int) -> String {
+        count == 1 ? "1 drink" : "\(count) drinks"
+    }
+}
+
+/// A friend's night from the Live now row, in a half sheet over the feed (pull it up for
+/// all of it): who and whether they're out, their BAC now in its stage colour, the night's
+/// curve, the drinks so far, and "Open night" for the whole night screen.
+struct FriendNightPeekSheet: View {
+    let item: FeedItem
+    /// "Open night": the sheet closes and the night screen opens.
+    let onOpenNight: () -> Void
+
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 30)) { context in
+            let now = context.date
+            ScrollView {
+                VStack(alignment: .leading, spacing: 20) {
+                    header(now: now)
+                    bacNow(now: now)
+                    if !item.night.drinks.isEmpty {
+                        NightBACChartCard(data: NightBACChartData(shared: item.night, now: now))
+                        drinks
+                    }
+                    openButton
+                }
+                .padding(.horizontal, 20)
+                .padding(.top, 24)
+                .padding(.bottom, 20)
+            }
+            .scrollBounceBehavior(.basedOnSize)
+        }
+        .background(AppColors.background)
+        .presentationDetents([.medium, .large])
+        .presentationDragIndicator(.visible)
+        .presentationBackground(AppColors.background)
+    }
+
+    private func header(now: Date) -> some View {
+        let live = item.night.isLive(now: now)
+        return HStack(spacing: 12) {
+            AvatarView(profile: item.profile, size: 44)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(verbatim: "@\(item.profile.username)")
+                    .font(.headline)
+                    .foregroundStyle(AppColors.text)
+                    .lineLimit(1)
+                Text(status(live: live, now: now))
+                    .font(.subheadline)
+                    .foregroundStyle(live ? AppColors.success : AppColors.textSecondary)
+            }
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    /// "Live · 1h 35m" or "Ended 2h ago".
+    private func status(live: Bool, now: Date) -> String {
+        if live {
+            return "Live · \(FriendNightFormat.duration(now.timeIntervalSince(item.night.startedAt)))"
+        }
+        let ago = FriendNightFormat.ago(now.timeIntervalSince(item.night.endedAt ?? item.night.lastDrinkAt))
+        return ago == "just now" ? "Ended just now" : "Ended \(ago)"
+    }
+
+    private func bacNow(now: Date) -> some View {
+        let bac = item.night.bac(at: now)
+        return VStack(alignment: .leading, spacing: 2) {
+            Text(FriendNightFormat.bac(bac))
+                .font(.system(size: 44, weight: .bold, design: .rounded).monospacedDigit())
+                .foregroundStyle(IntoxicationStage.stage(for: bac).color)
+            Text("BAC now")
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(AppColors.textSecondary)
+                .textCase(.uppercase)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("BAC now, \(FriendNightFormat.bac(bac))")
+    }
+
+    private var drinks: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(FriendNightPeek.total(item.night.drinkCount))
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(AppColors.textSecondary)
+                .textCase(.uppercase)
+            Text(FriendNightPeek.drinkSummary(item.night.drinks.map(\.name)))
+                .font(.body)
+                .foregroundStyle(AppColors.text)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    private var openButton: some View {
+        Button(action: onOpenNight) {
+            Text("Open night")
+                .font(.body.weight(.semibold))
+                .frame(maxWidth: .infinity, minHeight: 50)
+                .contentShape(Capsule())
+        }
+        .buttonStyle(GoldOutlineButtonStyle())
+        .accessibilityHint("Shows their whole night")
+    }
+}
+
