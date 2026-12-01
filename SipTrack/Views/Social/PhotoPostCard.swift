@@ -811,6 +811,15 @@ struct PhotoPostCard: View {
 
 // MARK: - Pending post
 
+/// How one of my photos on its way looks next to posted ones.
+nonisolated enum PendingPostLook {
+    /// Clear while posting ("Posting…" and its spinner say it isn't out yet); dimmed once
+    /// it couldn't post.
+    static func photoOpacity(failed: Bool) -> Double {
+        failed ? 0.55 : 1
+    }
+}
+
 /// One of my photos still on its way, from the copy on this phone (the inset already in
 /// it): "Posting…", or "Couldn't post" with Retry once its retries have run out.
 struct PendingPostCard: View {
@@ -849,8 +858,9 @@ struct PendingPostCard: View {
                     PhotoStampChip(stamp: stamp)
                         .padding(10)
                 }
-                // Not out yet: a touch dimmer than a posted photo.
-                .opacity(failed ? 0.55 : 0.8)
+                // Posting, the photo shows as it will look posted: dimmed, it read as
+                // blurred. Only one that couldn't post steps back.
+                .opacity(PendingPostLook.photoOpacity(failed: failed))
                 .clipShape(RoundedRectangle(cornerRadius: PhotoPostCard.photoRadius, style: .continuous))
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel("Your photo, \(stamp.spokenText), \(failed ? "couldn't post" : "posting")")

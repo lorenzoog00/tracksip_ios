@@ -676,6 +676,8 @@ enum NightPhotoCapture {
             let outcome = await PhotoPostCenter.shared.postCapture(main: main, inset: inset, event: night, stamp: stamp)
             // An open night screen recounts its photos.
             appState.nightPhotoRevision += 1
+            // The camera buttons stop saying "Add photo" once the night has its photo.
+            if case .notSaved = outcome {} else { appState.photoTaken(on: night.id) }
             switch outcome {
             case .queued(let asset):
                 Haptics.shared.play(.success)

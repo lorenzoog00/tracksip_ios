@@ -399,15 +399,14 @@ struct RootView: View {
         .overlay {
             if updateRequired { UpdateRequiredView() }
         }
+        // Over everything, the wall included: the launch screen until there's content.
+        // It also keeps toasts, which draw in a window over this one, off the wall.
+        .modifier(LaunchCoverHost(updateRequired: updateRequired))
         .task(id: scenePhase) {
             guard scenePhase == .active else { return }
             let required = await RequiredUpdate.check()
             guard !Task.isCancelled else { return }
             updateRequired = required
-        }
-        // Toasts draw in a window over this one, so they are told to stay off the wall.
-        .onChange(of: updateRequired) { _, required in
-            ToastCenter.shared.setWalled(required)
         }
         .onChange(of: appState.cameraRequest) { _, _ in handleCameraRequest() }
         .task(id: pendingCamera?.id) { await presentPendingCamera() }

@@ -394,6 +394,81 @@ struct SocialHubTests {
         #expect(RouteHost.nights.pushes(.gettingStarted))
     }
 
+    // MARK: - Launch logo and posting photo
+
+    private func launch(sessionKnown: Bool = true, signedIn: Bool = true, onboardingComplete: Bool = true,
+                        restoringProfile: Bool = false, socialShowing: Bool = true, profileLoaded: Bool = true,
+                        hasUsername: Bool = true, feedAnswered: Bool = true) -> LaunchReadiness {
+        LaunchReadiness(sessionKnown: sessionKnown, signedIn: signedIn, onboardingComplete: onboardingComplete,
+                        restoringProfile: restoringProfile, socialShowing: socialShowing,
+                        profileLoaded: profileLoaded, hasUsername: hasUsername, feedAnswered: feedAnswered)
+    }
+
+    @Test func theLaunchLogoWaitsForSignInToBeKnown() {
+        // isSignedIn is false until Firebase answers: not yet "signed out".
+        #expect(!launch(sessionKnown: false, signedIn: false).isReady)
+        #expect(launch(signedIn: false, profileLoaded: false, feedAnswered: false).isReady)
+    }
+
+    @Test func theLaunchLogoWaitsForSocialsFirstAnswer() {
+        // Not "Connecting…", and not a "Choose a username" the next snapshot takes back.
+        #expect(!launch(profileLoaded: false, hasUsername: false, feedAnswered: false).isReady)
+        #expect(launch(hasUsername: false, feedAnswered: false).isReady)
+        // Not a feed still filling in.
+        #expect(!launch(feedAnswered: false).isReady)
+        #expect(launch().isReady)
+        // Nights reads what's on the phone.
+        #expect(launch(socialShowing: false, profileLoaded: false, feedAnswered: false).isReady)
+    }
+
+    @Test func theLaunchLogoWaitsForAReturningUsersProfile() {
+        #expect(!launch(onboardingComplete: false, restoringProfile: true, profileLoaded: false).isReady)
+        #expect(launch(onboardingComplete: false, profileLoaded: false, feedAnswered: false).isReady)
+    }
+
+    @Test func theLaunchLogoNeverHoldsTheAppLong() {
+        // A slow bar connection never holds anyone on the logo.
+        #expect(LaunchCover.maxWait <= .seconds(2))
+    }
+
+    // MARK: - "Add photo" after a drink
+
+    @Test func aDrinkNudgesAPhotoOnlyWhereItWouldPost() {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let nudge = PhotoNudge.after(drinkOn: "n1", activeEventId: "n1", incognito: false,
+                                     identity: .username, now: now)
+        #expect(nudge == PhotoNudge(eventId: "n1", until: now.addingTimeInterval(10 * 60)))
+        // A lock-screen drink often lands before the profile has: such a photo may post.
+        #expect(PhotoNudge.after(drinkOn: "n1", activeEventId: "n1", incognito: false,
+                                 identity: .unknown, now: now) != nil)
+        // Photos that never post: an incognito night, or no username.
+        #expect(PhotoNudge.after(drinkOn: "n1", activeEventId: "n1", incognito: true,
+                                 identity: .username, now: now) == nil)
+        #expect(PhotoNudge.after(drinkOn: "n1", activeEventId: "n1", incognito: false,
+                                 identity: .noUsername, now: now) == nil)
+        // A drink added to a night that isn't running.
+        #expect(PhotoNudge.after(drinkOn: "old", activeEventId: "n1", incognito: false,
+                                 identity: .username, now: now) == nil)
+        #expect(PhotoNudge.after(drinkOn: "n1", activeEventId: nil, incognito: false,
+                                 identity: .username, now: now) == nil)
+    }
+
+    @Test func thePhotoNudgeShowsOnItsOwnNightUntilItRunsOut() {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let nudge = PhotoNudge(eventId: "n1", until: now.addingTimeInterval(PhotoNudge.duration))
+        #expect(PhotoNudge.duration == 10 * 60)
+        #expect(nudge.shows(on: "n1", at: now))
+        #expect(nudge.shows(on: "n1", at: now.addingTimeInterval(PhotoNudge.duration - 1)))
+        #expect(!nudge.shows(on: "n1", at: now.addingTimeInterval(PhotoNudge.duration)))
+        #expect(!nudge.shows(on: "n2", at: now))
+        #expect(!nudge.shows(on: nil, at: now))
+    }
+
+    @Test func aPhotoShowsClearWhilePostingAndDimsOnlyOnceItCouldNotPost() {
+        #expect(PendingPostLook.photoOpacity(failed: false) == 1)
+        #expect(PendingPostLook.photoOpacity(failed: true) < 1)
+    }
+
     @Test func aNightFromAnotherTabReplacesTheNightsStack() {
         // The hub's dock opens the same night again and again: never a second copy.
         #expect(RouteHost.replacesNightsStack(with: .event("n1"), fromAnotherTab: true))

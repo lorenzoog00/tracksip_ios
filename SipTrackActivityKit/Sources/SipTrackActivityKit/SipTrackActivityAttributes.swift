@@ -33,6 +33,10 @@ public struct SipTrackActivityAttributes: ActivityAttributes {
         /// A few seconds of "Red Wine added" after a lock-screen tap. Never sent
         /// to the push server, so a later push always clears it.
         public var actionText: String?
+        /// The camera button says "Add photo" until then, after a drink, where a photo
+        /// would post. Kept in what the push server echoes back, so its pushes keep it;
+        /// the card compares it with the time whenever it draws.
+        public var photoNudgeUntil: Date?
 
         public init(
             bac: Double,
@@ -51,7 +55,8 @@ public struct SipTrackActivityAttributes: ActivityAttributes {
             currentDrinkSymbol: String? = nil,
             currentDrinkStartedAt: Date? = nil,
             currentDrinkMinutes: Int? = nil,
-            actionText: String? = nil
+            actionText: String? = nil,
+            photoNudgeUntil: Date? = nil
         ) {
             self.bac = bac
             self.drinkCount = drinkCount
@@ -70,6 +75,7 @@ public struct SipTrackActivityAttributes: ActivityAttributes {
             self.currentDrinkStartedAt = currentDrinkStartedAt
             self.currentDrinkMinutes = currentDrinkMinutes
             self.actionText = actionText
+            self.photoNudgeUntil = photoNudgeUntil
         }
     }
 
