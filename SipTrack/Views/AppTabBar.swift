@@ -445,6 +445,7 @@ struct AppTabBar: View {
 /// The bar's capsule: Liquid Glass on iOS 26, the system bar material before it. The live
 /// night pill wears it too.
 struct AppTabBarMaterial: ViewModifier {
+    @ViewBuilder
     func body(content: Content) -> some View {
         if #available(iOS 26.0, *) {
             content
