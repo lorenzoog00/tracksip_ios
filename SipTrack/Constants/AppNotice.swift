@@ -1136,7 +1136,7 @@ private struct ToastView: View {
                     messageText
                 }
                 actionButton
-                    // Its 44 pt target lines up with the message, past the icon.
+                    // Its word lines up with the icon on the left edge, its 44 pt target intact.
                     .padding(.leading, -12)
             }
         } else {
