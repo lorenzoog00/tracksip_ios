@@ -17,6 +17,11 @@ on:
       - "scripts/smoke-test-functions.cjs"
       - ".github/workflows/deploy-backend.yml"
   workflow_dispatch:
+    inputs:
+      force_functions:
+        description: "Deploy functions with --force (accepts a new retry policy; deletes functions no longer in the repo)"
+        type: boolean
+        default: false
 
 concurrency:
   group: deploy-backend
@@ -89,13 +94,26 @@ jobs:
 
       # Discovery loads index.js to learn what to deploy; the default 10 s is
       # too short for this codebase and fails with "User code failed to load".
+      # A non-interactive deploy refuses to give a function a new retry policy
+      # or to delete one without --force. Only a manual run with
+      # force_functions passes it, and only to functions: on indexes it would
+      # delete every index missing from firestore.indexes.json.
       - name: Deploy
         env:
           FUNCTIONS_DISCOVERY_TIMEOUT: 120
+          FORCE_FUNCTIONS: ${{ inputs.force_functions && 'true' || 'false' }}
         run: |
-          npx --prefix functions firebase deploy \
-            --only firestore:rules,firestore:indexes,storage,functions \
-            --project "$PROJECT_ID" --non-interactive
+          if [ "$FORCE_FUNCTIONS" = "true" ]; then
+            npx --prefix functions firebase deploy \
+              --only firestore:rules,firestore:indexes,storage \
+              --project "$PROJECT_ID" --non-interactive
+            npx --prefix functions firebase deploy --only functions \
+              --project "$PROJECT_ID" --non-interactive --force
+          else
+            npx --prefix functions firebase deploy \
+              --only firestore:rules,firestore:indexes,storage,functions \
+              --project "$PROJECT_ID" --non-interactive
+          fi
 
       - name: Smoke test every callable
         run: node scripts/smoke-test-functions.cjs "$PROJECT_ID"
