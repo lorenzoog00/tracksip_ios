@@ -2094,8 +2094,10 @@ extension PhotoPostsTests {
         #expect(!PostWholePhoto.hidesInset(hasInset: true, held: false, voiceOver: false))
         #expect(PostWholePhoto.hidesInset(hasInset: true, held: true, voiceOver: false))
         #expect(PostWholePhoto.hidesInset(hasInset: true, held: false, voiceOver: true))
+        // Pinched, the big photo shows alone too.
+        #expect(PostWholePhoto.hidesInset(hasInset: true, held: false, voiceOver: false, pinching: true))
         // A post from one camera has nothing to hide.
-        #expect(!PostWholePhoto.hidesInset(hasInset: false, held: true, voiceOver: true))
+        #expect(!PostWholePhoto.hidesInset(hasInset: false, held: true, voiceOver: true, pinching: true))
         // VoiceOver's action says what it does next.
         #expect(PostWholePhoto.actionName(showingWhole: false) == "Show whole photo")
         #expect(PostWholePhoto.actionName(showingWhole: true) == "Show both photos")

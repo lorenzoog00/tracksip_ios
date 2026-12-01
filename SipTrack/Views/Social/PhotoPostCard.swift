@@ -98,10 +98,10 @@ nonisolated enum PostWholePhoto {
     /// The small photo's fade out and back; none under Reduce Motion.
     static let fade: TimeInterval = 0.15
 
-    /// Whether the small photo is out of sight: the big one held, or VoiceOver showing it
-    /// whole. Never on a post without a small photo.
-    static func hidesInset(hasInset: Bool, held: Bool, voiceOver: Bool) -> Bool {
-        hasInset && (held || voiceOver)
+    /// Whether the small photo is out of sight: the big one held or pinched, or VoiceOver
+    /// showing it whole. Never on a post without a small photo.
+    static func hidesInset(hasInset: Bool, held: Bool, voiceOver: Bool, pinching: Bool = false) -> Bool {
+        hasInset && (held || voiceOver || pinching)
     }
 
     /// VoiceOver's action, named for what it does next.
@@ -251,6 +251,8 @@ struct PhotoPostCard: View {
     @State private var insetDragEndedAt: Date?
     /// The last double tap, which pulses its reaction's pill and pops it on the photo.
     @State private var reactionBump: ReactionBump?
+    /// A pinch is under way: the small photo fades out until it ends.
+    @State private var pinchHidesInset = false
     /// The pinch under way on the photo; springs back to nothing when it ends.
     @GestureState(resetTransaction: Transaction(animation: .spring(response: 0.35, dampingFraction: 0.82)))
     private var pinch: PhotoPinch? = nil
@@ -321,6 +323,8 @@ struct PhotoPostCard: View {
         .onChange(of: pinch == nil) { _, ended in
             PhotoZoom.shared.set(item.id, zooming: !ended)
             if !ended { ReactionPickerFocus.dismiss(reduceMotion: reduceMotion) }
+            // The big photo alone while it's pinched, faded like a hold.
+            fadeInset { pinchHidesInset = !ended }
         }
         .onChange(of: store.key) { _, _ in holdStore() }
         .onChange(of: scenePhase) { _, phase in
@@ -419,7 +423,7 @@ struct PhotoPostCard: View {
     /// The small photo is out of sight: the big one held, or VoiceOver showing it whole.
     private var insetHidden: Bool {
         PostWholePhoto.hidesInset(hasInset: item.post.insetURL != nil, held: holdingBigPhoto,
-                                  voiceOver: wholePhotoForVoiceOver)
+                                  voiceOver: wholePhotoForVoiceOver, pinching: pinchHidesInset)
     }
 
     /// A press on the big photo, from touch-down to lift. Held `PostWholePhoto.minimumPress`,
