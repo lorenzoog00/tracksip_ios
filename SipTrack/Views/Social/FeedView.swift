@@ -83,19 +83,17 @@ struct LiveDot: View {
 }
 
 /// The hub, photos first: the Live now row of friends out tonight, my photos still on
-/// their way, then every photo from friends' nights and mine, newest first. One dock
-/// floats at the bottom whatever the scroll: my night and the camera while it runs, Start a
-/// night otherwise. Friends' nights open from the Live now row.
+/// their way, then every photo from friends' nights and mine, newest first, scrolling under
+/// the tab bar. Friends' nights open from the Live now row.
 struct FeedView: View {
     @EnvironmentObject var friends: FriendsStore
     @EnvironmentObject var appState: AppState
     /// The photos, owned by SocialRootView.
     @ObservedObject var photoFeed: PhotoFeedStore
-    /// Opens the same search destination as the toolbar magnifier.
+    /// Opens user search on Social's stack.
     let onAddFriend: () -> Void
-    /// True while this feed has its own thread sheet up, a night or profile pushed, or
-    /// the floating control's new-night sheet or camera up, so SocialRootView knows a
-    /// pushed thread can't present over it directly.
+    /// True while this feed has its own thread sheet up or a night or profile pushed, so
+    /// SocialRootView knows a pushed thread can't present over it directly.
     @Binding var isCovered: Bool
 
     /// The photo whose comment sheet is up.
@@ -110,10 +108,6 @@ struct FeedView: View {
     @State private var nightToOpen: FeedItem?
     /// The friend whose profile was pushed by tapping a post's avatar or name.
     @State private var openedProfile: FriendProfile?
-    /// The floating control has its new-night sheet or camera up, or still closing.
-    @State private var postControlCovered = false
-    /// The room the floating control takes at the bottom, kept under the feed.
-    @State private var postControlRoom = HubPostControl.estimatedHeight + HubPostControl.bottomMargin
     /// My posts being deleted: gone from here at once, before the listener confirms it.
     @State private var deleting: Set<String> = []
     /// Report and block, with the existing thanks and offer to block.
@@ -187,8 +181,8 @@ struct FeedView: View {
                         }
                     }
                     .padding(.horizontal, 16)
-                    // The last post can scroll clear of the floating control.
-                    .padding(.bottom, 12 + postControlRoom)
+                    // The tab bar's own inset keeps the last post clear of it.
+                    .padding(.bottom, 12)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .contentShape(Rectangle())
                     // Only while a picker is open, so normal taps are untouched. Buttons and the
@@ -205,25 +199,13 @@ struct FeedView: View {
                 .onScrollPhaseChange { _, phase in
                     if phase.isScrolling { ReactionPickerFocus.dismiss(reduceMotion: reduceMotion) }
                 }
-                // Social tapped again in the switch at the top.
+                // Social tapped again in the tab bar.
                 .onChange(of: appState.socialReselect) { _, _ in returnToTop(proxy) }
                 // Pull to refresh: dead photo listeners attach again and waiting posts go.
                 .refreshable {
                     await photoFeed.refresh()
                 }
             }
-        }
-        // Centred at the bottom above the home indicator, whatever the scroll. It raises
-        // toasts above itself while it shows.
-        .overlay(alignment: .bottom) {
-            HubPostControl(
-                isShown: showsPostControl,
-                room: $postControlRoom,
-                onCoveredChange: { postControlCovered = $0 }
-            )
-            // Steps aside while a photo is pinched, so nothing sits on it.
-            .opacity(zoom.postId == nil ? 1 : 0)
-            .animation(.easeOut(duration: 0.2), value: zoom.postId == nil)
         }
         .navigationDestination(isPresented: openedNightBinding) {
             if let openedNight {
@@ -263,7 +245,6 @@ struct FeedView: View {
         .onChange(of: openedNight?.id) { _, _ in reportCovered() }
         .onChange(of: peekedNight?.id) { _, _ in reportCovered() }
         .onChange(of: openedProfile?.uid) { _, _ in reportCovered() }
-        .onChange(of: postControlCovered) { _, _ in reportCovered() }
         // The report and block alerts are presented too: a pushed thread can't land on them.
         .onChange(of: actions.blockTarget?.uid) { _, _ in reportCovered() }
         .onChange(of: actions.thanksTarget?.uid) { _, _ in reportCovered() }
@@ -291,20 +272,9 @@ struct FeedView: View {
         return thread != nil || openedNight != nil || openedProfile != nil || peekedNight != nil || alertUp
     }
 
-    /// That, or the floating control's new-night sheet or camera.
-    private var feedIsCovered: Bool {
-        feedOwnCoverUp || postControlCovered
-    }
-
     private func reportCovered() {
-        let covered = feedIsCovered
+        let covered = feedOwnCoverUp
         if isCovered != covered { isCovered = covered }
-    }
-
-    /// Social is on screen with nothing of the feed's own over it. The control's own sheet
-    /// and camera don't hide it, so it is there, toasts above it, as they close.
-    private var showsPostControl: Bool {
-        appState.selectedTab == .social && !feedOwnCoverUp
     }
 
     /// My photos on their way, newest first like the photos under them: a card each while
