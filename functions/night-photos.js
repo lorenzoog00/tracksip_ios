@@ -885,9 +885,26 @@ async function warmUp({db, uid, warmSafeSearch}) {
   return {warm: true};
 }
 
+const MAX_TRACE_CHARS = 8000;
+
+/**
+ * The posting trace a warm-up may carry: the app's own record of what each
+ * step of posting did (ids, states and times, never photo content), sent so
+ * a post that looks stuck on one phone can be followed from the logs. A
+ * string up to `MAX_TRACE_CHARS`, cut there; anything else is no trace.
+ * @param {object} data the request payload
+ * @return {?string}
+ */
+function traceOf(data) {
+  if (!data || typeof data.trace !== "string" || data.trace.length === 0) {
+    return null;
+  }
+  return data.trace.slice(0, MAX_TRACE_CHARS);
+}
+
 module.exports = {
   REPORT_COPY_TTL_MS, reportedPost, postReportId,
-  isWarmUp, warmUp,
+  isWarmUp, warmUp, traceOf, MAX_TRACE_CHARS,
   postNightPhoto, deleteNightPhoto, deletePhotosOfNight,
   deletePhotosOfDeletedNight, deletePhotosOfDeletedEndedCopy,
   deleteAllPhotos, sweepNightPhotos,
