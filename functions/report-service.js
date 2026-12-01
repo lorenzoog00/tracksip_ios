@@ -14,6 +14,7 @@ async function generateReport({
   data,
   purchase,
   tester = false,
+  everyonePaid = false,
   generate,
   now = Date.now,
 }) {
@@ -26,7 +27,7 @@ async function generateReport({
       .doc(createHash("sha256").update(`${kind}:${id}`).digest("hex"));
   const usage = root.collection("report_usage").doc("current");
   const owner = purchase ? db.doc(`purchase_owners/${purchase.key}`) : null;
-  const pro = !!purchase || tester;
+  const pro = everyonePaid || !!purchase || tester;
   // A morning plan takes the place of the night's recovery brief.
   const collection =
     kind === "night" ?

@@ -521,6 +521,15 @@ test("a listed tester is paid without a receipt and binds no purchase", async ()
   assert.equal((await db.collection("purchase_owners").get()).empty, true);
 });
 
+test("with everyone paid, a free account looks up past five with no allowance", async () => {
+  for (let i = 0; i < 8; i++) {
+    const result = await lookup({everyonePaid: true});
+    assert.equal(result.remaining, null);
+  }
+  // Still no receipt, so still nothing bound to this account.
+  assert.equal((await db.collection("purchase_owners").get()).empty, true);
+});
+
 test("spent lookups leave the free night report untouched", async () => {
   await seed();
   for (let i = 0; i < 5; i++) await lookup();
@@ -735,6 +744,15 @@ test("morning: three free plans a month, counted down, then refused", async () =
   const tester = await planWith({}, {id: "e5", tester: true});
   assert.equal(tester.morning.type, "morning");
   assert.equal(tester.remaining, null);
+});
+
+test("morning: with everyone paid, a free account plans past three", async () => {
+  await seedLibrary();
+  for (const id of ["e1", "e2", "e3", "e4"]) {
+    const result = await planWith({}, {id, everyonePaid: true});
+    assert.equal(result.morning.type, "morning");
+    assert.equal(result.remaining, null);
+  }
 });
 
 test("morning: a new breakfast joins the library once, waiting for a photo", async () => {
