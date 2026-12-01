@@ -243,8 +243,11 @@ struct FeedView: View {
             nightToOpen = nil
             openedNight = next
         }) { item in
-            FriendNightPeekSheet(item: item) {
-                nightToOpen = item
+            // The night as it is now, not as it was at the tap: a drink they add while the
+            // sheet is open shows up in it.
+            let current = friends.feed.first { $0.id == item.id } ?? item
+            FriendNightPeekSheet(item: current) {
+                nightToOpen = current
                 peekedNight = nil
             }
         }

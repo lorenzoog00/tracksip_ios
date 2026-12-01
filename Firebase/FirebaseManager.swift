@@ -36,6 +36,8 @@ final class FirebaseManager: ObservableObject {
     /// call returns, so Social holds its screen meanwhile: otherwise its root flips to
     /// "Choose a username" and pops Settings and the Account page mid-delete.
     @Published private(set) var isDeletingAccount = false
+    /// When `warmPostNightPhoto` last went out.
+    private var lastPostWarmUp: Date?
 
     /// Fires only when the *user* ends their session — Sign Out or Delete Account.
     /// The verification flow signs in and out behind the scenes (see `signUp`);
@@ -1560,6 +1562,15 @@ extension FirebaseManager {
     func postNightPhoto(_ payload: PostPayload) async throws -> PhotoPost? {
         let r = try await callFunction("postNightPhoto", data: payload.callableData)
         return PhotoPost.parse(r, id: payload.photoId, owner: currentUserId() ?? "", startedAt: payload.startedAt)
+    }
+
+    /// Wakes `postNightPhoto` (a cold instance took about 4 s to answer a post), at most
+    /// once a minute. Fire and forget: every answer and error is ignored. A server that
+    /// doesn't know `warm` refuses the call, which still starts the instance.
+    func warmPostNightPhoto(now: Date = Date()) {
+        guard PostWarmUp.isDue(last: lastPostWarmUp, now: now), isSignedIn else { return }
+        lastPostWarmUp = now
+        Task { _ = try? await self.callFunction("postNightPhoto", data: ["warm": true]) }
     }
 
     /// Deletes one of my posts. Deleting one that is already gone is fine.

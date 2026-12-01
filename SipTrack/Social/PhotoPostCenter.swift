@@ -49,7 +49,9 @@ nonisolated final class PostedPhotoCache: @unchecked Sendable {
     private let cache = NSCache<NSURL, UIImage>()
 
     init() {
-        cache.countLimit = 24
+        // A drawn main photo is about 11 MB: the last few posts are all it needs, since
+        // after a relaunch they load by URL anyway.
+        cache.countLimit = 8
     }
 
     func store(_ jpeg: Data?, for url: URL?) {

@@ -202,9 +202,7 @@ struct RootView: View {
         // Up to about 6 s of attempts.
         for _ in 0..<12 {
             if Task.isCancelled || LockScreenCamera.isShowing { return }
-            let presented = LockScreenCamera.present(event: night, appState: appState) { main, inset in
-                NightPhotoCapture.post(main: main, inset: inset, event: night, appState: appState)
-            }
+            let presented = LockScreenCamera.present(event: night, appState: appState)
             try? await Task.sleep(for: .milliseconds(presented ? 700 : 300))
         }
     }

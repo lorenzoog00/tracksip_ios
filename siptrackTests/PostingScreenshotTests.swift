@@ -129,6 +129,43 @@ struct PostingScreenshotTests {
         }
     }
 
+    /// The preview after the shutter: ready to post, posting, posted, still posting, a
+    /// turned-down post, and the Save variant for a photo that stays on the phone.
+    @Test func rendersPostPreview() async throws {
+        let connected = await Self.windowScene()
+        let scene = try #require(connected, "Tests must run hosted in the app")
+        let directory = try Self.outputDirectory()
+        let photo = Self.samplePhoto()
+        let selfie = Self.samplePhoto()
+        let shot = TakenShot(main: photo, inset: selfie,
+                             stamp: PhotoStamp(drinkName: "Margarita", drinkIcon: "wine-outline",
+                                               drinkNumber: 3, bac: 0.061))
+        let states: [(name: String, phase: PostProgress.Phase, keeps: Bool)] = [
+            ("ready", .ready, false),
+            ("posting", .posting, false),
+            ("posted", .posted, false),
+            ("slow", .slow, false),
+            ("rejected", .rejected("That photo can't be posted."), false),
+            ("save", .ready, true),
+        ]
+        for text in [DynamicTypeSize.large, .accessibility3] {
+            for state in states {
+                let screen = PostPreviewScreen(
+                    shot: shot,
+                    phase: state.phase,
+                    keepsOnPhone: state.keeps,
+                    privateLine: state.keeps ? PhotoPosting.incognitoLine : nil,
+                    onPost: {}, onDiscard: {}, onClose: {}
+                )
+                .environment(\.dynamicTypeSize, text)
+                .preferredColorScheme(.dark)
+                let image = try await Self.render(screen, phone: Self.small, in: scene)
+                let size = text == .large ? "default" : "ax3"
+                try Self.save(image, as: "preview-\(state.name)-375-\(size).png", in: directory)
+            }
+        }
+    }
+
     // MARK: - Scene
 
     private static let now = Date()
