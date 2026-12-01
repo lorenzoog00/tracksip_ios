@@ -277,7 +277,7 @@ struct PhotoPostsTests {
         #expect(harness.center.confirmed.map(\.id) == [sent.photoId])
         #expect(notices == [PostedNotice(photoId: sent.photoId, localAssetId: asset.id)])
         let found = try #require(harness.center.confirmed.first)
-        #expect(PostedPhotoCache.shared.image(for: found.mainURL) != nil)
+        #expect(harness.center.photoCache.image(for: found.mainURL) != nil)
 
         // The answer turning up late changes nothing.
         harness.uploader.releasePosts()
@@ -869,7 +869,7 @@ struct PhotoPostsTests {
         // hides it once it does), and the card has the uploaded photo at once.
         #expect(harness.center.awaitingFeed.map(\.photoId) == [sent.photoId])
         let answered = try #require(harness.center.confirmed.first)
-        #expect(PostedPhotoCache.shared.image(for: answered.mainURL) != nil)
+        #expect(harness.center.photoCache.image(for: answered.mainURL) != nil)
         // The feed shows it under its night until the listener has it.
         let shown = PhotoFeedOrdering.adding(confirmed: harness.center.confirmed, to: [:])
         #expect(shown["me_\(sent.startedAt)"]?.map(\.id) == [sent.photoId])
@@ -903,7 +903,7 @@ struct PhotoPostsTests {
         #expect(notices == [PostedNotice(photoId: sent.photoId, localAssetId: asset.id)])
         #expect(harness.center.pending.isEmpty)
         // Its card draws what was uploaded, at once.
-        #expect(PostedPhotoCache.shared.image(for: delivered.mainURL) != nil)
+        #expect(harness.center.photoCache.image(for: delivered.mainURL) != nil)
 
         // The call coming back says nothing more.
         harness.uploader.releasePosts()
@@ -2021,6 +2021,7 @@ private final class PostHarness {
     var queueFile: URL { folder.appendingPathComponent("queue.json") }
     /// How soon a center looks for a post on the server while its call is out.
     var storedCheck = StoredPostCheck.standard
+    let photoCache = PostedPhotoCache()
 
     init() {
         let start = Date(timeIntervalSince1970: 1_799_990_000.4567)
@@ -2058,7 +2059,9 @@ private final class PostHarness {
                 guard self?.queueReadable ?? true else { throw CocoaError(.fileReadNoPermission) }
                 return try PhotoPostCenter.readQueueFile(at: url)
             },
-            storedCheck: storedCheck
+            storedCheck: storedCheck,
+            // Its own, so parallel tests never evict each other's photos.
+            photoCache: photoCache
         )
     }
 

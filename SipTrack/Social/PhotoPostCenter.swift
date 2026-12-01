@@ -463,6 +463,9 @@ final class PhotoPostCenter: ObservableObject {
 
     private let uploader: any PhotoUploading
     private let storedCheck: StoredPostCheck
+    /// Where the photos just uploaded go for their posted cards (`PostPhotoImage` reads
+    /// the shared one). Tests each have their own, so none evicts another's.
+    let photoCache: PostedPhotoCache
     private let folder: URL
     /// The night a queued photo belongs to. nil: deleted on this phone, or signed out
     /// (which clears the nights).
@@ -515,9 +518,11 @@ final class PhotoPostCenter: ObservableObject {
         },
         deleteLocal: @escaping @MainActor (String) -> Void = { NightPhotoStore.delete(id: $0) },
         readQueue: @escaping @MainActor (URL) throws -> Data? = { try PhotoPostCenter.readQueueFile(at: $0) },
-        storedCheck: StoredPostCheck = .standard
+        storedCheck: StoredPostCheck = .standard,
+        photoCache: PostedPhotoCache = .shared
     ) {
         self.storedCheck = storedCheck
+        self.photoCache = photoCache
         self.uploader = uploader
         self.folder = folder
         self.eventLookup = eventLookup
@@ -693,8 +698,8 @@ final class PhotoPostCenter: ObservableObject {
             // taken since the app opened still says "Posted · Undo", once. The call coming
             // back then finds nothing left to do.
             if let post = posts.first(where: { $0.id == entry.photoId }) {
-                PostedPhotoCache.shared.store(try? Data(contentsOf: mainFile(entry.photoId)), for: post.mainURL)
-                PostedPhotoCache.shared.store(try? Data(contentsOf: insetFile(entry.photoId)), for: post.insetURL)
+                photoCache.store(try? Data(contentsOf: mainFile(entry.photoId)), for: post.mainURL)
+                photoCache.store(try? Data(contentsOf: insetFile(entry.photoId)), for: post.insetURL)
             }
             let shared = eventLookup(entry.eventId).map { !$0.isIncognito } ?? false
             if takenThisLaunch.remove(entry.photoId) != nil, shared {
@@ -716,8 +721,8 @@ final class PhotoPostCenter: ObservableObject {
         PostTrace.log("check", "photo=\(PostTrace.short(photoId)) found=\(found != nil)")
         guard let post = found else { return false }
         guard let i = index(of: photoId) else { return true }
-        PostedPhotoCache.shared.store(try? Data(contentsOf: mainFile(photoId)), for: post.mainURL)
-        PostedPhotoCache.shared.store(try? Data(contentsOf: insetFile(photoId)), for: post.insetURL)
+        photoCache.store(try? Data(contentsOf: mainFile(photoId)), for: post.mainURL)
+        photoCache.store(try? Data(contentsOf: insetFile(photoId)), for: post.insetURL)
         posted(pending[i], answer: post)
         return true
     }
@@ -1002,8 +1007,8 @@ final class PhotoPostCenter: ObservableObject {
         }
         guard let failure = callError else {
             if let answer {
-                PostedPhotoCache.shared.store(payload.mainJpeg, for: answer.mainURL)
-                PostedPhotoCache.shared.store(payload.insetJpeg, for: answer.insetURL)
+                photoCache.store(payload.mainJpeg, for: answer.mainURL)
+                photoCache.store(payload.insetJpeg, for: answer.insetURL)
             }
             posted(pending[i], answer: answer)
             return
