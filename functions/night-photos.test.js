@@ -4,7 +4,7 @@ const {Timestamp, FieldValue} = require("firebase-admin/firestore");
 const {
   postNightPhoto, deleteNightPhoto, deletePhotosOfDeletedNight,
   deletePhotosOfDeletedEndedCopy, deletePhotosOfNight, deleteAllPhotos,
-  sweepNightPhotos, reportedPost,
+  sweepNightPhotos, reportedPost, isWarmUp, warmUp,
 } = require("./night-photos");
 
 const JPEG = Buffer.concat([
@@ -1713,3 +1713,48 @@ test("a post report needs a visible photo the reporter may see", async () => {
     Date.now = realNow;
   }
 });
+
+test("only {warm: true} is a warm-up, never a post", () => {
+  assert.equal(isWarmUp({warm: true}), true);
+  assert.equal(isWarmUp({warm: "true"}), false);
+  assert.equal(isWarmUp({warm: false}), false);
+  assert.equal(isWarmUp({photoId: PID, startedAt: S}), false);
+  assert.equal(isWarmUp(null), false);
+  assert.equal(isWarmUp(undefined), false);
+  assert.equal(isWarmUp("warm"), false);
+});
+
+test("a warm-up reads the caller's profile, loads Vision and stores nothing",
+    async () => {
+      const read = [];
+      let loaded = 0;
+      const db = {
+        doc: (path) => ({get: async () => {
+          read.push(path);
+          return {exists: true};
+        }}),
+      };
+      const answer = await warmUp({
+        db, uid: "u", warmSafeSearch: async () => {
+          loaded += 1;
+        },
+      });
+      assert.deepEqual(answer, {warm: true});
+      assert.deepEqual(read, ["public_profiles/u"]);
+      assert.equal(loaded, 1);
+    });
+
+test("a warm-up that can't finish still answers, so the post just runs cold",
+    async () => {
+      const db = {
+        doc: () => ({get: async () => {
+          throw new Error("unavailable");
+        }}),
+      };
+      const answer = await warmUp({
+        db, uid: "u", warmSafeSearch: () => {
+          throw new Error("no vision");
+        },
+      });
+      assert.deepEqual(answer, {warm: true});
+    });

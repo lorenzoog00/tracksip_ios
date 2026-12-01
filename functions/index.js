@@ -594,6 +594,11 @@ const safeSearch = async (buffer) => {
   // ("unavailable"); a night photo treats it as final.
   return verdictOf(result);
 };
+// Loads the Vision client and opens its channel ahead of the first photo.
+const warmSafeSearch = async () => {
+  visionClient = visionClient || new (vision().ImageAnnotatorClient)();
+  await visionClient.initialize();
+};
 
 exports.setAvatar = onCall(
     {timeoutSeconds: 30, enforceAppCheck: true},
@@ -621,6 +626,15 @@ exports.postNightPhoto = onCall(
     async (request) => {
       if (!request.auth) {
         throw new HttpsError("unauthenticated", "Please sign in.");
+      }
+      // The app sends this when a night camera opens, so the instance is
+      // warm by the time the photo comes.
+      if (nightPhotos.isWarmUp(request.data)) {
+        return nightPhotos.warmUp({
+          db: getFirestore(),
+          uid: request.auth.uid,
+          warmSafeSearch,
+        });
       }
       return nightPhotos.postNightPhoto({
         db: getFirestore(),
