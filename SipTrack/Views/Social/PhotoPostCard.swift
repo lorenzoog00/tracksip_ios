@@ -74,7 +74,7 @@ nonisolated struct PhotoPinch: Equatable {
 }
 
 /// Which post's photo is being pinched, for the feed around it: that post draws above the
-/// others, the feed stops scrolling, and the dock steps aside.
+/// others and the feed stops scrolling.
 final class PhotoZoom: ObservableObject {
     static let shared = PhotoZoom()
 

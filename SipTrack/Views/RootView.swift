@@ -19,9 +19,9 @@ struct RestoringProfileView: View {
     }
 }
 
-/// The screen for each `Route`. Registered at the root of the Nights stack, and by
-/// Settings when it is pushed on Social's stack, which has no table of its own. There
-/// `host` is `.social`, and the night routes never get here (`RouteHost.pushes`).
+/// The screen for each `Route`. Registered at the root of the Nights stack, and by the
+/// Search and Settings tabs' roots, whose stacks have no table of their own. There `host`
+/// is `.social`, and the night routes never get here (`RouteHost.pushes`).
 struct RouteDestinationView: View {
     @EnvironmentObject var appState: AppState
     let route: Route
@@ -68,9 +68,10 @@ struct RouteDestinationView: View {
     }
 }
 
-enum AppTab: Hashable {
+/// The tabs of the bottom bar (`AppTabBar`).
+nonisolated enum AppTab: Hashable {
     /// The Nights screen (the old Home); the case name stays `home`.
-    case home, social
+    case home, social, search, settings
 }
 
 extension AppTab {
@@ -119,8 +120,6 @@ struct RootView: View {
     @EnvironmentObject var firebase: FirebaseManager
     @EnvironmentObject var countryDetector: LocationCountryDetector
     @EnvironmentObject var friends: FriendsStore
-    /// Social is built on first visit, so its listeners don't start for people who never open it.
-    @State private var socialVisited = false
     @Environment(\.scenePhase) private var scenePhase
     @State private var path = NavigationPath()
     @State private var updateRequired = false
@@ -316,54 +315,9 @@ struct RootView: View {
                     OnboardingView()
                 }
             } else {
-                // Home and Social stay alive side by side, so switching keeps each one's
-                // place. No tab bar: the switch sits at the top of both root screens
-                // (AppTabSwitcher), and pushed screens have the whole height.
-                ZStack {
-                    NavigationStack(path: $path) {
-                        HomeView()
-                            .task {
-                                if appState.shouldAttemptCountryDetection {
-                                    countryDetector.requestOnce()
-                                }
-                            }
-                            .navigationDestination(for: Route.self) { route in
-                                RouteDestinationView(route: route)
-                            }
-                    }
-                    .onChange(of: appState.pendingSummaryEventId) { _, newValue in
-                        guard let eventId = newValue else { return }
-                        appState.selectedTab = .home
-                        if !path.isEmpty { path.removeLast() }
-                        path.append(Route.summary(eventId))
-                        appState.pendingSummaryEventId = nil
-                    }
-                    .onChange(of: appState.pendingEventRoute) { _, route in
-                        guard let route else { return }
-                        // Read before switching: whether the link came from another tab.
-                        let fromAnotherTab = appState.selectedTab != .home
-                        appState.selectedTab = .home
-                        if RouteHost.replacesNightsStack(with: route, fromAnotherTab: fromAnotherTab) {
-                            var nightOnly = NavigationPath()
-                            nightOnly.append(route)
-                            if path != nightOnly { path = nightOnly }
-                        } else {
-                            path.append(route)
-                        }
-                        appState.pendingEventRoute = nil
-                    }
-                    .opacity(appState.selectedTab == .home ? 1 : 0)
-                    .allowsHitTesting(appState.selectedTab == .home)
-                    .accessibilityHidden(appState.selectedTab != .home)
-
-                    if socialVisited || appState.selectedTab == .social {
-                        SocialRootView()
-                            .opacity(appState.selectedTab == .social ? 1 : 0)
-                            .allowsHitTesting(appState.selectedTab == .social)
-                            .accessibilityHidden(appState.selectedTab != .social)
-                            .onAppear { socialVisited = true }
-                    }
-                }
+                // The four tabs over the bottom bar, each alive with its own stack so
+                // switching keeps each one's place (`AppTabsView`).
+                AppTabsView(path: $path)
                 // The morning check-in (a tapped morning notification, the Home
                 // card or the summary's "Check in"). The binding is read on
                 // every render rather than watched with onChange, so a cold
@@ -424,9 +378,6 @@ struct RootView: View {
                 appState.pendingFriendLink = nil
                 appState.pendingThread = nil
             }
-        }
-        .onChange(of: appState.pendingOpenFriends) { _, open in
-            if open { appState.selectedTab = .social }
         }
         .onChange(of: appState.reportErrorMessage) { _, message in
             guard let message else { return }

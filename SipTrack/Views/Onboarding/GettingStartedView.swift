@@ -223,8 +223,8 @@ struct GettingStartedView: View {
             }
             .tint(AppColors.accent)
         } else {
-            // The night screen from Social: switch to Nights and open it there, as the
-            // dock's "Your night" does.
+            // The night screen from another tab: switch to Nights and open it there, as
+            // the live night pill does.
             Button {
                 appState.pendingEventRoute = route
             } label: {

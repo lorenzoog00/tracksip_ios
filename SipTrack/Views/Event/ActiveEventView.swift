@@ -34,14 +34,19 @@ struct ActiveEventView: View {
     private var stage: IntoxicationStage  { IntoxicationStage.stage(for: currentBAC) }
 
     var body: some View {
-        if let event = event {
-            ScrollViewReader { scroll in
-                content(event: event, scroll: scroll)
+        Group {
+            if let event = event {
+                ScrollViewReader { scroll in
+                    content(event: event, scroll: scroll)
+                }
+            } else {
+                Text("Event not found")
+                    .foregroundStyle(AppColors.textSecondary)
             }
-        } else {
-            Text("Event not found")
-                .foregroundStyle(AppColors.textSecondary)
         }
+        // Its own bar holds the camera, so the tab bar steps aside; Back brings it again.
+        // Only while Nights is the tab on screen: other tabs keep this screen alive behind.
+        .hidesAppTabBar(active: appState.selectedTab == .home)
     }
 
     private func content(event: NightEvent, scroll: ScrollViewProxy) -> some View {
