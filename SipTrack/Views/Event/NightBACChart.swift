@@ -169,8 +169,8 @@ struct NightBACChartCard: View {
     var relatedTime: Date? = nil
     @State private var localSelection: Date?
     @State private var isExpanded = false
+    /// The scene the full-screen chart turned, while it is up.
     @State private var chartScene: UIWindowScene?
-    @State private var returnOrientation: UIInterfaceOrientationMask?
 
     private var selection: Binding<Date?> { externalSelection ?? $localSelection }
 
@@ -204,32 +204,24 @@ struct NightBACChartCard: View {
                     chartScene?.requestGeometryUpdate(.iOS(interfaceOrientations: .landscape))
                 }
         }
+        // Gone with the chart up (its sheet closed under it, the night ended, signed out):
+        // the cover's onDismiss may never run, and the app would be left free to turn.
+        .onDisappear {
+            if chartScene != nil { restoreOrientation() }
+        }
     }
 
     private func expand() {
         chartScene = PresentationAnchor.root()?.view.window?.windowScene
-        let orientation: UIInterfaceOrientation?
-        if #available(iOS 26.0, *) {
-            orientation = chartScene?.effectiveGeometry.interfaceOrientation
-        } else {
-            orientation = chartScene?.interfaceOrientation
-        }
-        switch orientation {
-        case .portrait: returnOrientation = .portrait
-        case .portraitUpsideDown: returnOrientation = .portraitUpsideDown
-        case .landscapeLeft: returnOrientation = .landscapeLeft
-        case .landscapeRight: returnOrientation = .landscapeRight
-        default: returnOrientation = nil
-        }
+        // The rest of the app is portrait only; the chart may turn while it is up.
+        AppOrientation.allow([.portrait, .landscape], in: chartScene)
         isExpanded = true
     }
 
     private func restoreOrientation() {
-        if let returnOrientation {
-            chartScene?.requestGeometryUpdate(.iOS(interfaceOrientations: returnOrientation))
-        }
+        AppOrientation.allow(.portrait, in: chartScene)
+        chartScene?.requestGeometryUpdate(.iOS(interfaceOrientations: .portrait))
         chartScene = nil
-        returnOrientation = nil
     }
 
     private var expandedChart: some View {
