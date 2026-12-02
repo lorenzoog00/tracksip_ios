@@ -6,8 +6,11 @@ import Foundation
 /// Each line is on disk before `log` returns, so the last one before a crash survives it.
 /// The last `keep` lines are kept; the ones not sent yet go to the server with the warm-up
 /// call (`FirebaseManager.sendPostTrace`). `enabled` turns all of it off in one line.
+///
+/// Off since 2026-12-02: 1.0.17's trace showed the cause (the feed's pending and posted rows
+/// shared one id) and the fix working on a phone. Kept so it can be turned on again.
 nonisolated enum PostTrace {
-    static let enabled = true
+    static let enabled = false
     /// Lines kept on the phone.
     static let keep = 300
     /// The most sent in one call.
@@ -65,6 +68,14 @@ nonisolated enum PostTrace {
         defer { lock.unlock() }
         let lines = read(unsentFile)
         write(Array(lines.dropFirst(count)), to: unsentFile)
+    }
+
+    /// While off, the lines an earlier build kept go from the phone (at launch).
+    static func removeLeftovers() {
+        guard !enabled else { return }
+        lock.lock()
+        defer { lock.unlock() }
+        try? FileManager.default.removeItem(at: folder)
     }
 
     /// The short form of an id or key for a line: its last characters.
