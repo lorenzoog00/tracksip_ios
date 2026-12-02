@@ -42,6 +42,7 @@ struct SipTrackApp: App {
                 .preferredColorScheme(.dark)
                 .task {
                     PostTrace.log("launch", "build=\(AppVersion.current)")
+                    PostTrace.removeLeftovers()
                     firebase.startListening()
                     // Photos still queued from the last run.
                     PhotoPostCenter.shared.resume()

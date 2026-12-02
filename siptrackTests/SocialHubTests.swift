@@ -318,7 +318,9 @@ struct SocialHubTests {
 
     // MARK: - The post trace
 
-    @Test func thePostTraceKeepsLinesUntilTheyAreSent() throws {
+    /// Only while the trace is on (`PostTrace.enabled`).
+    @Test(.enabled(if: PostTrace.enabled))
+    func thePostTraceKeepsLinesUntilTheyAreSent() throws {
         // Other tests' lines first, so this one is in the next batch.
         for _ in 0..<100 {
             guard let earlier = PostTrace.unsent() else { break }
@@ -335,7 +337,20 @@ struct SocialHubTests {
         // One that logged them says so: exactly those lines go.
         PostTrace.handleAnswer(["warm": true, "traced": true], lines: batch.lines)
         #expect(PostTrace.unsent()?.text.contains(tag) != true)
-        // Only the end of an id goes in a line.
+    }
+
+    /// Off, it keeps nothing and sends nothing, and an earlier build's lines go.
+    @Test(.disabled(if: PostTrace.enabled))
+    func thePostTraceOffKeepsNothing() {
+        PostTrace.log("trace-off-test", "photo=abc123")
+        #expect(PostTrace.unsent() == nil)
+        PostTrace.removeLeftovers()
+        let folder = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("PostTrace", isDirectory: true)
+        #expect(FileManager.default.fileExists(atPath: folder.path) == false)
+    }
+
+    @Test func thePostTraceKeepsOnlyTheEndOfAnId() {
         #expect(PostTrace.short("AbCdEfGhIjKlMnOpQrSt") == "OpQrSt")
     }
 
