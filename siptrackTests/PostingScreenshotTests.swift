@@ -54,11 +54,12 @@ struct PostingScreenshotTests {
                 let content = ZStack {
                     AppColors.background.ignoresSafeArea()
                 }
-                .appTabBar(onReselect: { _ in })
+                .appTabBar(onReselect: { _ in }, onCreateAccount: {})
                 .toastHost()
                 .environment(\.dynamicTypeSize, size.text)
                 .environmentObject(state)
                 .environmentObject(friends)
+                .environmentObject(FirebaseManager.shared)
                 .preferredColorScheme(.dark)
 
                 let image = try await Self.render(content, phone: phone, in: scene) { window in

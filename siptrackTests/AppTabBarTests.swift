@@ -14,6 +14,60 @@ import Testing
 struct AppTabBarTests {
     // MARK: - Centre
 
+    @Test func centreNeedsAnAccountToTrackANight() {
+        #expect(AppTabBarCenterTap.action(signedIn: true, restoringSession: false, nightRunning: true) == .camera)
+        #expect(AppTabBarCenterTap.action(signedIn: true, restoringSession: false, nightRunning: false) == .newNight)
+        // Signed out: Create Account, never New Night.
+        #expect(AppTabBarCenterTap.action(signedIn: false, restoringSession: false, nightRunning: false) == .createAccount)
+        #expect(AppTabBarCenterTap.action(signedIn: false, restoringSession: false, nightRunning: true) == .createAccount)
+        // A stored session still coming back at launch: neither, until it has.
+        #expect(AppTabBarCenterTap.action(signedIn: false, restoringSession: true, nightRunning: false) == .waitForSession)
+        #expect(AppTabBarCenterTap.createAccountHint == "Create an account first")
+    }
+
+    @Test func createAccountIsNeverPushedTwice() {
+        var signUp = NavigationPath()
+        signUp.append(Route.auth(signUp: true))
+        var signIn = NavigationPath()
+        signIn.append(Route.auth(signUp: false))
+        var other = NavigationPath()
+        other.append(Route.calendar)
+
+        #expect(AppTabBarAccountRoute.path(from: NavigationPath()) == signUp)
+        #expect(AppTabBarAccountRoute.path(from: other) == signUp)
+        // Already up, either half: left alone.
+        #expect(AppTabBarAccountRoute.path(from: signUp) == nil)
+        #expect(AppTabBarAccountRoute.path(from: signIn) == nil)
+    }
+
+    // MARK: - Search
+
+    @Test func searchAsksForAnAccountThenAUsername() {
+        #expect(SearchTabStage.stage(signedIn: false, restoringSession: false, profileLoaded: false, hasUsername: false) == .createAccount)
+        #expect(SearchTabStage.stage(signedIn: true, restoringSession: false, profileLoaded: true, hasUsername: false) == .chooseUsername)
+        #expect(SearchTabStage.stage(signedIn: true, restoringSession: false, profileLoaded: true, hasUsername: true) == .search)
+        // Before the profile has loaded, a missing one is not "no username" yet.
+        #expect(SearchTabStage.stage(signedIn: true, restoringSession: false, profileLoaded: false, hasUsername: false) == .search)
+        // A session still coming back at launch is not signed out.
+        #expect(SearchTabStage.stage(signedIn: false, restoringSession: true, profileLoaded: false, hasUsername: false) == .search)
+    }
+
+    // MARK: - The centre's sheet and camera
+
+    @Test func coversReportUpAndAskToClose() {
+        let covers = AppTabBarCovers()
+        #expect(covers.up == false)
+        covers.report(up: true)
+        #expect(covers.up)
+        covers.report(up: false)
+        #expect(covers.up == false)
+
+        let before = covers.closeRequests
+        covers.closeAll()
+        covers.closeAll()
+        #expect(covers.closeRequests == before &+ 2)
+    }
+
     @Test func centreTakesAPhotoWhileANightRunsAndStartsOneOtherwise() {
         #expect(AppTabBarCenter.for(nightRunning: true) == .camera)
         #expect(AppTabBarCenter.for(nightRunning: false) == .startNight)

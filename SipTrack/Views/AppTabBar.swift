@@ -65,6 +65,81 @@ nonisolated enum AppTabBarCenter: Equatable {
     }
 }
 
+/// What tapping the centre does. Tracking a night needs an account, so signed out the moon
+/// leads to Create Account; while a stored session is still coming back at launch it does
+/// nothing, rather than send someone signed in to sign-up.
+nonisolated enum AppTabBarCenterTap: Equatable {
+    case camera
+    case newNight
+    case createAccount
+    case waitForSession
+
+    static func action(signedIn: Bool, restoringSession: Bool, nightRunning: Bool) -> AppTabBarCenterTap {
+        if signedIn { return nightRunning ? .camera : .newNight }
+        return restoringSession ? .waitForSession : .createAccount
+    }
+
+    /// VoiceOver's hint on the moon while it leads to Create Account.
+    static let createAccountHint = "Create an account first"
+}
+
+/// Nights' stack for the centre's Create Account: sign-up alone, unless sign-up or sign-in is
+/// already the screen on it (signed out, they are the only screens Nights' root pushes).
+/// `nil` leaves the stack as it is, so a second tap never pushes it twice.
+enum AppTabBarAccountRoute {
+    static func path(from current: NavigationPath) -> NavigationPath? {
+        for signUp in [true, false] {
+            var only = NavigationPath()
+            only.append(Route.auth(signUp: signUp))
+            if current == only { return nil }
+        }
+        var signUpOnly = NavigationPath()
+        signUpOnly.append(Route.auth(signUp: true))
+        return signUpOnly
+    }
+}
+
+/// The Search tab's root: tracking and friends both need an account, and adding someone needs
+/// a username, so Search asks for those first instead of failing every query.
+/// While the stored session is still coming back at launch, or before the profile has loaded
+/// (offline at a cold start, say), it shows the search: a missing profile is not "no
+/// username" yet, and a spinner there would be the tab's only content.
+nonisolated enum SearchTabStage: Equatable {
+    case search
+    case createAccount
+    case chooseUsername
+
+    static func stage(signedIn: Bool, restoringSession: Bool, profileLoaded: Bool,
+                      hasUsername: Bool) -> SearchTabStage {
+        guard signedIn else { return restoringSession ? .search : .createAccount }
+        return profileLoaded && !hasUsername ? .chooseUsername : .search
+    }
+}
+
+/// The centre's New Night sheet or camera, from presenting until fully gone, so screens
+/// elsewhere can wait for it (Social's pushed thread, friend link and phone prompt), and a
+/// way to close them when something arrives that must show (`closeAll`).
+@MainActor
+final class AppTabBarCovers: ObservableObject {
+    static let shared = AppTabBarCovers()
+
+    /// Up, or still on its way down.
+    @Published private(set) var up = false
+    /// Bumped by `closeAll`; the host closes its sheet and camera on each.
+    @Published private(set) var closeRequests = 0
+
+    /// `internal` for tests, which make their own.
+    init() {}
+
+    func report(up: Bool) {
+        if self.up != up { self.up = up }
+    }
+
+    func closeAll() {
+        closeRequests &+= 1
+    }
+}
+
 /// The tabs' names, icons and VoiceOver labels.
 nonisolated enum AppTabBarText {
     static func title(_ tab: AppTab) -> String {
@@ -313,8 +388,9 @@ struct AppTabBar: View {
     let friendsOut: Bool
     /// The post-drink ring round the camera (`PhotoNudge`).
     let nudgesPhoto: Bool
-    /// VoiceOver's hint on the camera (`AppTabBarCenter.cameraHint`).
-    let cameraHint: String
+    /// VoiceOver's hint on the centre: `AppTabBarCenter.cameraHint` on the camera,
+    /// `AppTabBarCenterTap.createAccountHint` on the moon while signed out.
+    let centerHint: String
     let onTap: (AppTab) -> Void
     let onCenter: () -> Void
 
@@ -384,8 +460,9 @@ struct AppTabBar: View {
         }
     }
 
-    /// Social: the friend-request count, or a green dot while a friend is out. Nothing on
-    /// the other tabs.
+    /// Social: the friend-request count, or a green dot while a friend is out. Nothing drawn
+    /// on the other tabs; Nights' VoiceOver label still says a night is running
+    /// (`AppTabBarText.label`).
     @ViewBuilder
     private func indicator(_ tab: AppTab) -> some View {
         if tab == .social, pendingRequests > 0 {
@@ -410,7 +487,6 @@ struct AppTabBar: View {
     private var centerButton: some View {
         let center = AppTabBarCenter.for(nightRunning: nightRunning)
         let inputLabels: [String] = center == .camera ? ["Take a photo", "Camera"] : ["Start a night"]
-        let hint: String = center == .camera ? cameraHint : ""
         return Button {
             onCenter()
         } label: {
@@ -432,7 +508,7 @@ struct AppTabBar: View {
         .offset(y: -AppTabBarLayout.centerLift)
         .frame(maxWidth: .infinity)
         .accessibilityLabel(center.label)
-        .accessibilityHint(hint)
+        .accessibilityHint(centerHint)
         // Voice Control: "Tap Camera" as well as the full label.
         .accessibilityInputLabels(inputLabels)
         .accessibilityShowsLargeContentViewer {

@@ -5,6 +5,10 @@ struct SocialRootView: View {
     @EnvironmentObject var friends: FriendsStore
     @EnvironmentObject var appState: AppState
     @EnvironmentObject var firebase: FirebaseManager
+    /// The bar's New Night sheet or camera, presented outside this stack, so resetting
+    /// `stackID` doesn't close them: counted as covering the feed, and closed for a pushed
+    /// thread (`openPendingThread`). The bar closes them itself for a friend link.
+    @ObservedObject private var barCovers = AppTabBarCovers.shared
     /// The one-time "Add your number" ask (see `promptForPhoneIfNeeded`).
     @State private var showPhonePrompt = false
     /// User search from the feed's "no friends yet" button; the Search tab has its own.
@@ -149,18 +153,22 @@ struct SocialRootView: View {
     }
 
     /// Attached to the feed only, so a user still choosing a username sees the sheet after.
-    /// Held back while the phone prompt is up or still closing.
+    /// Held back while the phone prompt, or the bar's sheet or camera, is up or still closing.
     private var friendLinkBinding: Binding<Bool> {
         Binding(
-            get: { appState.pendingFriendLink != nil && !showPhonePrompt && friendLinkTask == nil },
+            get: {
+                appState.pendingFriendLink != nil && !showPhonePrompt && friendLinkTask == nil
+                    && !barCovers.up
+            },
             set: { if !$0 { appState.pendingFriendLink = nil } }
         )
     }
 
     /// Opens a pushed night directly over the feed. When anything covers the feed (a
     /// pushed screen, the friend-link sheet, the feed's own thread sheet or pushed
-    /// night, or an earlier pushed thread) the stack is reset to the bare feed first
-    /// and the sheet follows once that has settled.
+    /// night, an earlier pushed thread, or the bar's sheet or camera) the stack is reset
+    /// to the bare feed first, the bar's covers close, and the sheet follows once that
+    /// has settled.
     private func openPendingThread() {
         guard let key = appState.pendingThread else { return }
         appState.pendingThread = nil
@@ -177,6 +185,7 @@ struct SocialRootView: View {
 
         let covered = wasWaiting || showSearch || showFriends || feedCovered
             || appState.pendingFriendLink != nil || pushedThread != nil || showPhonePrompt
+            || barCovers.up
         guard covered else {
             pushedThreadOwnerName = name
             pushedThread = key
@@ -189,9 +198,16 @@ struct SocialRootView: View {
         showPhonePrompt = false
         appState.pendingFriendLink = nil
         stackID = UUID()
+        barCovers.closeAll()
         pushedThreadTask = Task {
             // Let the dismissals finish, or the new sheet is dropped.
             try? await Task.sleep(for: .milliseconds(650))
+            // The bar's camera can take longer to go: wait for its onDismiss, within reason.
+            var waits = 0
+            while barCovers.up, waits < 20, !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(100))
+                waits += 1
+            }
             guard !Task.isCancelled, appState.selectedTab == .social,
                   friends.myProfile != nil else { return }
             pushedThreadOwnerName = name
@@ -209,7 +225,7 @@ struct SocialRootView: View {
         guard appState.selectedTab == .social, !showPhonePrompt,
               appState.pendingThread == nil, pushedThread == nil, pushedThreadTask == nil,
               appState.pendingFriendLink == nil,
-              !showSearch, !showFriends, !feedCovered,
+              !showSearch, !showFriends, !feedCovered, !barCovers.up,
               let uid = firebase.currentUserId() else { return }
         if PhonePrompt.shouldPrompt(hasPhone: firebase.phoneNumber != nil,
                                     hasUsername: friends.myProfile != nil,

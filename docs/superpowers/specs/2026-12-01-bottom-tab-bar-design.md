@@ -37,6 +37,10 @@
 
 **VoiceOver:** "Take a photo" or "Start a night", as a button. Its hint follows the night: "Photos stay on your phone" when they do.
 
+**Signed out:** the same gold moon, but a tap opens Create Account on Nights, as Nights' signed-out screen does. Tracking a night needs an account. A second tap doesn't push it twice. VoiceOver's hint is "Create an account first". While a stored session is still coming back at launch, a tap does nothing.
+
+**A push or link while the sheet or camera is up:** a tapped reaction or comment push, or a friend link, closes the centre's sheet and camera. Social counts them as covering the feed until they have fully gone, then opens the thread or the link. The phone prompt waits for them too.
+
 ## The tabs
 
 Each tab keeps its own navigation stack and its place when you leave it.
@@ -48,6 +52,9 @@ Each tab keeps its own navigation stack and its place when you leave it.
 **Nights:** today's Nights home. The live night card moves to the top, above the morning check-in, while a night is running.
 
 **Search:** today's user search as a tab root, with My friends at its top (the way in that Social's toolbar had).
+- Signed out, it shows "Find your friends" with Create Account and Sign In, on Search's own stack.
+- With an account but no username, it shows Choose a username, as Social does.
+- Before the profile has loaded, it shows the search: a missing profile is not "no username" yet.
 
 **Settings:** `SettingsView` as a tab root.
 

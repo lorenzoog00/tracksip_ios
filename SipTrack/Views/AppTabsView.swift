@@ -1,3 +1,4 @@
+import Combine
 import SwiftUI
 
 /// The four tabs, each with its own navigation stack, kept alive side by side so each keeps
@@ -35,7 +36,7 @@ struct AppTabsView: View {
                     .tabLayer(.settings, selected: appState.selectedTab)
             }
         }
-        .appTabBar(onReselect: reselect)
+        .appTabBar(onReselect: reselect, onCreateAccount: openCreateAccount)
         .onChange(of: appState.selectedTab, initial: true) { _, tab in
             _ = visited.insert(tab)
         }
@@ -125,6 +126,13 @@ struct AppTabsView: View {
         }
     }
 
+    /// Signed out, the centre leads here: Create Account on Nights, whose signed-out root
+    /// offers the same. Left alone when sign-up or sign-in is already up there.
+    private func openCreateAccount() {
+        appState.selectedTab = .home
+        if let next = AppTabBarAccountRoute.path(from: path) { path = next }
+    }
+
     private func popToRoot(_ tab: AppTab) {
         switch tab {
         case .home: path = NavigationPath()
@@ -151,12 +159,30 @@ private extension View {
 private struct SearchTabRoot: View {
     @EnvironmentObject var appState: AppState
     @EnvironmentObject var friends: FriendsStore
+    @EnvironmentObject var firebase: FirebaseManager
     @State private var showFriends = false
 
+    private var stage: SearchTabStage {
+        SearchTabStage.stage(signedIn: firebase.isSignedIn,
+                             restoringSession: !firebase.isSignedIn && appState.currentUserId != nil,
+                             profileLoaded: friends.profileLoaded,
+                             hasUsername: friends.myProfile != nil)
+    }
+
     var body: some View {
-        VStack(spacing: 0) {
-            friendsRow
-            UserSearchView()
+        Group {
+            switch stage {
+            case .search:
+                VStack(spacing: 0) {
+                    friendsRow
+                    UserSearchView()
+                }
+            case .createAccount:
+                SearchNeedsAccount()
+            case .chooseUsername:
+                // As on Social: a username first, then the search.
+                ChooseUsernameView(mode: .create)
+            }
         }
         .background(AppColors.background.ignoresSafeArea())
         .liveNightPill()
@@ -217,12 +243,70 @@ private struct SearchTabRoot: View {
     }
 }
 
+/// Search signed out: what it is for and the way to an account, the buttons Nights' signed-out
+/// screen has, pushed on Search's own stack (sign-in pops itself when done).
+private struct SearchNeedsAccount: View {
+    var body: some View {
+        VStack(spacing: 24) {
+            Spacer(minLength: 24)
+            Image(systemName: "person.2.fill")
+                .font(.system(size: 48))
+                .foregroundStyle(AppColors.accent)
+                .accessibilityHidden(true)
+            VStack(spacing: 8) {
+                Text("Find your friends")
+                    .font(.system(size: 22, weight: .bold))
+                    .foregroundStyle(AppColors.text)
+                Text("Create an account to search for friends and see their nights.")
+                    .font(.system(size: 17))
+                    .foregroundStyle(AppColors.textSecondary)
+            }
+            .multilineTextAlignment(.center)
+            .padding(.horizontal, 32)
+            VStack(spacing: 12) {
+                NavigationLink(value: Route.auth(signUp: true)) {
+                    Text("Create Account")
+                        .font(.system(size: 18, weight: .semibold))
+                        .foregroundStyle(.black)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 16)
+                        .background(AppColors.accent, in: RoundedRectangle(cornerRadius: 14))
+                }
+                .buttonStyle(.plain)
+                NavigationLink(value: Route.auth(signUp: false)) {
+                    Text("Sign In")
+                        .font(.system(size: 18, weight: .semibold))
+                        .foregroundStyle(AppColors.accent)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 16)
+                        .background(AppColors.surface, in: RoundedRectangle(cornerRadius: 14))
+                }
+                .buttonStyle(.plain)
+            }
+            .padding(.horizontal, 24)
+            Spacer(minLength: 24)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
 // MARK: - Host
 
 extension View {
     /// The tab bar along the bottom of the tabs, and what its centre button opens.
-    func appTabBar(onReselect: @escaping (AppTab) -> Void) -> some View {
-        modifier(AppTabBarHost(onReselect: onReselect))
+    func appTabBar(onReselect: @escaping (AppTab) -> Void,
+                   onCreateAccount: @escaping () -> Void) -> some View {
+        modifier(AppTabBarHost(onReselect: onReselect, onCreateAccount: onCreateAccount))
+    }
+}
+
+private extension AppState {
+    /// What the bar's centre does now (`AppTabBarCenterTap`), with RootView's test for a
+    /// session still being restored at launch.
+    func centerTap(signedIn: Bool) -> AppTabBarCenterTap {
+        AppTabBarCenterTap.action(signedIn: signedIn,
+                                  restoringSession: !signedIn && currentUserId != nil,
+                                  nightRunning: activeEvent != nil)
     }
 }
 
@@ -233,10 +317,14 @@ extension View {
 /// up, at once, and comes back with a short slide.
 struct AppTabBarHost: ViewModifier {
     let onReselect: (AppTab) -> Void
+    /// The centre tapped while signed out (`AppTabBarCenterTap.createAccount`).
+    let onCreateAccount: () -> Void
 
     @EnvironmentObject private var appState: AppState
+    @EnvironmentObject private var firebase: FirebaseManager
     @ObservedObject private var visibility = AppTabBarVisibility.shared
     @ObservedObject private var keyboard = KeyboardPresence.shared
+    @ObservedObject private var covers = AppTabBarCovers.shared
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @State private var shown = true
@@ -256,6 +344,11 @@ struct AppTabBarHost: ViewModifier {
 
     private var isCovering: Bool {
         showCreateEvent || cameraRequest != nil
+    }
+
+    /// Up or still on its way down, for screens elsewhere (`AppTabBarCovers`).
+    private var coverUp: Bool {
+        isCovering || !unclosed.isEmpty
     }
 
     func body(content: Content) -> some View {
@@ -294,6 +387,24 @@ struct AppTabBarHost: ViewModifier {
             .onChange(of: appState.activeEvent?.id) { _, id in
                 if let request = cameraRequest, request.eventId != id { cameraRequest = nil }
             }
+            .onChange(of: coverUp, initial: true) { _, up in
+                covers.report(up: up)
+            }
+            // Social asks, for a tapped reaction or comment push (`openPendingThread`).
+            .onReceive(covers.$closeRequests.dropFirst()) { _ in closeCovers() }
+            // A friend link shows on Social, which waits for these to go
+            // (`friendLinkBinding`). Nothing clears the link in the same update, so this
+            // sees it, unlike a pushed thread, which Social takes at once.
+            .onChange(of: appState.pendingFriendLink) { _, link in
+                if link != nil { closeCovers() }
+            }
+    }
+
+    /// Something that must show has arrived: the sheet and the camera go. Each still counts
+    /// as up until its onDismiss (`coverUp`).
+    private func closeCovers() {
+        if showCreateEvent { showCreateEvent = false }
+        if cameraRequest != nil { cameraRequest = nil }
     }
 
     /// Gone at once, so it never rides up with the keyboard or lingers over the night screen;
@@ -334,14 +445,22 @@ struct AppTabBarHost: ViewModifier {
         }
     }
 
-    /// The camera on the running night, or the New Night sheet.
+    /// The camera on the running night, the New Night sheet, or signed out Create Account.
     private func centerTapped() {
         guard !isCovering, unclosed.isEmpty else { return }
-        Haptics.shared.play(.light)
-        if let night = appState.activeEvent {
+        switch appState.centerTap(signedIn: firebase.isSignedIn) {
+        case .camera:
+            guard let night = appState.activeEvent else { return }
+            Haptics.shared.play(.light)
             cameraRequest = CameraRequest(eventId: night.id)
-        } else {
+        case .newNight:
+            Haptics.shared.play(.light)
             showCreateEvent = true
+        case .createAccount:
+            Haptics.shared.play(.light)
+            onCreateAccount()
+        case .waitForSession:
+            return
         }
     }
 
@@ -364,6 +483,7 @@ private nonisolated enum AppTabBarCover: Hashable {
 private struct AppTabBarSlot: View {
     @EnvironmentObject var appState: AppState
     @EnvironmentObject var friends: FriendsStore
+    @EnvironmentObject var firebase: FirebaseManager
     let shown: Bool
     let margin: CGFloat
     let reduceMotion: Bool
@@ -380,7 +500,7 @@ private struct AppTabBarSlot: View {
                     pendingRequests: friends.pendingCount,
                     friendsOut: friends.liveCount > 0,
                     nudgesPhoto: nudgesPhoto,
-                    cameraHint: cameraHint,
+                    centerHint: centerHint,
                     onTap: onTap,
                     onCenter: onCenter
                 )
@@ -402,10 +522,17 @@ private struct AppTabBarSlot: View {
         return nudge.shows(on: night.id, at: Date()) && !night.isIncognito && appState.postingIdentity.mayPost
     }
 
-    private var cameraHint: String {
-        guard let night = appState.activeEvent else { return "" }
-        return AppTabBarCenter.cameraHint(isIncognito: night.isIncognito,
-                                          hasUsername: appState.postingIdentity.mayPost)
+    private var centerHint: String {
+        switch appState.centerTap(signedIn: firebase.isSignedIn) {
+        case .camera:
+            guard let night = appState.activeEvent else { return "" }
+            return AppTabBarCenter.cameraHint(isIncognito: night.isIncognito,
+                                              hasUsername: appState.postingIdentity.mayPost)
+        case .createAccount:
+            return AppTabBarCenterTap.createAccountHint
+        case .newNight, .waitForSession:
+            return ""
+        }
     }
 }
 

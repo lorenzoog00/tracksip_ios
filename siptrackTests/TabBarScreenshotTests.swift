@@ -115,7 +115,7 @@ struct TabBarScreenshotTests {
             pendingRequests: pendingRequests,
             friendsOut: true,
             nudgesPhoto: nudgesPhoto,
-            cameraHint: "",
+            centerHint: "",
             onTap: { _ in },
             onCenter: {}
         )
