@@ -10,7 +10,8 @@
 
 - **Four are tabs,** each with an icon and a short label: "Social", "Nights", "Search", "Settings". The selected tab is white and the others are secondary grey.
 - **The centre is an action, not a tab:** a 52 pt round button with no label, raised a little above the bar's line.
-- **The live night:** a green dot on Nights' icon while a night is running.
+- **The live night:** no dot on Nights. A running night shows in the centre (the camera), the live pill and Nights' live card. A green dot there read the same as Social's "friends out" and meant something else.
+- **Pushed screens that hide the bar:** the night screen and the story viewer (both full screen). Every other screen the route table pushes keeps it: Summary, Calendar, Dashboard, Challenges, Drinks, Coach, Settings and its pages, Getting started, a friend's night, a friend's profile, sign-in. Their actions sit in their content, never in a bottom row of their own. Sheets (the morning check-in and plan, threads) cover the bar.
 - **The Settings icon** is my avatar, as the top-right button was, with the label "Settings". Before a profile exists it shows a person glyph.
 
 **Look: a custom bar, not the system `TabView` bar.**

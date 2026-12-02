@@ -384,8 +384,8 @@ struct AppTabBar: View {
         }
     }
 
-    /// Social: the friend-request count, or a green dot while a friend is out. Nights: a
-    /// green dot while my night runs.
+    /// Social: the friend-request count, or a green dot while a friend is out. Nothing on
+    /// the other tabs.
     @ViewBuilder
     private func indicator(_ tab: AppTab) -> some View {
         if tab == .social, pendingRequests > 0 {
@@ -396,7 +396,10 @@ struct AppTabBar: View {
                 .frame(minWidth: 17, minHeight: 17)
                 .background(AppColors.danger, in: Capsule())
                 .offset(x: 12, y: -6)
-        } else if (tab == .social && friendsOut) || (tab == .home && nightRunning) {
+        // Only Social's "friends out". A running night of mine shows in the centre (the
+        // camera), the pill and Nights' live card: a second green dot on Nights read the same
+        // as Social's and meant something else.
+        } else if tab == .social && friendsOut {
             Circle()
                 .fill(AppColors.success)
                 .frame(width: 8, height: 8)
