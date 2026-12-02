@@ -396,7 +396,21 @@ struct SocialHubTests {
         #expect(PostTrace.short("AbCdEfGhIjKlMnOpQrSt") == "OpQrSt")
     }
 
-    // MARK: - Friends' bubbles
+    // MARK: - The feed's rows
+
+    @Test func aPostOnItsWayHasItsOwnRowInTheFeed() {
+        let queued = QueuedPost(
+            photoId: "AbCdEfGhIjKlMnOpQrSt", localAssetId: "f00d/1800000000000-0.jpg", eventId: "night-1",
+            startedAt: 1_800_000_000_000, takenAt: Date(timeIntervalSince1970: 1_800_000_100),
+            drinkName: nil, drinkIcon: nil, drinkNumber: 1, bac: nil,
+            attempts: 1, nextAttemptAt: Date(timeIntervalSince1970: 1_800_000_100), state: .uploading
+        )
+        // Never the id of its posted card (`PhotoFeedItem.id` is the photo id): sharing one
+        // in the feed's LazyVStack kept "Posting…" on screen after it posted.
+        #expect(queued.feedRowID != queued.photoId)
+        #expect(queued.feedRowID == "pending-AbCdEfGhIjKlMnOpQrSt")
+    }
+
 
     @Test func anEndedBubbleSaysHowLongAgo() {
         let end = Date(timeIntervalSince1970: 1_800_000_000)
