@@ -69,6 +69,8 @@ struct StoriesView: View {
         .foregroundStyle(AppColors.text)
         .toolbar(.hidden, for: .navigationBar)
         .statusBarHidden()
+        // Full screen, like the night screen: no tab bar over the story.
+        .hidesAppTabBar(active: appState.selectedTab == .home)
         .task(id: eventId) { await loadStory() }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active, review != nil { reloadAssets() }

@@ -30,8 +30,9 @@ struct HomeView: View {
     @AppStorage("appStoreUpdate.dismissedVersion") private var dismissedUpdateVersion = ""
     @State private var availableUpdate: AppStoreUpdate?
     @State private var nextUpdateCheck = Date.distantPast
-    @State private var showCreateEvent = false
     @State private var deletingEventId: String? = nil
+    /// Nights tapped again in the tab bar at this root: back to the top.
+    @State private var scrollPosition = ScrollPosition(edge: .top)
 
     private var dayString: String {
         let df = AppDates.formatter("EEEE")
@@ -60,6 +61,11 @@ struct HomeView: View {
             ScrollView {
                 VStack(spacing: 24) {
                     header
+                    // The running night first, above the morning check-in and everything
+                    // else: its BAC at a glance, one tap to the night.
+                    if firebase.isSignedIn, let active = appState.activeEvent {
+                        activeNightCard(active)
+                    }
                     if let update = availableUpdate, update.version != dismissedUpdateVersion {
                         updateBanner(update)
                             .padding(.horizontal)
@@ -75,26 +81,22 @@ struct HomeView: View {
                     } else {
                         noAccountContent
                     }
-                    Color.clear.frame(height: 90)
+                    Color.clear.frame(height: 8)
                 }
                 .padding(.top, 4)
             }
-
-            if firebase.isSignedIn {
-                fab
-            }
+            .scrollPosition($scrollPosition)
 
             if appState.syncFailed {
                 syncErrorBanner
             }
         }
-        // The bar is shown only to hold the Home | Social switch; it stays clear
-        // so the ambient glow and the date header read as before.
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            ToolbarItem(placement: .principal) { AppTabSwitcher() }
+        // No navigation bar on this root: the date header is its title, and the tab bar
+        // switches tabs.
+        .toolbar(.hidden, for: .navigationBar)
+        .onChange(of: appState.nightsReselect) { _, _ in
+            withAnimation(.easeInOut(duration: 0.35)) { scrollPosition.scrollTo(edge: .top) }
         }
-        .toolbarBackground(.hidden, for: .navigationBar)
         .task(id: scenePhase) {
             guard scenePhase == .active, Date.now >= nextUpdateCheck else { return }
             do {
@@ -106,9 +108,6 @@ struct HomeView: View {
                 guard !Task.isCancelled else { return }
                 nextUpdateCheck = Date.now.addingTimeInterval(5 * 60)
             }
-        }
-        .sheet(isPresented: $showCreateEvent) {
-            CreateEventView()
         }
         .onChange(of: deletingEventId) { _, id in
             guard let id else { return }
@@ -193,7 +192,7 @@ struct HomeView: View {
         .padding(.horizontal)
     }
 
-    // MARK: - FAB
+    // MARK: - Sync error
 
     @ViewBuilder
     private var syncErrorBanner: some View {
@@ -223,42 +222,14 @@ struct HomeView: View {
         .transition(.move(edge: .bottom).combined(with: .opacity))
     }
 
-    @ViewBuilder
-    private var fab: some View {
-        if let active = appState.activeEvent {
-            NavigationLink(value: Route.event(active.id)) {
-                fabLabel(title: "View Active Night", icon: "arrow.up.right")
-            }
-            .buttonStyle(.plain)
-            .padding(.bottom, 32)
-        } else {
-            Button { showCreateEvent = true } label: {
-                fabLabel(title: "Start New Night", icon: "plus")
-            }
-            .padding(.bottom, 32)
+    /// The running night's card, opening the night screen. Starting a night and its camera
+    /// are the tab bar's centre button.
+    private func activeNightCard(_ active: NightEvent) -> some View {
+        NavigationLink(value: Route.event(active.id)) {
+            ActiveEventCard(event: active)
         }
-    }
-
-    private func fabLabel(title: String, icon: String) -> some View {
-        HStack(spacing: 8) {
-            Image(systemName: icon)
-                .font(.system(size: 17, weight: .semibold))
-            Text(title)
-                .font(.system(size: 18, weight: .semibold))
-        }
-        .foregroundStyle(.black)
-        .padding(.horizontal, 28)
-        .padding(.vertical, 16)
-        .background(
-            LinearGradient(
-                colors: [AppColors.accentWarm, AppColors.accent],
-                startPoint: .topLeading,
-                endPoint: .bottomTrailing
-            )
-        )
-        .cornerRadius(30)
-        .shadow(color: AppColors.accent.opacity(0.55), radius: 16, y: 6)
-        .shadow(color: AppColors.accent.opacity(0.18), radius: 36, y: 10)
+        .buttonStyle(.plain)
+        .padding(.horizontal)
     }
 
     // MARK: - Signed-in content
@@ -270,14 +241,6 @@ struct HomeView: View {
         if let checkInId = appState.morningCheckInEventId() {
             MorningCheckInCard(eventId: checkInId)
                 .padding(.horizontal)
-        }
-
-        if let active = appState.activeEvent {
-            NavigationLink(value: Route.event(active.id)) {
-                ActiveEventCard(event: active)
-            }
-            .buttonStyle(.plain)
-            .padding(.horizontal)
         }
 
         if let userID = appState.currentUserId {

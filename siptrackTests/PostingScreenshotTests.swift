@@ -10,7 +10,7 @@ import UIKit
 @testable import siptrack
 
 /// Draws posting as the owner sees it, for a look without a device: "Posted · Undo" from
-/// the real toast window above the hub's dock, at the default and the largest text size,
+/// the real toast window above the tab bar, at the default and the largest text size,
 /// and a post on its way in each of its states (posting, waiting, posted, couldn't post).
 /// The PNGs land in `build/paywall-shots/posting/`, which CI uploads with the
 /// `paywall-shots` artifact. Only a missing image fails; how they look is for a person.
@@ -31,14 +31,15 @@ struct PostingScreenshotTests {
         override var safeAreaInsets: UIEdgeInsets { phoneSafeArea }
     }
 
-    /// "Posted · Undo" over the hub with its dock up: Undo whole, never "U…". At this
-    /// simulator's own screen size, so the toast window (the whole screen) lines up with
-    /// the drawing under it.
-    @Test func rendersPostedToastAboveTheHubDock() async throws {
+    /// "Posted · Undo" over the tabs with the bar up: Undo whole, never "U…", and clear of
+    /// the bar's raised centre. At this simulator's own screen size, so the toast window (the
+    /// whole screen) lines up with the drawing under it.
+    @Test func rendersPostedToastAboveTheTabBar() async throws {
         let connected = await Self.windowScene()
         let scene = try #require(connected, "Tests must run hosted in the app")
         let directory = try Self.outputDirectory()
         let state = Self.appStateWithNight()
+        let friends = FriendsStore(appState: state)
         let appWindow = scene.windows.first { $0.isKeyWindow } ?? scene.windows.first
         let screen = scene.screen.bounds.size
         let simulator = Phone(name: "\(Int(screen.width))", size: screen,
@@ -50,13 +51,15 @@ struct PostingScreenshotTests {
         ]
         for phone in [simulator] {
             for size in sizes {
-                let content = ZStack(alignment: .bottom) {
+                let content = ZStack {
                     AppColors.background.ignoresSafeArea()
-                    HubPostControl(isShown: true, room: .constant(0))
                 }
+                .appTabBar(onReselect: { _ in }, onCreateAccount: {})
                 .toastHost()
                 .environment(\.dynamicTypeSize, size.text)
                 .environmentObject(state)
+                .environmentObject(friends)
+                .environmentObject(FirebaseManager.shared)
                 .preferredColorScheme(.dark)
 
                 let image = try await Self.render(content, phone: phone, in: scene) { window in
@@ -76,7 +79,7 @@ struct PostingScreenshotTests {
                 Self.toastWindows(in: scene).forEach {
                     $0.traitOverrides.remove(UITraitPreferredContentSizeCategory.self)
                 }
-                try Self.save(image, as: "posted-toast-over-dock-\(phone.name)-\(size.name).png", in: directory)
+                try Self.save(image, as: "posted-toast-over-tabbar-\(phone.name)-\(size.name).png", in: directory)
             }
         }
     }

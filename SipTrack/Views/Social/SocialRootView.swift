@@ -5,11 +5,15 @@ struct SocialRootView: View {
     @EnvironmentObject var friends: FriendsStore
     @EnvironmentObject var appState: AppState
     @EnvironmentObject var firebase: FirebaseManager
+    /// The bar's New Night sheet or camera, presented outside this stack, so resetting
+    /// `stackID` doesn't close them: counted as covering the feed, and closed for a pushed
+    /// thread (`openPendingThread`). The bar closes them itself for a friend link.
+    @ObservedObject private var barCovers = AppTabBarCovers.shared
     /// The one-time "Add your number" ask (see `promptForPhoneIfNeeded`).
     @State private var showPhonePrompt = false
+    /// User search from the feed's "no friends yet" button; the Search tab has its own.
     @State private var showSearch = false
     @State private var showFriends = false
-    @State private var showProfile = false
     /// FeedView's own thread sheet, pushed night or pushed profile is up.
     @State private var feedCovered = false
     /// The night a tapped push opened, presented over the feed.
@@ -24,17 +28,10 @@ struct SocialRootView: View {
     /// Changing this rebuilds the navigation stack: every pushed screen pops and
     /// every sheet presented inside it closes.
     @State private var stackID = UUID()
-    /// The screen kept while the floating control on the connecting or choose-username
-    /// screen has its new-night sheet or camera up, so the profile landing never tears them
-    /// down mid-use. Cleared once they have fully closed (their onDismiss has run), not as
-    /// they start to.
-    @State private var heldStage: RootStage?
-    /// The screen kept while the account is being deleted from Settings pushed here (see
-    /// `FirebaseManager.isDeletingAccount`), so the Account page stays to show how it went.
+    /// The screen kept while the account is being deleted (see
+    /// `FirebaseManager.isDeletingAccount`), so the profile going first doesn't flip Social to
+    /// "Choose a username" before the delete has finished.
     @State private var deletionHeldStage: RootStage?
-    /// The room the floating control takes at the bottom of the connecting or
-    /// choose-username screen, kept under their scroll.
-    @State private var interimControlRoom = HubPostControl.estimatedHeight + HubPostControl.bottomMargin
     /// Photos posted to every night FriendsStore shows; follows FriendsStore once started.
     @StateObject private var photoFeed = PhotoFeedStore()
 
@@ -52,7 +49,7 @@ struct SocialRootView: View {
         return friends.myProfile == nil ? .chooseUsername : .feed
     }
 
-    private var stage: RootStage { heldStage ?? deletionHeldStage ?? liveStage }
+    private var stage: RootStage { deletionHeldStage ?? liveStage }
 
     var body: some View {
         NavigationStack {
@@ -61,14 +58,7 @@ struct SocialRootView: View {
             case .connecting:
                 connecting
             case .chooseUsername:
-                // The camera only while a night runs: without a username nothing posts, so
-                // there is no "Start a night" here.
-                ChooseUsernameView(mode: .create, bottomRoom: usernameControlShown ? interimControlRoom : 0)
-                    .overlay(alignment: .bottom) {
-                        interimPostControl(shown: usernameControlShown)
-                            // Stays down behind the keyboard while the username is typed.
-                            .ignoresSafeArea(.keyboard, edges: .bottom)
-                    }
+                ChooseUsernameView(mode: .create)
             case .feed:
                 feed
                     .sheet(isPresented: friendLinkBinding) {
@@ -116,16 +106,13 @@ struct SocialRootView: View {
                     }
             }
             }
-            // On every Social root state, choosing a username included, so there is
-            // always a way back to Nights.
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .principal) { AppTabSwitcher() }
-            }
+            // On every Social root state, above the feed's Live now row.
+            .liveNightPill()
         }
         .id(stackID)
         // The delete removes the profile before it returns; without this the stage flips
-        // to "Choose a username" and takes Settings and the Account page with it.
+        // to "Choose a username" mid-delete.
         .onChange(of: firebase.isDeletingAccount) { _, deleting in
             deletionHeldStage = deleting ? stage : nil
         }
@@ -139,9 +126,8 @@ struct SocialRootView: View {
     }
 
     /// Before the profile has loaded: "Connecting…" over two posts still loading, never a
-    /// bare spinner or a blank, with the hub's floating control (tracking needs no social
-    /// profile), so the hub looks like itself while it connects and a night can be started
-    /// and a photo taken offline.
+    /// bare spinner or a blank, so the hub looks like itself while it connects. The bar's
+    /// centre still starts a night or takes a photo offline: tracking needs no social profile.
     private var connecting: some View {
         ZStack {
             AppColors.background.ignoresSafeArea()
@@ -158,45 +144,31 @@ struct SocialRootView: View {
                 }
                 .padding(.horizontal, 16)
                 .padding(.top, 12)
-                .padding(.bottom, 12 + interimControlRoom)
+                .padding(.bottom, 12)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .overlay(alignment: .bottom) {
-                interimPostControl(shown: true)
-            }
         }
-    }
-
-    /// The camera over the username form while a night is running, so it is reachable from
-    /// the launch screen.
-    private var usernameControlShown: Bool {
-        appState.activeEvent != nil
-    }
-
-    /// The hub's floating control on the connecting and choose-username screens. The feed has
-    /// its own; while this one's sheet or camera is up or still closing, the screen it is on
-    /// stays (`heldStage`), even if the night ends meanwhile.
-    private func interimPostControl(shown: Bool) -> some View {
-        HubPostControl(
-            isShown: shown && appState.selectedTab == .social,
-            room: $interimControlRoom,
-            onCoveredChange: { covered in heldStage = covered ? stage : nil }
-        )
+        // Nothing in the navigation bar: the content starts under the status bar.
+        .toolbar(.hidden, for: .navigationBar)
     }
 
     /// Attached to the feed only, so a user still choosing a username sees the sheet after.
-    /// Held back while the phone prompt is up or still closing.
+    /// Held back while the phone prompt, or the bar's sheet or camera, is up or still closing.
     private var friendLinkBinding: Binding<Bool> {
         Binding(
-            get: { appState.pendingFriendLink != nil && !showPhonePrompt && friendLinkTask == nil },
+            get: {
+                appState.pendingFriendLink != nil && !showPhonePrompt && friendLinkTask == nil
+                    && !barCovers.up
+            },
             set: { if !$0 { appState.pendingFriendLink = nil } }
         )
     }
 
     /// Opens a pushed night directly over the feed. When anything covers the feed (a
     /// pushed screen, the friend-link sheet, the feed's own thread sheet or pushed
-    /// night, or an earlier pushed thread) the stack is reset to the bare feed first
-    /// and the sheet follows once that has settled.
+    /// night, an earlier pushed thread, or the bar's sheet or camera) the stack is reset
+    /// to the bare feed first, the bar's covers close, and the sheet follows once that
+    /// has settled.
     private func openPendingThread() {
         guard let key = appState.pendingThread else { return }
         appState.pendingThread = nil
@@ -211,8 +183,9 @@ struct SocialRootView: View {
         friendLinkTask?.cancel()
         friendLinkTask = nil
 
-        let covered = wasWaiting || showSearch || showFriends || showProfile || feedCovered
+        let covered = wasWaiting || showSearch || showFriends || feedCovered
             || appState.pendingFriendLink != nil || pushedThread != nil || showPhonePrompt
+            || barCovers.up
         guard covered else {
             pushedThreadOwnerName = name
             pushedThread = key
@@ -220,15 +193,21 @@ struct SocialRootView: View {
         }
         showSearch = false
         showFriends = false
-        showProfile = false
         feedCovered = false
         pushedThread = nil
         showPhonePrompt = false
         appState.pendingFriendLink = nil
         stackID = UUID()
+        barCovers.closeAll()
         pushedThreadTask = Task {
             // Let the dismissals finish, or the new sheet is dropped.
             try? await Task.sleep(for: .milliseconds(650))
+            // The bar's camera can take longer to go: wait for its onDismiss, within reason.
+            var waits = 0
+            while barCovers.up, waits < 20, !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(100))
+                waits += 1
+            }
             guard !Task.isCancelled, appState.selectedTab == .social,
                   friends.myProfile != nil else { return }
             pushedThreadOwnerName = name
@@ -246,7 +225,7 @@ struct SocialRootView: View {
         guard appState.selectedTab == .social, !showPhonePrompt,
               appState.pendingThread == nil, pushedThread == nil, pushedThreadTask == nil,
               appState.pendingFriendLink == nil,
-              !showSearch, !showFriends, !showProfile, !feedCovered,
+              !showSearch, !showFriends, !feedCovered, !barCovers.up,
               let uid = firebase.currentUserId() else { return }
         if PhonePrompt.shouldPrompt(hasPhone: firebase.phoneNumber != nil,
                                     hasUsername: friends.myProfile != nil,
@@ -308,48 +287,17 @@ struct SocialRootView: View {
         }
         // State-driven rather than value-less NavigationLinks, so a pushed thread can
         // pop every one of them (and whatever they pushed) by clearing these.
-        .navigationDestination(isPresented: $showSearch) { searchDestination }
+        .navigationDestination(isPresented: $showSearch) { UserSearchView() }
         .navigationDestination(isPresented: $showFriends) { MyFriendsView() }
-        .navigationDestination(isPresented: $showProfile) { SettingsView(registersRoutes: true) }
-        .onAppear(perform: openFriendsIfRequested)
-        .onChange(of: appState.pendingOpenFriends) { _, _ in openFriendsIfRequested() }
-        .navigationTitle("Social")
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            ToolbarItem(placement: .topBarLeading) {
-                Button {
-                    showSearch = true
-                } label: {
-                    Image(systemName: "magnifyingglass")
-                }
-                .accessibilityLabel("Find friends")
-            }
-            ToolbarItem(placement: .topBarTrailing) {
-                Button {
-                    showProfile = true
-                } label: {
-                    if let me = friends.myProfile {
-                        AvatarView(profile: me, size: 30)
-                    } else {
-                        Image(systemName: "person.crop.circle")
-                            .font(.system(size: 24))
-                    }
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Settings")
-            }
+        // Social tapped again in the bar: these pop too, as the feed goes back to its top.
+        .onChange(of: appState.socialReselect) { _, _ in
+            showSearch = false
+            showFriends = false
         }
-    }
-
-    private func openFriendsIfRequested() {
-        guard appState.pendingOpenFriends else { return }
-        appState.pendingOpenFriends = false
-        showFriends = true
-    }
-
-    // One destination for the toolbar magnifier and the empty-state button.
-    @ViewBuilder private var searchDestination: some View {
-        UserSearchView()
+        // The back button's title on pushed screens. The bar itself is hidden here, so the
+        // Live now row is the first thing on screen.
+        .navigationTitle("Social")
+        .toolbar(.hidden, for: .navigationBar)
     }
 }
 

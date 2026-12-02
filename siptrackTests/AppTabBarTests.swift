@@ -1,0 +1,233 @@
+//
+//  AppTabBarTests.swift
+//  siptrackTests
+//
+
+import Foundation
+import SwiftUI
+import Testing
+@testable import siptrack
+
+/// The bottom tab bar's rules: what its centre does, what a tap on a tab does, when it hides,
+/// where it sits, and what the live night pill says.
+@MainActor
+struct AppTabBarTests {
+    // MARK: - Centre
+
+    @Test func centreNeedsAnAccountToTrackANight() {
+        #expect(AppTabBarCenterTap.action(signedIn: true, restoringSession: false, nightRunning: true) == .camera)
+        #expect(AppTabBarCenterTap.action(signedIn: true, restoringSession: false, nightRunning: false) == .newNight)
+        // Signed out: Create Account, never New Night.
+        #expect(AppTabBarCenterTap.action(signedIn: false, restoringSession: false, nightRunning: false) == .createAccount)
+        #expect(AppTabBarCenterTap.action(signedIn: false, restoringSession: false, nightRunning: true) == .createAccount)
+        // A stored session still coming back at launch: neither, until it has.
+        #expect(AppTabBarCenterTap.action(signedIn: false, restoringSession: true, nightRunning: false) == .waitForSession)
+        #expect(AppTabBarCenterTap.createAccountHint == "Create an account first")
+    }
+
+    @Test func createAccountIsNeverPushedTwice() {
+        var signUp = NavigationPath()
+        signUp.append(Route.auth(signUp: true))
+        var signIn = NavigationPath()
+        signIn.append(Route.auth(signUp: false))
+        var other = NavigationPath()
+        other.append(Route.calendar)
+
+        #expect(AppTabBarAccountRoute.path(from: NavigationPath()) == signUp)
+        #expect(AppTabBarAccountRoute.path(from: other) == signUp)
+        // Already up, either half: left alone.
+        #expect(AppTabBarAccountRoute.path(from: signUp) == nil)
+        #expect(AppTabBarAccountRoute.path(from: signIn) == nil)
+    }
+
+    // MARK: - Search
+
+    @Test func searchAsksForAnAccountThenAUsername() {
+        #expect(SearchTabStage.stage(signedIn: false, restoringSession: false, profileLoaded: false, hasUsername: false) == .createAccount)
+        #expect(SearchTabStage.stage(signedIn: true, restoringSession: false, profileLoaded: true, hasUsername: false) == .chooseUsername)
+        #expect(SearchTabStage.stage(signedIn: true, restoringSession: false, profileLoaded: true, hasUsername: true) == .search)
+        // Before the profile has loaded, a missing one is not "no username" yet.
+        #expect(SearchTabStage.stage(signedIn: true, restoringSession: false, profileLoaded: false, hasUsername: false) == .search)
+        // A session still coming back at launch is not signed out.
+        #expect(SearchTabStage.stage(signedIn: false, restoringSession: true, profileLoaded: false, hasUsername: false) == .search)
+    }
+
+    // MARK: - The centre's sheet and camera
+
+    @Test func coversReportUpAndAskToClose() {
+        let covers = AppTabBarCovers()
+        #expect(covers.up == false)
+        covers.report(up: true)
+        #expect(covers.up)
+        covers.report(up: false)
+        #expect(covers.up == false)
+
+        let before = covers.closeRequests
+        covers.closeAll()
+        covers.closeAll()
+        #expect(covers.closeRequests == before &+ 2)
+    }
+
+    @Test func centreTakesAPhotoWhileANightRunsAndStartsOneOtherwise() {
+        #expect(AppTabBarCenter.for(nightRunning: true) == .camera)
+        #expect(AppTabBarCenter.for(nightRunning: false) == .startNight)
+        #expect(AppTabBarCenter.camera.symbol == "camera")
+        #expect(AppTabBarCenter.startNight.symbol == "moon.fill")
+        #expect(AppTabBarCenter.camera.label == "Take a photo")
+        #expect(AppTabBarCenter.startNight.label == "Start a night")
+    }
+
+    @Test func cameraHintSaysWhenPhotosStayOnThePhone() {
+        // Incognito, then no username: nothing posts.
+        #expect(AppTabBarCenter.cameraHint(isIncognito: true, hasUsername: true) == "Photos stay on your phone")
+        #expect(AppTabBarCenter.cameraHint(isIncognito: false, hasUsername: false) == "Photos stay on your phone")
+        // A night that posts: no hint.
+        #expect(AppTabBarCenter.cameraHint(isIncognito: false, hasUsername: true).isEmpty)
+    }
+
+    @Test func startNightGoldIsTheAccent() {
+        #expect(AppTabBar.startNightColor == AppColors.accent)
+    }
+
+    // MARK: - Tabs
+
+    @Test func tabsAreNamedAndLabelledForVoiceOver() {
+        #expect(AppTabBarText.title(.social) == "Social")
+        #expect(AppTabBarText.title(.home) == "Nights")
+        #expect(AppTabBarText.title(.search) == "Search")
+        #expect(AppTabBarText.title(.settings) == "Settings")
+        #expect(AppTabBarText.label(.social, pendingRequests: 0, friendsOut: false, nightRunning: false) == "Social")
+        #expect(AppTabBarText.label(.social, pendingRequests: 1, friendsOut: true, nightRunning: false)
+                == "Social, 1 friend request")
+        #expect(AppTabBarText.label(.social, pendingRequests: 3, friendsOut: false, nightRunning: false)
+                == "Social, 3 friend requests")
+        #expect(AppTabBarText.label(.social, pendingRequests: 0, friendsOut: true, nightRunning: false)
+                == "Social, friends out now")
+        #expect(AppTabBarText.label(.home, pendingRequests: 0, friendsOut: false, nightRunning: true)
+                == "Nights, night running")
+        #expect(AppTabBarText.label(.home, pendingRequests: 2, friendsOut: true, nightRunning: false) == "Nights")
+        #expect(AppTabBarText.label(.settings, pendingRequests: 2, friendsOut: true, nightRunning: true) == "Settings")
+    }
+
+    @Test func anotherTabSelectsAndTheSameOneReselects() {
+        #expect(AppTabTap.action(tapped: .home, selected: .social) == .select)
+        #expect(AppTabTap.action(tapped: .search, selected: .settings) == .select)
+        #expect(AppTabTap.action(tapped: .social, selected: .social) == .reselect)
+        #expect(AppTabTap.action(tapped: .home, selected: .home) == .reselect)
+        #expect(AppTabTap.action(tapped: .settings, selected: .settings) == .reselect)
+    }
+
+    @Test func reselectPopsToTheRootThenGoesToTheTop() {
+        #expect(AppTabReselect.action(for: .home, atRoot: false) == .popToRoot)
+        #expect(AppTabReselect.action(for: .home, atRoot: true) == .scrollToTop)
+        #expect(AppTabReselect.action(for: .search, atRoot: false) == .popToRoot)
+        #expect(AppTabReselect.action(for: .settings, atRoot: false) == .popToRoot)
+        #expect(AppTabReselect.action(for: .settings, atRoot: true) == .scrollToTop)
+        // Social's feed pops and scrolls itself.
+        #expect(AppTabReselect.action(for: .social, atRoot: false) == .feedToTop)
+        #expect(AppTabReselect.action(for: .social, atRoot: true) == .feedToTop)
+    }
+
+    // MARK: - Hiding
+
+    @Test func aScreenHidesTheBarUntilEveryClaimHasGone() {
+        var claims = AppTabBarClaims()
+        #expect(!claims.hidesBar)
+        claims.hide("night")
+        #expect(claims.hidesBar)
+        #expect(claims.holds("night"))
+        claims.hide("guided night")
+        claims.release("night")
+        #expect(claims.hidesBar)
+        claims.release("guided night")
+        #expect(!claims.hidesBar)
+        // Releasing a claim never made changes nothing.
+        claims.release("never")
+        #expect(!claims.hidesBar)
+        #expect(!claims.holds("never"))
+    }
+
+    @Test func aNightCameraKeepsTheBarHiddenUntilAMomentAfterItCloses() {
+        let left = Date(timeIntervalSince1970: 1_000_000)
+        var release = AppTabBarRelease(leftAt: left)
+        let justLeft = release.isOver(cameraShowing: false, now: left.addingTimeInterval(0.1))
+        #expect(!justLeft)
+        // The camera came up over the night screen: held for as long as it shows.
+        let underCamera = release.isOver(cameraShowing: true, now: left.addingTimeInterval(30))
+        #expect(!underCamera)
+        let cameraJustClosed = release.isOver(cameraShowing: false, now: left.addingTimeInterval(30.1))
+        #expect(!cameraJustClosed)
+        let afterGrace = release.isOver(cameraShowing: false, now: left.addingTimeInterval(30 + AppTabBarRelease.grace + 0.01))
+        #expect(afterGrace)
+    }
+
+    @Test func backBringsTheBarStraightAway() {
+        let left = Date(timeIntervalSince1970: 1_000_000)
+        var release = AppTabBarRelease(leftAt: left)
+        let afterGrace = release.isOver(cameraShowing: false, now: left.addingTimeInterval(AppTabBarRelease.grace + 0.01))
+        #expect(afterGrace)
+        #expect(AppTabBarRelease.grace <= 0.5)
+    }
+
+    @Test func barStepsAsideForAScreenOrTheKeyboard() {
+        #expect(AppTabBarLayout.shows(hiddenByScreen: false, keyboardUp: false))
+        #expect(!AppTabBarLayout.shows(hiddenByScreen: true, keyboardUp: false))
+        #expect(!AppTabBarLayout.shows(hiddenByScreen: false, keyboardUp: true))
+        #expect(!AppTabBarLayout.shows(hiddenByScreen: true, keyboardUp: true))
+    }
+
+    // MARK: - Layout
+
+    @Test func barSitsJustClearOfAHomeIndicator() {
+        #expect(AppTabBarLayout.bottomMargin(overHomeIndicator: true) == 4)
+        // A Home button: the safe area ends at the edge of the screen.
+        #expect(AppTabBarLayout.bottomMargin(overHomeIndicator: false) == 12)
+    }
+
+    @Test func toastsSitAboveTheBarAndItsCentre() {
+        let room = AppTabBarLayout.toastRoom(margin: 4)
+        #expect(room == AppTabBarLayout.height + AppTabBarLayout.centerLift + 4)
+        // The centre button, raised, and its nudge ring stay under the toast.
+        let ringTop = AppTabBarLayout.height / 2 + AppTabBarLayout.centerLift + 30
+        #expect(room - 4 >= ringTop)
+    }
+
+    @Test func labelsHideAtAccessibilitySizes() {
+        #expect(AppTabBarLayout.showsLabels(at: .large))
+        #expect(AppTabBarLayout.showsLabels(at: .xxxLarge))
+        #expect(!AppTabBarLayout.showsLabels(at: .accessibility1))
+        #expect(!AppTabBarLayout.showsLabels(at: .accessibility5))
+    }
+
+    // MARK: - Live night pill
+
+    @Test func pillSaysTheNightForVoiceOver() {
+        let start = Date(timeIntervalSince1970: 1_000_000)
+        let now = start.addingTimeInterval(89 * 60 + 20)
+        #expect(LiveNightPillText.label(bac: 0.035, since: start, now: now, drivingMode: false, incognito: false)
+                == "Your night, BAC 0.035 percent, 1 hour 29 minutes")
+        #expect(LiveNightPillText.label(bac: 0.08, since: start, now: now, drivingMode: true, incognito: false)
+                == "Your night, BAC 0.080 percent, 1 hour 29 minutes, driving mode")
+        #expect(LiveNightPillText.label(bac: 0, since: start, now: start.addingTimeInterval(35 * 60),
+                                        drivingMode: false, incognito: true)
+                == "Your night, BAC 0.000 percent, 35 minutes, incognito")
+    }
+
+    @Test func pillShowsTheBACAndHowLongTheNightHasRun() {
+        let start = Date(timeIntervalSince1970: 1_000_000)
+        #expect(LiveNightPillText.bac(0.0351) == "0.035")
+        #expect(LiveNightPillText.bac(-0.01) == "0.000")
+        #expect(LiveNightPillText.elapsed(since: start, now: start.addingTimeInterval(89 * 60 + 30)) == "1h 29m")
+        #expect(LiveNightPillText.elapsed(since: start, now: start.addingTimeInterval(35 * 60)) == "35m")
+        // A start still ahead: the phone's clock moved back.
+        #expect(LiveNightPillText.elapsed(since: start, now: start.addingTimeInterval(-600)) == "0m")
+    }
+
+    @Test func pillSaysHowLongInWords() {
+        let start = Date(timeIntervalSince1970: 1_000_000)
+        #expect(LiveNightPillText.spokenElapsed(since: start, now: start.addingTimeInterval(95 * 60)) == "1 hour 35 minutes")
+        #expect(LiveNightPillText.spokenElapsed(since: start, now: start.addingTimeInterval(61 * 60)) == "1 hour 1 minute")
+        #expect(LiveNightPillText.spokenElapsed(since: start, now: start.addingTimeInterval(120 * 60)) == "2 hours")
+        #expect(LiveNightPillText.spokenElapsed(since: start, now: start.addingTimeInterval(60)) == "1 minute")
+    }
+}

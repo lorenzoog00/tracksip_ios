@@ -64,8 +64,8 @@ enum RouteHost: Hashable {
     case nights, social
 
     /// A night (live, guided, its summary or stories) and the calendar that lists them.
-    /// From Social they go through `AppState.pendingEventRoute`, which switches to Nights
-    /// and pushes them there, as the dock's "Your night" does. Coach, the dashboard,
+    /// From the other tabs they go through `AppState.pendingEventRoute`, which switches to
+    /// Nights and pushes them there, as the live night pill does. Coach, the dashboard,
     /// challenges and drinks open no night, so they push wherever they are.
     static func opensOnNights(_ route: Route) -> Bool {
         switch route {

@@ -1,0 +1,694 @@
+import Combine
+import Foundation
+import SwiftUI
+import UIKit
+
+// MARK: - What the bar does
+
+/// What a tap on one of the bar's tabs does.
+nonisolated enum AppTabTap: Equatable {
+    /// Another tab: it comes to the front, where it was left.
+    case select
+    /// The tab already on screen, tapped again (`AppTabReselect`).
+    case reselect
+
+    static func action(tapped: AppTab, selected: AppTab) -> AppTabTap {
+        tapped == selected ? .reselect : .select
+    }
+}
+
+/// The tab on screen tapped again, as a system tab bar does: back to the root of its stack,
+/// or, already there, back to the top.
+nonisolated enum AppTabReselect: Equatable {
+    case popToRoot
+    case scrollToTop
+    /// Social's feed does both itself (`AppState.socialReselect`).
+    case feedToTop
+
+    static func action(for tab: AppTab, atRoot: Bool) -> AppTabReselect {
+        if tab == .social { return .feedToTop }
+        return atRoot ? .scrollToTop : .popToRoot
+    }
+}
+
+/// The round button in the middle of the bar: an action, not a tab.
+nonisolated enum AppTabBarCenter: Equatable {
+    /// A night is running, incognito included: a white disc with a black camera, opening the
+    /// night camera.
+    case camera
+    /// No night: a gold disc with a black moon, opening the New Night sheet.
+    case startNight
+
+    static func `for`(nightRunning: Bool) -> AppTabBarCenter {
+        nightRunning ? .camera : .startNight
+    }
+
+    var symbol: String {
+        switch self {
+        case .camera: return "camera"
+        case .startNight: return "moon.fill"
+        }
+    }
+
+    /// Its name for VoiceOver and the Large Content Viewer; the disc has no label.
+    var label: String {
+        switch self {
+        case .camera: return "Take a photo"
+        case .startNight: return "Start a night"
+        }
+    }
+
+    /// VoiceOver's hint on the camera: "Photos stay on your phone" on an incognito night or
+    /// without a username, where nothing posts; empty when the photo posts.
+    static func cameraHint(isIncognito: Bool, hasUsername: Bool) -> String {
+        PhotoPosting.posts(isIncognito: isIncognito, hasUsername: hasUsername) ? "" : "Photos stay on your phone"
+    }
+}
+
+/// What tapping the centre does. Tracking a night needs an account, so signed out the moon
+/// leads to Create Account; while a stored session is still coming back at launch it does
+/// nothing, rather than send someone signed in to sign-up.
+nonisolated enum AppTabBarCenterTap: Equatable {
+    case camera
+    case newNight
+    case createAccount
+    case waitForSession
+
+    static func action(signedIn: Bool, restoringSession: Bool, nightRunning: Bool) -> AppTabBarCenterTap {
+        if signedIn { return nightRunning ? .camera : .newNight }
+        return restoringSession ? .waitForSession : .createAccount
+    }
+
+    /// VoiceOver's hint on the moon while it leads to Create Account.
+    static let createAccountHint = "Create an account first"
+}
+
+/// Nights' stack for the centre's Create Account: sign-up alone, unless sign-up or sign-in is
+/// already the screen on it (signed out, they are the only screens Nights' root pushes).
+/// `nil` leaves the stack as it is, so a second tap never pushes it twice.
+enum AppTabBarAccountRoute {
+    static func path(from current: NavigationPath) -> NavigationPath? {
+        for signUp in [true, false] {
+            var only = NavigationPath()
+            only.append(Route.auth(signUp: signUp))
+            if current == only { return nil }
+        }
+        var signUpOnly = NavigationPath()
+        signUpOnly.append(Route.auth(signUp: true))
+        return signUpOnly
+    }
+}
+
+/// The Search tab's root: tracking and friends both need an account, and adding someone needs
+/// a username, so Search asks for those first instead of failing every query.
+/// While the stored session is still coming back at launch, or before the profile has loaded
+/// (offline at a cold start, say), it shows the search: a missing profile is not "no
+/// username" yet, and a spinner there would be the tab's only content.
+nonisolated enum SearchTabStage: Equatable {
+    case search
+    case createAccount
+    case chooseUsername
+
+    static func stage(signedIn: Bool, restoringSession: Bool, profileLoaded: Bool,
+                      hasUsername: Bool) -> SearchTabStage {
+        guard signedIn else { return restoringSession ? .search : .createAccount }
+        return profileLoaded && !hasUsername ? .chooseUsername : .search
+    }
+}
+
+/// The centre's New Night sheet or camera, from presenting until fully gone, so screens
+/// elsewhere can wait for it (Social's pushed thread, friend link and phone prompt), and a
+/// way to close them when something arrives that must show (`closeAll`).
+@MainActor
+final class AppTabBarCovers: ObservableObject {
+    static let shared = AppTabBarCovers()
+
+    /// Up, or still on its way down.
+    @Published private(set) var up = false
+    /// Bumped by `closeAll`; the host closes its sheet and camera on each.
+    @Published private(set) var closeRequests = 0
+
+    /// `internal` for tests, which make their own.
+    init() {}
+
+    func report(up: Bool) {
+        if self.up != up { self.up = up }
+    }
+
+    func closeAll() {
+        closeRequests &+= 1
+    }
+}
+
+/// The tabs' names, icons and VoiceOver labels.
+nonisolated enum AppTabBarText {
+    static func title(_ tab: AppTab) -> String {
+        switch tab {
+        case .social: return "Social"
+        case .home: return "Nights"
+        case .search: return "Search"
+        case .settings: return "Settings"
+        }
+    }
+
+    /// Settings shows my avatar instead once there is a profile.
+    static func symbol(_ tab: AppTab) -> String {
+        switch tab {
+        case .social: return "person.2.fill"
+        case .home: return "moon.stars.fill"
+        case .search: return "magnifyingglass"
+        case .settings: return "person.crop.circle"
+        }
+    }
+
+    /// The name, and what its badge or dot says.
+    static func label(_ tab: AppTab, pendingRequests: Int, friendsOut: Bool, nightRunning: Bool) -> String {
+        switch tab {
+        case .social:
+            if pendingRequests == 1 { return "Social, 1 friend request" }
+            if pendingRequests > 1 { return "Social, \(pendingRequests) friend requests" }
+            if friendsOut { return "Social, friends out now" }
+            return "Social"
+        case .home:
+            return nightRunning ? "Nights, night running" : "Nights"
+        case .search, .settings:
+            return title(tab)
+        }
+    }
+}
+
+/// The bar's measurements.
+nonisolated enum AppTabBarLayout {
+    /// The capsule's height.
+    static let height: CGFloat = 64
+    /// From each side of the screen.
+    static let sideInset: CGFloat = 16
+    /// The centre button.
+    static let centerSize: CGFloat = 52
+    /// How far the centre button sits above the bar's middle, so it stands a little proud
+    /// of the capsule.
+    static let centerLift: CGFloat = 8
+
+    /// Between the bar and the bottom of the safe area: just clear of a home indicator,
+    /// whose own room already lifts the bar off the edge; 12 pt on a phone with a Home
+    /// button, where the safe area ends at the edge of the screen.
+    static func bottomMargin(overHomeIndicator: Bool) -> CGFloat {
+        overHomeIndicator ? 4 : 12
+    }
+
+    /// The room toasts keep above the bottom of the safe area while the bar shows: the bar,
+    /// the centre button standing over it (with its nudge ring) and the margin under it.
+    static func toastRoom(margin: CGFloat) -> CGFloat {
+        height + centerLift + margin
+    }
+
+    /// The tabs' names follow Dynamic Type up to xxxLarge; at the accessibility sizes only
+    /// the icons show, each named for VoiceOver and the Large Content Viewer.
+    static func showsLabels(at size: DynamicTypeSize) -> Bool {
+        !size.isAccessibilitySize
+    }
+
+    /// The bar shows unless a screen has hidden it (`hidesAppTabBar`) or the keyboard is up:
+    /// it never rides above the keyboard.
+    static func shows(hiddenByScreen: Bool, keyboardUp: Bool) -> Bool {
+        !hiddenByScreen && !keyboardUp
+    }
+}
+
+// MARK: - Screens that hide the bar
+
+/// The screens hiding the bar right now, by key (`hidesAppTabBar`).
+nonisolated struct AppTabBarClaims: Equatable {
+    private var keys: Set<String> = []
+
+    var hidesBar: Bool { !keys.isEmpty }
+
+    func holds(_ key: String) -> Bool {
+        keys.contains(key)
+    }
+
+    mutating func hide(_ key: String) {
+        keys.insert(key)
+    }
+
+    mutating func release(_ key: String) {
+        keys.remove(key)
+    }
+}
+
+/// When a screen's claim goes after the screen has left. A full-screen cover going over a
+/// screen counts as leaving it, and the night camera's cover closes back onto the night
+/// screen: the bar must not come up under the camera and drop again as it closes, moving the
+/// night screen under it. So a night camera on screen holds the claim, and it goes `grace`
+/// after its screen left or a camera was last seen. The screen coming back claims again
+/// before then; Back brings the bar a moment after the night screen has gone.
+nonisolated struct AppTabBarRelease: Equatable {
+    /// Past a cover's closing, short enough that Back brings the bar straight away.
+    static let grace: TimeInterval = 0.3
+
+    /// The last time the claim was known to be needed.
+    private(set) var lastNeeded: Date
+
+    init(leftAt: Date) {
+        lastNeeded = leftAt
+    }
+
+    mutating func isOver(cameraShowing: Bool, now: Date) -> Bool {
+        if cameraShowing {
+            lastNeeded = now
+            return false
+        }
+        return now.timeIntervalSince(lastNeeded) >= Self.grace
+    }
+}
+
+/// Whether a screen on screen has hidden the bar.
+@MainActor
+final class AppTabBarVisibility: ObservableObject {
+    static let shared = AppTabBarVisibility()
+
+    @Published private(set) var hiddenByScreen = false
+    private var claims = AppTabBarClaims()
+    /// Claims whose screens have left, each waiting to go (`leave`).
+    private var releases: [String: Task<Void, Never>] = [:]
+
+    private init() {}
+
+    func hide(_ key: String) {
+        cancelRelease(key)
+        claims.hide(key)
+        publish()
+    }
+
+    /// The screen is still there but no longer hides the bar.
+    func show(_ key: String) {
+        cancelRelease(key)
+        claims.release(key)
+        publish()
+    }
+
+    /// The screen has left the screen (`AppTabBarRelease`).
+    func leave(_ key: String) {
+        cancelRelease(key)
+        guard claims.holds(key) else { return }
+        let leftAt = Date()
+        releases[key] = Task { @MainActor [weak self] in
+            var release = AppTabBarRelease(leftAt: leftAt)
+            while !release.isOver(cameraShowing: NightCameraPresence.isShowing, now: Date()) {
+                try? await Task.sleep(for: .milliseconds(100))
+                if Task.isCancelled { return }
+            }
+            guard let self else { return }
+            self.releases[key] = nil
+            self.claims.release(key)
+            self.publish()
+        }
+    }
+
+    private func cancelRelease(_ key: String) {
+        releases[key]?.cancel()
+        releases[key] = nil
+    }
+
+    private func publish() {
+        let hidden = claims.hidesBar
+        if hidden != hiddenByScreen { hiddenByScreen = hidden }
+    }
+}
+
+/// Whether the keyboard is up, from UIKit's will-show and will-hide, so the bar is gone
+/// before the keyboard starts to rise.
+@MainActor
+final class KeyboardPresence: ObservableObject {
+    static let shared = KeyboardPresence()
+
+    @Published private(set) var isUp = false
+    private var watches: Set<AnyCancellable> = []
+
+    private init() {
+        NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)
+            .sink { [weak self] _ in self?.isUp = true }
+            .store(in: &watches)
+        NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)
+            .sink { [weak self] _ in self?.isUp = false }
+            .store(in: &watches)
+    }
+}
+
+extension View {
+    /// Hides the tab bar while this screen is on screen and `active`. The night screen uses
+    /// it: it has a bar of its own, with the camera. A night camera over the screen keeps the
+    /// bar hidden (`AppTabBarRelease`).
+    func hidesAppTabBar(active: Bool = true) -> some View {
+        modifier(AppTabBarHider(active: active))
+    }
+}
+
+private struct AppTabBarHider: ViewModifier {
+    let active: Bool
+    @State private var key = UUID().uuidString
+    @State private var onScreen = false
+
+    func body(content: Content) -> some View {
+        content
+            .onAppear {
+                onScreen = true
+                claim(active: active, onScreen: true)
+            }
+            .onChange(of: active) { _, now in
+                claim(active: now, onScreen: onScreen)
+            }
+            .onDisappear {
+                onScreen = false
+                AppTabBarVisibility.shared.leave(key)
+            }
+    }
+
+    private func claim(active: Bool, onScreen: Bool) {
+        guard onScreen else { return }
+        if active {
+            AppTabBarVisibility.shared.hide(key)
+        } else {
+            AppTabBarVisibility.shared.show(key)
+        }
+    }
+}
+
+// MARK: - The bar
+
+/// The bar along the bottom of the tabs: Social · Nights · [centre] · Search · Settings, on a
+/// floating capsule of glass. Drawn only from what it is given, so it can be drawn alone
+/// (`TabBarScreenshotTests`); `AppTabBarHost` feeds it and acts on its taps.
+struct AppTabBar: View {
+    let selected: AppTab
+    let nightRunning: Bool
+    /// My avatar for Settings; a person glyph before a profile exists.
+    let profile: FriendProfile?
+    let pendingRequests: Int
+    let friendsOut: Bool
+    /// The post-drink ring round the camera (`PhotoNudge`).
+    let nudgesPhoto: Bool
+    /// VoiceOver's hint on the centre: `AppTabBarCenter.cameraHint` on the camera,
+    /// `AppTabBarCenterTap.createAccountHint` on the moon while signed out.
+    let centerHint: String
+    let onTap: (AppTab) -> Void
+    let onCenter: () -> Void
+
+    /// The centre's disc with no night running, in one place so it is a one-line change.
+    static let startNightColor: Color = AppColors.accent
+
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        HStack(spacing: 0) {
+            tabButton(.social)
+            tabButton(.home)
+            centerButton
+            tabButton(.search)
+            tabButton(.settings)
+        }
+        .padding(.horizontal, 6)
+        .frame(height: AppTabBarLayout.height)
+        .modifier(AppTabBarMaterial())
+        .padding(.horizontal, AppTabBarLayout.sideInset)
+    }
+
+    private func tabButton(_ tab: AppTab) -> some View {
+        let isSelected = tab == selected
+        let title = AppTabBarText.title(tab)
+        return Button {
+            onTap(tab)
+        } label: {
+            VStack(spacing: 3) {
+                tabIcon(tab, selected: isSelected)
+                    .frame(height: 28)
+                if AppTabBarLayout.showsLabels(at: dynamicTypeSize) {
+                    Text(title)
+                        .font(.caption2.weight(.semibold))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+                }
+            }
+            .foregroundStyle(isSelected ? Color.white : AppColors.textSecondary)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(AppTabBarText.label(tab, pendingRequests: pendingRequests,
+                                                friendsOut: friendsOut, nightRunning: nightRunning))
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+        .accessibilityShowsLargeContentViewer {
+            Label(title, systemImage: AppTabBarText.symbol(tab))
+        }
+    }
+
+    @ViewBuilder
+    private func tabIcon(_ tab: AppTab, selected isSelected: Bool) -> some View {
+        if tab == .settings, let profile {
+            AvatarView(profile: profile, size: 26)
+                .overlay {
+                    Circle().strokeBorder(Color.white.opacity(isSelected ? 1 : 0.15),
+                                          lineWidth: isSelected ? 2 : 1)
+                }
+                .opacity(isSelected ? 1 : 0.75)
+        } else {
+            Image(systemName: AppTabBarText.symbol(tab))
+                .font(.system(size: 20, weight: .semibold))
+                .overlay(alignment: .topTrailing) { indicator(tab) }
+        }
+    }
+
+    /// Social: the friend-request count, or a green dot while a friend is out. Nothing drawn
+    /// on the other tabs; Nights' VoiceOver label still says a night is running
+    /// (`AppTabBarText.label`).
+    @ViewBuilder
+    private func indicator(_ tab: AppTab) -> some View {
+        if tab == .social, pendingRequests > 0 {
+            Text("\(pendingRequests)")
+                .font(.system(size: 11, weight: .bold))
+                .foregroundStyle(Color.white)
+                .padding(.horizontal, 4)
+                .frame(minWidth: 17, minHeight: 17)
+                .background(AppColors.danger, in: Capsule())
+                .offset(x: 12, y: -6)
+        // Only Social's "friends out". A running night of mine shows in the centre (the
+        // camera), the pill and Nights' live card: a second green dot on Nights read the same
+        // as Social's and meant something else.
+        } else if tab == .social && friendsOut {
+            Circle()
+                .fill(AppColors.success)
+                .frame(width: 8, height: 8)
+                .offset(x: 5, y: -2)
+        }
+    }
+
+    private var centerButton: some View {
+        let center = AppTabBarCenter.for(nightRunning: nightRunning)
+        let inputLabels: [String] = center == .camera ? ["Take a photo", "Camera"] : ["Start a night"]
+        return Button {
+            onCenter()
+        } label: {
+            Image(systemName: center.symbol)
+                .font(.system(size: 21, weight: .semibold))
+                .foregroundStyle(Color.black)
+                .frame(width: AppTabBarLayout.centerSize, height: AppTabBarLayout.centerSize)
+                .background(Circle().fill(centerFill(center)))
+                .contentShape(Circle())
+        }
+        .buttonStyle(HubCardPressStyle())
+        .overlay {
+            if center == .camera && nudgesPhoto {
+                PhotoNudgeRing(pulses: !reduceMotion)
+                    .transition(.opacity)
+            }
+        }
+        .animation(.easeOut(duration: 0.3), value: nudgesPhoto)
+        .offset(y: -AppTabBarLayout.centerLift)
+        .frame(maxWidth: .infinity)
+        .accessibilityLabel(center.label)
+        .accessibilityHint(centerHint)
+        // Voice Control: "Tap Camera" as well as the full label.
+        .accessibilityInputLabels(inputLabels)
+        .accessibilityShowsLargeContentViewer {
+            Label(center.label, systemImage: center.symbol)
+        }
+    }
+
+    private func centerFill(_ center: AppTabBarCenter) -> Color {
+        center == .camera ? Color.white : Self.startNightColor
+    }
+}
+
+/// The bar's capsule: Liquid Glass on iOS 26, the system bar material before it. The live
+/// night pill wears it too.
+struct AppTabBarMaterial: ViewModifier {
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if #available(iOS 26.0, *) {
+            content
+                .glassEffect(.regular, in: .capsule)
+        } else {
+            content
+                .background(Material.bar, in: Capsule())
+                .overlay(Capsule().strokeBorder(Color.white.opacity(0.08), lineWidth: 1))
+                .shadow(color: Color.black.opacity(0.35), radius: 12, x: 0, y: 6)
+        }
+    }
+}
+
+// MARK: - Live night pill
+
+/// What the live night pill says.
+nonisolated enum LiveNightPillText {
+    /// "0.035"
+    static func bac(_ value: Double) -> String {
+        String(format: "%.3f", max(0, value))
+    }
+
+    /// How long the night has run: "35m", "1h 29m". A start still ahead (the phone's clock
+    /// moved back) reads "0m".
+    static func elapsed(since start: Date, now: Date) -> String {
+        FriendNightFormat.duration(now.timeIntervalSince(start))
+    }
+
+    /// The same for VoiceOver, which reads "1h 29m" letter by letter: "1 hour 29 minutes",
+    /// "35 minutes", "2 hours".
+    static func spokenElapsed(since start: Date, now: Date) -> String {
+        let total = FriendNightFormat.wholeMinutes(now.timeIntervalSince(start))
+        let hours = total / 60
+        let minutes = total % 60
+        let mins = minutes == 1 ? "1 minute" : "\(minutes) minutes"
+        guard hours > 0 else { return mins }
+        let hrs = hours == 1 ? "1 hour" : "\(hours) hours"
+        return minutes == 0 ? hrs : "\(hrs) \(mins)"
+    }
+
+    /// VoiceOver's label: "Your night, BAC 0.035 percent, 1 hour 29 minutes", then the
+    /// driving mode or incognito its icons show.
+    static func label(bac: Double, since start: Date, now: Date,
+                      drivingMode: Bool, incognito: Bool) -> String {
+        var parts = ["Your night", "BAC \(Self.bac(bac)) percent", spokenElapsed(since: start, now: now)]
+        if drivingMode { parts.append("driving mode") }
+        if incognito { parts.append("incognito") }
+        return parts.joined(separator: ", ")
+    }
+}
+
+/// The running night at the top of Social, Search and Settings: a live dot, the BAC in its
+/// stage colour, how long the night has run and a chevron, with a car on a driving night and
+/// a closed eye on an incognito one. A tap opens the night on Nights. Nights' own root shows
+/// the fuller card instead.
+struct LiveNightPill: View {
+    let night: NightEvent
+    let bac: Double
+
+    @EnvironmentObject var appState: AppState
+
+    var body: some View {
+        // Each update lands a second past the minute, so the whole minutes counted from it
+        // never come up one short by a rounding error.
+        TimelineView(.periodic(from: night.startTime.addingTimeInterval(1), by: 60)) { context in
+            Button {
+                appState.pendingEventRoute = .event(night.id)
+            } label: {
+                pill(now: context.date)
+            }
+            .buttonStyle(HubCardPressStyle())
+            .accessibilityLabel(LiveNightPillText.label(bac: bac, since: night.startTime, now: context.date,
+                                                        drivingMode: night.drivingMode,
+                                                        incognito: night.isIncognito))
+            .accessibilityHint("Opens your night")
+        }
+    }
+
+    private func pill(now: Date) -> some View {
+        let stage = IntoxicationStage.stage(for: bac)
+        return HStack(spacing: 8) {
+            liveDot
+            Text(verbatim: "\(LiveNightPillText.bac(bac))%")
+                .font(.subheadline.weight(.bold).monospacedDigit())
+                .foregroundStyle(stage.color)
+            if night.drivingMode {
+                flag("car.fill")
+            }
+            if night.isIncognito {
+                flag("eye.slash.fill")
+            }
+            Text(LiveNightPillText.elapsed(since: night.startTime, now: now))
+                .font(.subheadline.monospacedDigit())
+                .foregroundStyle(AppColors.textSecondary)
+            Image(systemName: "chevron.right")
+                .font(.caption.weight(.bold))
+                .imageScale(.small)
+                .foregroundStyle(AppColors.textSecondary)
+        }
+        // One line, a little smaller at the largest sizes rather than wrapping.
+        .lineLimit(1)
+        .minimumScaleFactor(0.7)
+        .padding(.leading, 14)
+        .padding(.trailing, 12)
+        .frame(minHeight: 44)
+        .modifier(AppTabBarMaterial())
+        .contentShape(Capsule())
+    }
+
+    /// A still 7 pt green dot in a soft halo.
+    private var liveDot: some View {
+        Circle()
+            .fill(AppColors.success)
+            .frame(width: 7, height: 7)
+            .background {
+                Circle()
+                    .fill(AppColors.success.opacity(0.18))
+                    .frame(width: 15, height: 15)
+            }
+    }
+
+    private func flag(_ symbol: String) -> some View {
+        Image(systemName: symbol)
+            .font(.caption.weight(.semibold))
+            .foregroundStyle(AppColors.textSecondary)
+    }
+}
+
+/// Where the pill sits: centred under the status bar or the navigation bar, clear of the
+/// content under it.
+struct LiveNightPillPlacement: ViewModifier {
+    func body(content: Content) -> some View {
+        content
+            .dynamicTypeSize(...DynamicTypeSize.accessibility2)
+            .padding(.horizontal, 16)
+            .padding(.top, 4)
+            .padding(.bottom, 8)
+            .frame(maxWidth: .infinity)
+    }
+}
+
+/// The pill while a night runs; nothing, and no room taken, otherwise.
+struct LiveNightPillSlot: View {
+    @EnvironmentObject var appState: AppState
+
+    var body: some View {
+        if let night = appState.activeEvent {
+            LiveNightPill(night: night, bac: currentBAC(night))
+                .modifier(LiveNightPillPlacement())
+        }
+    }
+
+    private func currentBAC(_ night: NightEvent) -> Double {
+        _ = appState.bacTick
+        return appState.currentBAC(for: night.id)
+    }
+}
+
+extension View {
+    /// The live night pill along the top of a tab's root, above its content, while a night
+    /// runs.
+    func liveNightPill() -> some View {
+        safeAreaInset(edge: .top, spacing: 0) {
+            LiveNightPillSlot()
+        }
+    }
+}
