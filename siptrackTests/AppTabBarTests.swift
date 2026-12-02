@@ -96,17 +96,22 @@ struct AppTabBarTests {
     @Test func aNightCameraKeepsTheBarHiddenUntilAMomentAfterItCloses() {
         let left = Date(timeIntervalSince1970: 1_000_000)
         var release = AppTabBarRelease(leftAt: left)
-        #expect(!release.isOver(cameraShowing: false, now: left.addingTimeInterval(0.1)))
+        let justLeft = release.isOver(cameraShowing: false, now: left.addingTimeInterval(0.1))
+        #expect(!justLeft)
         // The camera came up over the night screen: held for as long as it shows.
-        #expect(!release.isOver(cameraShowing: true, now: left.addingTimeInterval(30)))
-        #expect(!release.isOver(cameraShowing: false, now: left.addingTimeInterval(30.1)))
-        #expect(release.isOver(cameraShowing: false, now: left.addingTimeInterval(30 + AppTabBarRelease.grace)))
+        let underCamera = release.isOver(cameraShowing: true, now: left.addingTimeInterval(30))
+        #expect(!underCamera)
+        let cameraJustClosed = release.isOver(cameraShowing: false, now: left.addingTimeInterval(30.1))
+        #expect(!cameraJustClosed)
+        let afterGrace = release.isOver(cameraShowing: false, now: left.addingTimeInterval(30 + AppTabBarRelease.grace))
+        #expect(afterGrace)
     }
 
     @Test func backBringsTheBarStraightAway() {
         let left = Date(timeIntervalSince1970: 1_000_000)
         var release = AppTabBarRelease(leftAt: left)
-        #expect(release.isOver(cameraShowing: false, now: left.addingTimeInterval(AppTabBarRelease.grace)))
+        let afterGrace = release.isOver(cameraShowing: false, now: left.addingTimeInterval(AppTabBarRelease.grace))
+        #expect(afterGrace)
         #expect(AppTabBarRelease.grace <= 0.5)
     }
 
