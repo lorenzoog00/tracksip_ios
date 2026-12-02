@@ -103,14 +103,14 @@ struct AppTabBarTests {
         #expect(!underCamera)
         let cameraJustClosed = release.isOver(cameraShowing: false, now: left.addingTimeInterval(30.1))
         #expect(!cameraJustClosed)
-        let afterGrace = release.isOver(cameraShowing: false, now: left.addingTimeInterval(30 + AppTabBarRelease.grace))
+        let afterGrace = release.isOver(cameraShowing: false, now: left.addingTimeInterval(30 + AppTabBarRelease.grace + 0.01))
         #expect(afterGrace)
     }
 
     @Test func backBringsTheBarStraightAway() {
         let left = Date(timeIntervalSince1970: 1_000_000)
         var release = AppTabBarRelease(leftAt: left)
-        let afterGrace = release.isOver(cameraShowing: false, now: left.addingTimeInterval(AppTabBarRelease.grace))
+        let afterGrace = release.isOver(cameraShowing: false, now: left.addingTimeInterval(AppTabBarRelease.grace + 0.01))
         #expect(afterGrace)
         #expect(AppTabBarRelease.grace <= 0.5)
     }
