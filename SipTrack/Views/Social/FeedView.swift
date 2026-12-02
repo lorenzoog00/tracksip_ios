@@ -284,7 +284,8 @@ struct FeedView: View {
     private func myPendingRows(now: Date) -> some View {
         let newestFirst: [QueuedPost] = Array(photoFeed.myPending.reversed())
         let split = PhotoFeedOrdering.splitPending(newestFirst, activeEventId: appState.activeEvent?.id, now: now)
-        ForEach(split.cards) { queued in
+        // Their own row ids (`feedRowID`), never the photo id their posted card uses.
+        ForEach(split.cards, id: \.feedRowID) { queued in
             pendingCard(queued, now: now)
                 .padding(.bottom, Rhythm.betweenPosts)
         }
@@ -474,4 +475,12 @@ struct GoldOutlineButtonStyle: ButtonStyle {
             .scaleEffect(configuration.isPressed && !reduceMotion ? 0.96 : 1)
             .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: configuration.isPressed)
     }
+}
+
+/// A post on its way, as a row in the feed's lazy list. Its own id, never the photo id its
+/// posted card uses: with both in one LazyVStack, the swap from "Posting…" to posted kept
+/// the old row on screen (blurred, spinning) though the feed's data had moved on, until
+/// the app restarted. The 1.0.16 post trace showed the data right and the screen stale.
+extension QueuedPost {
+    nonisolated var feedRowID: String { "pending-\(photoId)" }
 }

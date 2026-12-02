@@ -309,7 +309,12 @@ struct PhotoPostCard: View {
                 .padding(.vertical, -4)
                 .zIndex(1)
         }
-        .onAppear { holdStore() }
+        .onAppear {
+            holdStore()
+            // Which row is on screen, for the post trace: a posted card of mine replacing its
+            // "Posting…" card shows up here right after the queue's "posted".
+            if item.isMine { PostTrace.log("row", "posted \(PostTrace.short(item.post.id)) appear") }
+        }
         .onDisappear {
             releaseStore()
             // A drag cut off without ending never leaves the inset's tap blocked (SwiftUI
@@ -991,6 +996,9 @@ struct PendingPostCard: View {
                 .accessibilityLabel("Your photo, \(stamp.spokenText), \(spokenStage)")
                 .accessibilityAddTraits(.isImage)
         }
+        // For the post trace: this row leaving once the post is up is what the screen did.
+        .onAppear { PostTrace.log("row", "pending \(PostTrace.short(post.photoId)) appear") }
+        .onDisappear { PostTrace.log("row", "pending \(PostTrace.short(post.photoId)) disappear") }
         .task(id: post.localAssetId) {
             let size = CGSize(width: 360, height: 480)
             for await image in NightPhotoStore.thumbnail(for: post.localAssetId, size: size) {

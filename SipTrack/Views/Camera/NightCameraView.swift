@@ -168,6 +168,8 @@ struct NightCameraView: View {
         .statusBarHidden(true)
         .onAppear {
             NightCameraPresence.appeared(presenceID)
+            // Upright whatever came before (a chart left free to turn, say).
+            AppOrientation.allow(.portrait, in: PresentationAnchor.root()?.view.window?.windowScene)
             access = CameraAccess.current
             if access == .authorized { camera.start() }
             // The post comes a moment later: wake the server now.
