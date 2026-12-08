@@ -20,8 +20,12 @@ struct IdleNightTests {
     }
 
     @Test func asksAfterTwoQuietHours() {
-        #expect(IdleNight.askDelay(lastActivity: start, now: start) == 2 * 3600)
-        #expect(IdleNight.askDelay(lastActivity: start, now: after(1.5)) == 1800)
+        // Typed first: inside #expect a literal sum can be read as an Int, which never
+        // equals the Double? it is compared with.
+        let twoHours: TimeInterval = 7200
+        let halfHour: TimeInterval = 1800
+        #expect(IdleNight.askDelay(lastActivity: start, now: start) == twoHours)
+        #expect(IdleNight.askDelay(lastActivity: start, now: after(1.5)) == halfHour)
         #expect(IdleNight.askDelay(lastActivity: start, now: after(2)) == nil)
     }
 
