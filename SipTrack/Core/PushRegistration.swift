@@ -93,9 +93,7 @@ nonisolated enum WhatsNew {
     static let id = "2026-12"
     static let title = "Bye bye ads 👋"
     static let message = "Photos, comments and reactions with your friends are here, all free with no ads."
-        + "
-
-Want a notification when there's something new? You can turn it off in Settings."
+        + "\n\nWant a notification when there's something new? You can turn it off in Settings."
 
     private static let seenKey = "siptrack.whats-new.seen"
 
