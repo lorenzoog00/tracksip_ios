@@ -31,7 +31,7 @@ final class WaterReminderManager: NSObject, UNUserNotificationCenterDelegate {
         center.delegate = manager
         // The morning notification's four quick answers. Registered at launch
         // (AppDelegate touches `shared`), before any response can arrive.
-        center.setNotificationCategories([MorningCheckIn.category()])
+        center.setNotificationCategories([MorningCheckIn.category(), IdleNight.category()])
         return manager
     }()
 
@@ -130,7 +130,8 @@ final class WaterReminderManager: NSObject, UNUserNotificationCenterDelegate {
     nonisolated static func foregroundOptions(for identifier: String, isRemote: Bool = false)
         -> UNNotificationPresentationOptions {
         if isRemote { return [.banner, .list, .sound] }
-        return identifier == "siptrack.water-reminder" ? [.banner, .list, .sound] : []
+        let banners = identifier == "siptrack.water-reminder" || identifier == IdleNight.notificationId
+        return banners ? [.banner, .list, .sound] : []
     }
 
     /// A tap on a remote push opens where its `route` says (PushRoute). Remote pushes are
@@ -155,6 +156,10 @@ final class WaterReminderManager: NSObject, UNUserNotificationCenterDelegate {
             let category = request.content.categoryIdentifier
             let eventId = request.content.userInfo["eventId"] as? String
             Task { @MainActor in
+                if let eventId, let answer = IdleNight.answer(categoryId: category, actionId: actionId) {
+                    IdleNight.onAnswer?(eventId, answer)
+                    return
+                }
                 guard let open = MorningCheckIn.checkInRequest(categoryId: category, eventId: eventId,
                                                                actionId: actionId) else { return }
                 MorningCheckIn.onOpen?(open.eventId, open.preselected)
