@@ -186,7 +186,7 @@ nonisolated enum AppTabBarLayout {
     /// The centre button.
     static let centerSize: CGFloat = 52
     /// The centre button with its name under it.
-    static let namedCenterSize: CGFloat = 44
+    static let namedCenterSize: CGFloat = 34
     /// How far the centre button sits above the bar's middle, so it stands a little proud
     /// of the capsule.
     static let centerLift: CGFloat = 8
@@ -492,8 +492,8 @@ struct AppTabBar: View {
         return Button {
             onCenter()
         } label: {
-            // The moon says what it does; the disc shrinks to make room, and the name
-            // lines up with the tabs'. The camera needs no words.
+            // The moon says what it does: it sits in the row like a tab, its name on the
+            // tabs' line. The camera needs no words and stands proud of the bar.
             let named = center == .startNight && AppTabBarLayout.showsLabels(at: dynamicTypeSize)
             let size = named ? AppTabBarLayout.namedCenterSize : AppTabBarLayout.centerSize
             VStack(spacing: 3) {
@@ -502,6 +502,8 @@ struct AppTabBar: View {
                     .foregroundStyle(Color.black)
                     .frame(width: size, height: size)
                     .background(Circle().fill(centerFill(center)))
+                    // In the tabs' icon slot, growing upwards so the name stays level.
+                    .frame(height: named ? 28 : size, alignment: .bottom)
                 if named {
                     Text("Start night")
                         .font(.caption2.weight(.semibold))
@@ -521,7 +523,8 @@ struct AppTabBar: View {
             }
         }
         .animation(.easeOut(duration: 0.3), value: nudgesPhoto)
-        .offset(y: -AppTabBarLayout.centerLift)
+        .offset(y: nightRunning || !AppTabBarLayout.showsLabels(at: dynamicTypeSize)
+                ? -AppTabBarLayout.centerLift : 0)
         .frame(maxWidth: .infinity)
         .accessibilityLabel(center.label)
         .accessibilityHint(centerHint)
