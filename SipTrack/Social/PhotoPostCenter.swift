@@ -2,6 +2,8 @@ import Foundation
 import UIKit
 import Combine
 import Network
+import FirebaseCore
+import FirebaseCrashlytics
 
 // MARK: - Queue
 
@@ -476,6 +478,7 @@ final class PhotoPostCenter: ObservableObject {
     private let saveLocal: @MainActor (UIImage, String, Date) -> StoryAsset?
     private let deleteLocal: @MainActor (String) -> Void
     private let readQueue: @MainActor (URL) throws -> Data?
+    private let log: @MainActor (TelemetryEvent) -> Void
 
     private var links: [PostLink] = []
     private var pendingDeletes: [PendingDelete] = []
@@ -519,8 +522,10 @@ final class PhotoPostCenter: ObservableObject {
         deleteLocal: @escaping @MainActor (String) -> Void = { NightPhotoStore.delete(id: $0) },
         readQueue: @escaping @MainActor (URL) throws -> Data? = { try PhotoPostCenter.readQueueFile(at: $0) },
         storedCheck: StoredPostCheck = .standard,
-        photoCache: PostedPhotoCache = .shared
+        photoCache: PostedPhotoCache = .shared,
+        log: @escaping @MainActor (TelemetryEvent) -> Void = { Telemetry.log($0) }
     ) {
+        self.log = log
         self.storedCheck = storedCheck
         self.photoCache = photoCache
         self.uploader = uploader
@@ -939,6 +944,7 @@ final class PhotoPostCenter: ObservableObject {
                 pending[i].nextAttemptAt = now().addingTimeInterval(60)
             } else {
                 // Its JPEG is gone, so it can never post.
+                log(.photoUploadFailed(step: "read", code: "missing_file"))
                 removeEntry(photoId: entry.photoId)
             }
             save()
@@ -960,6 +966,7 @@ final class PhotoPostCenter: ObservableObject {
         pending[start].attempts += 1
         save()
         PostTrace.log("upload", "photo=\(PostTrace.short(entry.photoId)) attempt=\(pending[start].attempts)")
+        log(.photoUploadStarted)
 
         inFlightPhotoId = entry.photoId
         // Locking the phone now doesn't freeze the call halfway.
@@ -1021,6 +1028,13 @@ final class PhotoPostCenter: ObservableObject {
         }
         // The lookup awaited: the entry may have moved, or gone (deleted meanwhile).
         guard let at = index(of: entry.photoId) else { return }
+        // An account without a username was never meant to post: not a failure.
+        if kind != .noUsername {
+            let error = failure as NSError
+            log(.photoUploadFailed(
+                step: "call",
+                code: error.userInfo[FirebaseManager.callableStatusKey] as? String ?? Telemetry.code(of: failure)))
+        }
         if kind == .notLiveYet, pending[at].notLiveYetSince == nil {
             // Its window counts from the server's first answer, not from the shot.
             pending[at].notLiveYetSince = now()
@@ -1036,12 +1050,23 @@ final class PhotoPostCenter: ObservableObject {
             removeEntry(photoId: entry.photoId)
             links.removeAll { $0.photoId == entry.photoId }
         } else if kind == .rejected {
+            recordGivenUpPost(failure)
             removeEntry(photoId: entry.photoId)
             lastRejection = PostRejection(post: current, title: PhotoRejectionCopy.title(for: failure))
         } else {
+            recordGivenUpPost(failure)
             pending[at].state = .failed
         }
         save()
+    }
+
+    /// A post that will not be tried again on its own, kept in Crashlytics: domain and
+    /// code only, as the server's message can quote what the person typed.
+    private func recordGivenUpPost(_ failure: Error) {
+        guard FirebaseApp.app() != nil else { return }
+        let error = failure as NSError
+        Crashlytics.crashlytics().record(error: NSError(domain: error.domain, code: error.code,
+                                                        userInfo: ["step": "photo_upload"]))
     }
 
     /// `entry` just posted, `answer` the server's description of it (nil if unreadable).
@@ -1050,6 +1075,7 @@ final class PhotoPostCenter: ObservableObject {
     /// the call was out, the post must not stay up: a delete by the same photoId is queued,
     /// and sent before the drain ends.
     private func posted(_ entry: QueuedPost, answer: PhotoPost?) {
+        log(.photoUploadOK)
         if let event = eventLookup(entry.eventId), !event.isIncognito {
             // The posted card from the server's answer, at once: never "Posting…" once it
             // has posted. The entry stands in as "Posted" until the feed shows the post

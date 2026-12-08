@@ -96,6 +96,9 @@
 		8E3F7C2B5D4A6810C3F6A9B4 /* HapticSpecTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8E3F7C2B5D4A6810C3F6A9B5 /* HapticSpecTests.swift */; };
 		4D2A9E6B1C7F4053B8E1A6C2 /* CeilingCrossingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4D2A9E6B1C7F4053B8E1A6C3 /* CeilingCrossingTests.swift */; };
 		D0F447A822F34B68A69C0401 /* WaterReminderTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0F447A822F34B68A69C0402 /* WaterReminderTests.swift */; };
+		7E1E00000000000000000001 /* Telemetry.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E1E00000000000000000002 /* Telemetry.swift */; };
+		7E1E00000000000000000003 /* TelemetryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E1E00000000000000000004 /* TelemetryTests.swift */; };
+		7E1E00000000000000000005 /* FirebaseAnalyticsCore in Frameworks */ = {isa = PBXBuildFile; productRef = 7E1E00000000000000000006 /* FirebaseAnalyticsCore */; };
 		0B600C73A34541F49740B136 /* FoodEntry.swift in Sources */ = {isa = PBXBuildFile; fileRef = A0E98F63CB724D4CB75A1270 /* FoodEntry.swift */; };
 		2A41B90C2B57482B91131763 /* CoachView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6305C2FF0C534B6ABC925280 /* CoachView.swift */; };
 		484c06b9a233439db00dc5988d74786e /* CoachReport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4f3719ab9d5d455c9961490721ee331e /* CoachReport.swift */; };
@@ -381,6 +384,8 @@
 		8E3F7C2B5D4A6810C3F6A9B5 /* HapticSpecTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HapticSpecTests.swift; sourceTree = "<group>"; };
 		4D2A9E6B1C7F4053B8E1A6C3 /* CeilingCrossingTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CeilingCrossingTests.swift; sourceTree = "<group>"; };
 		D0F447A822F34B68A69C0402 /* WaterReminderTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WaterReminderTests.swift; sourceTree = "<group>"; };
+		7E1E00000000000000000002 /* Telemetry.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Telemetry.swift; sourceTree = "<group>"; };
+		7E1E00000000000000000004 /* TelemetryTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TelemetryTests.swift; sourceTree = "<group>"; };
 		3F19FB458C03404B93011571 /* CoachReportCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CoachReportCard.swift; sourceTree = "<group>"; };
 		4f3719ab9d5d455c9961490721ee331e /* CoachReport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CoachReport.swift; sourceTree = "<group>"; };
 		6305C2FF0C534B6ABC925280 /* CoachView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CoachView.swift; sourceTree = "<group>"; };
@@ -564,6 +569,7 @@
 				B15DA9642FAB947B00345F64 /* FirebaseAuth in Frameworks */,
 				C0DE00012FAB947B00345F64 /* FirebaseAppCheck in Frameworks */,
 				B15DA9B02FAC443C00345F64 /* FirebaseCrashlytics in Frameworks */,
+				7E1E00000000000000000005 /* FirebaseAnalyticsCore in Frameworks */,
 				B1CC00072FA00001000CCCCC /* SipTrackActivityKit in Frameworks */,
 				B164CFE92FA2CA5B00AA682B /* WatchConnectivity.framework in Frameworks */,
 				2C30CB93320000000000000B /* PhoneNumberKit in Frameworks */,
@@ -704,6 +710,7 @@
 			isa = PBXGroup;
 			children = (
 				B15DA9482FA9733900345F64 /* WaterReminderManager.swift */,
+				7E1E00000000000000000002 /* Telemetry.swift */,
 				6B8D2F4E0C3A5B71D9E2F8C2 /* PushRegistration.swift */,
 				A0WB1002000000000000001B /* WatchBridge.swift */,
 				B101B4972F9C2F32009F7DDD /* Analytics.swift */,
@@ -1059,6 +1066,7 @@
 				8E3F7C2B5D4A6810C3F6A9B5 /* HapticSpecTests.swift */,
 				4D2A9E6B1C7F4053B8E1A6C3 /* CeilingCrossingTests.swift */,
 				D0F447A822F34B68A69C0402 /* WaterReminderTests.swift */,
+				7E1E00000000000000000004 /* TelemetryTests.swift */,
 				5A7C1E3D9B2F4A60C8D1E706 /* SharedNightTests.swift */,
 				5F1D0001000000000000A003 /* FriendLinkTests.swift */,
 				6A2E0000000000000000A003 /* NightThreadTests.swift */,
@@ -1113,6 +1121,7 @@
 				B15DA98B2FAB9EED00345F64 /* GoogleSignIn */,
 				B15DA98D2FAB9EED00345F64 /* GoogleSignInSwift */,
 				B15DA9AF2FAC443C00345F64 /* FirebaseCrashlytics */,
+				7E1E00000000000000000006 /* FirebaseAnalyticsCore */,
 				2C30CB93320000000000000A /* PhoneNumberKit */,
 			);
 			productName = siptrack;
@@ -1472,6 +1481,7 @@
 				B101B4F92F9CD648009F7DDD /* ProfileView.swift in Sources */,
 				B1C5E7A02FB0A00100D1E5A1 /* SettingsView.swift in Sources */,
 				B15DA9492FA9733900345F64 /* WaterReminderManager.swift in Sources */,
+				7E1E00000000000000000001 /* Telemetry.swift in Sources */,
 				6B8D2F4E0C3A5B71D9E2F8C1 /* PushRegistration.swift in Sources */,
 				B15DA9AE2FAC1A1600345F64 /* GoogleGLogo.swift in Sources */,
 				CC1A2B3D4E5F6A7B8C9D0E1F /* LearnView.swift in Sources */,
@@ -1567,6 +1577,7 @@
 				8E3F7C2B5D4A6810C3F6A9B4 /* HapticSpecTests.swift in Sources */,
 				4D2A9E6B1C7F4053B8E1A6C2 /* CeilingCrossingTests.swift in Sources */,
 				D0F447A822F34B68A69C0401 /* WaterReminderTests.swift in Sources */,
+				7E1E00000000000000000003 /* TelemetryTests.swift in Sources */,
 				2C30CB933200000000000006 /* PhoneNumbersTests.swift in Sources */,
 				2C30CB933200000000000008 /* ContactPhonesTests.swift in Sources */,
 				2C30CB93320000000000000D /* PhoneAuthErrorTests.swift in Sources */,
@@ -2336,6 +2347,11 @@
 			isa = XCSwiftPackageProductDependency;
 			package = B15DA9542FAB940400345F64 /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */;
 			productName = FirebaseCrashlytics;
+		};
+		7E1E00000000000000000006 /* FirebaseAnalyticsCore */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = B15DA9542FAB940400345F64 /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */;
+			productName = FirebaseAnalyticsCore;
 		};
 		B1CC00052FA00001000CCCCC /* SipTrackActivityKit */ = {
 			isa = XCSwiftPackageProductDependency;

@@ -399,7 +399,8 @@ final class AppState: ObservableObject {
         event.targetBAC = targetBAC
         DataStore.shared.updateEvent(event)
         events.append(event)
-        PostTrace.log("night", "event=\(PostTrace.short(event.id)) start=\(SharedNight.startMs(ofLocalNight: event.startTime))")
+        Telemetry.log(.nightStarted)
+        PostTrace.log("night","event=\(PostTrace.short(event.id)) start=\(SharedNight.startMs(ofLocalNight: event.startTime))")
         Haptics.shared.play(.light)
         push { try await FirebaseManager.shared.pushEvent(event) }
         WatchBridge.shared.pushState()
@@ -2059,6 +2060,7 @@ final class AppState: ObservableObject {
         )
         DataStore.shared.addEntry(entry)
         entries.append(entry)
+        Telemetry.log(.drinkLogged)
         Haptics.shared.play(.pourEnd)
         scheduleUndo(entry)
         checkWarnings(after: entry, eventId: eventId)

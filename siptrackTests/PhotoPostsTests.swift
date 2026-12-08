@@ -304,6 +304,29 @@ struct PhotoPostsTests {
         #expect(harness.uploader.posted.count == 1)
     }
 
+    @Test func eachAttemptReportsItsStartAndItsOutcome() async throws {
+        let harness = PostHarness()
+        harness.uploader.postError = callableError("UNAVAILABLE")
+        try #require(harness.post() != nil)
+        await harness.center.waitUntilIdle()
+        harness.uploader.postError = nil
+        harness.now = harness.now.addingTimeInterval(20)
+        harness.center.resume()
+        await harness.center.waitUntilIdle()
+        #expect(harness.events.map(\.name) == [
+            "photo_upload_started", "photo_upload_failed", "photo_upload_started", "photo_upload_ok",
+        ])
+    }
+
+    @Test func aPostFoundStoredAfterAFailedCallIsReportedAsPosted() async throws {
+        let harness = PostHarness()
+        harness.uploader.postError = NSError(domain: NSURLErrorDomain, code: NSURLErrorNetworkConnectionLost)
+        harness.uploader.keepsPosts = true
+        try #require(harness.post() != nil)
+        await harness.center.waitUntilIdle()
+        #expect(harness.events == [.photoUploadStarted, .photoUploadOK])
+    }
+
     @Test func aPostNotOnTheServerKeepsWaiting() async throws {
         let harness = PostHarness()
         harness.uploader.postError = NSError(domain: NSURLErrorDomain, code: NSURLErrorNetworkConnectionLost)
@@ -2016,6 +2039,8 @@ private final class PostHarness {
     var nightGone = false
     private(set) var savedLocal: [String] = []
     private(set) var deletedLocal: [String] = []
+    /// The analytics events the center reported.
+    var events: [TelemetryEvent] = []
     private(set) var center: PhotoPostCenter!
 
     var queueFile: URL { folder.appendingPathComponent("queue.json") }
@@ -2061,7 +2086,8 @@ private final class PostHarness {
             },
             storedCheck: storedCheck,
             // Its own, so parallel tests never evict each other's photos.
-            photoCache: photoCache
+            photoCache: photoCache,
+            log: { [weak self] in self?.events.append($0) }
         )
     }
 
