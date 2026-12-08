@@ -267,6 +267,34 @@ struct RootView: View {
     }
 
     /// Read live from UIKit, unlike `scenePhase` inside a running task.
+    /// What's new, once per update, and only over a quiet screen: anything the user
+    /// tapped to get here comes first, and it waits for the next launch instead.
+    private func presentWhatsNew() async {
+        guard WhatsNew.isUnseen else { return }
+        try? await Task.sleep(for: .seconds(2))
+        guard !Task.isCancelled, showsTabs, firebase.isSignedIn,
+              NoticeCenter.shared.current == nil, appState.activeEvent == nil,
+              appState.pendingCheckIn == nil, appState.pendingFriendLink == nil,
+              appState.pendingThread == nil, pendingCamera == nil else { return }
+        NoticeCenter.shared.show(Notice(
+            icon: "sparkles",
+            title: WhatsNew.title,
+            message: WhatsNew.message,
+            actions: [
+                NoticeAction("Notify me") {
+                    WhatsNew.markSeen()
+                    Task {
+                        if await WaterReminderManager.shared.requestPermissionIfNeeded() {
+                            await PushRegistration.registerIfAuthorized()
+                        }
+                        try? await FirebaseManager.shared.setNotificationPref("app_news", on: true)
+                    }
+                },
+                NoticeAction("Not now", kind: .quiet) { WhatsNew.markSeen() }
+            ]
+        ))
+    }
+
     private static var appIsActive: Bool {
         UIApplication.shared.applicationState == .active
     }
@@ -354,6 +382,7 @@ struct RootView: View {
         // Over everything, the wall included: the launch screen until there's content.
         // It also keeps toasts, which draw in a window over this one, off the wall.
         .modifier(LaunchCoverHost(updateRequired: updateRequired))
+        .task(id: firebase.isSignedIn) { await presentWhatsNew() }
         .task(id: scenePhase) {
             guard scenePhase == .active else { return }
             let required = await RequiredUpdate.check()

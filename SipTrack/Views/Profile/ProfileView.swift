@@ -404,6 +404,7 @@ struct NotificationsSettingsView: View {
     @State private var notifyComments = true
     @State private var notifyReplies = true
     @State private var notifyFriendNights = true
+    @State private var notifyAppNews = false
     @State private var notificationPrefsLoaded = false
 
     @State private var drinksPerHour = 2
@@ -429,6 +430,7 @@ struct NotificationsSettingsView: View {
             List {
                 if firebase.isSignedIn {
                     friendsSection
+                    appNewsSection
                 }
                 nightSection
                 waterSection
@@ -468,6 +470,16 @@ struct NotificationsSettingsView: View {
         .disabled(!notificationPrefsLoaded)
     }
 
+    private var appNewsSection: some View {
+        Section {
+            SettingsSwitch(title: "App news", isOn: prefBinding("app_news", $notifyAppNews))
+        } footer: {
+            Text("A notification when Tracksip has something new.")
+        }
+        .settingsRows()
+        .disabled(!notificationPrefsLoaded)
+    }
+
     /// Optimistic: flips at once, saves one key with merge, and flips back with a
     /// notice if the save fails (unless the user has flipped it again since).
     private func prefBinding(_ key: String, _ value: Binding<Bool>) -> Binding<Bool> {
@@ -476,6 +488,11 @@ struct NotificationsSettingsView: View {
             set: { newValue in
                 value.wrappedValue = newValue
                 Task {
+                    // App news is asked for on purpose, so ask iOS too.
+                    if key == "app_news", newValue,
+                       await WaterReminderManager.shared.requestPermissionIfNeeded() {
+                        await PushRegistration.registerIfAuthorized()
+                    }
                     do {
                         try await FirebaseManager.shared.setNotificationPref(key, on: newValue)
                     } catch {
@@ -493,6 +510,7 @@ struct NotificationsSettingsView: View {
         notifyComments = prefs.comments
         notifyReplies = prefs.replies
         notifyFriendNights = prefs.friendNights
+        notifyAppNews = prefs.appNews
         notificationPrefsLoaded = true
     }
 
