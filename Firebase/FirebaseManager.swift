@@ -544,8 +544,8 @@ final class FirebaseManager: ObservableObject {
         return NotificationPrefs(data: data)
     }
 
-    /// `key` is "reactions", "comments", "replies" or "friend_nights"; the rules
-    /// reject anything else.
+    /// `key` is "reactions", "comments", "replies", "friend_nights" or "app_news";
+    /// the rules reject anything else.
     func setNotificationPref(_ key: String, on: Bool) async throws {
         guard let uid = currentUserId() else { return }
         try await db.collection("notification_prefs").document(uid).setData([key: on], merge: true)

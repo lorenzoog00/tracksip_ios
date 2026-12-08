@@ -37,6 +37,7 @@ jobs:
       # ones the release workflow may remove is pinned here.
       - run: node --test scripts/revoke-ci-certificates.test.mjs
       - run: node --test scripts/smoke-test-functions.test.cjs
+      - run: node --test scripts/announce-update.test.mjs
 
   build-and-test:
     name: Build & test (iOS Simulator)
