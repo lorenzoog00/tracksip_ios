@@ -70,6 +70,9 @@ nonisolated struct NotificationPrefs: Equatable, Sendable {
     var replies = true
     /// A friend starting a night (`friend_nights`).
     var friendNights = true
+    /// Update announcements (`app_news`). Off until the user turns it on: Apple only
+    /// allows promotional pushes to people who asked for them.
+    var appNews = false
 
     static let allOn = NotificationPrefs()
 
@@ -80,7 +83,23 @@ nonisolated struct NotificationPrefs: Equatable, Sendable {
         comments = data["comments"] as? Bool ?? true
         replies = data["replies"] as? Bool ?? true
         friendNights = data["friend_nights"] as? Bool ?? true
+        appNews = data["app_news"] as? Bool ?? false
     }
+}
+
+/// The one-time notice about what is new, which also asks about App news. Change `id`
+/// and the words with each update worth announcing.
+nonisolated enum WhatsNew {
+    static let id = "2026-12"
+    static let title = "Bye bye ads 👋"
+    static let message = "Photos, comments and reactions with your friends are here, all free with no ads."
+        + "\n\nWant a notification when there's something new? You can turn it off in Settings."
+
+    private static let seenKey = "siptrack.whats-new.seen"
+
+    static var isUnseen: Bool { UserDefaults.standard.string(forKey: seenKey) != id }
+
+    static func markSeen() { UserDefaults.standard.set(id, forKey: seenKey) }
 }
 
 /// Remote push for friend requests and contacts joining. The permission prompt only

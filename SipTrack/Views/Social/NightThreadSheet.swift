@@ -140,7 +140,6 @@ struct NightThreadSheet: View {
     @FocusState private var composerFocused: Bool
     /// Names picked from the suggestions; the ones still in the draft show as pills.
     @State private var picked: [String] = []
-    @State private var detent: PresentationDetent = .medium
     @State private var reportTarget: ThreadComment?
     @State private var burst: Reaction?
     @State private var burstID = 0
@@ -178,7 +177,8 @@ struct NightThreadSheet: View {
         }
         .background(AppColors.background.ignoresSafeArea())
         .preferredColorScheme(.dark)
-        .presentationDetents([.medium, .large], selection: $detent)
+        // Low enough that the post stays in view; typing doesn't grow it, a drag does.
+        .presentationDetents([.fraction(0.55), .large])
         .presentationDragIndicator(.visible)
         .presentationCornerRadius(28)
         .presentationBackground(AppColors.background)
@@ -212,12 +212,6 @@ struct NightThreadSheet: View {
             }
         }
         .onChange(of: friends.myProfile?.username) { _, _ in syncUsername() }
-        .onChange(of: composerFocused) { _, focused in
-            // Typing wants room: grow to full height.
-            if focused && detent != .large {
-                withAnimation(sheetAnimation) { detent = .large }
-            }
-        }
         .task {
             await store.refresh()
             while !Task.isCancelled {
@@ -249,21 +243,13 @@ struct NightThreadSheet: View {
     // MARK: - Header
 
     private var header: some View {
-        VStack(spacing: 10) {
-            VStack(spacing: 2) {
-                // ownerName is "" when a push opened a night whose owner isn't loaded.
-                Text(NightThreadCopy.title(isPhoto: key.photoId != nil, isOwn: store.isOwnNight, ownerName: ownerName))
-                    .font(.headline)
-                    .foregroundStyle(AppColors.text)
-                    .lineLimit(1)
-                Text(commentCountText)
-                    .font(.caption)
-                    .foregroundStyle(AppColors.textSecondary)
-                    .contentTransition(.numericText(value: Double(visibleCommentCount)))
-                    .animation(changeAnimation, value: visibleCommentCount)
-            }
-            .accessibilityElement(children: .combine)
-            .accessibilityAddTraits(.isHeader)
+        VStack(spacing: 6) {
+            // ownerName is "" when a push opened a night whose owner isn't loaded.
+            Text(NightThreadCopy.title(isPhoto: key.photoId != nil, isOwn: store.isOwnNight, ownerName: ownerName))
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(AppColors.text)
+                .lineLimit(1)
+                .accessibilityAddTraits(.isHeader)
 
             // The same 🍻 / 💧 pills as the card, counts included. Everyone can
             // react, the night's owner too.
@@ -271,8 +257,8 @@ struct NightThreadSheet: View {
 
             reactedLine
         }
-        .padding(.top, 22)
-        .padding(.bottom, 12)
+        .padding(.top, 18)
+        .padding(.bottom, 8)
         .padding(.horizontal, 16)
         .frame(maxWidth: .infinity)
     }
@@ -290,7 +276,7 @@ struct NightThreadSheet: View {
         }
         return Text(text)
             .font(.footnote)
-            .lineLimit(2)
+            .lineLimit(1)
             .multilineTextAlignment(.center)
             .contentTransition(.opacity)
             .animation(changeAnimation, value: names)
@@ -639,16 +625,6 @@ struct NightThreadSheet: View {
         return zip(keys, visible).map { CommentRow(id: $0.0, comment: $0.1) }
     }
 
-    private var visibleCommentCount: Int {
-        visibleComments.filter { !$0.isPending }.count
-    }
-
-    private var commentCountText: String {
-        let count = visibleCommentCount
-        if count == 0 { return "No comments" }
-        return count == 1 ? "1 comment" : "\(count) comments"
-    }
-
     /// `reactedNames` holds names only, so blocks are matched by username.
     private var visibleReactors: [String] {
         let blocked = Set(friends.blocked.map { $0.username.lowercased() })
@@ -777,10 +753,6 @@ struct NightThreadSheet: View {
 
     private var listAnimation: Animation {
         reduceMotion ? .easeInOut(duration: 0.2) : .spring(response: 0.42, dampingFraction: 0.82)
-    }
-
-    private var sheetAnimation: Animation {
-        reduceMotion ? .easeInOut(duration: 0.2) : .spring(response: 0.45, dampingFraction: 0.85)
     }
 
     private var suggestionAnimation: Animation {

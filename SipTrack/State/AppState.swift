@@ -198,6 +198,9 @@ final class AppState: ObservableObject {
         MorningCheckIn.onOpen = { [weak self] eventId, preselected in
             self?.openMorningCheckIn(eventId: eventId, preselected: preselected)
         }
+        IdleNight.onAnswer = { [weak self] eventId, answer in
+            self?.answerIdleNight(eventId: eventId, answer: answer)
+        }
         refreshWaterReminder()
         if let active = activeEvent {
             startBACRefreshTimer(for: active.id)
@@ -887,10 +890,10 @@ final class AppState: ObservableObject {
         }
     }
 
-    func endEvent(_ id: String) {
+    func endEvent(_ id: String, at end: Date = Date()) {
         bacTimerTask?.cancel()
         bacTimerTask = nil
-        updateEvent(id: id) { $0.endTime = Date() }
+        updateEvent(id: id) { $0.endTime = end }
         Haptics.shared.play(.success)
         if #available(iOS 16.2, *) { LiveActivityManager.shared.end() }
         refreshWaterReminder()
@@ -2068,6 +2071,7 @@ final class AppState: ObservableObject {
         push { try await FirebaseManager.shared.pushEntry(entry) }
         WatchBridge.shared.pushState()
         syncSharedNight()
+        refreshIdleReminder()
         return entry.id
     }
 
@@ -2116,6 +2120,7 @@ final class AppState: ObservableObject {
         }
         push { try await FirebaseManager.shared.pushEntry(entry) }
         syncSharedNight()
+        refreshIdleReminder()
     }
 
     func deleteEntry(_ id: String) {
@@ -2143,6 +2148,7 @@ final class AppState: ObservableObject {
         }
         WatchBridge.shared.pushState()
         syncSharedNight()
+        refreshIdleReminder()
     }
 
     /// What removing this drink does to BAC now and to the peak ahead, for the
@@ -2206,6 +2212,8 @@ final class AppState: ObservableObject {
     // MARK: - Water
 
     func refreshWaterReminder() {
+        // Every change that moves the water reminder can move the idle question too.
+        refreshIdleReminder()
         guard let event = activeEvent else {
             WaterReminderManager.shared.cancel()
             return
@@ -2216,6 +2224,56 @@ final class AppState: ObservableObject {
             intervalMinutes: userProfile.waterReminderIntervalMinutes,
             lastWaterEntryId: lastWater?.id
         )
+    }
+
+    // MARK: - Idle nights
+
+    private func idleSince(_ event: NightEvent) -> Date {
+        let logs = entries.filter { $0.eventId == event.id }.map(\.timestamp)
+            + waterEntries.filter { $0.eventId == event.id }.map(\.timestamp)
+            + foodEntries.filter { $0.eventId == event.id }.map(\.timestamp)
+        // createdAt too: a night just entered with an earlier start isn't idle yet.
+        return IdleNight.lastActivity(started: max(event.startTime, event.createdAt), logs: logs,
+                                      answered: IdleNight.answered(eventId: event.id))
+    }
+
+    /// Queues "Still out?" for 2 hours after the last activity of the running night.
+    private func refreshIdleReminder() {
+        let center = UNUserNotificationCenter.current()
+        guard let event = activeEvent else {
+            center.removePendingNotificationRequests(withIdentifiers: [IdleNight.notificationId])
+            center.removeDeliveredNotifications(withIdentifiers: [IdleNight.notificationId])
+            return
+        }
+        // Past its time the question has been asked; leave it where it is.
+        guard let delay = IdleNight.askDelay(lastActivity: idleSince(event), now: Date()) else { return }
+        center.removeDeliveredNotifications(withIdentifiers: [IdleNight.notificationId])
+        center.add(IdleNight.notificationRequest(eventId: event.id, delay: delay))
+    }
+
+    /// Ends the running night once it has gone unanswered. Only after a cloud pull, so a
+    /// drink logged or an end made on another device is seen first.
+    private func endIdleNight(cloudEvents: [NightEvent]) {
+        guard let event = activeEvent else { return }
+        if let end = cloudEvents.first(where: { $0.id == event.id })?.endTime {
+            endEvent(event.id, at: end)
+            return
+        }
+        let last = idleSince(event)
+        guard IdleNight.isOver(lastActivity: last, now: Date()) else { return }
+        endEvent(event.id, at: IdleNight.endTime(lastActivity: last))
+    }
+
+    private func answerIdleNight(eventId: String, answer: IdleNight.Answer) {
+        guard activeEvent?.id == eventId else { return }
+        switch answer {
+        case .end:
+            endEvent(eventId)
+        case .stillOut, .open:
+            IdleNight.recordAnswer(eventId: eventId, at: Date())
+            refreshIdleReminder()
+            if answer == .open { pendingEventRoute = .event(eventId) }
+        }
     }
 
     func addWater(eventId: String, volumeMl: Double = 250) {
@@ -2263,6 +2321,7 @@ final class AppState: ObservableObject {
         DataStore.shared.addFoodEntry(entry)
         foodEntries.append(entry)
         syncSharedNight()
+        refreshIdleReminder()
     }
 
     func deleteFoodEntry(_ id: String) {
@@ -2624,6 +2683,7 @@ final class AppState: ObservableObject {
         // held (deletes still go out); refreshOnForeground/retrySync try again.
         if data.succeeded { hasAppliedCloudData = true }
         syncSharedNight()
+        if data.succeeded { endIdleNight(cloudEvents: data.events) }
         // A night another phone just made incognito comes out of the stats too.
         if incognitoChanged { profileStatsHeld = true }
         // A stats publish held for this merge (sign-in, launch, a stale foreground, or a

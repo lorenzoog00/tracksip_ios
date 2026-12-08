@@ -185,6 +185,8 @@ nonisolated enum AppTabBarLayout {
     static let sideInset: CGFloat = 16
     /// The centre button.
     static let centerSize: CGFloat = 52
+    /// The centre button with its name under it.
+    static let namedCenterSize: CGFloat = 44
     /// How far the centre button sits above the bar's middle, so it stands a little proud
     /// of the capsule.
     static let centerLift: CGFloat = 8
@@ -490,12 +492,26 @@ struct AppTabBar: View {
         return Button {
             onCenter()
         } label: {
-            Image(systemName: center.symbol)
-                .font(.system(size: 21, weight: .semibold))
-                .foregroundStyle(Color.black)
-                .frame(width: AppTabBarLayout.centerSize, height: AppTabBarLayout.centerSize)
-                .background(Circle().fill(centerFill(center)))
-                .contentShape(Circle())
+            // The moon says what it does; the disc shrinks to make room, and the name
+            // lines up with the tabs'. The camera needs no words.
+            let named = center == .startNight && AppTabBarLayout.showsLabels(at: dynamicTypeSize)
+            let size = named ? AppTabBarLayout.namedCenterSize : AppTabBarLayout.centerSize
+            VStack(spacing: 3) {
+                Image(systemName: center.symbol)
+                    .font(.system(size: 21, weight: .semibold))
+                    .foregroundStyle(Color.black)
+                    .frame(width: size, height: size)
+                    .background(Circle().fill(centerFill(center)))
+                if named {
+                    Text("Start night")
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(AppColors.textSecondary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+                }
+            }
+            .contentShape(Rectangle())
         }
         .buttonStyle(HubCardPressStyle())
         .overlay {

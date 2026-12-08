@@ -362,15 +362,16 @@ service cloud.firestore {
 
     // Which pushes a person gets: reactions, comments, replies (which
     // mentions follow) and friends starting a night. A missing doc or key
-    // means on.
+    // means on, except app_news (update announcements), which is opt-in.
     match /notification_prefs/{uid} {
       allow read: if owner(uid);
       allow create, update: if owner(uid)
-        && request.resource.data.keys().hasOnly(['reactions', 'comments', 'replies', 'friend_nights'])
+        && request.resource.data.keys().hasOnly(['reactions', 'comments', 'replies', 'friend_nights', 'app_news'])
         && request.resource.data.get('reactions', true) is bool
         && request.resource.data.get('comments', true) is bool
         && request.resource.data.get('replies', true) is bool
-        && request.resource.data.get('friend_nights', true) is bool;
+        && request.resource.data.get('friend_nights', true) is bool
+        && request.resource.data.get('app_news', false) is bool;
       allow delete: if owner(uid);
     }
   }
