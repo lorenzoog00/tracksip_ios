@@ -1,0 +1,53 @@
+import Foundation
+import Testing
+import UserNotifications
+@testable import siptrack
+
+struct IdleNightTests {
+    private let start = Date(timeIntervalSince1970: 1_800_000_000)
+
+    private func after(_ hours: Double) -> Date {
+        start.addingTimeInterval(hours * 3600)
+    }
+
+    @Test func withNothingLoggedTheNightIsQuietFromItsStart() {
+        #expect(IdleNight.lastActivity(started: start, logs: [], answered: nil) == start)
+    }
+
+    @Test func theLatestLogOrAnswerCounts() {
+        #expect(IdleNight.lastActivity(started: start, logs: [after(2), after(1)], answered: nil) == after(2))
+        #expect(IdleNight.lastActivity(started: start, logs: [after(1)], answered: after(3)) == after(3))
+    }
+
+    @Test func asksAfterTwoQuietHours() {
+        #expect(IdleNight.askDelay(lastActivity: start, now: start) == 2 * 3600)
+        #expect(IdleNight.askDelay(lastActivity: start, now: after(1.5)) == 1800)
+        #expect(IdleNight.askDelay(lastActivity: start, now: after(2)) == nil)
+    }
+
+    @Test func endsFiveHoursAfterAskingWithNoAnswer() {
+        #expect(!IdleNight.isOver(lastActivity: start, now: after(6.9)))
+        #expect(IdleNight.isOver(lastActivity: start, now: after(7)))
+    }
+
+    @Test func theNightEndsAnHourAfterTheLastActivityNotWhenItIsClosed() {
+        #expect(IdleNight.endTime(lastActivity: after(3)) == after(4))
+    }
+
+    @Test func theQuestionCarriesBothAnswersAndTheNight() {
+        let request = IdleNight.notificationRequest(eventId: "night", delay: 60)
+        #expect(request.content.categoryIdentifier == IdleNight.categoryId)
+        #expect(request.content.userInfo["eventId"] as? String == "night")
+        #expect(IdleNight.category().actions.map(\.identifier) == [IdleNight.stillOutAction, IdleNight.endAction])
+    }
+
+    @Test func onlyItsOwnNotificationIsAnswered() {
+        #expect(IdleNight.answer(categoryId: IdleNight.categoryId, actionId: IdleNight.endAction) == .end)
+        #expect(IdleNight.answer(categoryId: IdleNight.categoryId, actionId: IdleNight.stillOutAction) == .stillOut)
+        #expect(IdleNight.answer(categoryId: IdleNight.categoryId,
+                                 actionId: UNNotificationDefaultActionIdentifier) == .open)
+        #expect(IdleNight.answer(categoryId: IdleNight.categoryId,
+                                 actionId: UNNotificationDismissActionIdentifier) == nil)
+        #expect(IdleNight.answer(categoryId: "other", actionId: IdleNight.endAction) == nil)
+    }
+}
