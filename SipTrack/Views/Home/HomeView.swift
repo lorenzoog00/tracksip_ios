@@ -231,7 +231,7 @@ struct HomeView: View {
                 .padding(.horizontal)
         }
 
-        WeekRing()
+        PeriodRing()
             .padding(.horizontal)
 
         if !pastNights.isEmpty {
@@ -528,67 +528,216 @@ private struct HomeGreeting: View {
     }
 }
 
-// MARK: - Week ring
+// MARK: - Period ring
 
-/// The last seven days at a glance: drinks in the middle, the ring filling with the
-/// days out. Opens Stats.
-private struct WeekRing: View {
+/// How far back the Nights ring looks.
+nonisolated enum RingPeriod: String, CaseIterable {
+    case week, twoWeeks, month, custom
+
+    var title: String {
+        switch self {
+        case .week: "Week"
+        case .twoWeeks: "2 weeks"
+        case .month: "Month"
+        case .custom: "Custom"
+        }
+    }
+
+    /// The first and last day counted, both at midnight. The fixed periods end today; a
+    /// custom range takes its two days in either order.
+    func days(today: Date, customFrom: Date, customTo: Date, calendar: Calendar) -> (from: Date, to: Date) {
+        let end = calendar.startOfDay(for: today)
+        func back(_ count: Int) -> Date { calendar.date(byAdding: .day, value: -count, to: end) ?? end }
+        switch self {
+        case .week: return (back(6), end)
+        case .twoWeeks: return (back(13), end)
+        case .month: return (back(29), end)
+        case .custom:
+            let a = calendar.startOfDay(for: customFrom)
+            let b = calendar.startOfDay(for: customTo)
+            return (min(a, b), max(a, b))
+        }
+    }
+
+    /// The next or previous period, stopping at the ends.
+    func stepped(by offset: Int) -> RingPeriod {
+        let all = RingPeriod.allCases
+        let index = (all.firstIndex(of: self) ?? 0) + offset
+        return all[min(all.count - 1, max(0, index))]
+    }
+}
+
+/// Drinks over the chosen period in the middle, the ring filling with the days out.
+/// Swipe it, tap it or use the pills to change the period.
+private struct PeriodRing: View {
     @EnvironmentObject var appState: AppState
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @AppStorage("home.ringPeriod") private var stored = RingPeriod.week.rawValue
+    @AppStorage("home.ringCustomFrom") private var customFrom = Date().addingTimeInterval(-89 * 86_400).timeIntervalSince1970
+    @AppStorage("home.ringCustomTo") private var customTo = Date().timeIntervalSince1970
     @State private var drawn = false
+    @State private var picking = false
+    @State private var pull: CGFloat = 0
+    @Namespace private var pills
 
-    private var week: (drinks: Int, nights: Int, days: Int) {
+    private var period: RingPeriod { RingPeriod(rawValue: stored) ?? .week }
+
+    private var range: (from: Date, to: Date) {
+        period.days(today: Date(), customFrom: Date(timeIntervalSince1970: customFrom),
+                    customTo: Date(timeIntervalSince1970: customTo), calendar: .current)
+    }
+
+    private var totals: (drinks: Int, nights: Int, share: CGFloat) {
         let calendar = Calendar.current
-        let today = calendar.startOfDay(for: Date())
-        let from = calendar.date(byAdding: .day, value: -6, to: today) ?? today
-        let nights = appState.visibleEvents.filter { $0.startTime >= from }
+        let range = range
+        let nights = appState.visibleEvents.filter {
+            let day = calendar.startOfDay(for: $0.startTime)
+            return day >= range.from && day <= range.to
+        }
         let drinks = nights.reduce(0) { $0 + appState.totalDrinks(for: $1.id) }
-        let days = Set(nights.map { calendar.startOfDay(for: $0.startTime) }).count
-        return (drinks, nights.count, days)
+        let out = Set(nights.map { calendar.startOfDay(for: $0.startTime) }).count
+        let length = (calendar.dateComponents([.day], from: range.from, to: range.to).day ?? 0) + 1
+        return (drinks, nights.count, CGFloat(out) / CGFloat(max(1, length)))
+    }
+
+    private var spring: Animation? {
+        reduceMotion ? nil : .spring(response: 0.5, dampingFraction: 0.8)
     }
 
     var body: some View {
-        let week = week
-        NavigationLink(value: Route.dashboard) {
-            VStack(spacing: 14) {
-                Text("This week")
-                    .font(.system(size: 15, weight: .medium))
-                    .foregroundStyle(AppColors.textSecondary)
-                ZStack {
-                    Circle()
-                        .stroke(Color.white.opacity(0.08), lineWidth: 14)
-                    Circle()
-                        .trim(from: 0, to: drawn ? CGFloat(week.days) / 7 : 0)
-                        .stroke(
-                            AngularGradient(colors: [AppColors.accentWarm, AppColors.accent, AppColors.accentWarm],
-                                            center: .center),
-                            style: StrokeStyle(lineWidth: 14, lineCap: .round)
-                        )
-                        .rotationEffect(.degrees(-90))
-                    VStack(spacing: 0) {
-                        Text("\(week.drinks)")
-                            .font(.system(size: 64, weight: .bold, design: .serif))
-                            .foregroundStyle(AppColors.text)
-                            .contentTransition(.numericText())
-                        Text("\(week.drinks == 1 ? "drink" : "drinks") · \(week.nights) \(week.nights == 1 ? "night" : "nights")")
-                            .font(.system(size: 14, weight: .medium))
-                            .foregroundStyle(AppColors.textSecondary)
-                    }
+        VStack(spacing: 16) {
+            selector
+            ring
+            if period == .custom {
+                Button { picking = true } label: {
+                    Label(rangeText, systemImage: "calendar")
+                        .font(.system(size: 14, weight: .medium))
+                        .foregroundStyle(AppColors.accent)
+                        .frame(minHeight: 32)
                 }
-                .frame(width: 200, height: 200)
+                .buttonStyle(.plain)
+                .transition(.opacity.combined(with: .move(edge: .top)))
             }
-            .frame(maxWidth: .infinity)
-            .contentShape(Rectangle())
         }
-        .buttonStyle(HubCardPressStyle())
+        .frame(maxWidth: .infinity)
         .onAppear {
             withAnimation(reduceMotion ? nil : .spring(response: 0.9, dampingFraction: 0.85).delay(0.15)) {
                 drawn = true
             }
         }
+        .sheet(isPresented: $picking) {
+            RangePicker(from: $customFrom, to: $customTo)
+        }
+    }
+
+    private var rangeText: String {
+        let formatter = AppDates.formatter("d MMM")
+        return "\(formatter.string(from: range.from)) – \(formatter.string(from: range.to))"
+    }
+
+    private var selector: some View {
+        HStack(spacing: 2) {
+            ForEach(RingPeriod.allCases, id: \.self) { option in
+                Button {
+                    choose(option)
+                    if option == .custom { picking = true }
+                } label: {
+                    Text(option.title)
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(option == period ? Color.black : AppColors.textSecondary)
+                        .frame(maxWidth: .infinity, minHeight: 36)
+                        .background {
+                            if option == period {
+                                Capsule()
+                                    .fill(AppColors.accent)
+                                    .matchedGeometryEffect(id: "pill", in: pills)
+                            }
+                        }
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(option == period ? .isSelected : [])
+            }
+        }
+        .padding(4)
+        .background(Color.white.opacity(0.06), in: Capsule())
+    }
+
+    private var ring: some View {
+        let totals = totals
+        return ZStack {
+            Circle()
+                .stroke(Color.white.opacity(0.08), lineWidth: 14)
+            Circle()
+                .trim(from: 0, to: drawn ? totals.share : 0)
+                .stroke(
+                    AngularGradient(colors: [AppColors.accentWarm, AppColors.accent, AppColors.accentWarm],
+                                    center: .center),
+                    style: StrokeStyle(lineWidth: 14, lineCap: .round)
+                )
+                .rotationEffect(.degrees(-90))
+            VStack(spacing: 0) {
+                Text("\(totals.drinks)")
+                    .font(.system(size: 64, weight: .bold, design: .serif))
+                    .foregroundStyle(AppColors.text)
+                    .contentTransition(.numericText(value: Double(totals.drinks)))
+                Text("\(totals.drinks == 1 ? "drink" : "drinks") · \(totals.nights) \(totals.nights == 1 ? "night" : "nights")")
+                    .font(.system(size: 14, weight: .medium))
+                    .foregroundStyle(AppColors.textSecondary)
+            }
+        }
+        .frame(width: 200, height: 200)
+        .offset(x: pull)
+        .contentShape(Circle())
+        .onTapGesture { choose(period == .custom ? .week : period.stepped(by: 1)) }
+        // Sideways only, so a scroll that starts on the ring still scrolls.
+        .simultaneousGesture(
+            DragGesture(minimumDistance: 20)
+                .onChanged { value in
+                    guard abs(value.translation.width) > abs(value.translation.height) else { return }
+                    pull = value.translation.width / 4
+                }
+                .onEnded { value in
+                    withAnimation(spring) { pull = 0 }
+                    let width = value.translation.width
+                    guard abs(width) > 40, abs(width) > abs(value.translation.height) else { return }
+                    choose(period.stepped(by: width < 0 ? 1 : -1))
+                }
+        )
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Stats. This week: \(week.drinks) drinks over \(week.nights) nights")
-        .accessibilityAddTraits(.isButton)
+        .accessibilityLabel("\(period.title): \(totals.drinks) drinks over \(totals.nights) nights")
+    }
+
+    private func choose(_ next: RingPeriod) {
+        guard next != period else { return }
+        Haptics.shared.play(.selection)
+        withAnimation(spring) { stored = next.rawValue }
+    }
+}
+
+private struct RangePicker: View {
+    @Binding var from: Double
+    @Binding var to: Double
+    @Environment(\.dismiss) private var dismiss
+
+    private func date(_ value: Binding<Double>) -> Binding<Date> {
+        Binding(get: { Date(timeIntervalSince1970: value.wrappedValue) },
+                set: { value.wrappedValue = $0.timeIntervalSince1970 })
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                DatePicker("From", selection: date($from), in: ...Date(), displayedComponents: .date)
+                DatePicker("To", selection: date($to), in: ...Date(), displayedComponents: .date)
+            }
+            .navigationTitle("Custom range")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
+            }
+        }
+        .presentationDetents([.medium])
     }
 }
 

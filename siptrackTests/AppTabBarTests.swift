@@ -243,3 +243,27 @@ struct AppTabBarTests {
         #expect(LiveNightPillText.spokenElapsed(since: start, now: start.addingTimeInterval(60)) == "1 minute")
     }
 }
+
+struct RingPeriodTests {
+    private let calendar = Calendar(identifier: .gregorian)
+    private let today = Date(timeIntervalSince1970: 1_700_000_000)
+
+    private func length(_ period: RingPeriod, from: Date, to: Date) -> Int {
+        let days = period.days(today: today, customFrom: from, customTo: to, calendar: calendar)
+        return (calendar.dateComponents([.day], from: days.from, to: days.to).day ?? 0) + 1
+    }
+
+    @Test func fixedPeriodsEndTodayAndCustomTakesEitherOrder() {
+        #expect(length(.week, from: today, to: today) == 7)
+        #expect(length(.twoWeeks, from: today, to: today) == 14)
+        #expect(length(.month, from: today, to: today) == 30)
+        let earlier = today.addingTimeInterval(-3 * 86_400)
+        #expect(length(.custom, from: today, to: earlier) == 4)
+    }
+
+    @Test func swipingStopsAtTheEnds() {
+        #expect(RingPeriod.week.stepped(by: -1) == .week)
+        #expect(RingPeriod.week.stepped(by: 1) == .twoWeeks)
+        #expect(RingPeriod.custom.stepped(by: 1) == .custom)
+    }
+}
