@@ -58,6 +58,13 @@ enum CoachReportParser {
         ("JAMES OKAFOR", .behavioral),
     ]
 
+    /// With calories turned off, the nutrition section goes, and so does any sentence about
+    /// them in the others.
+    static func parse(_ text: String, showsCalories: Bool) -> [ParsedSection] {
+        guard !showsCalories else { return parse(text) }
+        return parse(CalorieText.removed(from: text)).filter { $0.kind != .nutrition }
+    }
+
     static func parse(_ text: String) -> [ParsedSection] {
         text.components(separatedBy: "\n\n")
             .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -88,7 +95,7 @@ struct CoachReportCard: View {
 
     private var sections: [ParsedSection] {
         guard let text = report.report else { return [] }
-        return CoachReportParser.parse(text)
+        return CoachReportParser.parse(text, showsCalories: appState.showsCalories)
     }
 
     var body: some View {
@@ -191,7 +198,7 @@ struct ComparisonReportCard: View {
     }
     private var sections: [ParsedSection] {
         guard let text = report.report else { return [] }
-        return CoachReportParser.parse(text)
+        return CoachReportParser.parse(text, showsCalories: appState.showsCalories)
     }
 
     private let vsColor = Color(hex: "#BF5AF2")

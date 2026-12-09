@@ -66,3 +66,38 @@ struct ReportAlcoholDoseTests {
                    volumeOverrideMl: volume, abvOverride: abv)
     }
 }
+
+@MainActor
+struct CalorieTextTests {
+    @Test func sentencesAboutCaloriesGoAndTheRestStays() {
+        let report = "TONIGHT: You peaked at 0.08%. That was about 640 calories. Drink water."
+            + "\n\nTOMORROW: Sleep in."
+        #expect(CalorieText.removed(from: report)
+            == "TONIGHT: You peaked at 0.08%. Drink water.\n\nTOMORROW: Sleep in.")
+    }
+
+    @Test func aParagraphOnlyAboutCaloriesGoesWhole() {
+        let report = "TONIGHT: Four beers.\n\nNEXT TIME: Beer is 150 kcal a can.\n\nCALORIES: 640."
+        #expect(CalorieText.removed(from: report) == "TONIGHT: Four beers.")
+    }
+
+    @Test func aReportWithoutThemIsLeftAlone() {
+        let report = "TONIGHT: Same time at the local bar. Your calendar is clear.\n\nRest."
+        #expect(CalorieText.removed(from: report) == report)
+    }
+
+    @Test func theCoachsNutritionSectionGoesWithThem() {
+        let report = "HEALTH CONTEXT: A quiet week.\n\nNUTRITION & METABOLISM: Eat before you drink."
+        #expect(CoachReportParser.parse(report, showsCalories: true).count == 2)
+        #expect(CoachReportParser.parse(report, showsCalories: false).map(\.body) == ["A quiet week."])
+    }
+
+    @Test func theCalorieGoalAndSetupStepGo() {
+        #expect(!ChallengeType.choices(showsCalories: false).contains(.maxCaloriesPerWeek))
+        #expect(ChallengeType.choices(showsCalories: true) == ChallengeType.allCases)
+        #expect(!SetupStep.steps(showsCalories: false).contains(.calories))
+        let everyOtherStep = SetupStep.steps(showsCalories: false).reduce(0) { $0 | $1.flag }
+        #expect(SetupStep.remaining(in: everyOtherStep, showsCalories: false).isEmpty)
+        #expect(SetupStep.remaining(in: everyOtherStep, showsCalories: true) == [.calories])
+    }
+}

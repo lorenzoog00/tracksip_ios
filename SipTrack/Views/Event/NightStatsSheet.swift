@@ -399,12 +399,14 @@ struct NightStatsSheet: View {
                 icon: "drop.fill",
                 color: AppColors.water
             )
-            totalTile(
-                value: "\(totalCalories)",
-                label: "Calories",
-                icon: "flame.fill",
-                color: Color(hex: "#FF6B6B")
-            )
+            if appState.showsCalories {
+                totalTile(
+                    value: "\(totalCalories)",
+                    label: "Calories",
+                    icon: "flame.fill",
+                    color: Color(hex: "#FF6B6B")
+                )
+            }
         }
         .padding(.horizontal, 16)
     }
@@ -648,7 +650,7 @@ private struct DrinkTimelineCard: View {
                             .font(.system(size: 14, design: .monospaced))
                             .foregroundStyle(AppColors.textTertiary)
                         Spacer()
-                        if calories > 0 {
+                        if calories > 0 && appState.showsCalories {
                             Text("\(calories) cal")
                                 .font(.system(size: 14))
                                 .foregroundStyle(AppColors.textTertiary)

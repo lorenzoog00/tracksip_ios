@@ -1015,13 +1015,13 @@ final class AppState: ObservableObject {
             "peakBac": peakBAC,
             "peakBacTime": peakBacTime,
             "waterMl": eventWater.reduce(0) { $0 + $1.volumeMl },
-            "totalCalories": cals,
             "userSex": userProfile.sex.rawValue,
             "userWeightKg": userProfile.weightKg,
             "dayOfWeek": dayOfWeek,
             "stomachState": (event.stomachState ?? .empty).rawValue,
             "foodEntryCount": eventFoodEntries.count,
         ]
+        if showsCalories { params["totalCalories"] = cals }
         if let name = event.name { params["eventName"] = name }
         if let birthYear = userProfile.birthYear { params["userAge"] = currentYear - birthYear }
         params["nightOutcome"] = nightOutcome
@@ -1180,8 +1180,8 @@ final class AppState: ObservableObject {
             "userWeightKg": userProfile.weightKg,
             "peakBac": peakBAC,
             "waterMl": evWater.reduce(0) { $0 + $1.volumeMl },
-            "totalCalories": totalCalories(for: eventId),
         ]
+        if showsCalories { requestData["totalCalories"] = totalCalories(for: eventId) }
         requestData.merge(dose.fields(start: event.startTime, end: endTime)) { _, new in new }
         if let birthYear = userProfile.birthYear { requestData["userAge"] = currentYear - birthYear }
 
@@ -1791,7 +1791,6 @@ final class AppState: ObservableObject {
             "weekStart": dateFmt.string(from: weekStart),
             "weekEnd":   dateFmt.string(from: cal.date(byAdding: .day, value: -1, to: weekEnd) ?? weekEnd),
             "nightCount": weekNights.count,
-            "totalCalories": totalCals,
             "peakBac": peakBac,
             "peakBacNight": peakBacNight,
             "avgBacPerNight": avgBac,
@@ -1803,6 +1802,7 @@ final class AppState: ObservableObject {
             "drivingNights": drivingNights,
             "drivingExceededBACLimit": drivingExceeded,
         ]
+        if showsCalories { d["totalCalories"] = totalCals }
         d.merge(dose.fields()) { _, new in new }
         if let birthYear = userProfile.birthYear { d["userAge"] = currentYear - birthYear }
         if let h = userProfile.heightCm {
@@ -1937,7 +1937,6 @@ final class AppState: ObservableObject {
             "monthName": monthFmt.string(from: monthStart),
             "year": yearFmt.string(from: monthStart),
             "nightCount": monthNights.count,
-            "totalCalories": totalCals,
             "peakBac": peakBac,
             "peakBacNight": peakBacNight,
             "avgBacPerNight": avgBac,
@@ -1950,6 +1949,7 @@ final class AppState: ObservableObject {
             "drivingNights": drivingNights,
             "drivingExceededBACLimit": drivingExceeded,
         ]
+        if showsCalories { d["totalCalories"] = totalCals }
         d.merge(dose.fields()) { _, new in new }
         if let birthYear = userProfile.birthYear { d["userAge"] = currentYear - birthYear }
         if let h = userProfile.heightCm {
@@ -1986,8 +1986,8 @@ final class AppState: ObservableObject {
             "peakBac": peakBAC,
             "peakBacTime": peakBacTime,
             "waterMl": evWater.reduce(0) { $0 + $1.volumeMl },
-            "totalCalories": cals,
         ]
+        if showsCalories { result["totalCalories"] = cals }
         result.merge(dose.fields(start: event.startTime, end: endTime)) { _, new in new }
         if event.drivingMode {
             result["drivingMode"] = true
@@ -2581,6 +2581,7 @@ final class AppState: ObservableObject {
             bacLimit: event.bacLimit ?? userProfile.resolvedBACLimit,
             drinksLastHour: BACCalculator.drinksInLastHour(entries: eventEntries),
             totalCalories: calories,
+            showsCalories: showsCalories,
             previousStage: IntoxicationStage.stage(for: prevBAC),
             currentStage: IntoxicationStage.stage(for: bac),
             prefs: userProfile.notifications,
@@ -2729,6 +2730,8 @@ final class AppState: ObservableObject {
             if userProfile.onboardingComplete { merged.onboardingComplete = true }
             if userProfile.photoPostsNoticeSeen { merged.photoPostsNoticeSeen = true }
             merged.hapticsEnabled = userProfile.hapticsEnabled
+            // The same: kept on this phone only.
+            merged.showCalories = userProfile.showCalories
             updateUserProfile(merged)
         } else {
             push { try await FirebaseManager.shared.pushProfile(self.userProfile) }
@@ -2856,6 +2859,14 @@ final class AppState: ObservableObject {
             r: BACCalculator.profileR(profile: userProfile),
             beta: BACCalculator.eliminationRate(profile: userProfile)
         )
+    }
+
+    /// Off hides everything about calories (Settings).
+    var showsCalories: Bool { userProfile.showCalories }
+
+    /// A report's text as it is shown: without its calories once they are turned off.
+    func shownReport(_ text: String) -> String {
+        showsCalories ? text : CalorieText.removed(from: text)
     }
 
     func totalCalories(for eventId: String) -> Double {

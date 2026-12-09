@@ -8,6 +8,11 @@ enum ChallengeType: String, Codable, CaseIterable {
     case maxCaloriesPerWeek  = "max_calories_per_week"
     case maxMonthlyAvgBAC    = "max_monthly_avg_bac"
 
+    /// The goals on offer, without the calorie one for people who have turned calories off.
+    static func choices(showsCalories: Bool) -> [ChallengeType] {
+        showsCalories ? allCases : allCases.filter { $0 != .maxCaloriesPerWeek }
+    }
+
     var defaultTarget: Double {
         switch self {
         case .maxDrinksPerWeek:   return 10

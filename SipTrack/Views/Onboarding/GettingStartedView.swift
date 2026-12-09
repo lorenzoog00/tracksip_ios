@@ -1,6 +1,6 @@
 import SwiftUI
 
-private enum SetupStep: Int, CaseIterable, Identifiable {
+enum SetupStep: Int, CaseIterable, Identifiable {
     case water = 0
     case calories = 1
     case analysis = 2
@@ -34,12 +34,18 @@ private enum SetupStep: Int, CaseIterable, Identifiable {
         "getting-started.v1.\(userID)"
     }
 
-    static func remaining(in progress: Int) -> [Self] {
-        allCases.filter { progress & $0.flag == 0 }
+    /// The steps on the list, without the calorie one for people who have turned calories off.
+    static func steps(showsCalories: Bool) -> [Self] {
+        showsCalories ? allCases : allCases.filter { $0 != .calories }
+    }
+
+    static func remaining(in progress: Int, showsCalories: Bool) -> [Self] {
+        steps(showsCalories: showsCalories).filter { progress & $0.flag == 0 }
     }
 }
 
 struct GettingStartedCard: View {
+    @EnvironmentObject private var appState: AppState
     @AppStorage private var progress: Int
 
     init(userID: String) {
@@ -47,8 +53,8 @@ struct GettingStartedCard: View {
     }
 
     var body: some View {
-        let remaining = SetupStep.remaining(in: progress).count
-        let total = SetupStep.allCases.count
+        let remaining = SetupStep.remaining(in: progress, showsCalories: appState.showsCalories).count
+        let total = SetupStep.steps(showsCalories: appState.showsCalories).count
         if remaining > 0 {
             NavigationLink(value: Route.gettingStarted) {
                 HStack(spacing: 12) {
@@ -95,7 +101,10 @@ struct GettingStartedView: View {
         self.host = host
         let key = SetupStep.progressKey(userID: userID)
         _progress = AppStorage(wrappedValue: 0, key)
-        _expandedStep = State(initialValue: SetupStep.remaining(in: UserDefaults.standard.integer(forKey: key)).first)
+        // The calorie step can't open first when it is off the list, but this comes before
+        // the view knows: `onAppear` opens the next one.
+        _expandedStep = State(initialValue: SetupStep.remaining(in: UserDefaults.standard.integer(forKey: key),
+                                                                showsCalories: true).first)
     }
 
     var body: some View {
@@ -123,14 +132,22 @@ struct GettingStartedView: View {
         .background(AppColors.background.ignoresSafeArea())
         .navigationTitle("Getting Started")
         .navigationBarTitleDisplayMode(.inline)
+        .onAppear {
+            if expandedStep == .calories && !appState.showsCalories { expandedStep = remaining.first }
+        }
         .sheet(item: $newNightGuide) { target in
             CreateEventView(guideTarget: target)
         }
     }
 
+    private var steps: [SetupStep] { SetupStep.steps(showsCalories: appState.showsCalories) }
+    private var remaining: [SetupStep] {
+        SetupStep.remaining(in: progress, showsCalories: appState.showsCalories)
+    }
+
     private var checklist: some View {
-        let total = SetupStep.allCases.count
-        let done = total - SetupStep.remaining(in: progress).count
+        let total = steps.count
+        let done = total - remaining.count
         return VStack(alignment: .leading, spacing: 14) {
             Text(done == total ? "You're set up" : "Make Tracksip yours")
                 .font(.largeTitle.bold())
@@ -144,7 +161,7 @@ struct GettingStartedView: View {
             .tint(AppColors.accent)
             .padding(.bottom, 6)
 
-            ForEach(SetupStep.allCases) { step in
+            ForEach(steps) { step in
                 let isComplete = progress & step.flag != 0
                 DisclosureGroup(isExpanded: Binding(
                     get: { expandedStep == step },
@@ -275,9 +292,9 @@ struct GettingStartedView: View {
     }
 
     private func complete(_ step: SetupStep) {
-        let wasIncomplete = !SetupStep.remaining(in: progress).isEmpty
+        let wasIncomplete = !self.remaining.isEmpty
         let updatedProgress = progress | step.flag
-        let remaining = SetupStep.remaining(in: updatedProgress)
+        let remaining = SetupStep.remaining(in: updatedProgress, showsCalories: appState.showsCalories)
         let justFinished = wasIncomplete && remaining.isEmpty
 
         withAnimation(reduceMotion ? nil : .spring(duration: 0.42)) {

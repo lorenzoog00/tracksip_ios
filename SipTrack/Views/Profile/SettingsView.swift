@@ -293,6 +293,8 @@ private struct SettingsAppSection: View {
             } label: {
                 SettingsRowLabel(icon: "iphone", title: "Lock Screen & haptics")
             }
+            SettingsSwitch(icon: "flame.fill", title: "Calories", subtitle: "Off hides them everywhere in the app",
+                           isOn: appState.settingBinding(\.showCalories))
         } header: {
             Text("App")
         }
@@ -565,8 +567,9 @@ struct SettingsChevron: View {
     }
 }
 
-/// A switch with an optional line under its title.
+/// A switch with an optional icon, and an optional line under its title.
 struct SettingsSwitch: View {
+    var icon: String? = nil
     let title: String
     var subtitle: String? = nil
     @Binding var isOn: Bool
@@ -574,14 +577,19 @@ struct SettingsSwitch: View {
 
     var body: some View {
         Toggle(isOn: $isOn) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title)
-                    .fontWeight(emphasized ? .semibold : .regular)
-                    .foregroundStyle(AppColors.text)
-                if let subtitle {
-                    Text(subtitle)
-                        .font(.footnote)
-                        .foregroundStyle(AppColors.textSecondary)
+            HStack(spacing: 12) {
+                if let icon {
+                    SettingsIcon(systemName: icon)
+                }
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title)
+                        .fontWeight(emphasized ? .semibold : .regular)
+                        .foregroundStyle(AppColors.text)
+                    if let subtitle {
+                        Text(subtitle)
+                            .font(.footnote)
+                            .foregroundStyle(AppColors.textSecondary)
+                    }
                 }
             }
         }

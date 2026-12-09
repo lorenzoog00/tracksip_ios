@@ -27,6 +27,8 @@ struct NightReview {
     let timeline: [BACDataPoint]
     let dose: [(time: Date, grams: Double)]
     let calories: Double
+    /// Off hides them (`UserProfile.showCalories`).
+    let showsCalories: Bool
     let ceiling: StoryCeiling
     let comparison: Comparison?
 
@@ -57,6 +59,7 @@ struct NightReview {
             guard let type = drinkTypes.first(where: { $0.id == entry.drinkTypeId }) else { return total }
             return total + type.calories(volumeMl: entry.volumeOverrideMl ?? type.defaultVolumeMl, quantity: entry.quantity)
         }
+        self.showsCalories = profile.showCalories
         self.ceiling = StoryCeiling(event: event, profile: profile)
         self.comparison = Self.compare(event: event, end: end, logged: logged, water: water,
                                        entries: entries, waters: waters, drinkTypes: drinkTypes, previousEvents: previousEvents)

@@ -6,7 +6,8 @@ struct ChallengesView: View {
     @State private var showPaywall = false
 
     private var progresses: [ChallengeProgress] {
-        appState.challenges.map {
+        let shown = ChallengeType.choices(showsCalories: appState.showsCalories)
+        return appState.challenges.filter { shown.contains($0.type) }.map {
             ChallengeUtils.progress(
                 challenge: $0,
                 events: appState.events,
@@ -27,7 +28,7 @@ struct ChallengesView: View {
             } else if progresses.isEmpty {
                 ZStack {
                     AppColors.background.ignoresSafeArea()
-                    EmptyGoalsView { showCreate = true }
+                    EmptyGoalsView(showsCalories: appState.showsCalories) { showCreate = true }
                 }
             } else {
                 challengesList
@@ -67,7 +68,7 @@ struct ChallengesView: View {
                     Text("Challenges & Goals")
                         .font(.system(size: 24, weight: .bold))
                         .foregroundStyle(AppColors.text)
-                    Text("Set weekly drink limits, dry weeks, calorie caps, and more. Track your progress over time.")
+                    Text("Set weekly drink limits, dry weeks, and more. Track your progress over time.")
                         .font(.system(size: 17))
                         .foregroundStyle(AppColors.textSecondary)
                         .multilineTextAlignment(.center)
@@ -150,14 +151,20 @@ struct ChallengesView: View {
 // MARK: - Empty State
 
 private struct EmptyGoalsView: View {
+    let showsCalories: Bool
     let onTap: () -> Void
 
-    private let suggestions: [(icon: String, title: String, desc: String)] = [
-        ("wineglass",         "10 drinks / week",    "A solid start for most people"),
-        ("moon.fill",         "3 nights / month",    "Keep nights out intentional"),
-        ("flame.fill",        "1,200 cal / week",    "Mind what you drink"),
-        ("waveform.path.ecg", "Avg BAC under 0.05%", "A measured night, every night."),
-    ]
+    private var suggestions: [(icon: String, title: String, desc: String)] {
+        var all: [(icon: String, title: String, desc: String)] = [
+            ("wineglass",         "10 drinks / week",    "A solid start for most people"),
+            ("moon.fill",         "3 nights / month",    "Keep nights out intentional"),
+        ]
+        if showsCalories {
+            all.append((icon: "flame.fill", title: "1,200 cal / week", desc: "Mind what you drink"))
+        }
+        all.append((icon: "waveform.path.ecg", title: "Avg BAC under 0.05%", desc: "A measured night, every night."))
+        return all
+    }
 
     var body: some View {
         ScrollView {
@@ -396,7 +403,7 @@ private struct CreateGoalSheet: View {
                                 .foregroundStyle(AppColors.textTertiary)
 
                             VStack(spacing: 6) {
-                                ForEach(ChallengeType.allCases, id: \.self) { type in
+                                ForEach(ChallengeType.choices(showsCalories: appState.showsCalories), id: \.self) { type in
                                     Button {
                                         selectedType = type
                                         target = type.defaultTarget

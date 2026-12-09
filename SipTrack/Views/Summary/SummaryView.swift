@@ -103,7 +103,7 @@ struct SummaryView: View {
                             .padding(.horizontal)
                     }
 
-                    if calories > 0 {
+                    if calories > 0 && review.showsCalories {
                         CalorieEquivalenciesCard(calories: calories)
                     }
 
@@ -199,7 +199,7 @@ struct SummaryView: View {
                             drinkCount: drinkCount,
                             standardDrinks: standardDrinks,
                             timeline: timeline,
-                            calories: calories,
+                            calories: review.showsCalories ? calories : nil,
                             waterCount: review.waters.count
                         ).environment(\.colorScheme, .dark)
                         let renderer = ImageRenderer(content: card)
@@ -223,10 +223,10 @@ struct SummaryView: View {
                         Button {
                             let reportData = NightReportData(
                                 event: event,
-                                report: report,
+                                report: appState.shownReport(report),
                                 drinkCount: drinkCount,
                                 peakBAC: peakBAC,
-                                calories: calories,
+                                calories: review.showsCalories ? calories : nil,
                                 waterCount: review.waters.count,
                                 standardDrinks: standardDrinks,
                                 userProfile: appState.userProfile
@@ -612,7 +612,8 @@ private struct SummaryShareCard: View {
     let drinkCount: Int
     let standardDrinks: Double
     let timeline: [BACDataPoint]
-    let calories: Double
+    /// nil while calories are turned off.
+    let calories: Double?
     let waterCount: Int
 
     private let cardW: CGFloat = 390
@@ -749,8 +750,10 @@ private struct SummaryShareCard: View {
                 HStack(spacing: 0) {
                     ShareMiniStat(emoji: "🍹", value: "\(drinkCount)", label: "drinks")
                     Rectangle().fill(.white.opacity(0.08)).frame(width: 1, height: 36)
-                    ShareMiniStat(emoji: "🔥", value: "\(Int(calories))", label: "cal")
-                    Rectangle().fill(.white.opacity(0.08)).frame(width: 1, height: 36)
+                    if let calories {
+                        ShareMiniStat(emoji: "🔥", value: "\(Int(calories))", label: "cal")
+                        Rectangle().fill(.white.opacity(0.08)).frame(width: 1, height: 36)
+                    }
                     ShareMiniStat(emoji: "💧", value: "\(waterCount)", label: "water")
                     Rectangle().fill(.white.opacity(0.08)).frame(width: 1, height: 36)
                     ShareMiniStat(emoji: "🥃", value: String(format: "%.1f", standardDrinks), label: "std")

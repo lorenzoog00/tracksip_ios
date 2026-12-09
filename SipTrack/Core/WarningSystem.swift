@@ -21,6 +21,7 @@ struct WarningContext {
     let bacLimit: Double
     let drinksLastHour: Int
     let totalCalories: Double
+    var showsCalories = true
     let previousStage: IntoxicationStage
     let currentStage: IntoxicationStage
     let prefs: NotificationPreferences
@@ -54,7 +55,7 @@ func buildWarnings(context: WarningContext) -> [DrinkWarning] {
         ))
     }
 
-    if context.totalCalories >= Double(context.prefs.caloriesPerNight) {
+    if context.showsCalories && context.totalCalories >= Double(context.prefs.caloriesPerNight) {
         warnings.append(DrinkWarning(
             kind: .calories,
             title: "Calorie Limit Reached",

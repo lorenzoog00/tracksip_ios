@@ -61,6 +61,7 @@ struct DrinksView: View {
                             DrinkRow(
                                 drink: dt,
                                 isFavorite: appState.isFavorite(dt.id),
+                                showsCalories: appState.showsCalories,
                                 highlightsEdit: highlightsCalories,
                                 onFavorite: { appState.toggleFavoriteDrink(id: dt.id) },
                                 onEdit: { editingDrink = dt },
@@ -160,10 +161,16 @@ struct DrinksView: View {
 private struct DrinkRow: View {
     let drink: DrinkType
     let isFavorite: Bool
+    let showsCalories: Bool
     let highlightsEdit: Bool
     let onFavorite: () -> Void
     let onEdit: () -> Void
     let onDelete: () -> Void
+
+    private var detail: String {
+        let pour = String(format: "%.1f%% · %dml", drink.defaultAbv, Int(drink.defaultVolumeMl))
+        return showsCalories ? pour + " · \(Int(drink.caloriesPerServing)) cal" : pour
+    }
 
     var body: some View {
         HStack(spacing: 12) {
@@ -180,7 +187,7 @@ private struct DrinkRow: View {
                 Text(drink.name)
                     .font(.system(size: 17, weight: .semibold))
                     .foregroundStyle(AppColors.text)
-                Text(String(format: "%.1f%% · %dml · %d cal", drink.defaultAbv, Int(drink.defaultVolumeMl), Int(drink.caloriesPerServing)))
+                Text(detail)
                     .font(.system(size: 14))
                     .foregroundStyle(AppColors.textTertiary)
             }

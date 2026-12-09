@@ -29,6 +29,11 @@ struct TabBarScreenshotTests {
         override var safeAreaInsets: UIEdgeInsets { phoneSafeArea }
     }
 
+    /// Where a view was drawn.
+    private final class LensProbe {
+        var frame = CGRect.null
+    }
+
     private static let sizes: [(name: String, text: DynamicTypeSize)] = [
         ("default", .large),
         ("ax3", .accessibility3),
@@ -66,6 +71,51 @@ struct TabBarScreenshotTests {
         let requestsImage = try await Self.render(Self.overBackdrop(requests, margin: margin, text: .large),
                                                   phone: phone, in: scene)
         try Self.save(requestsImage, as: "bar-social-requests-default.png", in: directory)
+    }
+
+    /// The lens is on screen where the finger is, all along the bar: in 1.0.22 it stayed on
+    /// Social wherever the finger went. Also draws it over Search, in its real glass.
+    @Test func theLensFollowsTheFinger() async throws {
+        let connected = await Self.windowScene()
+        let scene = try #require(connected, "Tests must run hosted in the app")
+        let directory = try Self.outputDirectory()
+        let screen = scene.screen.bounds.size
+        let phone = Phone(name: "lens", size: CGSize(width: screen.width, height: 240), safeArea: .zero)
+        let inset = AppTabBarLayout.sideInset
+        let barWidth = screen.width - 2 * inset
+
+        for share in [0.1, 0.5, 0.9] {
+            let fingerX = barWidth * share
+            let probe = LensProbe()
+            let view = ZStack(alignment: .topLeading) {
+                Color.black
+                Color.clear
+                    .frame(width: barWidth, height: AppTabBarLayout.height)
+                    .overlay(alignment: .leading) {
+                        AppTabBarLensPlace(isUp: true, fingerX: fingerX, barWidth: barWidth) {
+                            Color.red.onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: {
+                                probe.frame = $0
+                            }
+                        }
+                    }
+                    .padding(.leading, inset)
+            }
+            _ = try await Self.render(view, phone: phone, in: scene)
+            let expected = inset + AppTabBarLayout.lensX(at: fingerX, barWidth: barWidth)
+            #expect(abs(probe.frame.minX - expected) < 1, "The lens is at \(probe.frame) for a finger at \(fingerX)")
+        }
+
+        let strip = Self.bottomStrip(in: scene)
+        let margin = AppTabBarLayout.bottomMargin(overHomeIndicator: strip.safeArea.bottom > 0)
+        let bar = Self.bar(selected: .home, nightRunning: false)
+            .overlay(alignment: .leading) {
+                AppTabBarLensPlace(isUp: true, fingerX: barWidth * 0.7, barWidth: barWidth) {
+                    Color.clear.modifier(AppTabBarLens())
+                }
+                .padding(.leading, inset)
+            }
+        let image = try await Self.render(Self.overBackdrop(bar, margin: margin, text: .large), phone: strip, in: scene)
+        try Self.save(image, as: "bar-lens-search.png", in: directory)
     }
 
     /// The pill at the top of Social with a night running, a driving night too, and with no
@@ -123,7 +173,7 @@ struct TabBarScreenshotTests {
 
     /// The dark app background with a photo in it, so the glass shows over a picture as well
     /// as over the dark.
-    private static func overBackdrop(_ bar: AppTabBar, margin: CGFloat, text: DynamicTypeSize) -> some View {
+    private static func overBackdrop(_ bar: some View, margin: CGFloat, text: DynamicTypeSize) -> some View {
         ZStack(alignment: .bottom) {
             ZStack(alignment: .top) {
                 AppColors.background

@@ -180,8 +180,10 @@ struct CalendarView: View {
                             CalStatPill(value: "\(monthEvents.count)", label: "NIGHTS")
                             CalStatDivider()
                             CalStatPill(value: "\(totalDrinks)", label: "DRINKS")
-                            CalStatDivider()
-                            CalStatPill(value: "\(totalCal)", label: "CALS")
+                            if appState.showsCalories {
+                                CalStatDivider()
+                                CalStatPill(value: "\(totalCal)", label: "CALS")
+                            }
                             if let avg = monthAvgPeakBAC {
                                 CalStatDivider()
                                 CalStatPill(
@@ -311,7 +313,8 @@ struct CalendarView: View {
                                             NavigationLink(value: Route.summary(event.id)) {
                                                 CalEventRow(
                                                     event: event, drinkCount: count,
-                                                    calories: Int(appState.totalCalories(for: event.id)),
+                                                    calories: appState.showsCalories
+                                                        ? Int(appState.totalCalories(for: event.id)) : nil,
                                                     peakBAC: bac, stageColor: stage.color, stageName: stage.name
                                                 )
                                             }
@@ -529,7 +532,8 @@ private struct CalStatDivider: View {
 private struct CalEventRow: View {
     let event: NightEvent
     let drinkCount: Int
-    let calories: Int
+    /// nil while calories are turned off.
+    let calories: Int?
     let peakBAC: Double
     let stageColor: Color
     let stageName: String
@@ -553,10 +557,12 @@ private struct CalEventRow: View {
                     Text("\(drinkCount) drinks")
                         .font(.system(size: 14, weight: .medium))
                         .foregroundStyle(AppColors.textSecondary)
-                    Text("·").foregroundStyle(AppColors.textTertiary)
-                    Text("\(calories) cal")
-                        .font(.system(size: 14))
-                        .foregroundStyle(AppColors.textSecondary)
+                    if let calories {
+                        Text("·").foregroundStyle(AppColors.textTertiary)
+                        Text("\(calories) cal")
+                            .font(.system(size: 14))
+                            .foregroundStyle(AppColors.textSecondary)
+                    }
                 }
             }
 

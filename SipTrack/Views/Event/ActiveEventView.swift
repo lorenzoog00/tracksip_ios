@@ -269,7 +269,7 @@ struct ActiveEventView: View {
         let balance = eventWater.count - drinkCount
         let balanceText = balance > 0 ? "+\(balance)" : "\(balance)"
         let balanceColor: Color = balance < 0 ? AppColors.danger : (balance > 0 ? AppColors.success : AppColors.textSecondary)
-        let calories = Int(appState.totalCalories(for: eventId))
+        let calories = appState.showsCalories ? " · \(Int(appState.totalCalories(for: eventId))) cal" : ""
 
         return VStack(alignment: .leading, spacing: 2) {
             HStack(alignment: .center) {
@@ -279,7 +279,7 @@ struct ActiveEventView: View {
                 Spacer()
                 Button { explainHydration() } label: {
                     HStack(spacing: 4) {
-                        Text("\(drinkCount) \(drinkCount == 1 ? "drink" : "drinks") · \(calories) cal ·")
+                        Text("\(drinkCount) \(drinkCount == 1 ? "drink" : "drinks")\(calories) ·")
                         Text("water \(balanceText)")
                             .foregroundStyle(balanceColor)
                         Image(systemName: "info.circle")
