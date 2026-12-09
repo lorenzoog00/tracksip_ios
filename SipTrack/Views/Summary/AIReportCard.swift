@@ -688,11 +688,11 @@ struct NightAnalysisCard: View {
     }
     private var nightSections: [AnalysisSection] {
         guard let text = event?.aiReport else { return [] }
-        return NightReportParser.parse(text)
+        return NightReportParser.parse(appState.shownReport(text))
     }
     private var recoverySections: [AnalysisSection] {
         guard let text = recovery?.report else { return [] }
-        return RecoveryAnalysisParser.parse(text)
+        return RecoveryAnalysisParser.parse(appState.shownReport(text))
     }
 
     /// Old nights (a night report or a recovery brief) keep today's card
@@ -720,6 +720,7 @@ struct NightAnalysisCard: View {
             if let record = appState.morningPlans[eventId] {
                 NavigationLink {
                     RecoveryPlanView(eventId: eventId)
+                        .endsAboveAppTabBar()
                 } label: {
                     morningRowShell(icon: "sunrise.fill",
                                     tone: MorningPlanDisplay.isRecoveryMode(severity: record.severity)

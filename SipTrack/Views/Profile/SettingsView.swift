@@ -124,6 +124,7 @@ private struct SettingsHeaderSection: View {
             if !firebase.isSignedIn {
                 NavigationLink {
                     AuthView(startOnSignUp: false)
+                        .endsAboveAppTabBar()
                 } label: {
                     SettingsPlaceholderHeader(title: "Sign in", subtitle: "To post photos and see friends",
                                               showsChevron: false)
@@ -131,6 +132,7 @@ private struct SettingsHeaderSection: View {
             } else if let me = friends.myProfile {
                 NavigationLink {
                     EditProfileSettingsView()
+                        .endsAboveAppTabBar()
                 } label: {
                     SettingsProfileHeader(profile: me)
                 }
@@ -209,6 +211,7 @@ private struct SettingsProSection: View {
         Section {
             NavigationLink {
                 ProView(presentation: .pushed)
+                    .endsAboveAppTabBar()
             } label: {
                 HStack(spacing: 12) {
                     Image(systemName: "sparkle")
@@ -245,17 +248,20 @@ private struct SettingsYouSection: View {
             if friends.myProfile != nil {
                 NavigationLink {
                     MyFriendsView()
+                        .endsAboveAppTabBar()
                 } label: {
                     SettingsRowLabel(icon: "person.2.fill", title: "Friends", detail: "\(friends.friends.count)")
                 }
             }
             NavigationLink {
                 AccountSettingsView()
+                    .endsAboveAppTabBar()
             } label: {
                 SettingsRowLabel(icon: "person.crop.circle", title: "Account", detail: accountDetail)
             }
             NavigationLink {
                 BodyLimitsSettingsView()
+                    .endsAboveAppTabBar()
             } label: {
                 SettingsRowLabel(icon: "waveform.path.ecg", title: "Body & limits",
                                  detail: SettingsCopy.bodyDetail(appState.userProfile))
@@ -274,25 +280,31 @@ private struct SettingsAppSection: View {
         Section {
             NavigationLink {
                 AIFeaturesSettingsView()
+                    .endsAboveAppTabBar()
             } label: {
                 SettingsRowLabel(icon: "sparkles", goldIcon: true, title: "AI features",
                                  detail: SettingsCopy.aiDetail(enabled: appState.userProfile.aiReportsEnabled))
             }
             NavigationLink {
                 NotificationsSettingsView()
+                    .endsAboveAppTabBar()
             } label: {
                 SettingsRowLabel(icon: "bell.fill", title: "Notifications")
             }
             NavigationLink {
                 PrivacySettingsView()
+                    .endsAboveAppTabBar()
             } label: {
                 SettingsRowLabel(icon: "lock.fill", title: "Privacy")
             }
             NavigationLink {
                 LockScreenHapticsSettingsView()
+                    .endsAboveAppTabBar()
             } label: {
                 SettingsRowLabel(icon: "iphone", title: "Lock Screen & haptics")
             }
+            SettingsSwitch(icon: "flame.fill", title: "Calories", subtitle: "Off hides them everywhere in the app",
+                           isOn: appState.settingBinding(\.showCalories))
         } header: {
             Text("App")
         }
@@ -313,6 +325,7 @@ private struct SettingsHelpSection: View {
             }
             NavigationLink {
                 LearnView()
+                    .endsAboveAppTabBar()
             } label: {
                 SettingsRowLabel(title: "Alcohol & BAC guide")
             }
@@ -333,6 +346,7 @@ private struct SettingsHelpSection: View {
             Section {
                 NavigationLink {
                     PhotoReviewView()
+                        .endsAboveAppTabBar()
                 } label: {
                     SettingsRowLabel(title: "Review photos")
                 }
@@ -565,8 +579,9 @@ struct SettingsChevron: View {
     }
 }
 
-/// A switch with an optional line under its title.
+/// A switch with an optional icon, and an optional line under its title.
 struct SettingsSwitch: View {
+    var icon: String? = nil
     let title: String
     var subtitle: String? = nil
     @Binding var isOn: Bool
@@ -574,14 +589,19 @@ struct SettingsSwitch: View {
 
     var body: some View {
         Toggle(isOn: $isOn) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title)
-                    .fontWeight(emphasized ? .semibold : .regular)
-                    .foregroundStyle(AppColors.text)
-                if let subtitle {
-                    Text(subtitle)
-                        .font(.footnote)
-                        .foregroundStyle(AppColors.textSecondary)
+            HStack(spacing: 12) {
+                if let icon {
+                    SettingsIcon(systemName: icon)
+                }
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title)
+                        .fontWeight(emphasized ? .semibold : .regular)
+                        .foregroundStyle(AppColors.text)
+                    if let subtitle {
+                        Text(subtitle)
+                            .font(.footnote)
+                            .foregroundStyle(AppColors.textSecondary)
+                    }
                 }
             }
         }

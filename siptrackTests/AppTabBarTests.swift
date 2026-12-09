@@ -97,6 +97,25 @@ struct AppTabBarTests {
         #expect(AppTabBarLayout.slot(at: 50, barWidth: 0) == 0)
     }
 
+    @Test func theLensSitsUnderTheFingerAndStopsAtTheEnds() {
+        let width: CGFloat = 362
+        let lens = AppTabBarLayout.lensSize(barWidth: width).width
+        // Centred on a finger over Search.
+        let x = AppTabBarLayout.lensX(at: 251, barWidth: width)
+        #expect(abs(x + lens / 2 - 251) < 0.001)
+        #expect(AppTabBarLayout.lensX(at: 0, barWidth: width) == -4)
+        #expect(AppTabBarLayout.lensX(at: 900, barWidth: width) + lens == width + 4)
+    }
+
+    @Test func aPageAsksForTheRoomItIsMissingOverTheBar() {
+        #expect(AppTabBarLayout.missingRoom(pageBottom: 818, barTop: 722) == 96)
+        // Already above the bar, the bar hidden, or not measured yet.
+        #expect(AppTabBarLayout.missingRoom(pageBottom: 722, barTop: 722) == 0)
+        #expect(AppTabBarLayout.missingRoom(pageBottom: 400, barTop: 722) == 0)
+        #expect(AppTabBarLayout.missingRoom(pageBottom: 818, barTop: nil) == 0)
+        #expect(AppTabBarLayout.missingRoom(pageBottom: nil, barTop: 722) == 0)
+    }
+
     @Test func startNightGoldIsTheAccent() {
         #expect(AppTabBar.startNightColor == AppColors.accent)
     }
@@ -287,6 +306,15 @@ struct RingMetricTests {
     @Test func averagePeakLeavesOutNightsWithoutADrink() {
         #expect(abs(RingMetric.peakBAC.value(of: nights) - 0.1) < 0.000_001)
         #expect(RingMetric.peakBAC.value(of: []) == 0)
+    }
+
+    @Test func turningCaloriesOffTakesThemOffTheRing() {
+        #expect(RingMetric.choices(showsCalories: true).contains(.calories))
+        #expect(!RingMetric.choices(showsCalories: false).contains(.calories))
+        #expect(RingMetric.chosen("calories", showsCalories: true) == .calories)
+        #expect(RingMetric.chosen("calories", showsCalories: false) == .drinks)
+        #expect(RingMetric.chosen("nights", showsCalories: false) == .nights)
+        #expect(RingMetric.chosen("", showsCalories: true) == .drinks)
     }
 
     @Test func numbersReadTheWayTheyShow() {

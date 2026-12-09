@@ -152,6 +152,7 @@ private struct DayBucket: Identifiable {
 // MARK: - All Time View
 
 private struct AllTimeView: View {
+    @EnvironmentObject var appState: AppState
     let stats: AllTimeStats
     let weeklyTrend: [WeeklyBucket]
     let dayOfWeekData: [DayBucket]
@@ -165,7 +166,12 @@ private struct AllTimeView: View {
                 StatCard(value: String(format: "%.1f", stats.avgDrinksPerNight),           label: "Avg / Night",    icon: "chart.bar.fill")
                 StatCard(value: "\(Int(stats.avgMinutesPerDrink))m",                       label: "Avg / Drink",    icon: "clock.fill")
                 StatCard(value: "\(Int(stats.totalAlcoholG))g",                            label: "Total Alcohol",  icon: "flask.fill")
-                StatCard(value: "\(Int(stats.totalCalories))",                             label: "Total Calories", icon: "flame.fill")
+                if appState.showsCalories {
+                    StatCard(value: "\(Int(stats.totalCalories))",                         label: "Total Calories", icon: "flame.fill")
+                } else {
+                    StatCard(value: String(format: "%.0f", BACCalculator.standardDrinks(alcoholGrams: stats.totalAlcoholG)),
+                             label: "Standard Drinks", icon: "scalemass.fill")
+                }
             }
             .padding(.horizontal)
 
@@ -611,6 +617,7 @@ private struct DayOfWeekCard: View {
 // MARK: - Monthly View
 
 private struct MonthlyView: View {
+    @EnvironmentObject var appState: AppState
     let stats: MonthlyStats
     @Binding var offset: Int
 
@@ -660,7 +667,11 @@ private struct MonthlyView: View {
                     StatCard(value: "\(stats.totalEvents)",                                  label: "Nights",    icon: "moon.fill")
                     StatCard(value: "\(stats.totalDrinks)",                                  label: "Drinks",    icon: "wineglass.fill")
                     StatCard(value: String(format: "%.1f", stats.avgDrinksPerNight),         label: "Avg / Night", icon: "chart.bar.fill")
-                    StatCard(value: "\(Int(stats.totalCalories))",                           label: "Calories",  icon: "flame.fill")
+                    if appState.showsCalories {
+                        StatCard(value: "\(Int(stats.totalCalories))",                       label: "Calories",  icon: "flame.fill")
+                    } else {
+                        StatCard(value: "\(Int(stats.totalAlcoholG))g",                      label: "Alcohol",   icon: "flask.fill")
+                    }
                 }
                 .padding(.horizontal)
 

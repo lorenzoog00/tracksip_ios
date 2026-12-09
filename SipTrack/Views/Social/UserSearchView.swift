@@ -136,6 +136,7 @@ struct UserSearchView: View {
         .navigationDestination(isPresented: openedProfileBinding) {
             if let openedProfile {
                 FriendProfileView(profile: openedProfile.profile, suggestion: openedProfile.reason)
+                    .endsAboveAppTabBar()
             }
         }
         .onChange(of: query) { _, _ in scheduleSearch() }

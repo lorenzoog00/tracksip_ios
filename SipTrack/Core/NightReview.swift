@@ -27,10 +27,19 @@ struct NightReview {
     let timeline: [BACDataPoint]
     let dose: [(time: Date, grams: Double)]
     let calories: Double
+    /// Off hides them (`UserProfile.showCalories`).
+    let showsCalories: Bool
     let ceiling: StoryCeiling
     let comparison: Comparison?
 
     var drinkCount: Int { entries.reduce(0) { $0 + $1.quantity } }
+    /// Minutes from one drink to the next, on average; nil with fewer than two. From the
+    /// first to the last, so the hours after the last one don't stretch it.
+    var minutesPerDrink: Double? {
+        guard drinkCount > 1, let first = entries.first, let last = entries.last,
+              last.timestamp > first.timestamp else { return nil }
+        return last.timestamp.timeIntervalSince(first.timestamp) / 60 / Double(drinkCount - 1)
+    }
     var alcoholGrams: Double { dose.reduce(0) { $0 + $1.grams } }
     var standardDrinks: Double { BACCalculator.standardDrinks(alcoholGrams: alcoholGrams) }
     var peak: BACDataPoint? { timeline.filter { $0.bac > 0 }.max { $0.bac < $1.bac } }
@@ -57,6 +66,7 @@ struct NightReview {
             guard let type = drinkTypes.first(where: { $0.id == entry.drinkTypeId }) else { return total }
             return total + type.calories(volumeMl: entry.volumeOverrideMl ?? type.defaultVolumeMl, quantity: entry.quantity)
         }
+        self.showsCalories = profile.showCalories
         self.ceiling = StoryCeiling(event: event, profile: profile)
         self.comparison = Self.compare(event: event, end: end, logged: logged, water: water,
                                        entries: entries, waters: waters, drinkTypes: drinkTypes, previousEvents: previousEvents)

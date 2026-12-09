@@ -163,6 +163,7 @@ struct EditProfileSettingsView: View {
         Section {
             NavigationLink {
                 ChooseUsernameView(mode: .rename)
+                    .endsAboveAppTabBar()
             } label: {
                 SettingsRowLabel(title: "Username", detail: "@\(me.username)")
             }
@@ -412,6 +413,7 @@ struct AccountSettingsView: View {
         Section {
             NavigationLink {
                 AuthView(startOnSignUp: false)
+                    .endsAboveAppTabBar()
             } label: {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Sign in to sync")

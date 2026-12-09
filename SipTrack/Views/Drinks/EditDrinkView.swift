@@ -145,12 +145,15 @@ struct EditDrinkView: View {
 
                         numericField(label: "Volume (ml)", placeholder: "355", text: $volumeStr)
                         numericField(label: "ABV (%)", placeholder: "5.0", text: $abvStr)
-                        numericField(
-                            label: "Calories per serving", placeholder: "150", text: $caloriesStr,
-                            footnote: highlightsCalories ? "Enter the calories for the serving size above, then save." : nil
-                        )
-                        .guideHighlight(highlightsCalories)
-                        .id(calorieFieldID)
+                        // Hidden, the drink keeps the calories it has.
+                        if appState.showsCalories {
+                            numericField(
+                                label: "Calories per serving", placeholder: "150", text: $caloriesStr,
+                                footnote: highlightsCalories ? "Enter the calories for the serving size above, then save." : nil
+                            )
+                            .guideHighlight(highlightsCalories)
+                            .id(calorieFieldID)
+                        }
 
                         Spacer(minLength: 20)
 
@@ -267,7 +270,7 @@ struct EditDrinkView: View {
                     .foregroundStyle(AppColors.textTertiary)
                     .fixedSize(horizontal: false, vertical: true)
             } else {
-                Text("Name any drink — even one that isn't in the list. We'll estimate the pour, ABV and calories for you to check. Looked up with AI. Only the name you type is sent.")
+                Text("Name any drink — even one that isn't in the list. We'll estimate the \(appState.showsCalories ? "pour, ABV and calories" : "pour and ABV") for you to check. Looked up with AI. Only the name you type is sent.")
                     .font(.system(size: 14))
                     .foregroundStyle(AppColors.textTertiary)
                     .fixedSize(horizontal: false, vertical: true)

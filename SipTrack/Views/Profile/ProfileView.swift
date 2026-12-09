@@ -528,8 +528,10 @@ struct NotificationsSettingsView: View {
                 .guideHighlight(guideTarget == .calories && !warningsOn)
             if warningsOn {
                 stepperRow("Drinks per hour", value: drinksPerHourBinding, range: 1...10)
-                stepperRow("Calories per night", value: caloriesPerNightBinding, range: 200...2000, step: 10)
-                    .guideHighlight(guideTarget == .calories)
+                if appState.showsCalories {
+                    stepperRow("Calories per night", value: caloriesPerNightBinding, range: 200...2000, step: 10)
+                        .guideHighlight(guideTarget == .calories)
+                }
                 SettingsSwitch(title: "Nearing my limit", isOn: appState.settingBinding(\.notifications.bacApproachWarning))
                 SettingsSwitch(title: "Stage changes", isOn: appState.settingBinding(\.notifications.stageChangeWarning))
             }
@@ -681,6 +683,7 @@ struct NotificationsSettingsView: View {
         Section {
             NavigationLink {
                 AIFeaturesSettingsView()
+                    .endsAboveAppTabBar()
             } label: {
                 SettingsRowLabel(title: "Morning check-in", detail: "With AI features")
             }
@@ -870,6 +873,7 @@ struct LockScreenHapticsSettingsView: View {
                 NavigationLink {
                     LockScreenPickerView()
                         .environmentObject(appState)
+                        .endsAboveAppTabBar()
                 } label: {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Lock Screen drinks")

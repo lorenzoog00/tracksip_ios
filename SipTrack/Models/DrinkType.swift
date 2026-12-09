@@ -140,6 +140,19 @@ extension DrinkType {
 }
 
 extension DrinkType {
+    /// Minutes one logged drink usually takes, for the drink's timer. `effectiveDrinkingMinutes`
+    /// is for the usual serving, so the size it was logged at scales it, and so does how many:
+    /// with a 355 mL beer at 20 minutes, a litre is 56. `volumeMl` nil is the usual serving.
+    /// The BAC curve stays on the usual serving's time (`integrateBAC`): longer ones there
+    /// would read a litre drunk fast too low, and count pints half an hour apart as gulped.
+    func drinkingMinutes(volumeMl: Double?, quantity: Int) -> Double {
+        let usual = Double(effectiveDrinkingMinutes) * Double(max(1, quantity))
+        guard let volumeMl, volumeMl > 0, defaultVolumeMl > 0 else { return usual }
+        return usual * volumeMl / defaultVolumeMl
+    }
+}
+
+extension DrinkType {
     var servingSizeOptions: [ServingSizeOption] {
         let categoryLarge: Double = switch drinkCategory {
         case "spirits", "agave": 88

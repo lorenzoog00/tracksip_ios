@@ -586,6 +586,18 @@ nonisolated struct NightNumbers: Equatable {
 nonisolated enum RingMetric: String, CaseIterable {
     case drinks, peakBAC, calories, nights
 
+    /// The menu's choices, without calories for people who have turned them off.
+    static func choices(showsCalories: Bool) -> [RingMetric] {
+        showsCalories ? allCases : allCases.filter { $0 != .calories }
+    }
+
+    /// The stored choice, or drinks when there is none or it is now hidden.
+    static func chosen(_ stored: String, showsCalories: Bool) -> RingMetric {
+        guard let metric = RingMetric(rawValue: stored),
+              choices(showsCalories: showsCalories).contains(metric) else { return .drinks }
+        return metric
+    }
+
     /// In the menu.
     var title: String {
         switch self {
@@ -669,7 +681,7 @@ private struct PeriodRing: View {
     }
 
     private var period: RingPeriod { RingPeriod(rawValue: stored) ?? .week }
-    private var metric: RingMetric { RingMetric(rawValue: storedMetric) ?? .drinks }
+    private var metric: RingMetric { RingMetric.chosen(storedMetric, showsCalories: appState.showsCalories) }
 
     private var range: (from: Date, to: Date) {
         period.days(today: Date(), customFrom: Date(timeIntervalSince1970: customFrom),
@@ -800,7 +812,7 @@ private struct PeriodRing: View {
     private func metricMenu(_ totals: Totals) -> some View {
         Menu {
             Picker("Show", selection: metricChoice) {
-                ForEach(RingMetric.allCases, id: \.self) { option in
+                ForEach(RingMetric.choices(showsCalories: appState.showsCalories), id: \.self) { option in
                     Label(option.title, systemImage: option.icon).tag(option)
                 }
             }
@@ -1062,7 +1074,7 @@ private struct NightTile: View {
             VStack(alignment: .leading, spacing: 4) {
                 statLine("\(drinks)", drinks == 1 ? "drink" : "drinks")
                 statLine(peak > 0 ? String(format: "%.3f", peak) : "–", "peak BAC")
-                statLine(calories.formatted(), "cal")
+                if appState.showsCalories { statLine(calories.formatted(), "cal") }
                 statLine(minutes < 60 ? "\(minutes)m" : "\(minutes / 60)h \(minutes % 60)m", "out")
             }
         }

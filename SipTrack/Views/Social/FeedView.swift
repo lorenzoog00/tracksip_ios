@@ -210,11 +210,13 @@ struct FeedView: View {
         .navigationDestination(isPresented: openedNightBinding) {
             if let openedNight {
                 FriendNightView(item: openedNight)
+                    .endsAboveAppTabBar()
             }
         }
         .navigationDestination(isPresented: openedProfileBinding) {
             if let openedProfile {
                 FriendProfileView(profile: openedProfile)
+                    .endsAboveAppTabBar()
             }
         }
         .sheet(item: $thread) { key in

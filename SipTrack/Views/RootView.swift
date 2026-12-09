@@ -65,6 +65,7 @@ struct RouteDestinationView: View {
                 CoachView()
             }
         }
+        .endsAboveAppTabBar()
     }
 }
 
