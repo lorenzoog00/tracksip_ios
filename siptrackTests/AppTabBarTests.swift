@@ -85,6 +85,18 @@ struct AppTabBarTests {
         #expect(AppTabBarCenter.cameraHint(isIncognito: false, hasUsername: true).isEmpty)
     }
 
+    @Test func theLensPicksTheSlotUnderTheFinger() {
+        // 6 pt of padding, then five 70 pt slots.
+        let width: CGFloat = 362
+        #expect(AppTabBarLayout.slot(at: 10, barWidth: width) == 0)
+        #expect(AppTabBarLayout.slot(at: 80, barWidth: width) == 1)
+        #expect(AppTabBarLayout.slot(at: 181, barWidth: width) == 2)
+        #expect(AppTabBarLayout.slot(at: 350, barWidth: width) == 4)
+        #expect(AppTabBarLayout.slot(at: -40, barWidth: width) == 0)
+        #expect(AppTabBarLayout.slot(at: 900, barWidth: width) == 4)
+        #expect(AppTabBarLayout.slot(at: 50, barWidth: 0) == 0)
+    }
+
     @Test func startNightGoldIsTheAccent() {
         #expect(AppTabBar.startNightColor == AppColors.accent)
     }
