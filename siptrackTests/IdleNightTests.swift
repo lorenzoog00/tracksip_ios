@@ -34,6 +34,10 @@ struct IdleNightTests {
         #expect(IdleNight.isOver(lastActivity: start, now: after(7)))
     }
 
+    @Test func theLockScreenCardClosesWhenTheNightIsOver() {
+        #expect(IdleNight.deadline(lastActivity: after(3)) == after(10))
+    }
+
     @Test func theNightEndsAnHourAfterTheLastActivityNotWhenItIsClosed() {
         #expect(IdleNight.endTime(lastActivity: after(3)) == after(4))
     }

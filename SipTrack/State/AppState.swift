@@ -579,6 +579,7 @@ final class AppState: ObservableObject {
                 currentDrink: latestDrinkForLockScreen(eventId: eventId),
                 quickDrinks: lockScreenQuickDrinks(for: eventId),
                 photoNudgeUntil: photoNudgeUntil(for: event),
+                endAt: IdleNight.deadline(lastActivity: idleSince(event)),
                 pushSamples: lockScreenPushSamples(for: event, currentBAC: resolvedBAC)
             )
         }
@@ -2294,7 +2295,21 @@ final class AppState: ObservableObject {
         case .stillOut, .open:
             IdleNight.recordAnswer(eventId: eventId, at: Date())
             refreshIdleReminder()
+            keepLockScreenCard(for: eventId)
             if answer == .open { pendingEventRoute = .event(eventId) }
+        }
+    }
+
+    /// Tells the push server the night goes on, or it closes the card at the old deadline.
+    /// "I'm still out" is answered from the background, so the app is held awake until it
+    /// has heard.
+    private func keepLockScreenCard(for eventId: String) {
+        guard #available(iOS 16.2, *) else { return }
+        updateLiveActivity(for: eventId)
+        let hold = BackgroundHold("Keeping the lock screen card")
+        Task {
+            await LiveActivityManager.shared.flush()
+            hold.end()
         }
     }
 

@@ -389,7 +389,7 @@ enum CaptureOutcome {
 /// by locking the phone still posts. If iOS runs out of time first, the hold just ends;
 /// the queue sends the post again by the same photoId later.
 @MainActor
-private final class BackgroundHold {
+final class BackgroundHold {
     private var id = UIBackgroundTaskIdentifier.invalid
 
     init(_ name: String) {
