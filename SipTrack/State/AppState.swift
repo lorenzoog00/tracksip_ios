@@ -84,9 +84,12 @@ final class AppState: ObservableObject {
     /// read `_ = appState.bacTick` so they recompute in sync.
     @Published var bacTick: Date = Date()
 
-    /// Set by ActiveEventView right after End Night so RootView can pop the
-    /// active event and push SummaryView cleanly.
-    @Published var pendingSummaryEventId: String? = nil
+    /// The night just ended with End on its screen, which turns into its summary: that
+    /// summary skips the browsing ad, since ending already showed one. Cleared by the summary.
+    @Published var justEndedEventId: String? = nil
+
+    /// The night that just ended, until its "Night over" screen is closed (`NightOverHost`).
+    @Published private(set) var nightEnding: NightEnding? = NightEnding.unseen()
 
     /// Set by CreateEventView so RootView pushes the new event immediately.
     @Published var pendingEventRoute: Route? = nil
@@ -254,6 +257,7 @@ final class AppState: ObservableObject {
         events = []; entries = []; waterEntries = []; foodEntries = []
         customDrinkTypes = []; challenges = []; coachReports = []; nightRecoveries = []
         morningPlans = [:]; morningAllowance = [:]; pendingCheckIn = nil
+        setNightEnding(nil)
         morningPlanFailed = []; morningPlanLocked = []; morningPlanUnavailable = []
         userProfile = UserProfile()
         // Bypasses updateUserProfile, so hand Haptics the reset value directly.
@@ -392,6 +396,7 @@ final class AppState: ObservableObject {
         ensureEndedCopy(of: sharedNightEvent())
         // A new night ends the previous night's check-in, notification included.
         cancelMorningNotifications()
+        setNightEnding(nil)
         var event = DataStore.shared.createEvent(name: name, drivingMode: drivingMode, bacLimit: bacLimit, userId: currentUserId, startTime: startTime)
         event.incognito = Self.resolveIncognito(incognito, profileDefault: userProfile.incognitoByDefault)
         event.stomachState = stomachState
@@ -890,10 +895,11 @@ final class AppState: ObservableObject {
         }
     }
 
-    func endEvent(_ id: String, at end: Date = Date()) {
+    func endEvent(_ id: String, at end: Date = Date(), how: NightEnding.How = .you) {
         bacTimerTask?.cancel()
         bacTimerTask = nil
         updateEvent(id: id) { $0.endTime = end }
+        setNightEnding(NightEnding(eventId: id, how: how))
         Haptics.shared.play(.success)
         if #available(iOS 16.2, *) { LiveActivityManager.shared.end() }
         refreshWaterReminder()
@@ -903,6 +909,20 @@ final class AppState: ObservableObject {
         scheduleMorningNotification(for: id)
         syncSharedNight()
         publishProfileStats()
+    }
+
+    private func setNightEnding(_ ending: NightEnding?) {
+        nightEnding = ending
+        NightEnding.saveUnseen(ending)
+    }
+
+    /// Its screen is on: the next launch doesn't play it again.
+    func nightEndingPlayed() {
+        NightEnding.saveUnseen(nil)
+    }
+
+    func nightEndingClosed() {
+        setNightEnding(nil)
     }
 
     /// nil means the caller didn't choose (Watch, intents): use the profile default.
@@ -2278,12 +2298,12 @@ final class AppState: ObservableObject {
     private func endIdleNight(cloudEvents: [NightEvent]) {
         guard let event = activeEvent else { return }
         if let end = cloudEvents.first(where: { $0.id == event.id })?.endTime {
-            endEvent(event.id, at: end)
+            endEvent(event.id, at: end, how: .elsewhere)
             return
         }
         let last = idleSince(event)
         guard IdleNight.isOver(lastActivity: last, now: Date()) else { return }
-        endEvent(event.id, at: IdleNight.endTime(lastActivity: last))
+        endEvent(event.id, at: IdleNight.endTime(lastActivity: last), how: .quiet)
     }
 
     private func answerIdleNight(eventId: String, answer: IdleNight.Answer) {
@@ -2416,15 +2436,23 @@ final class AppState: ObservableObject {
         refreshWaterReminder()
     }
 
-    /// The night's quick picks: the picker's QUICK PICKS row and the lock-screen
-    /// buttons both come from here. See `QuickPicks.ids`.
+    /// Where each quick pick last showed, for one night (`QuickPicks.steady`). Not published:
+    /// only the order of the next answer depends on it.
+    private var quickPickPlaces: (eventId: String, ids: [String]) = ("", [])
+
+    /// The night's quick picks: the night screen's buttons, the picker's QUICK PICKS row and
+    /// the lock-screen buttons all come from here. Which drinks: `QuickPicks.ids`, the latest
+    /// logged first. Where: each keeps its place while it stays (`QuickPicks.steady`).
     func quickPicks(for eventId: String, among drinkTypes: [DrinkType]) -> [DrinkType] {
-        let ids = QuickPicks.ids(
+        let picks = QuickPicks.ids(
             logged: entries.filter { $0.eventId == eventId }.map { (drinkTypeId: $0.drinkTypeId, timestamp: $0.timestamp) },
             favoriteIds: userProfile.favoriteDrinkIds,
             lockScreenIds: userProfile.liveActivityDrinkIds,
             catalogIds: drinkTypes.map(\.id)
         )
+        let previous = quickPickPlaces.eventId == eventId ? quickPickPlaces.ids : []
+        let ids = QuickPicks.steady(previous: previous, picks: picks)
+        quickPickPlaces = (eventId, ids)
         let byId = Dictionary(drinkTypes.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         return ids.compactMap { byId[$0] }
     }
