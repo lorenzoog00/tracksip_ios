@@ -198,10 +198,13 @@ struct AppTabBarTests {
 
     @Test func toastsSitAboveTheBarAndItsCentre() {
         let room = AppTabBarLayout.toastRoom(margin: 4)
-        #expect(room == AppTabBarLayout.height + AppTabBarLayout.centerLift + 4)
-        // The centre button, raised, and its nudge ring stay under the toast.
-        let ringTop = AppTabBarLayout.height / 2 + AppTabBarLayout.centerLift + 30
-        #expect(room - 4 >= ringTop)
+        #expect(room == AppTabBarLayout.height + 4)
+    }
+
+    @Test func cameraAndItsRingStayInsideTheBar() {
+        #expect(AppTabBarLayout.centerSize < AppTabBarLayout.cameraRingSize)
+        // Even the soft ring at its widest, as it fades.
+        #expect(AppTabBarLayout.cameraRingSize * AppTabBarLayout.cameraRingPulse <= AppTabBarLayout.height)
     }
 
     @Test func labelsHideAtAccessibilitySizes() {

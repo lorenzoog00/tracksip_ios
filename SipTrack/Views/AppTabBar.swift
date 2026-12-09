@@ -185,13 +185,14 @@ nonisolated enum AppTabBarLayout {
     static let fadeHeight: CGFloat = 28
     /// From each side of the screen.
     static let sideInset: CGFloat = 16
-    /// The centre button.
-    static let centerSize: CGFloat = 52
+    /// The centre button, inside the capsule like the tabs.
+    static let centerSize: CGFloat = 48
+    /// The post-drink ring round the camera (`PhotoNudgeRing`), and how far its soft ring
+    /// breathes out: both stay inside the capsule's height.
+    static let cameraRingSize: CGFloat = 56
+    static let cameraRingPulse: CGFloat = 1.12
     /// The centre button with its name under it.
     static let namedCenterSize: CGFloat = 34
-    /// How far the centre button sits above the bar's middle, so it stands a little proud
-    /// of the capsule.
-    static let centerLift: CGFloat = 8
 
     /// Between the bar and the bottom of the safe area: just clear of a home indicator,
     /// whose own room already lifts the bar off the edge; 12 pt on a phone with a Home
@@ -201,9 +202,9 @@ nonisolated enum AppTabBarLayout {
     }
 
     /// The room toasts keep above the bottom of the safe area while the bar shows: the bar,
-    /// the centre button standing over it (with its nudge ring) and the margin under it.
+    /// its centre button and nudge ring inside it, and the margin under it.
     static func toastRoom(margin: CGFloat) -> CGFloat {
-        height + centerLift + margin
+        height + margin
     }
 
     /// The tabs' names follow Dynamic Type up to xxxLarge; at the accessibility sizes only
@@ -427,6 +428,10 @@ struct AppTabBar: View {
     /// The lens is up: the finger rested or slid, and releasing picks what is under it.
     @State private var lensUp = false
     @State private var lensTimer: Task<Void, Never>?
+    /// The lens came up during this touch: it alone picks on release, so the button the
+    /// touch started on doesn't fire as well (a tab picked twice reads as a tap on an open
+    /// tab, which jumps back to its root).
+    @State private var lensTookTouch = false
     @State private var barWidth: CGFloat = 0
     /// False again however the touch ends, a cancelled one included.
     @GestureState private var touching = false
@@ -448,7 +453,14 @@ struct AppTabBar: View {
         .highPriorityGesture(LongPressGesture(minimumDuration: AppTabBarLayout.lensHold))
         .simultaneousGesture(lensDrag)
         .onChange(of: touching) { _, down in
-            if !down { dropLens() }
+            if down {
+                lensTookTouch = false
+            } else {
+                dropLens()
+                // Once the release has been handled, so a VoiceOver activation, which
+                // touches nothing, is never held back by an earlier slide.
+                Task { @MainActor in lensTookTouch = false }
+            }
         }
         .onChange(of: lensSlot) { old, new in
             if old != nil, new != nil { Haptics.shared.play(.selection) }
@@ -485,6 +497,7 @@ struct AppTabBar: View {
 
     private func raiseLens() {
         lensTimer?.cancel()
+        lensTookTouch = true
         Haptics.shared.play(.light)
         withAnimation(reduceMotion ? nil : .spring(response: 0.3, dampingFraction: 0.7)) {
             lensUp = true
@@ -521,8 +534,10 @@ struct AppTabBar: View {
             Color.clear
                 .frame(width: width, height: AppTabBarLayout.height + 10)
                 .modifier(AppTabBarLens())
-                .offset(x: x)
                 .allowsHitTesting(false)
+                // Laid out under the finger, not drawn there with an offset: the scale in and
+                // out then happen where it is, instead of sliding from the bar's left end.
+                .alignmentGuide(.leading) { _ in -x }
                 .transition(.scale(scale: 0.7).combined(with: .opacity))
         }
     }
@@ -531,7 +546,7 @@ struct AppTabBar: View {
         let isSelected = tab == selected
         let title = AppTabBarText.title(tab)
         return Button {
-            onTap(tab)
+            if !lensTookTouch { onTap(tab) }
         } label: {
             VStack(spacing: 3) {
                 tabIcon(tab, selected: isSelected)
@@ -571,7 +586,8 @@ struct AppTabBar: View {
     @ViewBuilder
     private func tabIcon(_ tab: AppTab, selected isSelected: Bool) -> some View {
         if tab == .settings, let profile {
-            AvatarView(profile: profile, size: 26)
+            // The size of the other tabs' icons, so it sits in the bar like them.
+            AvatarView(profile: profile, size: 24)
                 .overlay {
                     Circle().strokeBorder(Color.white.opacity(isSelected ? 1 : 0.15),
                                           lineWidth: isSelected ? 2 : 1)
@@ -612,10 +628,10 @@ struct AppTabBar: View {
         let center = AppTabBarCenter.for(nightRunning: nightRunning)
         let inputLabels: [String] = center == .camera ? ["Take a photo", "Camera"] : ["Start a night"]
         return Button {
-            onCenter()
+            if !lensTookTouch { onCenter() }
         } label: {
             // The moon says what it does: it sits in the row like a tab, its name on the
-            // tabs' line. The camera needs no words and stands proud of the bar.
+            // tabs' line. The camera needs no words: a disc in the middle of the bar.
             let named = center == .startNight && AppTabBarLayout.showsLabels(at: dynamicTypeSize)
             let size = named ? AppTabBarLayout.namedCenterSize : AppTabBarLayout.centerSize
             VStack(spacing: 3) {
@@ -640,13 +656,13 @@ struct AppTabBar: View {
         .buttonStyle(HubCardPressStyle())
         .overlay {
             if center == .camera && nudgesPhoto {
-                PhotoNudgeRing(pulses: !reduceMotion)
+                PhotoNudgeRing(pulses: !reduceMotion,
+                               diameter: AppTabBarLayout.cameraRingSize,
+                               pulseScale: AppTabBarLayout.cameraRingPulse)
                     .transition(.opacity)
             }
         }
         .animation(.easeOut(duration: 0.3), value: nudgesPhoto)
-        .offset(y: nightRunning || !AppTabBarLayout.showsLabels(at: dynamicTypeSize)
-                ? -AppTabBarLayout.centerLift : 0)
         .frame(maxWidth: .infinity)
         .accessibilityLabel(center.label)
         .accessibilityHint(centerHint)

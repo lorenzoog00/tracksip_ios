@@ -15,16 +15,8 @@ struct ActiveEventView: View {
     @State private var drawerPick: (drink: DrinkType, size: ServingSizeOption?)? = nil
     @State private var wantsDrinksScreen  = false
     @State private var showDrinksScreen   = false
-    @State private var swapSlot: DialSlot? = nil
     @State private var screenHeight: CGFloat = 700
-    /// The drinks the user put on the three buttons, one id per line; empty until they swap one.
-    @AppStorage("night.dialDrinkIds") private var pinnedDial = ""
     private static let drinkPickerAnchor = "drink-picker"
-
-    private struct DialSlot: Identifiable {
-        let index: Int
-        var id: Int { index }
-    }
 
     private var event: NightEvent? { appState.events.first { $0.id == eventId } }
     private var eventEntries: [DrinkEntry] { appState.entries.filter { $0.eventId == eventId }.sorted { $0.timestamp > $1.timestamp } }
@@ -43,31 +35,33 @@ struct ActiveEventView: View {
         return (drinks + water + food).sorted { $0.timestamp > $1.timestamp }
     }
 
+    /// The lock screen's three drinks, in the same places (`AppState.quickPicks`).
     private var dialDrinks: [DrinkType] {
-        let catalog = appState.allDrinkTypes
-        let ids = QuickPicks.dialIds(
-            pinned: pinnedDial.split(separator: "\n").map(String.init),
-            favoriteIds: appState.userProfile.favoriteDrinkIds,
-            // Earlier nights only, so the buttons don't move while you use them.
-            history: appState.entries.filter { $0.eventId != eventId }.map(\.drinkTypeId),
-            lockScreenIds: appState.userProfile.liveActivityDrinkIds,
-            catalogIds: catalog.map(\.id)
-        )
-        let byId = Dictionary(catalog.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-        return ids.compactMap { byId[$0] }
+        appState.quickPicks(for: eventId, among: appState.allDrinkTypes)
     }
 
     var body: some View {
         Group {
             if let event = event {
-                ScrollViewReader { scroll in
-                    content(event: event, scroll: scroll)
+                if event.isActive {
+                    ScrollViewReader { scroll in
+                        content(event: event, scroll: scroll)
+                    }
+                    .transition(.opacity)
+                } else {
+                    // Ended while open (End, the Watch, a quiet night ended on its own, another
+                    // phone) or opened from a lock screen that outlived the night: its summary,
+                    // right here, so a night that is over never shows as still running.
+                    SummaryView(eventId: eventId)
+                        .transition(.opacity)
                 }
             } else {
                 Text("Event not found")
                     .foregroundStyle(AppColors.textSecondary)
             }
         }
+        // Once "Night over" covers it: changing sooner shows through as it fades in.
+        .animation(.easeInOut(duration: 0.35).delay(appState.nightEnding == nil ? 0 : 0.4), value: event?.isActive)
     }
 
     private func content(event: NightEvent, scroll: ScrollViewProxy) -> some View {
@@ -108,13 +102,6 @@ struct ActiveEventView: View {
                     showDrawer = false
                 }
             )
-            .environmentObject(appState)
-        }
-        .sheet(item: $swapSlot) { slot in
-            NightDialPicker(current: dialDrinks.map(\.id)) { id in
-                pinnedDial = QuickPicks.swapping(dialDrinks.map(\.id), slot: slot.index, with: id)
-                    .joined(separator: "\n")
-            }
             .environmentObject(appState)
         }
         .sheet(item: $showEditEntry) { entry in
@@ -165,8 +152,10 @@ struct ActiveEventView: View {
                 message: "Your drinks stop being tracked and the summary is written. You can't reopen it.",
                 actions: [
                     NoticeAction("End the night", kind: .destructive) {
+                        // This screen turns into the summary as the night ends (`body`), under
+                        // "Night over" (`NightOverHost`).
+                        appState.justEndedEventId = eventId
                         appState.endEvent(eventId)
-                        appState.pendingSummaryEventId = eventId
                         AdManager.shared.showInterstitialIfReady(isPro: appState.isPro)
                     },
                     NoticeAction("Keep going", kind: .quiet)
@@ -238,10 +227,9 @@ struct ActiveEventView: View {
                 NightDial(
                     drinks: dialDrinks,
                     counts: counts,
-                    onPick: { drink, size in handleDrinkTap(drink, size: size, event: event, bacLimit: bacLimit) },
-                    onSwap: { swapSlot = DialSlot(index: $0) }
+                    onPick: { drink, size in handleDrinkTap(drink, size: size, event: event, bacLimit: bacLimit) }
                 )
-                Text("Tap to log. Hold for sizes or to change a button.")
+                Text("Tap to log. Hold for sizes.")
                     .font(.footnote)
                     .foregroundStyle(guideTarget == .drinks ? AppColors.accentWarm : AppColors.textTertiary)
             }
