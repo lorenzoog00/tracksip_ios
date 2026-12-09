@@ -593,7 +593,8 @@ final class AppState: ObservableObject {
         guard let entry = entries.filter({ $0.eventId == eventId }).max(by: { $0.timestamp < $1.timestamp }),
               let type = allDrinkTypes.first(where: { $0.id == entry.drinkTypeId })
         else { return nil }
-        return (type.name, type.sfSymbol, entry.timestamp, max(1, type.effectiveDrinkingMinutes))
+        let minutes = type.drinkingMinutes(volumeMl: entry.volumeOverrideMl, quantity: entry.quantity)
+        return (type.name, type.sfSymbol, entry.timestamp, max(1, Int(minutes.rounded())))
     }
 
     /// What the night's curve depends on. The curve is rebuilt and re-sent to the

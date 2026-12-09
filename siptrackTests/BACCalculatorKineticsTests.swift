@@ -188,6 +188,19 @@ struct BACCalculatorKineticsTests {
         #expect(firstAfterStart > 0.02)
     }
 
+    // MARK: - Time per drink follows its size
+
+    @Test func aBiggerPourTakesLongerToDrink() {
+        let beerType = DrinkType.presets.first { $0.id == "beer" }!  // 355 mL, 20 min
+        #expect(beerType.drinkingMinutes(volumeMl: nil, quantity: 1) == 20)
+        #expect(beerType.drinkingMinutes(volumeMl: 355, quantity: 1) == 20)
+        #expect(beerType.drinkingMinutes(volumeMl: 1000, quantity: 1).rounded() == 56)
+        #expect(beerType.drinkingMinutes(volumeMl: 177.5, quantity: 1) == 10)
+        #expect(beerType.drinkingMinutes(volumeMl: nil, quantity: 2) == 40)
+        // A size that makes no sense is the usual serving.
+        #expect(beerType.drinkingMinutes(volumeMl: 0, quantity: 1) == 20)
+    }
+
     // MARK: - M-M-consistent time-to-sober
 
     @Test func hoursToZeroBAC_isLongerThanLinear() {
