@@ -45,4 +45,43 @@ enum QuickPicks {
         }
         return result
     }
+
+    /// The night screen's three buttons: the drinks the user put there, then their
+    /// favourites, then what they have logged most on earlier nights, then their Lock Screen
+    /// Drinks choice, then the catalogue. Unlike `ids`, logging a drink tonight moves
+    /// nothing, so each button stays where the thumb expects it.
+    ///
+    /// - Parameter history: the drink type id of every drink logged on other nights.
+    nonisolated static func dialIds(
+        pinned: [String],
+        favoriteIds: [String],
+        history: [String],
+        lockScreenIds: [String],
+        catalogIds: [String]
+    ) -> [String] {
+        var times: [String: Int] = [:]
+        for id in history { times[id, default: 0] += 1 }
+        let mostLogged = times
+            .sorted { $0.value != $1.value ? $0.value > $1.value : $0.key < $1.key }
+            .map(\.key)
+
+        let known = Set(catalogIds)
+        var seen = Set<String>()
+        var result: [String] = []
+        for id in pinned + favoriteIds + mostLogged + lockScreenIds + catalogIds where result.count < count {
+            if known.contains(id), seen.insert(id).inserted {
+                result.append(id)
+            }
+        }
+        return result
+    }
+
+    /// `dial` with `id` on button `slot`. A drink already on another button trades places.
+    nonisolated static func swapping(_ dial: [String], slot: Int, with id: String) -> [String] {
+        guard dial.indices.contains(slot) else { return dial }
+        var result = dial
+        if let other = result.firstIndex(of: id) { result[other] = result[slot] }
+        result[slot] = id
+        return result
+    }
 }

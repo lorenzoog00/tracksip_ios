@@ -4,34 +4,58 @@ struct ActiveEventView: View {
     let eventId: String
     var guideTarget: EventGuideTarget? = nil
     @EnvironmentObject var appState: AppState
-    @Environment(\.dismiss) private var dismiss
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @State private var showEndConfirm     = false
     @State private var showFoodSheet      = false
     @State private var showEditEntry: DrinkEntry? = nil
     @State private var pendingDrink: PendingDrinkWarning? = nil
-    @State private var statsDestination: StatsDestination?
-    @State private var showCamera = false
-    @State private var photoCount = 0
-    /// The Water / Food / End Night bar's height, which toasts are held above.
-    @State private var bottomBarHeight: CGFloat = 0
+    @State private var showStats          = false
+    @State private var showDrawer         = false
+    /// Picked in the drawer, logged once it has closed: the limit warning is a sheet too.
+    @State private var drawerPick: (drink: DrinkType, size: ServingSizeOption?)? = nil
+    @State private var wantsDrinksScreen  = false
+    @State private var showDrinksScreen   = false
+    @State private var swapSlot: DialSlot? = nil
+    @State private var screenHeight: CGFloat = 700
+    /// The drinks the user put on the three buttons, one id per line; empty until they swap one.
+    @AppStorage("night.dialDrinkIds") private var pinnedDial = ""
     private static let drinkPickerAnchor = "drink-picker"
 
-    private enum StatsDestination: Hashable, Identifiable {
-        case overview, timeline
-
-        var id: Self { self }
+    private struct DialSlot: Identifiable {
+        let index: Int
+        var id: Int { index }
     }
 
     private var event: NightEvent? { appState.events.first { $0.id == eventId } }
     private var eventEntries: [DrinkEntry] { appState.entries.filter { $0.eventId == eventId }.sorted { $0.timestamp > $1.timestamp } }
     var eventFood: [FoodEntry] { appState.foodEntries.filter { $0.eventId == eventId } }
+    private var eventWater: [WaterEntry] { appState.waterEntries.filter { $0.eventId == eventId } }
     private var currentBAC: Double {
         _ = appState.bacTick
         return appState.currentBAC(for: eventId)
     }
-    private var stage: IntoxicationStage  { IntoxicationStage.stage(for: currentBAC) }
+
+    /// Everything logged tonight, newest first.
+    private var logItems: [NightLogItem] {
+        let drinks = eventEntries.map { NightLogItem.drink($0) }
+        let water = eventWater.map { NightLogItem.water($0) }
+        let food = eventFood.map { NightLogItem.food($0) }
+        return (drinks + water + food).sorted { $0.timestamp > $1.timestamp }
+    }
+
+    private var dialDrinks: [DrinkType] {
+        let catalog = appState.allDrinkTypes
+        let ids = QuickPicks.dialIds(
+            pinned: pinnedDial.split(separator: "\n").map(String.init),
+            favoriteIds: appState.userProfile.favoriteDrinkIds,
+            // Earlier nights only, so the buttons don't move while you use them.
+            history: appState.entries.filter { $0.eventId != eventId }.map(\.drinkTypeId),
+            lockScreenIds: appState.userProfile.liveActivityDrinkIds,
+            catalogIds: catalog.map(\.id)
+        )
+        let byId = Dictionary(catalog.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        return ids.compactMap { byId[$0] }
+    }
 
     var body: some View {
         Group {
@@ -44,144 +68,57 @@ struct ActiveEventView: View {
                     .foregroundStyle(AppColors.textSecondary)
             }
         }
-        // Its own bar holds the camera, so the tab bar steps aside; Back brings it again.
-        // Only while Nights is the tab on screen: other tabs keep this screen alive behind.
-        .hidesAppTabBar(active: appState.selectedTab == .home)
     }
 
     private func content(event: NightEvent, scroll: ScrollViewProxy) -> some View {
         let bacLimit = BACCalculator.drivingThreshold(limit: event.bacLimit ?? appState.userProfile.resolvedBACLimit)
-        let overLimit = event.drivingMode && currentBAC >= bacLimit
 
-        // The bar sits under the scroll view in a VStack rather than in a
-        // safeAreaInset: with the inset, the scroll view ran on underneath it,
-        // and whenever SwiftUI got the bottom inset wrong (after the camera, or
-        // coming back from the lock screen) the bar floated up with the drink
-        // list showing below it. Here nothing scrolls below the bar.
-        return VStack(spacing: 0) {
-        ZStack {
-            ScrollView {
-                VStack(spacing: 16) {
-
-                    // DO NOT DRIVE banner
-                    if overLimit {
-                        DriveWarningBanner(bac: currentBAC, bacLimit: bacLimit, beta: BACCalculator.eliminationRate(profile: appState.userProfile))
-                    }
-
-                    // BAC Hero
-                    BACHero(
-                        bac: currentBAC,
-                        stage: stage,
-                        event: event,
-                        now: appState.bacTick,
-                        drivingMode: event.drivingMode,
-                        bacLimit: bacLimit,
-                        profile: appState.userProfile
-                    )
-
-                    // Current drink in progress
-                    CurrentDrinkCard(entries: eventEntries, drinkTypes: appState.allDrinkTypes, now: appState.bacTick)
-
-                    // Ceiling reached nudge
-                    if let target = event.targetBAC, currentBAC >= target {
-                        TargetBACBanner(bac: currentBAC, target: target)
-                    }
-
-                    // Stats row
-                    StatsRow(eventId: eventId)
-
-                    // Quick Add — inline, always visible
-                    DrinkPickerList(
-                        event: event,
-                        drinkTypes: appState.allDrinkTypes,
-                        highlightsLogging: guideTarget == .drinks,
-                        onPick: { dt in handleDrinkTap(dt, event: event, bacLimit: bacLimit) },
-                        onPickSized: { dt, size in
-                            handleDrinkTap(dt, size: size, event: event, bacLimit: bacLimit)
-                        }
-                    )
-                    .id(Self.drinkPickerAnchor)
-
-                    timelineLink
-
-                    BannerAdView()
-                        .padding(.horizontal)
-                }
-                .padding(.top)
-            }
-            .background(AppColors.background)
-            .scrollDismissesKeyboard(.interactively)
-            .task(id: guideTarget) {
-                guard guideTarget == .drinks else { return }
-                await Task.yield()
-                guard !Task.isCancelled else { return }
-                scroll.scrollTo(Self.drinkPickerAnchor, anchor: .top)
-            }
-
-            // Top toast — slides in from above when a drink or water is added
-            VStack {
-                if let undoEntry = appState.undoEntry, undoEntry.eventId == eventId {
-                    let dt = appState.allDrinkTypes.first { $0.id == undoEntry.drinkTypeId }
-                    DrinkToast(
-                        drinkName: dt?.name ?? "Drink",
-                        symbol: dt?.sfSymbol ?? "cup.and.saucer.fill",
-                        onUndo: { appState.undoLastEntry() }
-                    )
-                    .transition(.move(edge: .top).combined(with: .opacity))
-                } else if let waterEntry = appState.undoWaterEntry, waterEntry.eventId == eventId {
-                    WaterToast(volumeMl: Int(waterEntry.volumeMl), onUndo: { appState.undoLastWaterEntry() })
-                        .transition(.move(edge: .top).combined(with: .opacity))
-                }
-                Spacer()
-            }
-            .animation(.spring(response: 0.45, dampingFraction: 0.72), value: appState.undoEntry?.id ?? appState.undoWaterEntry?.id)
-            .zIndex(10)
+        return nightList(event: event, bacLimit: bacLimit)
+        .task(id: guideTarget) {
+            guard guideTarget == .drinks else { return }
+            await Task.yield()
+            guard !Task.isCancelled else { return }
+            scroll.scrollTo(Self.drinkPickerAnchor, anchor: .center)
         }
-            BottomBar(
-                onAddWater: { appState.addWater(eventId: eventId) },
-                onAddFood:  { showFoodSheet = true },
-                onEnd:      { showEndConfirm = true },
-                guideTarget: guideTarget
-            )
-            .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { height in
-                bottomBarHeight = height
-            }
-        }
-        // "Posted · Undo" sits above the bar, never on it: a tap meant for End Night
-        // must not land on Undo. Only while Nights is the tab on screen: Social keeps
-        // this screen alive underneath.
-        .raisesToasts(by: bottomBarHeight, active: appState.selectedTab == .home)
-        .ignoresSafeArea(.keyboard, edges: .bottom)
+        // Top toast — slides in from above when a drink or water is added
+        .overlay(alignment: .top) { addedToast }
         .background(AppColors.background.ignoresSafeArea())
         .navigationTitle(event.displayName)
         .navigationBarTitleDisplayMode(.inline)
-        .navigationBarBackButtonHidden(false)
         .toolbar {
-            ToolbarItem(placement: .navigationBarTrailing) { cameraButton }
+            ToolbarItem(placement: .principal) {
+                Text("\(event.displayName) · \(Self.elapsed(from: event.startTime, to: appState.bacTick))")
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(AppColors.textSecondary)
+                    .lineLimit(1)
+            }
             ToolbarItem(placement: .navigationBarTrailing) { statsButton }
         }
-        .onAppear { photoCount = NightPhotoStore.assets(eventId: eventId).count }
-        // The lock-screen camera is presented by RootView, so this screen hears
-        // about its photos here rather than through its own cover.
-        .onChange(of: appState.nightPhotoRevision) { _, _ in
-            photoCount = NightPhotoStore.assets(eventId: eventId).count
-        }
-        // A photo can only go to a running night: ended from the watch or another
-        // phone, the camera closes.
-        .onChange(of: appState.activeEvent?.id) { _, activeId in
-            if activeId != eventId, showCamera { showCamera = false }
-        }
-        .fullScreenCover(isPresented: $showCamera) {
-            // Posts from its own preview, then closes; the count above follows
-            // `nightPhotoRevision`.
-            NightCameraView(
+        .onAppear { Haptics.shared.prepare() }
+        .navigationDestination(isPresented: $showDrinksScreen) { DrinksView() }
+        .sheet(isPresented: $showDrawer, onDismiss: { afterDrawer(event: event, bacLimit: bacLimit) }) {
+            NightDrinkDrawer(
                 event: event,
-                onClose: { showCamera = false }
+                onPick: { drink, size in
+                    drawerPick = (drink, size)
+                    showDrawer = false
+                },
+                onManage: {
+                    wantsDrinksScreen = true
+                    showDrawer = false
+                }
             )
             .environmentObject(appState)
         }
+        .sheet(item: $swapSlot) { slot in
+            NightDialPicker(current: dialDrinks.map(\.id)) { id in
+                pinnedDial = QuickPicks.swapping(dialDrinks.map(\.id), slot: slot.index, with: id)
+                    .joined(separator: "\n")
+            }
+            .environmentObject(appState)
+        }
         .sheet(item: $showEditEntry) { entry in
-            EditEntryView(entry: entry)
+            EditEntryView(entry: entry, onDelete: { remove(.drink(entry)) })
         }
         .sheet(isPresented: $showFoodSheet) {
             VStack(spacing: 20) {
@@ -259,62 +196,212 @@ struct ActiveEventView: View {
             .presentationDetents([.medium, .large])
             .presentationDragIndicator(.visible)
         }
-        .sheet(item: $statsDestination) { destination in
-            NightStatsSheet(eventId: eventId, opensAtTimeline: destination == .timeline)
+        .sheet(isPresented: $showStats) {
+            NightStatsSheet(eventId: eventId, opensAtTimeline: false)
                 .environmentObject(appState)
         }
     }
 
-    private var timelineLink: some View {
-        Button { statsDestination = .timeline } label: {
-            HStack(spacing: 6) {
-                Text("See Timeline").underline()
-                Image(systemName: "arrow.up.right")
-                    .font(.caption.weight(.semibold))
-                    .accessibilityHidden(true)
+    /// The glass, the three buttons and tonight's log. A list, so the log can be swiped.
+    private func nightList(event: NightEvent, bacLimit: Double) -> some View {
+        let bac = currentBAC
+        let overLimit = event.drivingMode && bac >= bacLimit
+        let drinks = eventEntries
+        let items = logItems
+        let counts = drinks.reduce(into: [String: Int]()) { $0[$1.drinkTypeId, default: 0] += $1.quantity }
+        let drinkCount = drinks.reduce(0) { $0 + $1.quantity }
+
+        return List {
+            // DO NOT DRIVE banner
+            if overLimit {
+                DriveWarningBanner(bac: bac, bacLimit: bacLimit, beta: BACCalculator.eliminationRate(profile: appState.userProfile))
+                    .nightRow()
             }
-            .font(.subheadline.weight(.semibold))
-            .foregroundStyle(AppColors.water)
-            .padding(.horizontal, 12)
-            .frame(minHeight: 44)
-            .contentShape(Rectangle())
+
+            NightGlass(
+                bac: bac,
+                profile: appState.userProfile,
+                limit: event.drivingMode ? bacLimit : nil,
+                pours: drinkCount,
+                height: min(250, max(190, screenHeight * 0.33)),
+                isOnScreen: appState.selectedTab == .home
+            )
+            .nightRow()
+
+            // Ceiling reached nudge
+            if let target = event.targetBAC, bac >= target {
+                TargetBACBanner(bac: bac, target: target)
+                    .nightRow()
+            }
+
+            VStack(spacing: 8) {
+                NightDial(
+                    drinks: dialDrinks,
+                    counts: counts,
+                    onPick: { drink, size in handleDrinkTap(drink, size: size, event: event, bacLimit: bacLimit) },
+                    onSwap: { swapSlot = DialSlot(index: $0) }
+                )
+                Text("Tap to log. Hold for sizes or to change a button.")
+                    .font(.footnote)
+                    .foregroundStyle(guideTarget == .drinks ? AppColors.accentWarm : AppColors.textTertiary)
+            }
+            .padding(.vertical, 6)
+            .guideHighlight(guideTarget == .drinks)
+            .nightRow()
+            .id(Self.drinkPickerAnchor)
+
+            NightActionRow(
+                onAllDrinks: { showDrawer = true },
+                onWater: { appState.addWater(eventId: eventId) },
+                onFood: { showFoodSheet = true },
+                onEnd: { showEndConfirm = true },
+                guideTarget: guideTarget
+            )
+            .nightRow()
+
+            logHeader(drinkCount: drinkCount, isEmpty: items.isEmpty)
+                .nightRow()
+
+            ForEach(items) { item in
+                logRow(item, latestDrinkId: drinks.first?.id)
+            }
+
+            BannerAdView()
+                .padding(.horizontal)
+                .nightRow()
         }
-        .buttonStyle(.plain)
+        .listStyle(.plain)
+        .scrollContentBackground(.hidden)
+        .environment(\.defaultMinListRowHeight, 0)
+        .animation(.spring(response: 0.35, dampingFraction: 0.85), value: items.map(\.id))
+        .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { screenHeight = $0 }
     }
 
-    /// Takes a photo for this night. It is stamped with the current time, so the
-    /// summary can place it on the BAC timeline.
-    private var cameraButton: some View {
-        Button { openCamera() } label: {
-            ZStack(alignment: .topTrailing) {
-                Image(systemName: "camera.fill")
-                    .font(.system(size: 16, weight: .semibold))
-                    .foregroundStyle(AppColors.accentWarm)
-                    .frame(width: 40, height: 34)
-                    .background(AppColors.accentWarm.opacity(0.12))
-                    .clipShape(RoundedRectangle(cornerRadius: 20))
-                if photoCount > 0 {
-                    Text("\(photoCount)")
-                        .font(.system(size: 11, weight: .bold))
-                        .foregroundStyle(.black)
-                        .padding(.horizontal, 5)
-                        .frame(minWidth: 17, minHeight: 17)
-                        .background(AppColors.accentWarm, in: Capsule())
-                        .offset(x: 5, y: -5)
+    private func logHeader(drinkCount: Int, isEmpty: Bool) -> some View {
+        let balance = eventWater.count - drinkCount
+        let balanceText = balance > 0 ? "+\(balance)" : "\(balance)"
+        let balanceColor: Color = balance < 0 ? AppColors.danger : (balance > 0 ? AppColors.success : AppColors.textSecondary)
+        let calories = Int(appState.totalCalories(for: eventId))
+
+        return VStack(alignment: .leading, spacing: 2) {
+            HStack(alignment: .center) {
+                Text("Tonight")
+                    .font(.system(size: 20, weight: .bold))
+                    .foregroundStyle(AppColors.text)
+                Spacer()
+                Button { explainHydration() } label: {
+                    HStack(spacing: 4) {
+                        Text("\(drinkCount) \(drinkCount == 1 ? "drink" : "drinks") · \(calories) cal ·")
+                        Text("water \(balanceText)")
+                            .foregroundStyle(balanceColor)
+                        Image(systemName: "info.circle")
+                    }
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(AppColors.textSecondary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                    .frame(minHeight: 36)
+                    .contentShape(Rectangle())
                 }
+                .buttonStyle(.plain)
+                .accessibilityHint("Explains the water number")
             }
+            Text(isEmpty ? "Nothing yet. Tap a drink above." : "Swipe left to delete. Tap a drink to edit it.")
+                .font(.footnote)
+                .foregroundStyle(AppColors.textTertiary)
         }
-        .accessibilityLabel(photoCount > 0 ? "Take photo, \(photoCount) taken" : "Take photo")
+        .padding(.horizontal)
+        .padding(.top, 8)
     }
 
-    /// Only for the running night: an ended night takes no more photos.
-    private func openCamera() {
-        guard appState.activeEvent?.id == eventId else { return }
-        showCamera = true
+    private func explainHydration() {
+        NoticeCenter.shared.show(Notice(
+            icon: "drop.fill",
+            tone: .water,
+            title: "Hydration goal",
+            message: "Aim for one glass of water per drink you log. The number is glasses of water logged minus drinks logged.",
+            actions: [NoticeAction("Got it")]
+        ))
+    }
+
+    private func logRow(_ item: NightLogItem, latestDrinkId: String?) -> some View {
+        Group {
+            if case .drink(let entry) = item {
+                Button { showEditEntry = entry } label: {
+                    NightLogRow(
+                        item: item,
+                        drinkType: appState.allDrinkTypes.first { $0.id == entry.drinkTypeId },
+                        isLatestDrink: entry.id == latestDrinkId
+                    )
+                }
+                .buttonStyle(.plain)
+                .accessibilityHint("Edits this drink")
+            } else {
+                NightLogRow(item: item, drinkType: nil, isLatestDrink: false)
+            }
+        }
+        .padding(.horizontal)
+        .nightRow(vertical: 3)
+        .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+            Button(role: .destructive) { remove(item) } label: {
+                Label("Delete", systemImage: "trash")
+            }
+        }
+    }
+
+    /// Takes one thing out of the night, with a few seconds to bring it back.
+    private func remove(_ item: NightLogItem) {
+        let state = appState
+        let name: String
+        let undo: () -> Void
+        switch item {
+        case .drink(let entry):
+            name = state.allDrinkTypes.first { $0.id == entry.drinkTypeId }?.name ?? "Drink"
+            state.deleteEntry(entry.id)
+            undo = { state.restoreEntry(entry) }
+        case .water(let entry):
+            name = "Water"
+            state.deleteWaterEntry(entry.id)
+            undo = { state.restoreWaterEntry(entry) }
+        case .food(let entry):
+            name = entry.type.displayName
+            state.deleteFoodEntry(entry.id)
+            undo = { state.restoreFoodEntry(entry) }
+        }
+        Haptics.shared.play(.light)
+        ToastCenter.shared.show(Toast(
+            icon: "trash",
+            tone: .danger,
+            message: "\(name) removed",
+            action: ToastAction("Undo", handler: undo)
+        ))
+    }
+
+    private var addedToast: some View {
+        VStack {
+            if let undoEntry = appState.undoEntry, undoEntry.eventId == eventId {
+                let dt = appState.allDrinkTypes.first { $0.id == undoEntry.drinkTypeId }
+                DrinkToast(
+                    drinkName: dt?.name ?? "Drink",
+                    symbol: dt?.sfSymbol ?? "cup.and.saucer.fill",
+                    onUndo: { appState.undoLastEntry() }
+                )
+                .transition(.move(edge: .top).combined(with: .opacity))
+            } else if let waterEntry = appState.undoWaterEntry, waterEntry.eventId == eventId {
+                WaterToast(volumeMl: Int(waterEntry.volumeMl), onUndo: { appState.undoLastWaterEntry() })
+                    .transition(.move(edge: .top).combined(with: .opacity))
+            }
+        }
+        .animation(.spring(response: 0.45, dampingFraction: 0.72), value: appState.undoEntry?.id ?? appState.undoWaterEntry?.id)
+    }
+
+    private static func elapsed(from start: Date, to now: Date) -> String {
+        let minutes = max(0, Int(now.timeIntervalSince(start) / 60))
+        return minutes < 60 ? "\(minutes)m" : "\(minutes / 60)h \(minutes % 60)m"
     }
 
     private var statsButton: some View {
-        Button { statsDestination = .overview } label: {
+        Button { showStats = true } label: {
             HStack(spacing: 4) {
                 Image(systemName: "chart.bar.fill")
                     .font(.system(size: 15, weight: .semibold))
@@ -331,6 +418,17 @@ struct ActiveEventView: View {
     }
 
     // MARK: - Drink tap dispatch
+
+    private func afterDrawer(event: NightEvent, bacLimit: Double) {
+        if let pick = drawerPick {
+            drawerPick = nil
+            handleDrinkTap(pick.drink, size: pick.size, event: event, bacLimit: bacLimit)
+        }
+        if wantsDrinksScreen {
+            wantsDrinksScreen = false
+            showDrinksScreen = true
+        }
+    }
 
     // Intercepts QuickAdd taps. If the projected BAC would cross the night's
     // ceiling (event.targetBAC) or the driving limit (event.bacLimit), present
@@ -358,8 +456,15 @@ struct ActiveEventView: View {
             servingSizeLabel: size?.label
         )
     }
+}
 
-
+private extension View {
+    /// A bare list row: no separator or background, and this screen's own spacing.
+    func nightRow(vertical: CGFloat = 7) -> some View {
+        listRowInsets(EdgeInsets(top: vertical, leading: 0, bottom: vertical, trailing: 0))
+            .listRowSeparator(.hidden)
+            .listRowBackground(Color.clear)
+    }
 }
 
 // MARK: - Pending warning model
@@ -507,419 +612,6 @@ private struct TargetBACBanner: View {
     }
 }
 
-// MARK: - BAC Hero
-
-private struct BACHero: View {
-    let bac: Double
-    let stage: IntoxicationStage
-    let event: NightEvent
-    let now: Date
-    let drivingMode: Bool
-    let bacLimit: Double
-    let profile: UserProfile
-
-    @State private var showLearnView = false
-
-    var body: some View {
-        VStack(spacing: 0) {
-            // Stage badge row — badge centered, info button trailing
-            ZStack {
-                Text(stage.name.uppercased())
-                    .font(.system(size: 12, weight: .bold))
-                    .tracking(2.8)
-                    .foregroundStyle(stage.color)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 5)
-                    .background(stage.color.opacity(0.12))
-                    .cornerRadius(4)
-
-                HStack {
-                    Spacer()
-                    Button { showLearnView = true } label: {
-                        Image(systemName: "info.circle.fill")
-                            .font(.system(size: 19))
-                            .foregroundStyle(AppColors.textSecondary)
-                    }
-                    .buttonStyle(.plain)
-                    .padding(.trailing, 16)
-                }
-            }
-            .padding(.top, 20)
-
-            // BAC — massive serif, no orb, no shadow
-            HStack(alignment: .lastTextBaseline, spacing: 2) {
-                Text(String(format: "%.3f", bac))
-                    .font(.system(size: 76, weight: .bold, design: .serif))
-                    .foregroundStyle(stage.color)
-                Text("%")
-                    .font(.system(size: 28, weight: .medium, design: .serif))
-                    .foregroundStyle(stage.color.opacity(0.5))
-                    .padding(.bottom, 10)
-            }
-            .padding(.top, 4)
-
-            Text(stage.blurb)
-                .font(.system(size: 15))
-                .foregroundStyle(AppColors.textSecondary)
-                .multilineTextAlignment(.center)
-                .padding(.horizontal, 28)
-
-            BACGaugeArc(bac: bac, stage: stage, drivingMode: drivingMode, bacLimit: bacLimit)
-                .padding(.horizontal, 20)
-                .padding(.top, 10)
-
-            if drivingMode {
-                HStack(spacing: 6) {
-                    Rectangle()
-                        .fill(AppColors.danger)
-                        .frame(width: 14, height: 1.5)
-                    Text(String(format: "limit %.2f%%", bacLimit))
-                        .font(.system(size: 14))
-                        .foregroundStyle(AppColors.danger.opacity(0.7))
-                }
-                .padding(.top, 6)
-            }
-
-            if bac > 0 {
-                let hours = BACCalculator.hoursToZeroBAC(bac, profile: profile)
-                let h = Int(hours)
-                let m = Int((hours - Double(h)) * 60)
-                Text("~\(h)h \(m)m to sober")
-                    .font(.system(size: 14))
-                    .tracking(0.3)
-                    .foregroundStyle(AppColors.textTertiary)
-                    .padding(.top, 8)
-            }
-
-            Spacer().frame(height: 20)
-        }
-        .frame(maxWidth: .infinity)
-        .premiumCard(
-            radius: 20,
-            tint: stage.color,
-            tintOpacity: 0.04,
-            borderTop: stage.color.opacity(0.3),
-            borderBottom: stage.color.opacity(0.05)
-        )
-        .padding(.horizontal)
-        .animation(.easeInOut(duration: 0.4), value: stage.name)
-        .sheet(isPresented: $showLearnView) {
-            NavigationStack {
-                LearnView()
-                    .navigationTitle("Alcohol & BAC Guide")
-                    .navigationBarTitleDisplayMode(.inline)
-                    .toolbar {
-                        ToolbarItem(placement: .confirmationAction) {
-                            Button("Done") { showLearnView = false }
-                        }
-                    }
-            }
-        }
-    }
-}
-
-// MARK: - BAC Gauge Arc
-
-private struct BACGaugeArc: View {
-    let bac: Double
-    let stage: IntoxicationStage
-    let drivingMode: Bool
-    let bacLimit: Double
-
-    private var fillFraction: Double { IntoxicationStage.barPosition(for: bac) }
-
-    var body: some View {
-        ZStack {
-            // Stage-colored zone track + limit needle via Canvas (no animation needed)
-            Canvas { ctx, size in
-                let center = CGPoint(x: size.width / 2, y: size.height)
-                let radius = min(size.width / 2 - 4, size.height - 6)
-                let lw: CGFloat = 12
-
-                for s in IntoxicationStage.all {
-                    let sf = IntoxicationStage.barPosition(for: s.minBAC)
-                    let ef = IntoxicationStage.barPosition(for: s.maxBAC)
-                    var p = Path()
-                    p.addArc(center: center, radius: radius,
-                             startAngle: .degrees(180 + sf * 180),
-                             endAngle: .degrees(180 + ef * 180),
-                             clockwise: false)
-                    ctx.stroke(p, with: .color(s.color.opacity(0.22)),
-                               style: StrokeStyle(lineWidth: lw, lineCap: .butt))
-                }
-
-                if drivingMode {
-                    let lf = IntoxicationStage.barPosition(for: bacLimit)
-                    let la = (180.0 + lf * 180.0) * .pi / 180.0
-                    let inner = radius - lw / 2 - 2
-                    let outer = radius + lw / 2 + 2
-                    var tick = Path()
-                    tick.move(to: CGPoint(x: center.x + cos(la) * inner,
-                                         y: center.y + sin(la) * inner))
-                    tick.addLine(to: CGPoint(x: center.x + cos(la) * outer,
-                                            y: center.y + sin(la) * outer))
-                    ctx.stroke(tick, with: .color(AppColors.danger),
-                               style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
-                }
-            }
-
-            // Animated fill arc (Shape gives animatableData support)
-            GaugeFillArc(fraction: fillFraction)
-                .stroke(stage.color, style: StrokeStyle(lineWidth: 12, lineCap: .round))
-                .animation(.spring(response: 0.5, dampingFraction: 0.8), value: fillFraction)
-        }
-        .frame(height: 100)
-    }
-}
-
-private struct GaugeFillArc: Shape {
-    var fraction: Double
-
-    var animatableData: Double {
-        get { fraction }
-        set { fraction = newValue }
-    }
-
-    func path(in rect: CGRect) -> Path {
-        var p = Path()
-        guard fraction > 0.005 else { return p }
-        let center = CGPoint(x: rect.midX, y: rect.maxY)
-        let radius = min(rect.width / 2 - 4, rect.height - 6)
-        p.addArc(center: center, radius: radius,
-                 startAngle: .degrees(180),
-                 endAngle: .degrees(180 + fraction * 180),
-                 clockwise: false)
-        return p
-    }
-}
-
-// MARK: - Current Drink In Progress
-
-private struct CurrentDrinkCard: View {
-    let entries: [DrinkEntry]
-    let drinkTypes: [DrinkType]
-    let now: Date
-
-    @State private var pulse = false
-
-    private var currentEntry: DrinkEntry? { entries.first }
-    private var drinkType: DrinkType? {
-        guard let e = currentEntry else { return nil }
-        return drinkTypes.first { $0.id == e.drinkTypeId }
-    }
-    private var elapsedMin: Double {
-        guard let e = currentEntry else { return 0 }
-        return max(0, now.timeIntervalSince(e.timestamp) / 60.0)
-    }
-    private var totalMin: Double { Double(drinkType?.effectiveDrinkingMinutes ?? 20) }
-    private var progress: Double { min(1.0, elapsedMin / totalMin) }
-
-    /// Stays up for the latest drink (not only while it absorbs) so the count-up
-    /// timer answers "how long have I had this one"; gone after a long gap.
-    var body: some View {
-        if let dt = drinkType, let entry = currentEntry, elapsedMin < 6 * 60 {
-            let fillFraction = 1.0 - progress
-            let minsLeft = max(1, Int(ceil(totalMin - elapsedMin)))
-            let absorbing = elapsedMin < totalMin
-
-            HStack(spacing: 14) {
-                // Animated glass
-                ZStack(alignment: .bottom) {
-                    RoundedRectangle(cornerRadius: 7)
-                        .stroke(dt.color.opacity(0.45), lineWidth: 1.5)
-                    LiquidFill(fillFraction: fillFraction)
-                        .fill(LinearGradient(
-                            colors: [dt.color.opacity(pulse ? 0.60 : 0.50),
-                                     dt.color.opacity(pulse ? 0.28 : 0.20)],
-                            startPoint: .top, endPoint: .bottom
-                        ))
-                        .clipShape(RoundedRectangle(cornerRadius: 6))
-                        .animation(.easeInOut(duration: 3.0), value: fillFraction)
-                }
-                .frame(width: 30, height: 50)
-                .onAppear {
-                    withAnimation(.easeInOut(duration: 2.2).repeatForever(autoreverses: true)) {
-                        pulse = true
-                    }
-                }
-
-                // Info
-                VStack(alignment: .leading, spacing: 7) {
-                    HStack(alignment: .firstTextBaseline) {
-                        VStack(alignment: .leading, spacing: 1) {
-                            Text(dt.name)
-                                .font(.system(size: 17, weight: .semibold))
-                                .foregroundStyle(AppColors.text)
-                            Text(absorbing ? "sipping now" : "your latest drink")
-                                .font(.system(size: 13))
-                                .foregroundStyle(AppColors.textTertiary)
-                        }
-                        Spacer()
-                        VStack(alignment: .trailing, spacing: 1) {
-                            Text("TIME WITH DRINK")
-                                .font(.system(size: 9, weight: .bold))
-                                .tracking(0.8)
-                                .foregroundStyle(AppColors.textTertiary)
-                            // Counts up every second on its own, from when it was logged.
-                            Text(entry.timestamp, style: .timer)
-                                .font(.system(size: 22, weight: .bold, design: .monospaced))
-                                .monospacedDigit()
-                                .foregroundStyle(dt.color)
-                        }
-                        .accessibilityElement(children: .combine)
-                    }
-
-                    GeometryReader { geo in
-                        ZStack(alignment: .leading) {
-                            Capsule()
-                                .fill(AppColors.border)
-                                .frame(height: 4)
-                            Capsule()
-                                .fill(dt.color.opacity(0.85))
-                                // Fills as the drink goes on, full once it is absorbed.
-                                .frame(width: max(0, geo.size.width * CGFloat(progress)), height: 4)
-                                .animation(.easeInOut(duration: 3.0), value: progress)
-                        }
-                    }
-                    .frame(height: 4)
-
-                    Text(absorbing ? "~\(minsLeft)m left to absorb" : "Fully absorbed")
-                        .font(.system(size: 13))
-                        .foregroundStyle(AppColors.textTertiary)
-                }
-            }
-            .padding(14)
-            .premiumCard(radius: 14, tint: dt.color, tintOpacity: 0.06)
-            .padding(.horizontal)
-        }
-    }
-}
-
-private struct LiquidFill: Shape {
-    var fillFraction: Double
-
-    var animatableData: Double {
-        get { fillFraction }
-        set { fillFraction = newValue }
-    }
-
-    func path(in rect: CGRect) -> Path {
-        let h = rect.height * max(0, min(1, fillFraction))
-        return Path(roundedRect: CGRect(
-            x: rect.minX, y: rect.maxY - h,
-            width: rect.width, height: h
-        ), cornerRadius: 5)
-    }
-}
-
-
-// MARK: - Stats Row
-
-private struct StatsRow: View {
-    @EnvironmentObject var appState: AppState
-    let eventId: String
-
-    var body: some View {
-        let entries = appState.entries.filter { $0.eventId == eventId }
-        let drinks = entries.reduce(0) { $0 + $1.quantity }
-        let calories = appState.totalCalories(for: eventId)
-        let glasses = appState.waterEntries.filter { $0.eventId == eventId }.count
-        let hydrationBalance = glasses - drinks
-        let alcoholG = entries.reduce(0.0) { sum, e in
-            let dt = appState.allDrinkTypes.first { $0.id == e.drinkTypeId }
-            let vol = e.volumeOverrideMl ?? dt?.defaultVolumeMl ?? 0
-            let abv = e.abvOverride ?? dt?.defaultAbv ?? 0
-            return sum + BACCalculator.calculateAlcohol(volumeMl: vol, abv: abv, quantity: e.quantity)
-        }
-        let stdDrinks = BACCalculator.standardDrinks(alcoholGrams: alcoholG)
-
-        VStack(spacing: 0) {
-            HStack(spacing: 0) {
-                StatCell(value: "\(drinks)", label: "Drinks", color: AppColors.text)
-                Divider().frame(height: 40).background(AppColors.border)
-                StatCell(value: "\(Int(calories))", label: "Calories", color: .orange)
-                Divider().frame(height: 40).background(AppColors.border)
-                hydrationCell(balance: hydrationBalance)
-            }
-            .padding(.vertical, 12)
-
-            if alcoholG > 0 {
-                Divider().background(AppColors.border).padding(.horizontal, 16)
-                HStack(spacing: 5) {
-                    Text(String(format: "%.1fg alcohol", alcoholG))
-                        .font(.system(size: 14))
-                        .foregroundStyle(AppColors.textTertiary)
-                    Text("·")
-                        .font(.system(size: 14))
-                        .foregroundStyle(AppColors.textTertiary)
-                    Text(String(format: "%.1f std drinks", stdDrinks))
-                        .font(.system(size: 14))
-                        .foregroundStyle(AppColors.textTertiary)
-                }
-                .padding(.vertical, 8)
-            }
-        }
-        .premiumCard(radius: 14)
-        .padding(.horizontal)
-    }
-
-    private func hydrationCell(balance: Int) -> some View {
-        let value = balance > 0 ? "+\(balance)" : "\(balance)"
-        let color: Color = switch balance {
-        case ..<0: AppColors.danger
-        case 0: AppColors.text
-        default: AppColors.success
-        }
-
-        return Button {
-            NoticeCenter.shared.show(Notice(
-                icon: "drop.fill",
-                tone: .water,
-                title: "Hydration goal",
-                message: "Aim for one glass of water per drink you log. The number is glasses of water logged minus drinks logged.",
-                actions: [NoticeAction("Got it")]
-            ))
-        } label: {
-            StatCell(value: value, label: "Hydration", color: color, showsInfoIcon: true)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel("Hydration")
-        .accessibilityValue(value)
-        .accessibilityHint("Explains the water tracking goal")
-    }
-}
-
-private struct StatCell: View {
-    let value: String
-    let label: String
-    let color: Color
-    var showsInfoIcon = false
-
-    var body: some View {
-        VStack(spacing: 3) {
-            Text(value)
-                .font(.system(size: 24, weight: .bold, design: .serif))
-                .foregroundStyle(color)
-            HStack(spacing: 4) {
-                Text(label.uppercased())
-                    .font(.system(size: 12, weight: .semibold))
-                    .tracking(1.2)
-                    .foregroundStyle(AppColors.textTertiary)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
-                if showsInfoIcon {
-                    Image(systemName: "info.circle")
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(AppColors.textSecondary)
-                        .accessibilityHidden(true)
-                }
-            }
-        }
-        .frame(maxWidth: .infinity)
-    }
-}
-
 // MARK: - Drink toast
 
 private struct DrinkToast: View {
@@ -1030,424 +722,6 @@ private struct WaterToast: View {
         .shadow(color: AppColors.water.opacity(0.35), radius: 16, x: 0, y: 6)
         .padding(.horizontal, 16)
         .padding(.top, 8)
-    }
-}
-
-// MARK: - Timeline
-
-private enum TLItem: Identifiable {
-    case drink(DrinkEntry)
-    case water(WaterEntry)
-    case food(FoodEntry)
-
-    var id: String {
-        switch self {
-        case .drink(let e): return "d\(e.id)"
-        case .water(let w): return "w\(w.id)"
-        case .food(let e):  return "f\(e.id)"
-        }
-    }
-    var timestamp: Date {
-        switch self {
-        case .drink(let e): return e.timestamp
-        case .water(let w): return w.timestamp
-        case .food(let e):  return e.timestamp
-        }
-    }
-    var isDrink: Bool {
-        if case .drink = self { return true }; return false
-    }
-}
-
-private struct TimelineSection: View {
-    let entries: [DrinkEntry]
-    let waterEntries: [WaterEntry]
-    let foodEntries: [FoodEntry]
-    let drinkTypes: [DrinkType]
-    let onDeleteEntry: (String) -> Void
-    let onDeleteWater: (String) -> Void
-
-    private var items: [TLItem] {
-        (
-            entries.map    { TLItem.drink($0) } +
-            waterEntries.map { TLItem.water($0) } +
-            foodEntries.map  { TLItem.food($0) }
-        ).sorted { $0.timestamp > $1.timestamp }
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 10) {
-                Text("TIMELINE")
-                    .font(.system(size: 13, weight: .semibold))
-                    .tracking(1.4)
-                    .foregroundStyle(AppColors.textTertiary)
-                Rectangle()
-                    .fill(AppColors.border)
-                    .frame(height: 0.5)
-            }
-            .padding(.horizontal)
-            .padding(.bottom, 14)
-
-            ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
-                TLRow(
-                    item: item,
-                    isFirst: index == 0,
-                    isLast: index == items.count - 1,
-                    drinkTypes: drinkTypes,
-                    onDeleteEntry: onDeleteEntry,
-                    onDeleteWater: onDeleteWater,
-                    delay: Double(min(index, 6)) * 0.055
-                )
-            }
-        }
-    }
-}
-
-private struct TLRow: View {
-    let item: TLItem
-    let isFirst: Bool
-    let isLast: Bool
-    let drinkTypes: [DrinkType]
-    let onDeleteEntry: (String) -> Void
-    let onDeleteWater: (String) -> Void
-    let delay: Double
-
-    @State private var appeared = false
-
-    private var nodeColor: Color {
-        switch item {
-        case .drink(let e): return drinkTypes.first { $0.id == e.drinkTypeId }?.color ?? AppColors.accent
-        case .water:        return AppColors.water
-        case .food:         return AppColors.accent
-        }
-    }
-
-    private static let tf: DateFormatter = {
-        let f = DateFormatter(); f.timeStyle = .short; return f
-    }()
-
-    var body: some View {
-        HStack(alignment: .top, spacing: 12) {
-            // — spine —
-            VStack(spacing: 0) {
-                Rectangle()
-                    .fill(isFirst ? Color.clear : AppColors.border.opacity(0.55))
-                    .frame(width: 1.5, height: 18)
-                ZStack {
-                    Circle()
-                        .fill(nodeColor.opacity(0.18))
-                        .frame(width: item.isDrink ? 18 : 13,
-                               height: item.isDrink ? 18 : 13)
-                    Circle()
-                        .fill(nodeColor)
-                        .frame(width: item.isDrink ? 8 : 5,
-                               height: item.isDrink ? 8 : 5)
-                }
-                .shadow(color: nodeColor.opacity(0.7),
-                        radius: item.isDrink ? 8 : 5, x: 0, y: 0)
-                Rectangle()
-                    .fill(isLast ? Color.clear : AppColors.border.opacity(0.55))
-                    .frame(width: 1.5)
-                    .frame(maxHeight: .infinity)
-            }
-            .frame(width: 18)
-
-            // — card —
-            Group {
-                switch item {
-                case .drink(let e):
-                    let dt = drinkTypes.first { $0.id == e.drinkTypeId }
-                    TLDrinkCard(
-                        entry: e, drinkType: dt,
-                        time: Self.tf.string(from: e.timestamp),
-                        onDelete: { onDeleteEntry(e.id) }
-                    )
-                case .water(let w):
-                    TLWaterCard(
-                        entry: w,
-                        time: Self.tf.string(from: w.timestamp),
-                        onDelete: { onDeleteWater(w.id) }
-                    )
-                case .food(let entry):
-                    TLFoodCard(entry: entry)
-                }
-            }
-            .padding(.bottom, isLast ? 4 : 10)
-        }
-        .padding(.horizontal, 16)
-        .opacity(appeared ? 1 : 0)
-        .offset(x: appeared ? 0 : 20)
-        .onAppear {
-            withAnimation(.spring(response: 0.44, dampingFraction: 0.80).delay(delay)) {
-                appeared = true
-            }
-        }
-    }
-}
-
-private struct TLDrinkCard: View {
-    let entry: DrinkEntry
-    let drinkType: DrinkType?
-    let time: String
-    let onDelete: () -> Void
-
-    private var displayAbv: Double {
-        entry.abvOverride ?? drinkType?.defaultAbv ?? 0
-    }
-    private var displayVol: Double {
-        entry.volumeOverrideMl ?? drinkType?.defaultVolumeMl ?? 0
-    }
-
-    private var tint: Color { drinkType?.color ?? AppColors.accent }
-
-    var body: some View {
-        HStack(spacing: 0) {
-            // Left accent bar
-            RoundedRectangle(cornerRadius: 2)
-                .fill(
-                    LinearGradient(
-                        colors: [tint, tint.opacity(0.25)],
-                        startPoint: .top, endPoint: .bottom
-                    )
-                )
-                .frame(width: 3)
-                .padding(.vertical, 8)
-
-            HStack(spacing: 10) {
-                Image(systemName: drinkType?.sfSymbol ?? "cup.and.saucer.fill")
-                    .font(.system(size: 17, weight: .medium))
-                    .foregroundStyle(tint)
-                    .frame(width: 20)
-
-                VStack(alignment: .leading, spacing: 4) {
-                    HStack(spacing: 5) {
-                        if entry.quantity > 1 {
-                            Text("×\(entry.quantity)")
-                                .font(.system(size: 13, weight: .bold))
-                                .foregroundStyle(tint)
-                                .padding(.horizontal, 5)
-                                .padding(.vertical, 2)
-                                .background(tint.opacity(0.15))
-                                .cornerRadius(4)
-                        }
-                        Text(entry.servingSizeLabel.map { "\(drinkType?.name ?? "Drink") · \($0)" }
-                             ?? (drinkType?.name ?? "Drink"))
-                            .font(.system(size: 17, weight: .semibold))
-                            .foregroundStyle(AppColors.text)
-                    }
-
-                    HStack(spacing: 5) {
-                        if displayAbv > 0 {
-                            Text(String(format: "%.0f%% ABV", displayAbv))
-                                .font(.system(size: 13, weight: .medium))
-                                .foregroundStyle(AppColors.textTertiary)
-                                .padding(.horizontal, 5)
-                                .padding(.vertical, 2)
-                                .background(AppColors.border.opacity(0.6))
-                                .cornerRadius(4)
-                        }
-                        if displayVol > 0 {
-                            Text("\(Int(displayVol)) ml")
-                                .font(.system(size: 13))
-                                .foregroundStyle(AppColors.textTertiary)
-                        }
-                        if let c = entry.comment, !c.isEmpty {
-                            Text(c)
-                                .font(.system(size: 13))
-                                .foregroundStyle(AppColors.textSecondary)
-                                .lineLimit(1)
-                        }
-                    }
-                }
-
-                Spacer()
-
-                Text(time)
-                    .font(.system(size: 14, weight: .medium, design: .monospaced))
-                    .foregroundStyle(AppColors.textTertiary)
-            }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 10)
-        }
-        .background(
-            RoundedRectangle(cornerRadius: 10)
-                .fill(tint.opacity(0.05))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 10)
-                        .stroke(tint.opacity(0.15), lineWidth: 1)
-                )
-        )
-        .contextMenu {
-            Button(role: .destructive) { onDelete() } label: { Label("Delete", systemImage: "trash") }
-        }
-    }
-}
-
-private struct TLWaterCard: View {
-    let entry: WaterEntry
-    let time: String
-    let onDelete: () -> Void
-
-    var body: some View {
-        HStack(spacing: 0) {
-            RoundedRectangle(cornerRadius: 2)
-                .fill(
-                    LinearGradient(
-                        colors: [AppColors.water, AppColors.water.opacity(0.25)],
-                        startPoint: .top, endPoint: .bottom
-                    )
-                )
-                .frame(width: 3)
-                .padding(.vertical, 6)
-
-            HStack(spacing: 10) {
-                Image(systemName: "drop.fill")
-                    .font(.system(size: 15, weight: .medium))
-                    .foregroundStyle(AppColors.water)
-                    .frame(width: 20)
-
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Water")
-                        .font(.system(size: 16, weight: .semibold))
-                        .foregroundStyle(AppColors.textSecondary)
-                    Text("\(Int(entry.volumeMl)) ml")
-                        .font(.system(size: 13))
-                        .foregroundStyle(AppColors.textTertiary)
-                }
-
-                Spacer()
-
-                Text(time)
-                    .font(.system(size: 14, weight: .medium, design: .monospaced))
-                    .foregroundStyle(AppColors.textTertiary)
-            }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 8)
-        }
-        .background(
-            RoundedRectangle(cornerRadius: 10)
-                .fill(AppColors.water.opacity(0.04))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 10)
-                        .stroke(AppColors.water.opacity(0.12), lineWidth: 1)
-                )
-        )
-        .contextMenu {
-            Button(role: .destructive) { onDelete() } label: { Label("Delete", systemImage: "trash") }
-        }
-    }
-}
-
-
-private struct TLFoodCard: View {
-    let entry: FoodEntry
-
-    var body: some View {
-        HStack(spacing: 12) {
-            Text(entry.type.emoji)
-                .font(.title3)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(entry.type.displayName)
-                    .font(.subheadline)
-                    .fontWeight(.medium)
-                Text(entry.timestamp, style: .time)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-            Spacer()
-        }
-        .padding(12)
-        .background(AppColors.accent.opacity(0.08))
-        .clipShape(RoundedRectangle(cornerRadius: 10))
-    }
-}
-
-
-// MARK: - Bottom Bar
-
-private struct BottomBar: View {
-    let onAddWater: () -> Void
-    let onAddFood: () -> Void
-    let onEnd: () -> Void
-    let guideTarget: EventGuideTarget?
-
-    var body: some View {
-        HStack(spacing: 10) {
-            addTile(icon: "drop.fill", label: "Water",
-                    tint: AppColors.water, action: onAddWater)
-                .guideHighlight(guideTarget == .water, radius: 14)
-            addTile(icon: "fork.knife", label: "Food",
-                    tint: AppColors.accent, action: onAddFood)
-            endButton
-        }
-        .buttonStyle(.plain)
-        .padding(.horizontal)
-        .padding(.vertical, 12)
-        // Fills down through the home-indicator area so nothing shows below.
-        .background(.ultraThinMaterial, ignoresSafeAreaEdges: .bottom)
-        .overlay(Rectangle().frame(height: 0.5).foregroundStyle(AppColors.border), alignment: .top)
-    }
-
-    /// The two repeatable actions. Tinted outline, quiet on purpose.
-    private func addTile(
-        icon: String, label: String, tint: Color, action: @escaping () -> Void
-    ) -> some View {
-        Button(action: action) {
-            VStack(spacing: 5) {
-                Image(systemName: icon)
-                    .font(.system(size: 20, weight: .semibold))
-                Text(label)
-                    .font(.system(size: 15, weight: .semibold))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
-            }
-            .foregroundStyle(tint)
-            .frame(maxWidth: .infinity)
-            .frame(height: 62)
-            .background(tint.opacity(0.10))
-            .clipShape(RoundedRectangle(cornerRadius: 14))
-            .overlay(RoundedRectangle(cornerRadius: 14).stroke(tint.opacity(0.3), lineWidth: 1))
-        }
-    }
-
-    /// Filled rather than outlined, with its own glow, so the one action that
-    /// closes the night reads as a different kind of thing from the two beside
-    /// it — without being the loudest object on the screen all evening.
-    private var endButton: some View {
-        Button(action: onEnd) {
-            VStack(spacing: 5) {
-                Image(systemName: "moon.stars.fill")
-                    .font(.system(size: 20, weight: .semibold))
-                Text("End Night")
-                    .font(.system(size: 15, weight: .bold))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
-            }
-            .foregroundStyle(AppColors.text)
-            .frame(maxWidth: .infinity)
-            .frame(height: 62)
-            .background(
-                LinearGradient(
-                    colors: [AppColors.danger.opacity(0.85), AppColors.danger.opacity(0.55)],
-                    startPoint: .topLeading,
-                    endPoint: .bottomTrailing
-                )
-            )
-            .clipShape(RoundedRectangle(cornerRadius: 14))
-            .overlay(
-                RoundedRectangle(cornerRadius: 14)
-                    .stroke(
-                        LinearGradient(
-                            colors: [AppColors.rimLight, AppColors.danger.opacity(0.5)],
-                            startPoint: .top,
-                            endPoint: .bottom
-                        ),
-                        lineWidth: 1
-                    )
-            )
-            .shadow(color: AppColors.danger.opacity(0.35), radius: 10, y: 4)
-        }
     }
 }
 

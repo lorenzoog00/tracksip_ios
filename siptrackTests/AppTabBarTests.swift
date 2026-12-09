@@ -267,3 +267,31 @@ struct RingPeriodTests {
         #expect(RingPeriod.custom.stepped(by: 1) == .custom)
     }
 }
+
+struct RingMetricTests {
+    private let nights = [
+        NightNumbers(drinks: 4, calories: 600, peakBAC: 0.08),
+        NightNumbers(drinks: 0, calories: 0, peakBAC: 0),
+        NightNumbers(drinks: 6, calories: 250, peakBAC: 0.12),
+    ]
+
+    @Test func totalsAddUpOverTheNights() {
+        #expect(RingMetric.drinks.value(of: nights) == 10)
+        #expect(RingMetric.calories.value(of: nights) == 850)
+        #expect(RingMetric.nights.value(of: nights) == 3)
+    }
+
+    @Test func averagePeakLeavesOutNightsWithoutADrink() {
+        #expect(abs(RingMetric.peakBAC.value(of: nights) - 0.1) < 0.000_001)
+        #expect(RingMetric.peakBAC.value(of: []) == 0)
+    }
+
+    @Test func numbersReadTheWayTheyShow() {
+        #expect(RingMetric.peakBAC.formatted(0.1) == "0.100")
+        #expect(RingMetric.drinks.formatted(10) == "10")
+        #expect(RingMetric.drinks.unit(1) == "drink")
+        #expect(RingMetric.nights.unit(3) == "nights out")
+        #expect(RingMetric.nights.detail(nights: 3, days: 7) == "in 7 days")
+        #expect(RingMetric.drinks.detail(nights: 1, days: 7) == "1 night")
+    }
+}

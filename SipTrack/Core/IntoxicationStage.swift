@@ -26,6 +26,15 @@ extension IntoxicationStage {
         all.last(where: { bac >= $0.minBAC }) ?? all[0]
     }
 
+    /// How full the night screen's glass is, 0...1. Every level gets the same height, so the
+    /// low ones, where most nights are, stay readable.
+    static func glassFill(for bac: Double) -> Double {
+        guard bac.isFinite, bac > 0, let index = all.lastIndex(where: { bac >= $0.minBAC }) else { return 0 }
+        let level = all[index]
+        let within = min(1, (bac - level.minBAC) / (level.maxBAC - level.minBAC))
+        return (Double(index) + within) / Double(all.count)
+    }
+
     static func barPosition(for bac: Double) -> Double {
         guard bac.isFinite else { return 0 }
         let clipped = max(0, min(bac, 0.50))

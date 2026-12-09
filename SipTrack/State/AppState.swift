@@ -2119,6 +2119,28 @@ final class AppState: ObservableObject {
             entries[idx] = entry
         }
         push { try await FirebaseManager.shared.pushEntry(entry) }
+        entriesChanged(on: entry.eventId)
+    }
+
+    /// Puts a removed drink back as it was: no new-drink buzz, toast or warnings.
+    func restoreEntry(_ entry: DrinkEntry) {
+        guard events.contains(where: { $0.id == entry.eventId }),
+              !entries.contains(where: { $0.id == entry.id }) else { return }
+        DataStore.shared.addEntry(entry)
+        entries.append(entry)
+        push { try await FirebaseManager.shared.pushEntry(entry) }
+        entriesChanged(on: entry.eventId)
+    }
+
+    /// A drink already in the night changed: the lock screen, watch and friends follow.
+    private func entriesChanged(on eventId: String) {
+        if activeEvent?.id == eventId {
+            // Warnings on screen were worked out with the old drink.
+            activeWarnings = []
+            bacTick = Date()
+            updateLiveActivity(for: eventId)
+        }
+        WatchBridge.shared.pushState()
         syncSharedNight()
         refreshIdleReminder()
     }
@@ -2310,8 +2332,23 @@ final class AppState: ObservableObject {
     func deleteWaterEntry(_ id: String) {
         DataStore.shared.deleteWaterEntry(id)
         waterEntries.removeAll { $0.id == id }
+        // Its "added" toast goes with it.
+        if undoWaterEntry?.id == id {
+            undoWaterTask?.cancel()
+            undoWaterTask = nil
+            undoWaterEntry = nil
+        }
         refreshWaterReminder()
         if let active = activeEvent { updateLiveActivity(for: active.id) }
+    }
+
+    func restoreWaterEntry(_ entry: WaterEntry) {
+        guard events.contains(where: { $0.id == entry.eventId }),
+              !waterEntries.contains(where: { $0.id == entry.id }) else { return }
+        DataStore.shared.addWaterEntry(entry)
+        waterEntries.append(entry)
+        refreshWaterReminder()
+        if activeEvent?.id == entry.eventId { updateLiveActivity(for: entry.eventId) }
     }
 
     // MARK: - Food
@@ -2328,6 +2365,15 @@ final class AppState: ObservableObject {
         DataStore.shared.deleteFoodEntry(id)
         foodEntries.removeAll { $0.id == id }
         syncSharedNight()
+    }
+
+    func restoreFoodEntry(_ entry: FoodEntry) {
+        guard events.contains(where: { $0.id == entry.eventId }),
+              !foodEntries.contains(where: { $0.id == entry.id }) else { return }
+        DataStore.shared.addFoodEntry(entry)
+        foodEntries.append(entry)
+        syncSharedNight()
+        refreshIdleReminder()
     }
 
     func foodList(for eventId: String) -> [FoodEntry] {
@@ -2769,6 +2815,19 @@ final class AppState: ObservableObject {
 
     func totalDrinks(for eventId: String) -> Int {
         entries.filter { $0.eventId == eventId }.reduce(0) { $0 + $1.quantity }
+    }
+
+    /// The night's estimated peak BAC, worked out as the calendar does.
+    func peakBAC(for event: NightEvent) -> Double {
+        BACCalculator.estimatePeakBAC(
+            entries: entries.filter { $0.eventId == event.id },
+            drinkTypes: allDrinkTypes,
+            weightKg: userProfile.weightKg,
+            sex: userProfile.sex,
+            eventStart: event.startTime,
+            r: BACCalculator.profileR(profile: userProfile),
+            beta: BACCalculator.eliminationRate(profile: userProfile)
+        )
     }
 
     func totalCalories(for eventId: String) -> Double {

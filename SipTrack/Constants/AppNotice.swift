@@ -517,9 +517,9 @@ nonisolated struct ToastQueue: Equatable {
 }
 
 /// How far above the bottom of the screen a toast sits. A screen with a bar along the
-/// bottom (the night screen's Water / Food / End Night) claims its bar's height under a key
-/// of its own while it is on screen, so a toast never lies over the bar's buttons: a thumb
-/// meant for End Night must never land on Undo. The tallest claim wins; with none, the toast
+/// bottom (the tab bar, the camera's controls) claims its bar's height under a key of its
+/// own while it is on screen, so a toast never lies over the bar's buttons: a thumb meant
+/// for one of them must never land on Undo. The tallest claim wins; with none, the toast
 /// sits at the bottom as before.
 nonisolated struct ToastInsets: Equatable {
     private var claims: [String: CGFloat] = [:]

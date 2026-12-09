@@ -509,6 +509,16 @@ private struct AppTabBarSlot: View {
             }
         }
         .frame(maxWidth: .infinity)
+        // Pages scroll under the bar. They fade out just above it and only the background
+        // shows through its glass, so a row half under the bar never reads as a second
+        // bar. The fade counts as safe area too, so a page's end scrolls clear of it.
+        .padding(.top, shown ? AppTabBarLayout.fadeHeight : 0)
+        .background {
+            if shown {
+                AppTabBarBackdrop()
+                    .transition(.opacity)
+            }
+        }
     }
 
     private var barTransition: AnyTransition {
@@ -533,6 +543,22 @@ private struct AppTabBarSlot: View {
         case .newNight, .waitForSession:
             return ""
         }
+    }
+}
+
+/// Under the bar: the page's background, fading in over `AppTabBarLayout.fadeHeight` above
+/// it and running down under the home indicator. Touches go through to the page.
+private struct AppTabBarBackdrop: View {
+    var body: some View {
+        VStack(spacing: 0) {
+            LinearGradient(colors: [AppColors.background.opacity(0), AppColors.background],
+                           startPoint: .top, endPoint: .bottom)
+                .frame(height: AppTabBarLayout.fadeHeight)
+            AppColors.background
+        }
+        .ignoresSafeArea(edges: .bottom)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 }
 
