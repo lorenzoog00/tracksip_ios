@@ -683,6 +683,7 @@ struct NotificationsSettingsView: View {
         Section {
             NavigationLink {
                 AIFeaturesSettingsView()
+                    .endsAboveAppTabBar()
             } label: {
                 SettingsRowLabel(title: "Morning check-in", detail: "With AI features")
             }
@@ -872,6 +873,7 @@ struct LockScreenHapticsSettingsView: View {
                 NavigationLink {
                     LockScreenPickerView()
                         .environmentObject(appState)
+                        .endsAboveAppTabBar()
                 } label: {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Lock Screen drinks")

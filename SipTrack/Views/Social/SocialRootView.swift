@@ -109,6 +109,7 @@ struct SocialRootView: View {
             .navigationBarTitleDisplayMode(.inline)
             // On every Social root state, above the feed's Live now row.
             .liveNightPill()
+            .endsAboveAppTabBar()
         }
         .id(stackID)
         // The delete removes the profile before it returns; without this the stage flips
@@ -287,8 +288,8 @@ struct SocialRootView: View {
         }
         // State-driven rather than value-less NavigationLinks, so a pushed thread can
         // pop every one of them (and whatever they pushed) by clearing these.
-        .navigationDestination(isPresented: $showSearch) { UserSearchView() }
-        .navigationDestination(isPresented: $showFriends) { MyFriendsView() }
+        .navigationDestination(isPresented: $showSearch) { UserSearchView().endsAboveAppTabBar() }
+        .navigationDestination(isPresented: $showFriends) { MyFriendsView().endsAboveAppTabBar() }
         // Social tapped again in the bar: these pop too, as the feed goes back to its top.
         .onChange(of: appState.socialReselect) { _, _ in
             showSearch = false

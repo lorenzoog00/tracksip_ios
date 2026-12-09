@@ -720,6 +720,7 @@ struct NightAnalysisCard: View {
             if let record = appState.morningPlans[eventId] {
                 NavigationLink {
                     RecoveryPlanView(eventId: eventId)
+                        .endsAboveAppTabBar()
                 } label: {
                     morningRowShell(icon: "sunrise.fill",
                                     tone: MorningPlanDisplay.isRecoveryMode(severity: record.severity)

@@ -31,6 +31,7 @@ struct MyFriendsView: View {
                 Section {
                     NavigationLink {
                         UserSearchView()
+                            .endsAboveAppTabBar()
                     } label: {
                         Label("Find friends", systemImage: "magnifyingglass")
                             .foregroundStyle(AppColors.text)
@@ -87,6 +88,7 @@ struct MyFriendsView: View {
         .navigationDestination(isPresented: openedProfileBinding) {
             if let openedProfile {
                 FriendProfileView(profile: openedProfile)
+                    .endsAboveAppTabBar()
             }
         }
     }

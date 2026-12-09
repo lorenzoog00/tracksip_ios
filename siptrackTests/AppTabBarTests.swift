@@ -107,6 +107,15 @@ struct AppTabBarTests {
         #expect(AppTabBarLayout.lensX(at: 900, barWidth: width) + lens == width + 4)
     }
 
+    @Test func aPageAsksForTheRoomItIsMissingOverTheBar() {
+        #expect(AppTabBarLayout.missingRoom(pageBottom: 818, barTop: 722) == 96)
+        // Already above the bar, the bar hidden, or not measured yet.
+        #expect(AppTabBarLayout.missingRoom(pageBottom: 722, barTop: 722) == 0)
+        #expect(AppTabBarLayout.missingRoom(pageBottom: 400, barTop: 722) == 0)
+        #expect(AppTabBarLayout.missingRoom(pageBottom: 818, barTop: nil) == 0)
+        #expect(AppTabBarLayout.missingRoom(pageBottom: nil, barTop: 722) == 0)
+    }
+
     @Test func startNightGoldIsTheAccent() {
         #expect(AppTabBar.startNightColor == AppColors.accent)
     }

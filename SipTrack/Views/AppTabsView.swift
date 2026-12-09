@@ -54,6 +54,7 @@ struct AppTabsView: View {
     private var nights: some View {
         NavigationStack(path: $path) {
             HomeView()
+                .endsAboveAppTabBar()
                 .task {
                     if appState.shouldAttemptCountryDetection {
                         countryDetector.requestOnce()
@@ -82,6 +83,7 @@ struct AppTabsView: View {
     private var search: some View {
         NavigationStack {
             SearchTabRoot()
+                .endsAboveAppTabBar()
                 .onAppear { _ = rootsShowing.insert(.search) }
                 .onDisappear { _ = rootsShowing.remove(.search) }
         }
@@ -94,6 +96,7 @@ struct AppTabsView: View {
             // it open on Nights (`RouteHost`).
             SettingsView(registersRoutes: true)
                 .liveNightPill()
+                .endsAboveAppTabBar()
                 .onAppear { _ = rootsShowing.insert(.settings) }
                 .onDisappear { _ = rootsShowing.remove(.settings) }
         }
@@ -179,7 +182,7 @@ private struct SearchTabRoot: View {
         }
         .background(AppColors.background.ignoresSafeArea())
         .liveNightPill()
-        .navigationDestination(isPresented: $showFriends) { MyFriendsView() }
+        .navigationDestination(isPresented: $showFriends) { MyFriendsView().endsAboveAppTabBar() }
         .modifier(RouteDestinations(isEnabled: true))
         .onAppear(perform: openFriendsIfRequested)
         .onChange(of: appState.pendingOpenFriends) { _, _ in openFriendsIfRequested() }
@@ -303,11 +306,11 @@ private extension AppState {
     }
 }
 
-/// Puts the bar in the bottom safe area, so every tab's content stops above it (and scrolls
-/// under its glass), and presents the centre's camera and New Night sheet from here, a view
-/// that stays while the bar hides, so hiding it never takes them down. Toasts sit above the
-/// bar while it shows. The bar hides while a screen asks (`hidesAppTabBar`) or the keyboard is
-/// up, at once, and comes back with a short slide.
+/// Puts the bar in the bottom safe area and tells the pages where it starts, so each stops
+/// above it (`endsAboveAppTabBar`) and scrolls under its glass. Presents the centre's camera
+/// and New Night sheet from here, a view that stays while the bar hides, so hiding it never
+/// takes them down. Toasts sit above the bar while it shows. The bar hides while a screen
+/// asks (`hidesAppTabBar`) or the keyboard is up, at once, and comes back with a short slide.
 struct AppTabBarHost: ViewModifier {
     let onReselect: (AppTab) -> Void
     /// The centre tapped while signed out (`AppTabBarCenterTap.createAccount`).
@@ -323,6 +326,8 @@ struct AppTabBarHost: ViewModifier {
     @State private var shown = true
     /// Between the bar and the bottom of the safe area (`AppTabBarLayout.bottomMargin`).
     @State private var margin = AppTabBarLayout.bottomMargin(overHomeIndicator: false)
+    /// Where the bar starts, for the pages under it (`endsAboveAppTabBar`).
+    @State private var barTop: CGFloat?
     @State private var showCreateEvent = false
     /// Which night the open camera saves to.
     @State private var cameraRequest: CameraRequest?
@@ -346,9 +351,11 @@ struct AppTabBarHost: ViewModifier {
 
     func body(content: Content) -> some View {
         content
+            .environment(\.appTabBarTop, shown ? barTop : nil)
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 AppTabBarSlot(shown: shown, margin: margin, reduceMotion: reduceMotion,
                               onTap: tap, onCenter: centerTapped)
+                    .onGeometryChange(for: CGFloat.self, of: { $0.frame(in: .global).minY }) { barTop = $0 }
             }
             // Outside the inset, so it measures the screen's own safe area.
             .background { homeIndicatorProbe }

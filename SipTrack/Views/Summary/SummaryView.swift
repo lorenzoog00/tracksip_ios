@@ -49,16 +49,18 @@ struct SummaryView: View {
                         Text(eventDateRange(event))
                             .font(.subheadline)
                             .foregroundStyle(AppColors.textSecondary)
-                        Text(durationString(event.duration))
+                        // A night with drinks has its length among its numbers below.
+                        Text(drinkCount > 0 ? String(format: "%.1f standard drinks", standardDrinks)
+                                            : durationString(event.duration))
                             .font(.caption)
                             .foregroundStyle(AppColors.textTertiary)
-                        if drinkCount > 0 {
-                            Text(String(format: "%d drinks logged · %.1f standard drinks", drinkCount, standardDrinks))
-                                .font(.caption)
-                                .foregroundStyle(AppColors.textSecondary)
-                        }
                     }
                     .padding(.top)
+
+                    if drinkCount > 0 {
+                        SummaryNumbersCard(review: review)
+                            .padding(.horizontal)
+                    }
 
                     if !timeline.isEmpty {
                         NightBACChartCard(
@@ -518,6 +520,86 @@ private struct SummaryComparisonCard: View {
                 .foregroundStyle(AppColors.textSecondary)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// The night in four numbers, over a line with a dot for each drink.
+private struct SummaryNumbersCard: View {
+    let review: NightReview
+
+    private var length: TimeInterval { max(1, review.end.timeIntervalSince(review.event.startTime)) }
+
+    var body: some View {
+        VStack(spacing: 18) {
+            HStack(alignment: .top, spacing: 8) {
+                stat("\(review.drinkCount)", review.drinkCount == 1 ? "drink" : "drinks")
+                if let minutes = review.minutesPerDrink {
+                    stat(Self.short(minutes), "per drink", color: AppColors.accent)
+                }
+                if let peak = review.peak {
+                    stat(String(format: "%.3f", peak.bac), "peak BAC")
+                }
+                stat(Self.short(length / 60), "out")
+            }
+            if review.entries.count > 1 {
+                drinkLine
+            }
+        }
+        .padding(16)
+        .premiumCard(radius: 14)
+    }
+
+    private func stat(_ value: String, _ label: String, color: Color = AppColors.text) -> some View {
+        VStack(spacing: 3) {
+            Text(value)
+                .font(.system(size: 22, weight: .bold, design: .rounded))
+                .monospacedDigit()
+                .foregroundStyle(color)
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
+            Text(label)
+                .font(.system(size: 13))
+                .foregroundStyle(AppColors.textSecondary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+        }
+        .frame(maxWidth: .infinity)
+        .accessibilityElement(children: .combine)
+    }
+
+    /// When each drink was, so a fast stretch shows as dots close together.
+    private var drinkLine: some View {
+        VStack(spacing: 8) {
+            GeometryReader { geometry in
+                ZStack(alignment: .leading) {
+                    Capsule()
+                        .fill(Color.white.opacity(0.1))
+                        .frame(height: 2)
+                    ForEach(review.entries) { entry in
+                        let share = entry.timestamp.timeIntervalSince(review.event.startTime) / length
+                        Circle()
+                            .fill(AppColors.accent)
+                            .frame(width: 9, height: 9)
+                            .offset(x: (geometry.size.width - 9) * CGFloat(min(1, max(0, share))))
+                    }
+                }
+                .frame(maxHeight: .infinity)
+            }
+            .frame(height: 9)
+            HStack {
+                Text(NightReview.time(review.event.startTime))
+                Spacer()
+                Text(NightReview.time(review.end))
+            }
+            .font(.caption)
+            .foregroundStyle(AppColors.textTertiary)
+        }
+        .accessibilityHidden(true)
+    }
+
+    private static func short(_ minutes: Double) -> String {
+        let whole = max(1, Int(minutes.rounded()))
+        return whole >= 60 ? "\(whole / 60)h \(whole % 60)m" : "\(whole)m"
     }
 }
 

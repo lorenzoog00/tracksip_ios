@@ -243,6 +243,13 @@ nonisolated enum AppTabBarLayout {
         return min(max(fingerX - width / 2, -4), barWidth - width + 4)
     }
 
+    /// The room a page still needs at its end to stop where the bar starts, given where its
+    /// safe area ends down the screen (`endsAboveAppTabBar`). None while the bar is hidden.
+    static func missingRoom(pageBottom: CGFloat?, barTop: CGFloat?) -> CGFloat {
+        guard let pageBottom, let barTop else { return 0 }
+        return max(0, pageBottom - barTop)
+    }
+
     /// The bar shows unless a screen has hidden it (`hidesAppTabBar`) or the keyboard is up:
     /// it never rides above the keyboard.
     static func shows(hiddenByScreen: Bool, keyboardUp: Bool) -> Bool {
@@ -367,6 +374,42 @@ final class KeyboardPresence: ObservableObject {
         NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)
             .sink { [weak self] _ in self?.isUp = false }
             .store(in: &watches)
+    }
+}
+
+// MARK: - Pages that end above the bar
+
+private nonisolated struct AppTabBarTopKey: EnvironmentKey {
+    static let defaultValue: CGFloat? = nil
+}
+
+extension EnvironmentValues {
+    /// Where the bar and the fade over it start, down the screen; nil while it is hidden.
+    nonisolated var appTabBarTop: CGFloat? {
+        get { self[AppTabBarTopKey.self] }
+        set { self[AppTabBarTopKey.self] = newValue }
+    }
+}
+
+extension View {
+    /// Ends this page where the bar starts, so its last row scrolls clear of it. The bar is a
+    /// safe area inset round the tabs (`AppTabBarHost`), but that doesn't reach the pages
+    /// inside their navigation stacks: every page in one asks for the room itself.
+    func endsAboveAppTabBar() -> some View {
+        modifier(AboveAppTabBar())
+    }
+}
+
+private struct AboveAppTabBar: ViewModifier {
+    @Environment(\.appTabBarTop) private var barTop
+    /// Where the page's safe area ends, down the screen.
+    @State private var pageBottom: CGFloat?
+
+    func body(content: Content) -> some View {
+        content
+            .safeAreaPadding(.bottom, AppTabBarLayout.missingRoom(pageBottom: pageBottom, barTop: barTop))
+            // Outside the padding, so the room given never counts as room missing.
+            .onGeometryChange(for: CGFloat.self, of: { $0.frame(in: .global).maxY }) { pageBottom = $0 }
     }
 }
 

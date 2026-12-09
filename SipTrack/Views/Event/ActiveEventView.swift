@@ -89,7 +89,7 @@ struct ActiveEventView: View {
             ToolbarItem(placement: .navigationBarTrailing) { statsButton }
         }
         .onAppear { Haptics.shared.prepare() }
-        .navigationDestination(isPresented: $showDrinksScreen) { DrinksView() }
+        .navigationDestination(isPresented: $showDrinksScreen) { DrinksView().endsAboveAppTabBar() }
         .sheet(isPresented: $showDrawer, onDismiss: { afterDrawer(event: event, bacLimit: bacLimit) }) {
             NightDrinkDrawer(
                 event: event,
@@ -212,7 +212,7 @@ struct ActiveEventView: View {
                 profile: appState.userProfile,
                 limit: event.drivingMode ? bacLimit : nil,
                 pours: drinkCount,
-                height: min(250, max(190, screenHeight * 0.33)),
+                height: min(250, max(190, screenHeight * 0.32)),
                 isOnScreen: appState.selectedTab == .home
             )
             .nightRow()
@@ -262,7 +262,8 @@ struct ActiveEventView: View {
         .scrollContentBackground(.hidden)
         .environment(\.defaultMinListRowHeight, 0)
         .animation(.spring(response: 0.35, dampingFraction: 0.85), value: items.map(\.id))
-        .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { screenHeight = $0 }
+        // With the room under the tab bar, so the glass is one size whether it shows or not.
+        .onGeometryChange(for: CGFloat.self, of: { $0.size.height + $0.safeAreaInsets.bottom }) { screenHeight = $0 }
     }
 
     private func logHeader(drinkCount: Int, isEmpty: Bool) -> some View {

@@ -30,8 +30,52 @@ struct TabBarScreenshotTests {
     }
 
     /// Where a view was drawn.
-    private final class LensProbe {
+    private final class FrameProbe {
         var frame = CGRect.null
+    }
+
+    /// A long page that scrolls itself to its end.
+    private struct LongPage: View {
+        let end: FrameProbe
+        @State private var position = ScrollPosition(edge: .top)
+
+        var body: some View {
+            ScrollView {
+                VStack(spacing: 0) {
+                    Color.black.frame(height: 2000)
+                    Color.red.frame(height: 40)
+                        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { end.frame = $0 }
+                }
+            }
+            .scrollPosition($position)
+            .task {
+                // Again as the safe area settles.
+                for _ in 0..<8 {
+                    position.scrollTo(edge: .bottom)
+                    try? await Task.sleep(for: .milliseconds(80))
+                }
+            }
+        }
+    }
+
+    /// A page in a navigation stack over a bar, the way `AppTabBarHost` puts them.
+    private struct PageOverBar<Page: View>: View {
+        let bar: FrameProbe
+        let page: Page
+        @State private var barTop: CGFloat?
+
+        var body: some View {
+            NavigationStack { page }
+                .environment(\.appTabBarTop, barTop)
+                .safeAreaInset(edge: .bottom, spacing: 0) {
+                    Color.clear
+                        .frame(height: 96)
+                        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: {
+                            bar.frame = $0
+                            barTop = $0.minY
+                        }
+                }
+        }
     }
 
     private static let sizes: [(name: String, text: DynamicTypeSize)] = [
@@ -86,7 +130,7 @@ struct TabBarScreenshotTests {
 
         for share in [0.1, 0.5, 0.9] {
             let fingerX = barWidth * share
-            let probe = LensProbe()
+            let probe = FrameProbe()
             let view = ZStack(alignment: .topLeading) {
                 Color.black
                 Color.clear
@@ -116,6 +160,22 @@ struct TabBarScreenshotTests {
             }
         let image = try await Self.render(Self.overBackdrop(bar, margin: margin, text: .large), phone: strip, in: scene)
         try Self.save(image, as: "bar-lens-search.png", in: directory)
+    }
+
+    /// Scrolled to its end, a page inside a navigation stack ends where the bar starts: the
+    /// shortcuts at the end of Nights used to stay under it.
+    @Test func aPageEndsAboveTheBar() async throws {
+        let connected = await Self.windowScene()
+        let scene = try #require(connected, "Tests must run hosted in the app")
+        let screen = scene.screen.bounds.size
+        let safeArea = Self.appWindow(in: scene)?.safeAreaInsets ?? .zero
+        let phone = Phone(name: "page", size: screen, safeArea: safeArea)
+        let bar = FrameProbe()
+        let end = FrameProbe()
+        let page = LongPage(end: end).endsAboveAppTabBar()
+        _ = try await Self.render(PageOverBar(bar: bar, page: page), phone: phone, in: scene)
+        #expect(abs(end.frame.maxY - bar.frame.minY) < 1,
+                "The page ends at \(end.frame.maxY), the bar starts at \(bar.frame.minY)")
     }
 
     /// The pill at the top of Social with a night running, a driving night too, and with no
