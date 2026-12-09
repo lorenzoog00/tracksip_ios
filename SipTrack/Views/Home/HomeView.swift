@@ -580,12 +580,11 @@ nonisolated struct NightNumbers: Equatable {
     var drinks = 0
     var calories = 0.0
     var peakBAC = 0.0
-    var water = 0
 }
 
 /// What the Nights ring counts over its period.
 nonisolated enum RingMetric: String, CaseIterable {
-    case drinks, peakBAC, calories, water, nights
+    case drinks, peakBAC, calories, nights
 
     /// In the menu.
     var title: String {
@@ -593,7 +592,6 @@ nonisolated enum RingMetric: String, CaseIterable {
         case .drinks: "Drinks"
         case .peakBAC: "Average peak BAC"
         case .calories: "Calories"
-        case .water: "Water"
         case .nights: "Nights out"
         }
     }
@@ -603,7 +601,6 @@ nonisolated enum RingMetric: String, CaseIterable {
         case .drinks: "wineglass.fill"
         case .peakBAC: "gauge.with.needle"
         case .calories: "flame.fill"
-        case .water: "drop.fill"
         case .nights: "moon.stars.fill"
         }
     }
@@ -613,7 +610,6 @@ nonisolated enum RingMetric: String, CaseIterable {
         switch self {
         case .drinks: return Double(nights.reduce(0) { $0 + $1.drinks })
         case .calories: return nights.reduce(0.0) { $0 + $1.calories }
-        case .water: return Double(nights.reduce(0) { $0 + $1.water })
         case .nights: return Double(nights.count)
         case .peakBAC:
             let peaks = nights.map(\.peakBAC).filter { $0 > 0 }
@@ -626,7 +622,7 @@ nonisolated enum RingMetric: String, CaseIterable {
         switch self {
         case .peakBAC: String(format: "%.3f", value)
         case .calories: Int(value.rounded()).formatted()
-        case .drinks, .water, .nights: "\(Int(value))"
+        case .drinks, .nights: "\(Int(value))"
         }
     }
 
@@ -637,7 +633,6 @@ nonisolated enum RingMetric: String, CaseIterable {
         case .drinks: return one ? "drink" : "drinks"
         case .peakBAC: return "avg peak BAC"
         case .calories: return "calories"
-        case .water: return one ? "glass of water" : "glasses of water"
         case .nights: return one ? "night out" : "nights out"
         }
     }
@@ -694,8 +689,7 @@ private struct PeriodRing: View {
             NightNumbers(
                 drinks: appState.totalDrinks(for: night.id),
                 calories: metric == .calories ? appState.totalCalories(for: night.id) : 0,
-                peakBAC: metric == .peakBAC ? appState.peakBAC(for: night) : 0,
-                water: metric == .water ? appState.waterEntries.filter { $0.eventId == night.id }.count : 0
+                peakBAC: metric == .peakBAC ? appState.peakBAC(for: night) : 0
             )
         }
         let out = Set(nights.map { calendar.startOfDay(for: $0.startTime) }).count
@@ -952,6 +946,8 @@ private struct NightTile: View {
 
     /// Taken on this phone with the app's camera; nights from elsewhere have none here.
     @State private var photos: [StoryAsset] = []
+    /// The photo on show.
+    @State private var photoIndex = 0
 
     /// By the night's day, so a card keeps its colour when others are added or deleted.
     private var tint: Color {
@@ -1009,7 +1005,7 @@ private struct NightTile: View {
 
     private var photoFace: some View {
         ZStack {
-            NightPhotoReel(photos: photos, size: Self.size, isPlaying: isOnScreen)
+            NightPhotoReel(photos: photos, size: Self.size, isPlaying: isOnScreen, index: $photoIndex)
             LinearGradient(
                 stops: [.init(color: .black.opacity(0.55), location: 0),
                         .init(color: .clear, location: 0.3),
@@ -1030,6 +1026,18 @@ private struct NightTile: View {
                     .font(.system(size: 12, weight: .medium))
                     .foregroundStyle(.white.opacity(0.8))
                     .labelStyle(.titleAndIcon)
+                // Which photo is on, as stories show it; past a dozen they'd be too thin.
+                if photos.count > 1 && photos.count <= 12 {
+                    HStack(spacing: 2) {
+                        ForEach(photos.indices, id: \.self) { i in
+                            Capsule()
+                                .fill(.white.opacity(i <= photoIndex ? 1 : 0.4))
+                                .frame(height: 2)
+                        }
+                    }
+                    .padding(.top, 3)
+                    .animation(.easeInOut(duration: 0.3), value: photoIndex)
+                }
             }
             .padding(14)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
@@ -1083,9 +1091,10 @@ private struct NightPhotoReel: View {
     let photos: [StoryAsset]
     let size: CGSize
     let isPlaying: Bool
+    /// The photo on show; the card draws which one it is.
+    @Binding var index: Int
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var index = 0
     @State private var image: UIImage?
 
     private struct Reel: Equatable {
