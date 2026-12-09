@@ -64,6 +64,25 @@ struct StoryCardView: View {
             ZStack {
                 if moment.id == "end" {
                     StoryEndCardView(story: story, caption: caption, reservesControls: showsSpine)
+                        .background {
+                            ZStack {
+                                LinearGradient(colors: [AppColors.surfaceTop, AppColors.background],
+                                               startPoint: .topLeading, endPoint: .bottomTrailing)
+                                if let image {
+                                    GeometryReader { proxy in
+                                        Image(uiImage: image)
+                                            .resizable()
+                                            .scaledToFill()
+                                            .frame(width: proxy.size.width, height: proxy.size.height)
+                                            .blur(radius: 14, opaque: true)
+                                            .overlay(Color.black.opacity(0.62))
+                                            .clipped()
+                                    }
+                                }
+                            }
+                            .ignoresSafeArea()
+                            .accessibilityHidden(true)
+                        }
                         .transition(reduceMotion ? .identity : .opacity)
                 } else {
                     photoCard(size: geometry.size)
@@ -266,7 +285,6 @@ private struct StoryEndCardView: View {
         .padding(.horizontal, 24)
         .padding(.bottom, reservesControls ? 60 : 44)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-        .background(LinearGradient(colors: [AppColors.surfaceTop, AppColors.background], startPoint: .topLeading, endPoint: .bottomTrailing))
     }
 
     private var energyText: String {

@@ -34,17 +34,8 @@ struct HomeView: View {
     /// Nights tapped again in the tab bar at this root: back to the top.
     @State private var scrollPosition = ScrollPosition(edge: .top)
 
-    private var dayString: String {
-        let df = AppDates.formatter("EEEE")
-        return df.string(from: Date()).uppercased()
-    }
-    private var dateNumberString: String {
-        let df = DateFormatter(); df.dateFormat = "d"
-        return df.string(from: Date())
-    }
-    private var monthYearString: String {
-        let df = AppDates.formatter("MMMM yyyy")
-        return df.string(from: Date())
+    private var todayString: String {
+        AppDates.formatter("EEEE, MMM d").string(from: Date())
     }
 
     var body: some View {
@@ -166,20 +157,12 @@ struct HomeView: View {
     // MARK: - Header
 
     private var header: some View {
-        HStack(alignment: .top) {
-            VStack(alignment: .leading, spacing: 0) {
-                Text(dayString)
-                    .font(.system(size: 14, weight: .semibold))
-                    .tracking(2.5)
-                    .foregroundStyle(AppColors.textTertiary)
-                Text(dateNumberString)
-                    .font(.system(size: 54, weight: .bold, design: .serif))
-                    .foregroundStyle(AppColors.text)
-                    .padding(.top, -2)
-                Text(monthYearString)
-                    .font(.system(size: 16, weight: .medium))
+        HStack(alignment: .center) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(todayString)
+                    .font(.system(size: 15, weight: .medium))
                     .foregroundStyle(AppColors.textSecondary)
-                    .padding(.top, -6)
+                HomeGreeting()
             }
             Spacer()
             NavigationLink(value: Route.profile) {
@@ -187,7 +170,6 @@ struct HomeView: View {
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Settings")
-            .padding(.top, 4)
         }
         .padding(.horizontal)
     }
@@ -249,100 +231,80 @@ struct HomeView: View {
                 .padding(.horizontal)
         }
 
-        // YOUR DATA group
-        FeatureSectionHeader(label: "YOUR DATA", accentColor: Color(hex: "#6B99FF"))
+        PeriodRing()
             .padding(.horizontal)
 
-        LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
-            FeatureCard(
-                title: "Stats",
-                icon: "chart.bar.fill",
-                accent: AppColors.accent,
-                locked: !appState.isPro,
-                destination: .dashboard
-            ) { StatsCardPreview() }
+        if !pastNights.isEmpty {
+            nightsCarousel
+        } else if appState.activeEvent == nil {
+            EmptyNightsState()
+        }
 
-            FeatureCard(
-                title: "Calendar",
-                icon: "calendar",
-                accent: Color(hex: "#6B99FF"),
-                locked: !appState.isPro,
-                destination: .calendar
-            ) { CalendarDotsPreview() }
+        HStack(alignment: .top, spacing: 0) {
+            ShortcutButton(title: "Stats", icon: "chart.bar.fill", accent: AppColors.accent,
+                           locked: !appState.isPro, destination: .dashboard)
+            ShortcutButton(title: "Coach", icon: "brain.head.profile", accent: Color(hex: "#BF5AF2"),
+                           locked: !appState.isPro, destination: .coach,
+                           flagged: appState.latestWeeklyReport != nil || appState.latestMonthlyReport != nil)
+            ShortcutButton(title: "Goals", icon: "trophy.fill", accent: Color(hex: "#E8834A"),
+                           locked: !appState.isPro, destination: .challenges)
+            // Free: add and edit custom drinks.
+            ShortcutButton(title: "Drinks", icon: "wineglass.fill", accent: Color(hex: "#3DBDA7"),
+                           locked: false, destination: .drinks)
         }
         .padding(.horizontal)
+    }
 
-        // GROW group
-        FeatureSectionHeader(label: "GROW", accentColor: Color(hex: "#BF5AF2"))
-            .padding(.horizontal)
+    /// The running night has its own card above.
+    private var pastNights: [NightEvent] {
+        appState.visibleEvents.filter { $0.id != appState.activeEvent?.id }
+    }
 
-        LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
-            FeatureCard(
-                title: "Coach",
-                icon: "brain.head.profile",
-                accent: Color(hex: "#BF5AF2"),
-                locked: !appState.isPro,
-                destination: .coach
-            ) { CoachCardPreview() }
-
-            FeatureCard(
-                title: "Challenges",
-                icon: "trophy.fill",
-                accent: Color(hex: "#E8834A"),
-                locked: !appState.isPro,
-                destination: .challenges
-            ) { ChallengesCardPreview() }
-        }
-        .padding(.horizontal)
-
-        // Drinks — full-width catalog pill (free: add/edit custom drinks)
-        FeatureCardWide(
-            title: "Drinks",
-            subtitle: "Manage your drink catalog",
-            icon: "wineglass.fill",
-            accent: Color(hex: "#3DBDA7"),
-            locked: false,
-            destination: .drinks,
-            count: appState.allDrinkTypes.count,
-            countLabel: "types"
-        )
-        .padding(.horizontal)
-
-        // Past nights section
-        if !appState.visibleEvents.isEmpty {
-            VStack(alignment: .leading, spacing: 10) {
-                HStack(spacing: 10) {
-                    Text("PAST NIGHTS")
-                        .font(.system(size: 13, weight: .semibold))
-                        .tracking(1.4)
-                        .foregroundStyle(AppColors.textTertiary)
-                    Rectangle()
-                        .fill(AppColors.border)
-                        .frame(height: 0.5)
+    private var nightsCarousel: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text("Your nights")
+                    .font(.system(size: 20, weight: .semibold))
+                    .foregroundStyle(AppColors.text)
+                Spacer()
+                NavigationLink(value: Route.calendar) {
+                    Text("Calendar")
+                        .font(.system(size: 15, weight: .medium))
+                        .foregroundStyle(AppColors.textSecondary)
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
                 }
-                .padding(.horizontal)
+                .buttonStyle(.plain)
+            }
+            .padding(.horizontal)
 
-                ForEach(Array(appState.visibleEvents.enumerated()), id: \.element.id) { index, event in
-                    if index % 2 == 1 && !appState.isPro {
-                        NativeAdCardView()
-                            .padding(.horizontal)
-                    }
-                    NavigationLink(value: Route.summary(event.id)) {
-                        EventRow(event: event, drinkCount: appState.totalDrinks(for: event.id))
-                    }
-                    .buttonStyle(.plain)
-                    .padding(.horizontal)
-                    .contextMenu {
-                        Button(role: .destructive) {
-                            deletingEventId = event.id
-                        } label: {
-                            Label("Delete", systemImage: "trash")
+            ScrollView(.horizontal) {
+                LazyHStack(spacing: 12) {
+                    ForEach(pastNights) { event in
+                        NavigationLink(value: Route.summary(event.id)) {
+                            NightCard(event: event, drinkCount: appState.totalDrinks(for: event.id))
+                        }
+                        .buttonStyle(HubCardPressStyle())
+                        .contextMenu {
+                            Button(role: .destructive) {
+                                deletingEventId = event.id
+                            } label: {
+                                Label("Delete", systemImage: "trash")
+                            }
+                        }
+                        .scrollTransition { content, phase in
+                            content
+                                .scaleEffect(phase.isIdentity ? 1 : 0.92)
+                                .opacity(phase.isIdentity ? 1 : 0.6)
                         }
                     }
                 }
+                .scrollTargetLayout()
+                .padding(.horizontal)
             }
-        } else if appState.activeEvent == nil {
-            EmptyNightsState()
+            .scrollTargetBehavior(.viewAligned)
+            .scrollIndicators(.hidden)
+            .frame(height: 168)
         }
     }
 
@@ -529,7 +491,7 @@ private struct EmptyNightsState: View {
                 Text("No nights tracked yet")
                     .font(.system(size: 22, weight: .bold))
                     .foregroundStyle(AppColors.text)
-                Text("Tap \"Start New Night\" to begin\ntracking your first evening.")
+                Text("Tap the moon below to begin\ntracking your first night.")
                     .font(.system(size: 17))
                     .foregroundStyle(AppColors.textSecondary)
                     .multilineTextAlignment(.center)
@@ -544,370 +506,319 @@ private struct EmptyNightsState: View {
     }
 }
 
-// MARK: - Feature card
+// MARK: - Greeting
 
-private struct FeatureCard<Content: View>: View {
-    let title: String
-    let icon: String
-    let accent: Color
-    let locked: Bool
-    let destination: Route
-    @ViewBuilder let previewContent: () -> Content
-    @State private var showPaywall = false
+/// A view of its own, like the header avatar, so a friends change redraws only this.
+private struct HomeGreeting: View {
+    @EnvironmentObject var friends: FriendsStore
+
+    private var greeting: String {
+        let profile = friends.myProfile
+        let first = profile?.name?.split(separator: " ").first.map(String.init)
+        guard let who = first ?? profile?.username else { return "Hey" }
+        return "Hey, \(who)"
+    }
 
     var body: some View {
-        Group {
-            if locked {
-                Button { showPaywall = true } label: { card }
-            } else {
-                NavigationLink(value: destination) { card }
-            }
-        }
-        .buttonStyle(.plain)
-        .sheet(isPresented: $showPaywall) {
-            ProView(presentation: .modal)
+        Text(greeting)
+            .font(.system(size: 32, weight: .bold, design: .serif))
+            .foregroundStyle(AppColors.text)
+            .lineLimit(1)
+            .minimumScaleFactor(0.7)
+    }
+}
+
+// MARK: - Period ring
+
+/// How far back the Nights ring looks.
+nonisolated enum RingPeriod: String, CaseIterable {
+    case week, twoWeeks, month, custom
+
+    var title: String {
+        switch self {
+        case .week: "Week"
+        case .twoWeeks: "2 weeks"
+        case .month: "Month"
+        case .custom: "Custom"
         }
     }
 
-    private var card: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(alignment: .top) {
-                Image(systemName: icon)
-                    .font(.system(size: 20, weight: .medium))
-                    .foregroundStyle(locked ? AppColors.textTertiary : accent)
-                Spacer()
-                if locked {
-                    Text("PRO")
-                        .font(.system(size: 12, weight: .bold))
+    /// The first and last day counted, both at midnight. The fixed periods end today; a
+    /// custom range takes its two days in either order.
+    func days(today: Date, customFrom: Date, customTo: Date, calendar: Calendar) -> (from: Date, to: Date) {
+        let end = calendar.startOfDay(for: today)
+        func back(_ count: Int) -> Date { calendar.date(byAdding: .day, value: -count, to: end) ?? end }
+        switch self {
+        case .week: return (back(6), end)
+        case .twoWeeks: return (back(13), end)
+        case .month: return (back(29), end)
+        case .custom:
+            let a = calendar.startOfDay(for: customFrom)
+            let b = calendar.startOfDay(for: customTo)
+            return (min(a, b), max(a, b))
+        }
+    }
+
+    /// The next or previous period, stopping at the ends.
+    func stepped(by offset: Int) -> RingPeriod {
+        let all = RingPeriod.allCases
+        let index = (all.firstIndex(of: self) ?? 0) + offset
+        return all[min(all.count - 1, max(0, index))]
+    }
+}
+
+/// Drinks over the chosen period in the middle, the ring filling with the days out.
+/// Swipe it, tap it or use the pills to change the period.
+private struct PeriodRing: View {
+    @EnvironmentObject var appState: AppState
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @AppStorage("home.ringPeriod") private var stored = RingPeriod.week.rawValue
+    @AppStorage("home.ringCustomFrom") private var customFrom = Date().addingTimeInterval(-89 * 86_400).timeIntervalSince1970
+    @AppStorage("home.ringCustomTo") private var customTo = Date().timeIntervalSince1970
+    @State private var drawn = false
+    @State private var picking = false
+    @State private var pull: CGFloat = 0
+    @Namespace private var pills
+
+    private var period: RingPeriod { RingPeriod(rawValue: stored) ?? .week }
+
+    private var range: (from: Date, to: Date) {
+        period.days(today: Date(), customFrom: Date(timeIntervalSince1970: customFrom),
+                    customTo: Date(timeIntervalSince1970: customTo), calendar: .current)
+    }
+
+    private var totals: (drinks: Int, nights: Int, share: CGFloat) {
+        let calendar = Calendar.current
+        let range = range
+        let nights = appState.visibleEvents.filter {
+            let day = calendar.startOfDay(for: $0.startTime)
+            return day >= range.from && day <= range.to
+        }
+        let drinks = nights.reduce(0) { $0 + appState.totalDrinks(for: $1.id) }
+        let out = Set(nights.map { calendar.startOfDay(for: $0.startTime) }).count
+        let length = (calendar.dateComponents([.day], from: range.from, to: range.to).day ?? 0) + 1
+        return (drinks, nights.count, CGFloat(out) / CGFloat(max(1, length)))
+    }
+
+    private var spring: Animation? {
+        reduceMotion ? nil : .spring(response: 0.5, dampingFraction: 0.8)
+    }
+
+    var body: some View {
+        VStack(spacing: 16) {
+            selector
+            ring
+            if period == .custom {
+                Button { picking = true } label: {
+                    Label(rangeText, systemImage: "calendar")
+                        .font(.system(size: 14, weight: .medium))
                         .foregroundStyle(AppColors.accent)
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 3)
-                        .background(AppColors.accentDim)
-                        .cornerRadius(6)
+                        .frame(minHeight: 32)
                 }
+                .buttonStyle(.plain)
+                .transition(.opacity.combined(with: .move(edge: .top)))
             }
-
-            Spacer(minLength: 10)
-
-            previewContent()
-                .opacity(locked ? 0.45 : 1.0)
-
-            Spacer(minLength: 10)
-
-            Text(title)
-                .font(.system(size: 15, weight: .medium))
-                .foregroundStyle(locked ? AppColors.textTertiary : AppColors.textSecondary)
         }
-        .padding(14)
-        .frame(maxWidth: .infinity, minHeight: 140)
-        .premiumCard(
-            radius: 18,
-            tint: locked ? .clear : accent,
-            tintOpacity: locked ? 0 : 0.06,
-            borderTop: locked ? AppColors.rimLight : accent.opacity(0.45),
-            borderBottom: AppColors.border
-        )
+        .frame(maxWidth: .infinity)
+        .onAppear {
+            withAnimation(reduceMotion ? nil : .spring(response: 0.9, dampingFraction: 0.85).delay(0.15)) {
+                drawn = true
+            }
+        }
+        .sheet(isPresented: $picking) {
+            RangePicker(from: $customFrom, to: $customTo)
+        }
     }
-}
 
-// MARK: - Section header
+    private var rangeText: String {
+        let formatter = AppDates.formatter("d MMM")
+        return "\(formatter.string(from: range.from)) – \(formatter.string(from: range.to))"
+    }
 
-private struct FeatureSectionHeader: View {
-    let label: String
-    let accentColor: Color
+    private var selector: some View {
+        HStack(spacing: 2) {
+            ForEach(RingPeriod.allCases, id: \.self) { option in
+                Button {
+                    choose(option)
+                    if option == .custom { picking = true }
+                } label: {
+                    Text(option.title)
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(option == period ? Color.black : AppColors.textSecondary)
+                        .frame(maxWidth: .infinity, minHeight: 36)
+                        .background {
+                            if option == period {
+                                Capsule()
+                                    .fill(AppColors.accent)
+                                    .matchedGeometryEffect(id: "pill", in: pills)
+                            }
+                        }
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(option == period ? .isSelected : [])
+            }
+        }
+        .padding(4)
+        .background(Color.white.opacity(0.06), in: Capsule())
+    }
 
-    var body: some View {
-        HStack(spacing: 10) {
-            Text(label)
-                .font(.system(size: 13, weight: .bold))
-                .tracking(1.8)
-                .foregroundStyle(accentColor.opacity(0.85))
-            Rectangle()
-                .fill(
-                    LinearGradient(
-                        colors: [accentColor.opacity(0.35), Color.clear],
-                        startPoint: .leading, endPoint: .trailing
-                    )
+    private var ring: some View {
+        let totals = totals
+        return ZStack {
+            Circle()
+                .stroke(Color.white.opacity(0.08), lineWidth: 14)
+            Circle()
+                .trim(from: 0, to: drawn ? totals.share : 0)
+                .stroke(
+                    AngularGradient(colors: [AppColors.accentWarm, AppColors.accent, AppColors.accentWarm],
+                                    center: .center),
+                    style: StrokeStyle(lineWidth: 14, lineCap: .round)
                 )
-                .frame(height: 1)
-        }
-    }
-}
-
-// MARK: - Wide feature card (Drinks)
-
-private struct FeatureCardWide: View {
-    let title: String
-    let subtitle: String
-    let icon: String
-    let accent: Color
-    let locked: Bool
-    let destination: Route
-    let count: Int
-    let countLabel: String
-
-    @State private var showPaywall = false
-
-    var body: some View {
-        Group {
-            if locked {
-                Button { showPaywall = true } label: { card }
-            } else {
-                NavigationLink(value: destination) { card }
+                .rotationEffect(.degrees(-90))
+            VStack(spacing: 0) {
+                Text("\(totals.drinks)")
+                    .font(.system(size: 64, weight: .bold, design: .serif))
+                    .foregroundStyle(AppColors.text)
+                    .contentTransition(.numericText(value: Double(totals.drinks)))
+                Text("\(totals.drinks == 1 ? "drink" : "drinks") · \(totals.nights) \(totals.nights == 1 ? "night" : "nights")")
+                    .font(.system(size: 14, weight: .medium))
+                    .foregroundStyle(AppColors.textSecondary)
             }
         }
-        .buttonStyle(.plain)
-        .sheet(isPresented: $showPaywall) {
-            ProView(presentation: .modal)
-        }
-    }
-
-    private var card: some View {
-        HStack(spacing: 14) {
-            ZStack {
-                RoundedRectangle(cornerRadius: 10)
-                    .fill(accent.opacity(locked ? 0.08 : 0.14))
-                    .frame(width: 42, height: 42)
-                Image(systemName: icon)
-                    .font(.system(size: 20, weight: .medium))
-                    .foregroundStyle(locked ? AppColors.textTertiary : accent)
-            }
-
-            VStack(alignment: .leading, spacing: 3) {
-                Text(title)
-                    .font(.system(size: 17, weight: .semibold))
-                    .foregroundStyle(locked ? AppColors.textTertiary : AppColors.text)
-                Text(subtitle)
-                    .font(.system(size: 14))
-                    .foregroundStyle(AppColors.textTertiary)
-            }
-
-            Spacer()
-
-            HStack(alignment: .lastTextBaseline, spacing: 3) {
-                Text("\(count)")
-                    .font(.system(size: 20, weight: .bold, design: .monospaced))
-                    .foregroundStyle(locked ? AppColors.textTertiary : accent)
-                Text(countLabel)
-                    .font(.system(size: 13))
-                    .foregroundStyle(AppColors.textTertiary)
-            }
-
-            if locked {
-                Text("PRO")
-                    .font(.system(size: 12, weight: .bold))
-                    .foregroundStyle(AppColors.accent)
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 3)
-                    .background(AppColors.accentDim)
-                    .cornerRadius(6)
-            }
-
-            Image(systemName: "chevron.right")
-                .font(.system(size: 14, weight: .light))
-                .foregroundStyle(AppColors.textTertiary)
-        }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 14)
-        .premiumCard(
-            radius: 16,
-            tint: locked ? .clear : accent,
-            tintOpacity: locked ? 0 : 0.04,
-            borderTop: locked ? AppColors.rimLight : accent.opacity(0.3),
-            borderBottom: AppColors.border
+        .frame(width: 200, height: 200)
+        .offset(x: pull)
+        .contentShape(Circle())
+        .onTapGesture { choose(period == .custom ? .week : period.stepped(by: 1)) }
+        // Sideways only, so a scroll that starts on the ring still scrolls.
+        .simultaneousGesture(
+            DragGesture(minimumDistance: 20)
+                .onChanged { value in
+                    guard abs(value.translation.width) > abs(value.translation.height) else { return }
+                    pull = value.translation.width / 4
+                }
+                .onEnded { value in
+                    withAnimation(spring) { pull = 0 }
+                    let width = value.translation.width
+                    guard abs(width) > 40, abs(width) > abs(value.translation.height) else { return }
+                    choose(period.stepped(by: width < 0 ? 1 : -1))
+                }
         )
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(period.title): \(totals.drinks) drinks over \(totals.nights) nights")
+    }
+
+    private func choose(_ next: RingPeriod) {
+        guard next != period else { return }
+        Haptics.shared.play(.selection)
+        withAnimation(spring) { stored = next.rawValue }
     }
 }
 
-// MARK: - Feature card previews
+private struct RangePicker: View {
+    @Binding var from: Double
+    @Binding var to: Double
+    @Environment(\.dismiss) private var dismiss
 
-private struct CalendarDotsPreview: View {
-    @EnvironmentObject var appState: AppState
+    private func date(_ value: Binding<Double>) -> Binding<Date> {
+        Binding(get: { Date(timeIntervalSince1970: value.wrappedValue) },
+                set: { value.wrappedValue = $0.timeIntervalSince1970 })
+    }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 5) {
-            HStack(spacing: 4) {
-                ForEach(0..<7, id: \.self) { offset in
-                    let date = Calendar.current.date(byAdding: .day, value: -(6 - offset), to: Date()) ?? Date()
-                    let hasEvent = appState.visibleEvents.contains {
-                        Calendar.current.isDate($0.startTime, inSameDayAs: date)
-                    }
-                    RoundedRectangle(cornerRadius: 3)
-                        .fill(hasEvent ? Color(hex: "#6B99FF") : AppColors.border)
-                        .frame(width: 13, height: 26)
-                }
+        NavigationStack {
+            Form {
+                DatePicker("From", selection: date($from), in: ...Date(), displayedComponents: .date)
+                DatePicker("To", selection: date($to), in: ...Date(), displayedComponents: .date)
             }
-            Text("last 7 days")
-                .font(.system(size: 13))
-                .foregroundStyle(AppColors.textTertiary)
-        }
-    }
-}
-
-private struct StatsCardPreview: View {
-    @EnvironmentObject var appState: AppState
-
-    private var lastNightDrinks: Int? {
-        guard let last = appState.visibleEvents.first else { return nil }
-        return appState.totalDrinks(for: last.id)
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(lastNightDrinks.map { "\($0)" } ?? "—")
-                .font(.system(size: 26, weight: .bold, design: .monospaced))
-                .foregroundStyle(AppColors.text)
-            Text(lastNightDrinks != nil ? "last night" : "no data yet")
-                .font(.system(size: 13))
-                .foregroundStyle(AppColors.textTertiary)
-        }
-    }
-}
-
-private struct ChallengesCardPreview: View {
-    @EnvironmentObject var appState: AppState
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text("\(appState.challenges.count)")
-                .font(.system(size: 26, weight: .bold, design: .monospaced))
-                .foregroundStyle(AppColors.text)
-            Text("active")
-                .font(.system(size: 13))
-                .foregroundStyle(AppColors.textTertiary)
-        }
-    }
-}
-
-private struct DrinksCardPreview: View {
-    @EnvironmentObject var appState: AppState
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text("\(appState.allDrinkTypes.count)")
-                .font(.system(size: 26, weight: .bold, design: .monospaced))
-                .foregroundStyle(AppColors.text)
-            Text("drink types")
-                .font(.system(size: 13))
-                .foregroundStyle(AppColors.textTertiary)
-        }
-    }
-}
-
-private struct CoachCardPreview: View {
-    @EnvironmentObject var appState: AppState
-
-    private let sections: [(Color, String)] = [
-        (Color(hex: "#5BC8FF"), "Medical"),
-        (Color(hex: "#4CD964"), "Nutrition"),
-        (Color(hex: "#BF5AF2"), "Behavioral"),
-    ]
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 5) {
-            ForEach(sections, id: \.1) { color, label in
-                HStack(spacing: 6) {
-                    RoundedRectangle(cornerRadius: 1)
-                        .fill(color)
-                        .frame(width: 3, height: 14)
-                    Text(label)
-                        .font(.system(size: 12))
-                        .foregroundStyle(AppColors.textTertiary)
-                }
-            }
-            if let report = appState.latestWeeklyReport ?? appState.latestMonthlyReport {
-                Text(report.type == .weekly ? "Weekly ready" : "Monthly ready")
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(Color(hex: "#BF5AF2"))
-                    .padding(.top, 2)
+            .navigationTitle("Custom range")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
             }
         }
+        .presentationDetents([.medium])
     }
 }
 
-// MARK: - Event row
+// MARK: - Night card
 
-private struct EventRow: View {
+private struct NightCard: View {
     let event: NightEvent
     let drinkCount: Int
 
-    private var dayNumber: String {
-        DateFormatter().then { $0.dateFormat = "d" }.string(from: event.startTime)
-    }
+    private static let tints = [AppColors.accent, Color(hex: "#9D8CFF"), Color(hex: "#3DBDA7"), Color(hex: "#6B99FF")]
 
-    private var monthAbbr: String {
-        AppDates.formatter("MMM").string(from: event.startTime).uppercased()
+    /// By the night's day, so a card keeps its colour when others are added or deleted.
+    private var tint: Color {
+        let day = Calendar.current.ordinality(of: .day, in: .era, for: event.startTime) ?? 0
+        return Self.tints[day % Self.tints.count]
     }
-
-    private var timeString: String {
-        DateFormatter().then { $0.dateFormat = "h:mm a" }.string(from: event.startTime)
-    }
-
-    private var isToday: Bool    { Calendar.current.isDateInToday(event.startTime) }
-    private var isYesterday: Bool { Calendar.current.isDateInYesterday(event.startTime) }
 
     var body: some View {
-        HStack(spacing: 14) {
-            // Date column — serif, no separator line
-            VStack(spacing: 0) {
-                if isToday {
-                    Text("NOW")
-                        .font(.system(size: 11, weight: .bold))
-                        .tracking(1.5)
-                        .foregroundStyle(AppColors.accent)
-                    Text(dayNumber)
-                        .font(.system(size: 28, weight: .bold, design: .serif))
-                        .foregroundStyle(AppColors.accent)
-                } else if isYesterday {
-                    Text("YEST")
-                        .font(.system(size: 11, weight: .bold))
-                        .tracking(1.5)
-                        .foregroundStyle(AppColors.textTertiary)
-                    Text(dayNumber)
-                        .font(.system(size: 28, weight: .bold, design: .serif))
-                        .foregroundStyle(AppColors.text)
-                } else {
-                    Text(dayNumber)
-                        .font(.system(size: 28, weight: .bold, design: .serif))
-                        .foregroundStyle(AppColors.text)
-                    Text(monthAbbr)
-                        .font(.system(size: 11, weight: .semibold))
-                        .tracking(1)
-                        .foregroundStyle(AppColors.textTertiary)
-                }
-            }
-            .frame(width: 38)
-
-            // Event info
-            VStack(alignment: .leading, spacing: 3) {
-                Text(event.displayName)
-                    .font(.system(size: 17, weight: .semibold))
-                    .foregroundStyle(AppColors.text)
-                    .lineLimit(1)
-                Text(timeString)
-                    .font(.system(size: 14))
-                    .foregroundStyle(AppColors.textTertiary)
-            }
-
+        VStack(alignment: .leading, spacing: 0) {
+            Text(AppDates.formatter("EEE d MMM").string(from: event.startTime))
+                .font(.system(size: 13, weight: .medium))
+                .foregroundStyle(AppColors.textSecondary)
             Spacer()
+            Text("\(drinkCount)")
+                .font(.system(size: 44, weight: .bold, design: .serif))
+                .foregroundStyle(tint)
+            Text(event.displayName)
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundStyle(AppColors.text)
+                .lineLimit(1)
+        }
+        .padding(14)
+        .frame(width: 136, height: 168, alignment: .leading)
+        .background(tint.opacity(0.13), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .accessibilityElement(children: .combine)
+    }
+}
 
-            // Drink count pill + chevron
-            HStack(spacing: 8) {
-                Text("\(drinkCount)")
-                    .font(.system(size: 15, weight: .bold, design: .serif))
-                    .foregroundStyle(AppColors.accent)
-                    .padding(.horizontal, 9)
-                    .padding(.vertical, 4)
-                    .background(AppColors.accentDim)
-                    .cornerRadius(20)
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(AppColors.textTertiary)
+// MARK: - Shortcut
+
+private struct ShortcutButton: View {
+    let title: String
+    let icon: String
+    let accent: Color
+    let locked: Bool
+    let destination: Route
+    var flagged = false
+    @State private var showPaywall = false
+
+    var body: some View {
+        Group {
+            if locked {
+                Button { showPaywall = true } label: { label }
+            } else {
+                NavigationLink(value: destination) { label }
             }
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 13)
-        .premiumCard(radius: 16)
+        .buttonStyle(HubCardPressStyle())
+        .frame(maxWidth: .infinity)
+        .sheet(isPresented: $showPaywall) {
+            ProView(presentation: .modal)
+        }
+    }
+
+    private var label: some View {
+        VStack(spacing: 8) {
+            Image(systemName: icon)
+                .font(.system(size: 21, weight: .semibold))
+                .foregroundStyle(accent)
+                .frame(width: 56, height: 56)
+                .background(Circle().fill(Color.white.opacity(0.06)))
+                .overlay(alignment: .topTrailing) {
+                    if flagged {
+                        Circle().fill(accent).frame(width: 10, height: 10)
+                    }
+                }
+            Text(title)
+                .font(.system(size: 13, weight: .medium))
+                .foregroundStyle(AppColors.textSecondary)
+        }
+        .contentShape(Rectangle())
     }
 }
 

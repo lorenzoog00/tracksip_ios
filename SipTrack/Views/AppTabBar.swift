@@ -186,7 +186,7 @@ nonisolated enum AppTabBarLayout {
     /// The centre button.
     static let centerSize: CGFloat = 52
     /// The centre button with its name under it.
-    static let namedCenterSize: CGFloat = 44
+    static let namedCenterSize: CGFloat = 34
     /// How far the centre button sits above the bar's middle, so it stands a little proud
     /// of the capsule.
     static let centerLift: CGFloat = 8
@@ -208,6 +208,24 @@ nonisolated enum AppTabBarLayout {
     /// the icons show, each named for VoiceOver and the Large Content Viewer.
     static func showsLabels(at size: DynamicTypeSize) -> Bool {
         !size.isAccessibilitySize
+    }
+
+    /// How long a finger rests on the bar before the lens comes up.
+    static let lensHold: TimeInterval = 0.25
+    /// The bar's own padding at each end of its five slots.
+    static let rowPadding: CGFloat = 6
+    static let slots = 5
+
+    static func slotWidth(barWidth: CGFloat) -> CGFloat {
+        max(0, barWidth - 2 * rowPadding) / CGFloat(slots)
+    }
+
+    /// The slot under a finger at `x` along the bar: 0 and 1 are Social and Nights, 2 the
+    /// centre, 3 and 4 Search and Settings. A finger past either end stays on the last one.
+    static func slot(at x: CGFloat, barWidth: CGFloat) -> Int {
+        let width = slotWidth(barWidth: barWidth)
+        guard width > 0 else { return 0 }
+        return min(slots - 1, max(0, Int((x - rowPadding) / width)))
     }
 
     /// The bar shows unless a screen has hidden it (`hidesAppTabBar`) or the keyboard is up:
@@ -402,6 +420,15 @@ struct AppTabBar: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    /// Where the finger is along the bar, while it is down.
+    @State private var fingerX: CGFloat = 0
+    /// The lens is up: the finger rested or slid, and releasing picks what is under it.
+    @State private var lensUp = false
+    @State private var lensTimer: Task<Void, Never>?
+    @State private var barWidth: CGFloat = 0
+    /// False again however the touch ends, a cancelled one included.
+    @GestureState private var touching = false
+
     var body: some View {
         HStack(spacing: 0) {
             tabButton(.social)
@@ -410,10 +437,92 @@ struct AppTabBar: View {
             tabButton(.search)
             tabButton(.settings)
         }
-        .padding(.horizontal, 6)
+        .padding(.horizontal, AppTabBarLayout.rowPadding)
         .frame(height: AppTabBarLayout.height)
         .modifier(AppTabBarMaterial())
+        .overlay(alignment: .leading) { lens }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { barWidth = $0 }
+        // Takes the touch from the buttons once held, so only the lens acts on release.
+        .highPriorityGesture(LongPressGesture(minimumDuration: AppTabBarLayout.lensHold))
+        .simultaneousGesture(lensDrag)
+        .onChange(of: touching) { _, down in
+            if !down { dropLens() }
+        }
+        .onChange(of: lensSlot) { old, new in
+            if old != nil, new != nil { Haptics.shared.play(.selection) }
+        }
         .padding(.horizontal, AppTabBarLayout.sideInset)
+    }
+
+    private var lensSlot: Int? {
+        lensUp ? AppTabBarLayout.slot(at: fingerX, barWidth: barWidth) : nil
+    }
+
+    private var lensDrag: some Gesture {
+        DragGesture(minimumDistance: 0)
+            .updating($touching) { _, state, _ in state = true }
+            .onChanged { value in
+                fingerX = value.location.x
+                if lensUp { return }
+                if abs(value.translation.width) > 12 {
+                    raiseLens()
+                } else if lensTimer == nil {
+                    lensTimer = Task { @MainActor in
+                        try? await Task.sleep(for: .seconds(AppTabBarLayout.lensHold))
+                        if !Task.isCancelled { raiseLens() }
+                    }
+                }
+            }
+            .onEnded { value in
+                if lensUp {
+                    pick(AppTabBarLayout.slot(at: value.location.x, barWidth: barWidth))
+                }
+                dropLens()
+            }
+    }
+
+    private func raiseLens() {
+        lensTimer?.cancel()
+        Haptics.shared.play(.light)
+        withAnimation(reduceMotion ? nil : .spring(response: 0.3, dampingFraction: 0.7)) {
+            lensUp = true
+        }
+    }
+
+    private func dropLens() {
+        lensTimer?.cancel()
+        lensTimer = nil
+        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { lensUp = false }
+    }
+
+    private func pick(_ slot: Int) {
+        switch slot {
+        case 0: pick(.social)
+        case 1: pick(.home)
+        case 2: onCenter()
+        case 3: pick(.search)
+        default: pick(.settings)
+        }
+    }
+
+    /// Releasing on the tab already open does nothing: only a tap goes back to its root.
+    private func pick(_ tab: AppTab) {
+        if tab != selected { onTap(tab) }
+    }
+
+    /// The glass drop that follows the finger.
+    @ViewBuilder
+    private var lens: some View {
+        if lensUp {
+            let width = AppTabBarLayout.slotWidth(barWidth: barWidth) + 14
+            let x = min(max(fingerX - width / 2, -4), barWidth - width + 4)
+            Color.clear
+                .frame(width: width, height: AppTabBarLayout.height + 10)
+                .modifier(AppTabBarLens())
+                .offset(x: x)
+                .allowsHitTesting(false)
+                .transition(.scale(scale: 0.7).combined(with: .opacity))
+        }
     }
 
     private func tabButton(_ tab: AppTab) -> some View {
@@ -434,6 +543,8 @@ struct AppTabBar: View {
                 }
             }
             .foregroundStyle(isSelected ? Color.white : AppColors.textSecondary)
+            .scaleEffect(lensSlot == slotIndex(tab) ? 1.18 : 1)
+            .animation(reduceMotion ? nil : .spring(response: 0.25, dampingFraction: 0.7), value: lensSlot)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .contentShape(Rectangle())
         }
@@ -443,6 +554,15 @@ struct AppTabBar: View {
         .accessibilityAddTraits(isSelected ? .isSelected : [])
         .accessibilityShowsLargeContentViewer {
             Label(title, systemImage: AppTabBarText.symbol(tab))
+        }
+    }
+
+    private func slotIndex(_ tab: AppTab) -> Int {
+        switch tab {
+        case .social: return 0
+        case .home: return 1
+        case .search: return 3
+        case .settings: return 4
         }
     }
 
@@ -492,8 +612,8 @@ struct AppTabBar: View {
         return Button {
             onCenter()
         } label: {
-            // The moon says what it does; the disc shrinks to make room, and the name
-            // lines up with the tabs'. The camera needs no words.
+            // The moon says what it does: it sits in the row like a tab, its name on the
+            // tabs' line. The camera needs no words and stands proud of the bar.
             let named = center == .startNight && AppTabBarLayout.showsLabels(at: dynamicTypeSize)
             let size = named ? AppTabBarLayout.namedCenterSize : AppTabBarLayout.centerSize
             VStack(spacing: 3) {
@@ -502,6 +622,8 @@ struct AppTabBar: View {
                     .foregroundStyle(Color.black)
                     .frame(width: size, height: size)
                     .background(Circle().fill(centerFill(center)))
+                    // In the tabs' icon slot, growing upwards so the name stays level.
+                    .frame(height: named ? 28 : size, alignment: .bottom)
                 if named {
                     Text("Start night")
                         .font(.caption2.weight(.semibold))
@@ -521,7 +643,8 @@ struct AppTabBar: View {
             }
         }
         .animation(.easeOut(duration: 0.3), value: nudgesPhoto)
-        .offset(y: -AppTabBarLayout.centerLift)
+        .offset(y: nightRunning || !AppTabBarLayout.showsLabels(at: dynamicTypeSize)
+                ? -AppTabBarLayout.centerLift : 0)
         .frame(maxWidth: .infinity)
         .accessibilityLabel(center.label)
         .accessibilityHint(centerHint)
@@ -534,6 +657,20 @@ struct AppTabBar: View {
 
     private func centerFill(_ center: AppTabBarCenter) -> Color {
         center == .camera ? Color.white : Self.startNightColor
+    }
+}
+
+/// The lens over the bar: clear Liquid Glass on iOS 26, a light wash before it.
+private struct AppTabBarLens: ViewModifier {
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if #available(iOS 26.0, *) {
+            content.glassEffect(.clear, in: Capsule())
+        } else {
+            content
+                .background(Color.white.opacity(0.16), in: Capsule())
+                .overlay(Capsule().strokeBorder(Color.white.opacity(0.35), lineWidth: 1))
+        }
     }
 }
 
