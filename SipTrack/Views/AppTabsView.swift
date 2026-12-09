@@ -63,13 +63,6 @@ struct AppTabsView: View {
                     RouteDestinationView(route: route)
                 }
         }
-        .onChange(of: appState.pendingSummaryEventId) { _, newValue in
-            guard let eventId = newValue else { return }
-            appState.selectedTab = .home
-            if !path.isEmpty { path.removeLast() }
-            path.append(Route.summary(eventId))
-            appState.pendingSummaryEventId = nil
-        }
         .onChange(of: appState.pendingEventRoute) { _, route in
             guard let route else { return }
             // Read before switching: whether the link came from another tab.

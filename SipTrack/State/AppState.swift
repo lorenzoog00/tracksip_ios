@@ -84,9 +84,9 @@ final class AppState: ObservableObject {
     /// read `_ = appState.bacTick` so they recompute in sync.
     @Published var bacTick: Date = Date()
 
-    /// Set by ActiveEventView right after End Night so RootView can pop the
-    /// active event and push SummaryView cleanly.
-    @Published var pendingSummaryEventId: String? = nil
+    /// The night just ended with End on its screen, which turns into its summary: that
+    /// summary skips the browsing ad, since ending already showed one. Cleared by the summary.
+    @Published var justEndedEventId: String? = nil
 
     /// Set by CreateEventView so RootView pushes the new event immediately.
     @Published var pendingEventRoute: Route? = nil
@@ -2416,15 +2416,23 @@ final class AppState: ObservableObject {
         refreshWaterReminder()
     }
 
-    /// The night's quick picks: the picker's QUICK PICKS row and the lock-screen
-    /// buttons both come from here. See `QuickPicks.ids`.
+    /// Where each quick pick last showed, for one night (`QuickPicks.steady`). Not published:
+    /// only the order of the next answer depends on it.
+    private var quickPickPlaces: (eventId: String, ids: [String]) = ("", [])
+
+    /// The night's quick picks: the night screen's buttons, the picker's QUICK PICKS row and
+    /// the lock-screen buttons all come from here. Which drinks: `QuickPicks.ids`, the latest
+    /// logged first. Where: each keeps its place while it stays (`QuickPicks.steady`).
     func quickPicks(for eventId: String, among drinkTypes: [DrinkType]) -> [DrinkType] {
-        let ids = QuickPicks.ids(
+        let picks = QuickPicks.ids(
             logged: entries.filter { $0.eventId == eventId }.map { (drinkTypeId: $0.drinkTypeId, timestamp: $0.timestamp) },
             favoriteIds: userProfile.favoriteDrinkIds,
             lockScreenIds: userProfile.liveActivityDrinkIds,
             catalogIds: drinkTypes.map(\.id)
         )
+        let previous = quickPickPlaces.eventId == eventId ? quickPickPlaces.ids : []
+        let ids = QuickPicks.steady(previous: previous, picks: picks)
+        quickPickPlaces = (eventId, ids)
         let byId = Dictionary(drinkTypes.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         return ids.compactMap { byId[$0] }
     }

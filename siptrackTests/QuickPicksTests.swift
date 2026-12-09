@@ -73,34 +73,31 @@ struct QuickPicksTests {
     }
 }
 
-struct NightDialTests {
-    private let catalog = ["beer", "red-wine", "tequila", "gin-tonic", "vodka"]
-
-    private func dial(
-        pinned: [String] = [],
-        favorites: [String] = [],
-        history: [String] = [],
-        lockScreen: [String] = []
-    ) -> [String] {
-        QuickPicks.dialIds(pinned: pinned, favoriteIds: favorites, history: history,
-                           lockScreenIds: lockScreen, catalogIds: catalog)
+struct QuickPickPlacesTests {
+    @Test func loggingADrinkOnTheRowMovesNothing() {
+        // Whiskey logged: it is the latest, but its button stays where the thumb is.
+        let row = ["beer", "red-wine", "whisky"]
+        #expect(QuickPicks.steady(previous: row, picks: ["whisky", "beer", "red-wine"]) == row)
     }
 
-    @Test func pinnedThenFavouritesThenMostLogged() {
-        let result = dial(pinned: ["vodka"], favorites: ["tequila"],
-                          history: ["beer", "gin-tonic", "gin-tonic"])
-        #expect(result == ["vodka", "tequila", "gin-tonic"])
+    @Test func aNewDrinkTakesThePlaceOfTheOneThatLeft() {
+        // Vodka from All drinks pushes red wine, the oldest, off the row.
+        let result = QuickPicks.steady(previous: ["beer", "red-wine", "whisky"],
+                                       picks: ["vodka", "whisky", "beer"])
+        #expect(result == ["beer", "vodka", "whisky"])
     }
 
-    @Test func deletedDrinksAreSkipped() {
-        #expect(dial(pinned: ["gone"], history: ["gin-tonic"]) == ["gin-tonic", "beer", "red-wine"])
+    @Test func twoNewDrinksFillThePlacesInPickOrder() {
+        let result = QuickPicks.steady(previous: ["beer", "red-wine", "whisky"],
+                                       picks: ["vodka", "gin-tonic", "whisky"])
+        #expect(result == ["vodka", "gin-tonic", "whisky"])
     }
 
-    @Test func swappingTradesPlacesWithAButtonAlreadyShowingTheDrink() {
-        let buttons = ["beer", "red-wine", "tequila"]
-        #expect(QuickPicks.swapping(buttons, slot: 0, with: "vodka") == ["vodka", "red-wine", "tequila"])
-        #expect(QuickPicks.swapping(buttons, slot: 0, with: "tequila") == ["tequila", "red-wine", "beer"])
-        #expect(QuickPicks.swapping(buttons, slot: 7, with: "vodka") == buttons)
+    @Test func noRowBeforeTakesThePicksAsTheyAre() {
+        #expect(QuickPicks.steady(previous: [], picks: ["whisky", "beer", "red-wine"])
+                == ["whisky", "beer", "red-wine"])
+        // A shorter catalogue since: start again from the picks.
+        #expect(QuickPicks.steady(previous: ["beer", "red-wine", "whisky"], picks: ["beer"]) == ["beer"])
     }
 }
 

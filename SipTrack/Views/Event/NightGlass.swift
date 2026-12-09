@@ -3,7 +3,7 @@ import SwiftUI
 // MARK: - The numbered glass
 
 /// How drunk, as a picture: a glass that fills with water in the level's colour, the BAC
-/// number in it, and every level with its cutoff beside it, so the number gets familiar.
+/// number in it, and every level's name beside it, the one you are at lit up.
 /// It never says anyone may drive.
 struct NightGlass: View {
     let bac: Double
@@ -163,7 +163,8 @@ struct NightGlass: View {
             .offset(x: -38, y: limitY(limit) - 14)
     }
 
-    /// The cutoffs between the bands and a name in each, lowest at the bottom.
+    /// A name in each band, lowest at the bottom. No cutoffs: printed between the names they
+    /// read as values of their own, and the number in the glass already says where you are.
     private var levelScale: some View {
         let levels = IntoxicationStage.all
         return ZStack(alignment: .topLeading) {
@@ -175,19 +176,11 @@ struct NightGlass: View {
                     .foregroundStyle(isCurrent ? level.color : AppColors.textTertiary)
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
-                    .frame(width: 100, height: bandHeight, alignment: .leading)
-                    .offset(x: 40, y: height - CGFloat(index + 1) * bandHeight)
-
-                if index > 0 {
-                    Text(String(format: "%.2f", level.minBAC))
-                        .font(.system(size: 11, weight: .medium, design: .monospaced))
-                        .foregroundStyle(isCurrent ? level.color : AppColors.textTertiary)
-                        .frame(width: 36, height: 14, alignment: .leading)
-                        .offset(y: height - CGFloat(index) * bandHeight - 7)
-                }
+                    .frame(width: 110, height: bandHeight, alignment: .leading)
+                    .offset(y: height - CGFloat(index + 1) * bandHeight)
             }
         }
-        .frame(width: 140, height: height, alignment: .topLeading)
+        .frame(width: 110, height: height, alignment: .topLeading)
         .animation(.spring(response: 0.4, dampingFraction: 0.8), value: stage.name)
         .accessibilityHidden(true)
     }
@@ -267,25 +260,26 @@ private struct NightWave: Shape {
 
 // MARK: - The three buttons
 
-/// The favourite drinks under the thumb: a tap logs one, a hold has the other sizes and
-/// swaps the drink on the button.
+/// The lock screen's three drinks under the thumb (`QuickPicks`): a tap logs one, a hold
+/// has the other sizes.
 struct NightDial: View {
     let drinks: [DrinkType]
     /// How many of each have been logged tonight, by drink type id.
     let counts: [String: Int]
     let onPick: (DrinkType, ServingSizeOption?) -> Void
-    let onSwap: (Int) -> Void
 
     var body: some View {
         HStack(alignment: .top, spacing: 18) {
-            ForEach(Array(drinks.enumerated()), id: \.element.id) { slot, drink in
-                button(drink, slot: slot)
+            ForEach(drinks) { drink in
+                button(drink)
             }
         }
         .frame(maxWidth: .infinity)
+        // A drink new to the row fades in where the one that left was.
+        .animation(.easeInOut(duration: 0.3), value: drinks.map(\.id))
     }
 
-    private func button(_ drink: DrinkType, slot: Int) -> some View {
+    private func button(_ drink: DrinkType) -> some View {
         let count = counts[drink.id] ?? 0
         return Menu {
             ForEach(drink.servingSizeOptions) { size in
@@ -300,12 +294,6 @@ struct NightDial: View {
                 DrinkPickerList.askCustomVolume(for: drink) { onPick(drink, $0) }
             } label: {
                 Label("Other…", systemImage: "ellipsis")
-            }
-            Divider()
-            Button {
-                onSwap(slot)
-            } label: {
-                Label("Change this button", systemImage: "arrow.triangle.2.circlepath")
             }
         } label: {
             VStack(spacing: 8) {
@@ -572,61 +560,5 @@ struct NightDrinkDrawer: View {
         }
         // "How many milliliters?" is a notice: it has to show over this sheet.
         .noticeHost()
-    }
-}
-
-// MARK: - Swapping a button
-
-struct NightDialPicker: View {
-    /// The drinks on the buttons now, marked in the list.
-    let current: [String]
-    let onPick: (String) -> Void
-
-    @EnvironmentObject var appState: AppState
-    @Environment(\.dismiss) private var dismiss
-    @State private var search = ""
-
-    private var drinks: [DrinkType] {
-        let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !query.isEmpty else { return appState.allDrinkTypes }
-        return appState.allDrinkTypes.filter { $0.name.localizedCaseInsensitiveContains(query) }
-    }
-
-    var body: some View {
-        NavigationStack {
-            List(drinks) { drink in
-                Button {
-                    onPick(drink.id)
-                    dismiss()
-                } label: {
-                    HStack(spacing: 12) {
-                        Image(systemName: drink.sfSymbol)
-                            .foregroundStyle(drink.color)
-                            .frame(width: 28)
-                        Text(drink.name)
-                            .foregroundStyle(AppColors.text)
-                        Spacer()
-                        if current.contains(drink.id) {
-                            Image(systemName: "checkmark")
-                                .foregroundStyle(AppColors.accent)
-                                .accessibilityLabel("On a button")
-                        }
-                    }
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .listRowBackground(AppColors.surface)
-            }
-            .scrollContentBackground(.hidden)
-            .background(AppColors.background)
-            .searchable(text: $search, prompt: "Search drinks")
-            .navigationTitle("Pick a drink")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
-                }
-            }
-        }
     }
 }
