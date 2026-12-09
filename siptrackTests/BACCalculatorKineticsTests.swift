@@ -444,3 +444,32 @@ struct BACCalculatorKineticsTests {
         #expect(falling.message == "BAC now: 0.085 → 0.071")
     }
 }
+
+/// The night screen's bar for the drink under way (`DrinkTimeBar`).
+struct DrinkTimeTests {
+    private let start = Date(timeIntervalSince1970: 1_700_000_000)
+
+    @Test func theBarFillsOverTheDrinksTime() {
+        let time = DrinkTime(startedAt: start, minutes: 20)
+        #expect(time.share(at: start) == 0)
+        #expect(time.share(at: start.addingTimeInterval(10 * 60)) == 0.5)
+        #expect(time.share(at: start.addingTimeInterval(20 * 60)) == 1)
+        // Full from then on, and empty for a drink logged ahead of now.
+        #expect(time.share(at: start.addingTimeInterval(3 * 3600)) == 1)
+        #expect(time.share(at: start.addingTimeInterval(-60)) == 0)
+        #expect(DrinkTime(startedAt: start, minutes: 0).share(at: start) == 1)
+    }
+
+    @Test func wordsSayWhereTheBarIs() {
+        #expect(DrinkTime.word(0) == "Just started")
+        #expect(DrinkTime.word(0.5) == "Halfway")
+        #expect(DrinkTime.word(0.99) == "Almost there")
+        #expect(DrinkTime.word(1) == "No rush")
+    }
+
+    @Test func theTitleNamesTheDrink() {
+        #expect(DrinkTime.title(name: "Gin & Tonic", isPreset: true) == "Your gin & tonic")
+        #expect(DrinkTime.title(name: "IPA", isPreset: true) == "Your IPA")
+        #expect(DrinkTime.title(name: "Modelo Especial", isPreset: false) == "Your Modelo Especial")
+    }
+}

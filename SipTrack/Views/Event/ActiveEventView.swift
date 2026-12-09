@@ -35,6 +35,15 @@ struct ActiveEventView: View {
         return (drinks + water + food).sorted { $0.timestamp > $1.timestamp }
     }
 
+    /// The drink under way, for the bar under the buttons; nil hours after the last one.
+    private var latestDrink: (title: String, time: DrinkTime)? {
+        guard let entry = eventEntries.first, Date().timeIntervalSince(entry.timestamp) < 6 * 60 * 60,
+              let type = appState.allDrinkTypes.first(where: { $0.id == entry.drinkTypeId }) else { return nil }
+        let minutes = type.drinkingMinutes(volumeMl: entry.volumeOverrideMl, quantity: entry.quantity)
+        return (DrinkTime.title(name: type.name, isPreset: type.isPreset),
+                DrinkTime(startedAt: entry.timestamp, minutes: max(1, minutes)))
+    }
+
     /// The lock screen's three drinks, in the same places (`AppState.quickPicks`).
     private var dialDrinks: [DrinkType] {
         appState.quickPicks(for: eventId, among: appState.allDrinkTypes)
@@ -229,9 +238,16 @@ struct ActiveEventView: View {
                     counts: counts,
                     onPick: { drink, size in handleDrinkTap(drink, size: size, event: event, bacLimit: bacLimit) }
                 )
-                Text("Tap to log. Hold for sizes.")
-                    .font(.footnote)
-                    .foregroundStyle(guideTarget == .drinks ? AppColors.accentWarm : AppColors.textTertiary)
+                // The hint until there is a drink to time, and whenever the guide points here.
+                if let latest = latestDrink, guideTarget != .drinks {
+                    DrinkTimeBar(title: latest.title, time: latest.time,
+                                 isOnScreen: appState.selectedTab == .home)
+                        .padding(.top, 4)
+                } else {
+                    Text("Tap to log. Hold for sizes.")
+                        .font(.footnote)
+                        .foregroundStyle(guideTarget == .drinks ? AppColors.accentWarm : AppColors.textTertiary)
+                }
             }
             .padding(.vertical, 6)
             .guideHighlight(guideTarget == .drinks)

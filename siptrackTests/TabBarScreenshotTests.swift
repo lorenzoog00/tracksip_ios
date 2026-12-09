@@ -178,6 +178,29 @@ struct TabBarScreenshotTests {
                 "The page ends at \(end.frame.maxY), the bar starts at \(bar.frame.minY)")
     }
 
+    /// The night screen's bar for the drink under way, from just logged to its time up.
+    @Test func rendersTheDrinkBar() async throws {
+        let connected = await Self.windowScene()
+        let scene = try #require(connected, "Tests must run hosted in the app")
+        let directory = try Self.outputDirectory()
+        let phone = Phone(name: "drink-bar", size: CGSize(width: scene.screen.bounds.width, height: 520),
+                          safeArea: .zero)
+        for size in Self.sizes {
+            let bars = VStack(spacing: 24) {
+                ForEach([0.0, 10, 17, 30], id: \.self) { minutes in
+                    DrinkTimeBar(title: "Your beer",
+                                 time: DrinkTime(startedAt: Date().addingTimeInterval(-minutes * 60), minutes: 20),
+                                 isOnScreen: true)
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(AppColors.background)
+            .dynamicTypeSize(size.text)
+            let image = try await Self.render(bars, phone: phone, in: scene)
+            try Self.save(image, as: "drink-bar-\(size.name).png", in: directory)
+        }
+    }
+
     /// The pill at the top of Social with a night running, a driving night too, and with no
     /// night, where nothing draws.
     @Test func rendersTheLiveNightPill() async throws {
