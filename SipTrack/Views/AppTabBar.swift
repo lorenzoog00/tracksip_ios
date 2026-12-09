@@ -181,6 +181,8 @@ nonisolated enum AppTabBarText {
 nonisolated enum AppTabBarLayout {
     /// The capsule's height.
     static let height: CGFloat = 64
+    /// How far above the bar the page fades out (`AppTabBarBackdrop`).
+    static let fadeHeight: CGFloat = 28
     /// From each side of the screen.
     static let sideInset: CGFloat = 16
     /// The centre button.

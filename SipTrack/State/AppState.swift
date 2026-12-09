@@ -2817,6 +2817,19 @@ final class AppState: ObservableObject {
         entries.filter { $0.eventId == eventId }.reduce(0) { $0 + $1.quantity }
     }
 
+    /// The night's estimated peak BAC, worked out as the calendar does.
+    func peakBAC(for event: NightEvent) -> Double {
+        BACCalculator.estimatePeakBAC(
+            entries: entries.filter { $0.eventId == event.id },
+            drinkTypes: allDrinkTypes,
+            weightKg: userProfile.weightKg,
+            sex: userProfile.sex,
+            eventStart: event.startTime,
+            r: BACCalculator.profileR(profile: userProfile),
+            beta: BACCalculator.eliminationRate(profile: userProfile)
+        )
+    }
+
     func totalCalories(for eventId: String) -> Double {
         entries.filter { $0.eventId == eventId }.reduce(0.0) { sum, e in
             let dt = allDrinkTypes.first { $0.id == e.drinkTypeId }
