@@ -35,6 +35,15 @@ struct ActiveEventView: View {
         return (drinks + water + food).sorted { $0.timestamp > $1.timestamp }
     }
 
+    /// The drink under way, for the bar under the buttons; nil hours after the last one.
+    private var latestDrink: (title: String, time: DrinkTime)? {
+        guard let entry = eventEntries.first, Date().timeIntervalSince(entry.timestamp) < 6 * 60 * 60,
+              let type = appState.allDrinkTypes.first(where: { $0.id == entry.drinkTypeId }) else { return nil }
+        let minutes = type.drinkingMinutes(volumeMl: entry.volumeOverrideMl, quantity: entry.quantity)
+        return (DrinkTime.title(name: type.name, isPreset: type.isPreset),
+                DrinkTime(startedAt: entry.timestamp, minutes: max(1, minutes)))
+    }
+
     /// The lock screen's three drinks, in the same places (`AppState.quickPicks`).
     private var dialDrinks: [DrinkType] {
         appState.quickPicks(for: eventId, among: appState.allDrinkTypes)
@@ -89,7 +98,7 @@ struct ActiveEventView: View {
             ToolbarItem(placement: .navigationBarTrailing) { statsButton }
         }
         .onAppear { Haptics.shared.prepare() }
-        .navigationDestination(isPresented: $showDrinksScreen) { DrinksView() }
+        .navigationDestination(isPresented: $showDrinksScreen) { DrinksView().endsAboveAppTabBar() }
         .sheet(isPresented: $showDrawer, onDismiss: { afterDrawer(event: event, bacLimit: bacLimit) }) {
             NightDrinkDrawer(
                 event: event,
@@ -212,7 +221,7 @@ struct ActiveEventView: View {
                 profile: appState.userProfile,
                 limit: event.drivingMode ? bacLimit : nil,
                 pours: drinkCount,
-                height: min(250, max(190, screenHeight * 0.33)),
+                height: min(250, max(190, screenHeight * 0.32)),
                 isOnScreen: appState.selectedTab == .home
             )
             .nightRow()
@@ -229,9 +238,16 @@ struct ActiveEventView: View {
                     counts: counts,
                     onPick: { drink, size in handleDrinkTap(drink, size: size, event: event, bacLimit: bacLimit) }
                 )
-                Text("Tap to log. Hold for sizes.")
-                    .font(.footnote)
-                    .foregroundStyle(guideTarget == .drinks ? AppColors.accentWarm : AppColors.textTertiary)
+                // The hint until there is a drink to time, and whenever the guide points here.
+                if let latest = latestDrink, guideTarget != .drinks {
+                    DrinkTimeBar(title: latest.title, time: latest.time,
+                                 isOnScreen: appState.selectedTab == .home)
+                        .padding(.top, 4)
+                } else {
+                    Text("Tap to log. Hold for sizes.")
+                        .font(.footnote)
+                        .foregroundStyle(guideTarget == .drinks ? AppColors.accentWarm : AppColors.textTertiary)
+                }
             }
             .padding(.vertical, 6)
             .guideHighlight(guideTarget == .drinks)
@@ -262,14 +278,15 @@ struct ActiveEventView: View {
         .scrollContentBackground(.hidden)
         .environment(\.defaultMinListRowHeight, 0)
         .animation(.spring(response: 0.35, dampingFraction: 0.85), value: items.map(\.id))
-        .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { screenHeight = $0 }
+        // With the room under the tab bar, so the glass is one size whether it shows or not.
+        .onGeometryChange(for: CGFloat.self, of: { $0.size.height + $0.safeAreaInsets.bottom }) { screenHeight = $0 }
     }
 
     private func logHeader(drinkCount: Int, isEmpty: Bool) -> some View {
         let balance = eventWater.count - drinkCount
         let balanceText = balance > 0 ? "+\(balance)" : "\(balance)"
         let balanceColor: Color = balance < 0 ? AppColors.danger : (balance > 0 ? AppColors.success : AppColors.textSecondary)
-        let calories = Int(appState.totalCalories(for: eventId))
+        let calories = appState.showsCalories ? " · \(Int(appState.totalCalories(for: eventId))) cal" : ""
 
         return VStack(alignment: .leading, spacing: 2) {
             HStack(alignment: .center) {
@@ -279,7 +296,7 @@ struct ActiveEventView: View {
                 Spacer()
                 Button { explainHydration() } label: {
                     HStack(spacing: 4) {
-                        Text("\(drinkCount) \(drinkCount == 1 ? "drink" : "drinks") · \(calories) cal ·")
+                        Text("\(drinkCount) \(drinkCount == 1 ? "drink" : "drinks")\(calories) ·")
                         Text("water \(balanceText)")
                             .foregroundStyle(balanceColor)
                         Image(systemName: "info.circle")

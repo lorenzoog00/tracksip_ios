@@ -94,6 +94,9 @@ struct UserProfile: Codable {
     var shareStatsWithFriends: Bool            = true
     /// "Show BAC on my photos": whether friends see the BAC on posted night photos.
     var showBACOnPhotos: Bool                  = true
+    /// "Calories": off hides every calorie number, goal, warning and report. Kept on this
+    /// phone only, like `hapticsEnabled`.
+    var showCalories: Bool                     = true
     /// The one-time "night photos now post to your friends" notice was dismissed.
     var photoPostsNoticeSeen: Bool             = false
 
@@ -120,7 +123,7 @@ struct UserProfile: Codable {
         case liveActivityDrinkIds, favoriteDrinkIds
         case aiReportsUsedThisMonth, aiReportMonthKey, aiReportsEnabled
         case incognitoByDefault, shareStatsWithFriends
-        case showBACOnPhotos, photoPostsNoticeSeen
+        case showBACOnPhotos, photoPostsNoticeSeen, showCalories
     }
 }
 
@@ -170,6 +173,7 @@ extension UserProfile {
         shareStatsWithFriends               = try c.decodeIfPresent(Bool.self, forKey: .shareStatsWithFriends) ?? shareStatsWithFriends
         showBACOnPhotos                     = try c.decodeIfPresent(Bool.self, forKey: .showBACOnPhotos) ?? showBACOnPhotos
         photoPostsNoticeSeen                = try c.decodeIfPresent(Bool.self, forKey: .photoPostsNoticeSeen) ?? photoPostsNoticeSeen
+        showCalories                        = try c.decodeIfPresent(Bool.self, forKey: .showCalories) ?? showCalories
     }
 }
 

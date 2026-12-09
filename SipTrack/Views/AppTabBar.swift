@@ -231,6 +231,25 @@ nonisolated enum AppTabBarLayout {
         return min(slots - 1, max(0, Int((x - rowPadding) / width)))
     }
 
+    /// The lens: a little wider than a slot and taller than the bar.
+    static func lensSize(barWidth: CGFloat) -> CGSize {
+        CGSize(width: slotWidth(barWidth: barWidth) + 14, height: height + 10)
+    }
+
+    /// The lens's left edge along the bar: centred on the finger, stopping just past either
+    /// end of the bar.
+    static func lensX(at fingerX: CGFloat, barWidth: CGFloat) -> CGFloat {
+        let width = lensSize(barWidth: barWidth).width
+        return min(max(fingerX - width / 2, -4), barWidth - width + 4)
+    }
+
+    /// The room a page still needs at its end to stop where the bar starts, given where its
+    /// safe area ends down the screen (`endsAboveAppTabBar`). None while the bar is hidden.
+    static func missingRoom(pageBottom: CGFloat?, barTop: CGFloat?) -> CGFloat {
+        guard let pageBottom, let barTop else { return 0 }
+        return max(0, pageBottom - barTop)
+    }
+
     /// The bar shows unless a screen has hidden it (`hidesAppTabBar`) or the keyboard is up:
     /// it never rides above the keyboard.
     static func shows(hiddenByScreen: Bool, keyboardUp: Bool) -> Bool {
@@ -355,6 +374,42 @@ final class KeyboardPresence: ObservableObject {
         NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)
             .sink { [weak self] _ in self?.isUp = false }
             .store(in: &watches)
+    }
+}
+
+// MARK: - Pages that end above the bar
+
+private nonisolated struct AppTabBarTopKey: EnvironmentKey {
+    static let defaultValue: CGFloat? = nil
+}
+
+extension EnvironmentValues {
+    /// Where the bar and the fade over it start, down the screen; nil while it is hidden.
+    nonisolated var appTabBarTop: CGFloat? {
+        get { self[AppTabBarTopKey.self] }
+        set { self[AppTabBarTopKey.self] = newValue }
+    }
+}
+
+extension View {
+    /// Ends this page where the bar starts, so its last row scrolls clear of it. The bar is a
+    /// safe area inset round the tabs (`AppTabBarHost`), but that doesn't reach the pages
+    /// inside their navigation stacks: every page in one asks for the room itself.
+    func endsAboveAppTabBar() -> some View {
+        modifier(AboveAppTabBar())
+    }
+}
+
+private struct AboveAppTabBar: ViewModifier {
+    @Environment(\.appTabBarTop) private var barTop
+    /// Where the page's safe area ends, down the screen.
+    @State private var pageBottom: CGFloat?
+
+    func body(content: Content) -> some View {
+        content
+            .safeAreaPadding(.bottom, AppTabBarLayout.missingRoom(pageBottom: pageBottom, barTop: barTop))
+            // Outside the padding, so the room given never counts as room missing.
+            .onGeometryChange(for: CGFloat.self, of: { $0.frame(in: .global).maxY }) { pageBottom = $0 }
     }
 }
 
@@ -526,19 +581,9 @@ struct AppTabBar: View {
     }
 
     /// The glass drop that follows the finger.
-    @ViewBuilder
     private var lens: some View {
-        if lensUp {
-            let width = AppTabBarLayout.slotWidth(barWidth: barWidth) + 14
-            let x = min(max(fingerX - width / 2, -4), barWidth - width + 4)
-            Color.clear
-                .frame(width: width, height: AppTabBarLayout.height + 10)
-                .modifier(AppTabBarLens())
-                .allowsHitTesting(false)
-                // Laid out under the finger, not drawn there with an offset: the scale in and
-                // out then happen where it is, instead of sliding from the bar's left end.
-                .alignmentGuide(.leading) { _ in -x }
-                .transition(.scale(scale: 0.7).combined(with: .opacity))
+        AppTabBarLensPlace(isUp: lensUp, fingerX: fingerX, barWidth: barWidth) {
+            Color.clear.modifier(AppTabBarLens())
         }
     }
 
@@ -678,8 +723,33 @@ struct AppTabBar: View {
     }
 }
 
+/// Keeps the lens under the finger, along the bar from its leading edge. The place moves with
+/// an offset, and the lens comes and goes inside it: the offset inside the transition scaled
+/// with it, so the lens slid in from the bar's left end, and an alignment guide there did
+/// nothing, so the lens never left Social (1.0.22).
+struct AppTabBarLensPlace<Lens: View>: View {
+    let isUp: Bool
+    let fingerX: CGFloat
+    let barWidth: CGFloat
+    @ViewBuilder let lens: () -> Lens
+
+    var body: some View {
+        let size = AppTabBarLayout.lensSize(barWidth: barWidth)
+        ZStack {
+            if isUp {
+                lens()
+                    .frame(width: size.width, height: size.height)
+                    .transition(.scale(scale: 0.7).combined(with: .opacity))
+            }
+        }
+        .frame(width: size.width, height: size.height)
+        .offset(x: AppTabBarLayout.lensX(at: fingerX, barWidth: barWidth))
+        .allowsHitTesting(false)
+    }
+}
+
 /// The lens over the bar: clear Liquid Glass on iOS 26, a light wash before it.
-private struct AppTabBarLens: ViewModifier {
+struct AppTabBarLens: ViewModifier {
     @ViewBuilder
     func body(content: Content) -> some View {
         if #available(iOS 26.0, *) {

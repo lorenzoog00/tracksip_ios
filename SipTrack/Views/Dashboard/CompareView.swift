@@ -284,6 +284,7 @@ private struct CompareHeroCard: View {
 // MARK: - Stats comparison table
 
 private struct CompareStatsCard: View {
+    @EnvironmentObject var appState: AppState
     let a: PeriodStats
     let b: PeriodStats
 
@@ -341,12 +342,14 @@ private struct CompareStatsCard: View {
             )
             Rectangle().fill(AppColors.border.opacity(0.25)).frame(height: 1).padding(.leading, 48)
 
-            CompareRow(
-                icon: "flame.fill", label: "Calories",
-                aVal: "\(Int(a.totalCalories))", bVal: "\(Int(b.totalCalories))",
-                delta: b.totalCalories - a.totalCalories, lessIsBetter: true
-            )
-            Rectangle().fill(AppColors.border.opacity(0.25)).frame(height: 1).padding(.leading, 48)
+            if appState.showsCalories {
+                CompareRow(
+                    icon: "flame.fill", label: "Calories",
+                    aVal: "\(Int(a.totalCalories))", bVal: "\(Int(b.totalCalories))",
+                    delta: b.totalCalories - a.totalCalories, lessIsBetter: true
+                )
+                Rectangle().fill(AppColors.border.opacity(0.25)).frame(height: 1).padding(.leading, 48)
+            }
 
             CompareRow(
                 icon: "flask.fill", label: "Alcohol",
@@ -540,7 +543,7 @@ private struct CompareLockedView: View {
                     Text("Compare Periods")
                         .font(.system(size: 24, weight: .bold))
                         .foregroundStyle(AppColors.text)
-                    Text("Track your progress over time.\nCompare drinks, calories and alcohol\nbetween any two periods.")
+                    Text("Track your progress over time.\nCompare nights, drinks and alcohol\nbetween any two periods.")
                         .font(.system(size: 17))
                         .foregroundStyle(AppColors.textSecondary)
                         .multilineTextAlignment(.center)
@@ -550,7 +553,7 @@ private struct CompareLockedView: View {
                 HStack(spacing: 8) {
                     FeaturePill(icon: "moon.fill",        text: "Nights")
                     FeaturePill(icon: "wineglass.fill",   text: "Drinks")
-                    FeaturePill(icon: "flame.fill",       text: "Calories")
+                    FeaturePill(icon: "flask.fill",       text: "Alcohol")
                 }
 
                 Button {

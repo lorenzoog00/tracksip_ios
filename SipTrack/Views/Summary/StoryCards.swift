@@ -272,7 +272,9 @@ private struct StoryEndCardView: View {
                 stat("Waters logged", value: "\(review.waters.count)")
             }
 
-            recapBlock(icon: "figure.run", title: "Estimated exercise equivalents", text: energyText)
+            if review.showsCalories {
+                recapBlock(icon: "figure.run", title: "Estimated exercise equivalents", text: energyText)
+            }
             recapBlock(icon: "waveform.path.ecg", title: "BAC context", text: limitText)
             if let note = caption ?? reportLine ?? story.suggestions["end"] ?? review.highlights.first?.detail, !note.isEmpty {
                 Text(note).font(.caption).lineLimit(3).foregroundStyle(AppColors.textSecondary)
@@ -317,7 +319,9 @@ private struct StoryEndCardView: View {
     }
 
     private var reportLine: String? {
-        guard let report = review.event.aiReport, let body = NightReportParser.parse(report).first?.body else { return nil }
+        guard let full = review.event.aiReport else { return nil }
+        let report = review.showsCalories ? full : CalorieText.removed(from: full)
+        guard let body = NightReportParser.parse(report).first?.body else { return nil }
         var first: String?
         body.enumerateSubstrings(in: body.startIndex..<body.endIndex, options: .bySentences) { sentence, _, _, stop in
             first = sentence

@@ -100,6 +100,7 @@ struct FriendProfileView: View {
         .navigationDestination(isPresented: openedNightBinding) {
             if let openedNight {
                 FriendNightView(item: openedNight)
+                    .endsAboveAppTabBar()
             }
         }
         .sheet(item: $thread) { key in

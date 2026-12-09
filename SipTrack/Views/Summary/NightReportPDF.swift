@@ -18,7 +18,8 @@ struct NightReportData {
     let report: String
     let drinkCount: Int
     let peakBAC: Double
-    let calories: Double
+    /// nil while calories are turned off.
+    let calories: Double?
     let waterCount: Int
     let standardDrinks: Double
     let userProfile: UserProfile
@@ -317,8 +318,10 @@ struct NightReportPDFPage: View {
                 Rectangle().fill(NightReportPDFPage.rule).frame(width: 1)
                 statCell(value: String(format: "%.1f", data.standardDrinks), label: "STD DRINKS", icon: "drop.fill", highlight: false)
                 Rectangle().fill(NightReportPDFPage.rule).frame(width: 1)
-                statCell(value: "\(Int(data.calories))", label: "CALORIES", icon: "flame.fill", highlight: false)
-                Rectangle().fill(NightReportPDFPage.rule).frame(width: 1)
+                if let calories = data.calories {
+                    statCell(value: "\(Int(calories))", label: "CALORIES", icon: "flame.fill", highlight: false)
+                    Rectangle().fill(NightReportPDFPage.rule).frame(width: 1)
+                }
                 statCell(value: "\(data.waterCount)", label: "WATER", icon: "drop.fill", highlight: false)
                 Rectangle().fill(NightReportPDFPage.rule).frame(width: 1)
                 statCell(value: durationStr, label: "DURATION", icon: "clock.fill", highlight: false)

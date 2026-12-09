@@ -129,6 +129,18 @@ struct NightStoryTests {
         #expect(frames[peak] == frames.max())
     }
 
+    @Test func timePerDrinkRunsFromTheFirstDrinkToTheLast() {
+        let event = night("current", hour: 0, duration: 6)
+        let paced = review(event, entries: [drink("a", in: event, minute: 10), drink("b", in: event, minute: 50),
+                                            drink("c", in: event, minute: 90)])
+        #expect(paced.minutesPerDrink == 40)
+        // Two logged at once are two drinks.
+        let round = review(event, entries: [drink("a", in: event), drink("b", in: event, minute: 60, quantity: 2)])
+        #expect(round.minutesPerDrink == 30)
+        #expect(review(event, entries: [drink("a", in: event)]).minutesPerDrink == nil)
+        #expect(review(event, entries: []).minutesPerDrink == nil)
+    }
+
     @Test func captionsAndExclusionsRoundTrip() throws {
         var state = NightStoryState()
         state.setCaption("  Keep\n\(String(repeating: "🍋", count: 100))", for: "photo")
