@@ -35,6 +35,9 @@ enum StoryVideoExporter {
                         throw StoryVideoError.missingPhoto
                     }
                     image = photo
+                } else if let backdrop = story.backdrop(for: moment) {
+                    // Only decoration here: a photo that won't load leaves the plain page.
+                    image = await NightPhotoStore.exportImage(for: backdrop.id)
                 } else {
                     image = nil
                 }

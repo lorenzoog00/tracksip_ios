@@ -139,7 +139,7 @@ struct StoriesView: View {
     private func storyPage(_ story: NightStory, position: Int) -> some View {
         let moment = story.moments[position]
         let neighbors = [position - 1, position + 1].filter { story.moments.indices.contains($0) }
-            .compactMap { story.moments[$0].asset }
+            .compactMap { story.backdrop(for: story.moments[$0]) }
         return GeometryReader { geometry in
             StoryPhotoPage(story: story, moment: moment, caption: state.captions[moment.id],
                            size: geometry.size, neighbors: neighbors, openingPhoto: openingPhoto)
@@ -338,14 +338,14 @@ private struct StoryPhotoPage: View {
     }
 
     private var image: UIImage? {
-        guard let id = moment.asset?.id else { return nil }
+        guard let id = story.backdrop(for: moment)?.id else { return nil }
         return images[id] ?? (openingPhoto?.asset.id == id ? openingPhoto?.image : nil)
     }
 
     var body: some View {
         StoryCardView(story: story, moment: moment, image: image, caption: caption)
             .task(id: moment.id) {
-                guard let asset = moment.asset else { return }
+                guard let asset = story.backdrop(for: moment) else { return }
                 for await thumbnail in NightPhotoStore.thumbnail(for: asset.id, size: targetSize) {
                     guard !Task.isCancelled else { return }
                     let current = image
@@ -358,7 +358,7 @@ private struct StoryPhotoPage: View {
                 }
             }
             .task(id: [moment.id] + neighbors.map(\.id)) {
-                let retained = Set(neighbors.map(\.id) + [moment.id])
+                let retained = Set(neighbors.map(\.id) + [story.backdrop(for: moment)?.id ?? moment.id])
                 images = images.filter { retained.contains($0.key) }
                 for asset in neighbors where images[asset.id] == nil {
                     for await thumbnail in NightPhotoStore.thumbnail(for: asset.id, size: targetSize) {

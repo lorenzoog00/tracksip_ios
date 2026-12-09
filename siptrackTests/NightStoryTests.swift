@@ -35,6 +35,17 @@ struct NightStoryTests {
         #expect(NightStory(review: sober, assets: [], state: NightStoryState()).moments.isEmpty)
     }
 
+    @Test func openingAndClosingPagesSitOverTheFirstAndLastPhoto() {
+        let event = night("current", hour: 0)
+        let first = StoryAsset(id: "first", timestamp: origin.addingTimeInterval(600), isVideo: false)
+        let last = StoryAsset(id: "last", timestamp: origin.addingTimeInterval(1200), isVideo: false)
+        let story = NightStory(review: review(event, entries: []), assets: [last, first], state: NightStoryState())
+        #expect(story.moments.map { story.backdrop(for: $0)?.id } == ["first", "first", "last", "last"])
+        let bare = NightStory(review: review(event, entries: [drink("beer", in: event)]),
+                              assets: [], state: NightStoryState())
+        #expect(bare.moments.allSatisfy { bare.backdrop(for: $0) == nil })
+    }
+
     @Test func cameraPhotosAreStoredPerNightWithTheirTime() throws {
         let eventId = "photo-test-\(UUID().uuidString)"
         defer { NightPhotoStore.deleteAll(eventId: eventId) }
