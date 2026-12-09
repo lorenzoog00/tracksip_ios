@@ -356,9 +356,9 @@ final class KeyboardPresence: ObservableObject {
 }
 
 extension View {
-    /// Hides the tab bar while this screen is on screen and `active`. The night screen uses
-    /// it: it has a bar of its own, with the camera. A night camera over the screen keeps the
-    /// bar hidden (`AppTabBarRelease`).
+    /// Hides the tab bar while this screen is on screen and `active`, as the full-screen
+    /// story pages do. A night camera over the screen keeps the bar hidden
+    /// (`AppTabBarRelease`).
     func hidesAppTabBar(active: Bool = true) -> some View {
         modifier(AppTabBarHider(active: active))
     }

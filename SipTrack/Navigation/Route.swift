@@ -57,9 +57,7 @@ extension Route {
 }
 
 /// Which tab's stack a `Route` is pushed on. Nights takes every route. Social takes the
-/// ones Settings brings with it, but never a night screen: the night screen raises
-/// toasts above its bar and ends itself only on Nights, so on Social "Posted · Undo"
-/// would sit over Water / Food / End Night.
+/// ones Settings brings with it, but never a night screen: it ends itself only on Nights.
 enum RouteHost: Hashable {
     case nights, social
 
