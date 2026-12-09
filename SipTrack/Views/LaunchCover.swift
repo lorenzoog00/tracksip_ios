@@ -46,11 +46,18 @@ nonisolated struct LaunchReadiness: Equatable {
 }
 
 /// Social's feed reports its first answer here for the launch logo: the feed belongs to
-/// Social, out of RootView's sight.
+/// Social, out of RootView's sight. The logo in turn reports when it has gone, for what
+/// plays over the app (`NightOverHost`).
 final class LaunchFeedState: ObservableObject {
     static let shared = LaunchFeedState()
 
     @Published private(set) var friendPhotosLoaded = false
+    /// The launch logo or the update wall covers the app.
+    @Published private(set) var isCovered = true
+
+    func report(isCovered covered: Bool) {
+        if isCovered != covered { isCovered = covered }
+    }
 
     func report(friendPhotosLoaded loaded: Bool) {
         if friendPhotosLoaded != loaded { friendPhotosLoaded = loaded }
@@ -96,6 +103,7 @@ struct LaunchCoverHost: ViewModifier {
             }
             .onChange(of: updateRequired || shown, initial: true) { _, walled in
                 ToastCenter.shared.setWalled(walled)
+                LaunchFeedState.shared.report(isCovered: walled)
             }
     }
 

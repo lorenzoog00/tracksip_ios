@@ -60,7 +60,8 @@ struct ActiveEventView: View {
                     .foregroundStyle(AppColors.textSecondary)
             }
         }
-        .animation(.easeInOut(duration: 0.35), value: event?.isActive)
+        // Once "Night over" covers it: changing sooner shows through as it fades in.
+        .animation(.easeInOut(duration: 0.35).delay(appState.nightEnding == nil ? 0 : 0.4), value: event?.isActive)
     }
 
     private func content(event: NightEvent, scroll: ScrollViewProxy) -> some View {
@@ -151,7 +152,8 @@ struct ActiveEventView: View {
                 message: "Your drinks stop being tracked and the summary is written. You can't reopen it.",
                 actions: [
                     NoticeAction("End the night", kind: .destructive) {
-                        // This screen turns into the summary as the night ends (`body`).
+                        // This screen turns into the summary as the night ends (`body`), under
+                        // "Night over" (`NightOverHost`).
                         appState.justEndedEventId = eventId
                         appState.endEvent(eventId)
                         AdManager.shared.showInterstitialIfReady(isPro: appState.isPro)

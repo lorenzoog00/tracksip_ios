@@ -88,6 +88,9 @@ final class AppState: ObservableObject {
     /// summary skips the browsing ad, since ending already showed one. Cleared by the summary.
     @Published var justEndedEventId: String? = nil
 
+    /// The night that just ended, until its "Night over" screen is closed (`NightOverHost`).
+    @Published private(set) var nightEnding: NightEnding? = NightEnding.unseen()
+
     /// Set by CreateEventView so RootView pushes the new event immediately.
     @Published var pendingEventRoute: Route? = nil
     /// A friend-request push was tapped: the tabs switch to Search, which opens My friends.
@@ -254,6 +257,7 @@ final class AppState: ObservableObject {
         events = []; entries = []; waterEntries = []; foodEntries = []
         customDrinkTypes = []; challenges = []; coachReports = []; nightRecoveries = []
         morningPlans = [:]; morningAllowance = [:]; pendingCheckIn = nil
+        setNightEnding(nil)
         morningPlanFailed = []; morningPlanLocked = []; morningPlanUnavailable = []
         userProfile = UserProfile()
         // Bypasses updateUserProfile, so hand Haptics the reset value directly.
@@ -392,6 +396,7 @@ final class AppState: ObservableObject {
         ensureEndedCopy(of: sharedNightEvent())
         // A new night ends the previous night's check-in, notification included.
         cancelMorningNotifications()
+        setNightEnding(nil)
         var event = DataStore.shared.createEvent(name: name, drivingMode: drivingMode, bacLimit: bacLimit, userId: currentUserId, startTime: startTime)
         event.incognito = Self.resolveIncognito(incognito, profileDefault: userProfile.incognitoByDefault)
         event.stomachState = stomachState
@@ -890,10 +895,11 @@ final class AppState: ObservableObject {
         }
     }
 
-    func endEvent(_ id: String, at end: Date = Date()) {
+    func endEvent(_ id: String, at end: Date = Date(), how: NightEnding.How = .you) {
         bacTimerTask?.cancel()
         bacTimerTask = nil
         updateEvent(id: id) { $0.endTime = end }
+        setNightEnding(NightEnding(eventId: id, how: how))
         Haptics.shared.play(.success)
         if #available(iOS 16.2, *) { LiveActivityManager.shared.end() }
         refreshWaterReminder()
@@ -903,6 +909,20 @@ final class AppState: ObservableObject {
         scheduleMorningNotification(for: id)
         syncSharedNight()
         publishProfileStats()
+    }
+
+    private func setNightEnding(_ ending: NightEnding?) {
+        nightEnding = ending
+        NightEnding.saveUnseen(ending)
+    }
+
+    /// Its screen is on: the next launch doesn't play it again.
+    func nightEndingPlayed() {
+        NightEnding.saveUnseen(nil)
+    }
+
+    func nightEndingClosed() {
+        setNightEnding(nil)
     }
 
     /// nil means the caller didn't choose (Watch, intents): use the profile default.
@@ -2278,12 +2298,12 @@ final class AppState: ObservableObject {
     private func endIdleNight(cloudEvents: [NightEvent]) {
         guard let event = activeEvent else { return }
         if let end = cloudEvents.first(where: { $0.id == event.id })?.endTime {
-            endEvent(event.id, at: end)
+            endEvent(event.id, at: end, how: .elsewhere)
             return
         }
         let last = idleSince(event)
         guard IdleNight.isOver(lastActivity: last, now: Date()) else { return }
-        endEvent(event.id, at: IdleNight.endTime(lastActivity: last))
+        endEvent(event.id, at: IdleNight.endTime(lastActivity: last), how: .quiet)
     }
 
     private func answerIdleNight(eventId: String, answer: IdleNight.Answer) {

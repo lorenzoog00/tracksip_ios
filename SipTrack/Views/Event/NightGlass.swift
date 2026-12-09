@@ -17,6 +17,10 @@ struct NightGlass: View {
     /// False while another tab covers this screen, so the water rests.
     let isOnScreen: Bool
 
+    /// Where the glass is, for the one that drains when the night ends to start from
+    /// (`NightOverView`); nil with no night screen up.
+    static var frameOnScreen: CGRect?
+
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var sloshedAt = Date.distantPast
     @State private var showLearnView = false
@@ -114,6 +118,8 @@ struct NightGlass: View {
             }
         }
         .frame(width: width, height: height)
+        .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .global) }) { Self.frameOnScreen = $0 }
+        .onDisappear { Self.frameOnScreen = nil }
         .overlay(alignment: .topLeading) {
             if let limit { limitLabel(limit) }
         }
@@ -200,7 +206,7 @@ struct NightGlass: View {
 }
 
 /// A tumbler: wider at the top, rounded at the bottom.
-private struct GlassShape: Shape {
+struct GlassShape: Shape {
     /// Leaves the rim off, for the outline.
     var openTop = false
 
@@ -226,7 +232,7 @@ private struct GlassShape: Shape {
 }
 
 /// Water up to `level` of the height, with a wavy surface.
-private struct NightWave: Shape {
+struct NightWave: Shape {
     var level: Double
     var phase: Double
     var swell: CGFloat

@@ -273,7 +273,7 @@ struct RootView: View {
         guard WhatsNew.isUnseen else { return }
         try? await Task.sleep(for: .seconds(2))
         guard !Task.isCancelled, showsTabs, firebase.isSignedIn,
-              NoticeCenter.shared.current == nil, appState.activeEvent == nil,
+              NoticeCenter.shared.current == nil, appState.activeEvent == nil, appState.nightEnding == nil,
               appState.pendingCheckIn == nil, appState.pendingFriendLink == nil,
               appState.pendingThread == nil, pendingCamera == nil else { return }
         NoticeCenter.shared.show(Notice(
@@ -365,6 +365,8 @@ struct RootView: View {
             }
         }
         .preferredColorScheme(.dark)
+        // "Night over", over the tabs and their bars. Under the notices: a warning covers it.
+        .modifier(NightOverHost(path: $path, isReady: showsTabs))
         // Toasts ("Posted" with Undo) at the bottom, in a window of their own over the app,
         // so one shows over any sheet or cover. None draws while a notice (a safety warning
         // above all) or the update wall is up, so those always cover a toast.

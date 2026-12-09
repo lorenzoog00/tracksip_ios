@@ -61,6 +61,9 @@
 		E34D6123C210440E9E1B4403 /* ReportAlcoholDoseTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E34D6123C210440E9E1B4404 /* ReportAlcoholDoseTests.swift */; };
 		4D0E9A110000000000000902 /* MorningPlan.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4D0E9A110000000000000901 /* MorningPlan.swift */; };
 		4D0E9A110000000000000904 /* MorningCheckIn.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4D0E9A110000000000000903 /* MorningCheckIn.swift */; };
+		4D0E9A11000000000000EF02 /* NightOver.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4D0E9A11000000000000EF01 /* NightOver.swift */; };
+		4D0E9A11000000000000EF04 /* NightOverView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4D0E9A11000000000000EF03 /* NightOverView.swift */; };
+		4D0E9A11000000000000EF06 /* NightOverTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4D0E9A11000000000000EF05 /* NightOverTests.swift */; };
 		4D0E9A11000000000000EE02 /* IdleNight.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4D0E9A11000000000000EE01 /* IdleNight.swift */; };
 		4D0E9A110000000000000906 /* MorningPlanTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4D0E9A110000000000000905 /* MorningPlanTests.swift */; };
 		4D0E9A110000000000000908 /* MorningCheckInTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4D0E9A110000000000000907 /* MorningCheckInTests.swift */; };
@@ -347,6 +350,9 @@
 		E34D6123C210440E9E1B4404 /* ReportAlcoholDoseTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReportAlcoholDoseTests.swift; sourceTree = "<group>"; };
 		4D0E9A110000000000000901 /* MorningPlan.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MorningPlan.swift; sourceTree = "<group>"; };
 		4D0E9A110000000000000903 /* MorningCheckIn.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MorningCheckIn.swift; sourceTree = "<group>"; };
+		4D0E9A11000000000000EF01 /* NightOver.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NightOver.swift; sourceTree = "<group>"; };
+		4D0E9A11000000000000EF03 /* NightOverView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NightOverView.swift; sourceTree = "<group>"; };
+		4D0E9A11000000000000EF05 /* NightOverTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NightOverTests.swift; sourceTree = "<group>"; };
 		4D0E9A11000000000000EE01 /* IdleNight.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IdleNight.swift; sourceTree = "<group>"; };
 		4D0E9A110000000000000905 /* MorningPlanTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MorningPlanTests.swift; sourceTree = "<group>"; };
 		4D0E9A110000000000000907 /* MorningCheckInTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MorningCheckInTests.swift; sourceTree = "<group>"; };
@@ -717,6 +723,7 @@
 				E34D6123C210440E9E1B4402 /* ReportAlcoholDose.swift */,
 				4D0E9A110000000000000903 /* MorningCheckIn.swift */,
 				4D0E9A11000000000000EE01 /* IdleNight.swift */,
+				4D0E9A11000000000000EF01 /* NightOver.swift */,
 				4D0E9A110000000000000C01 /* AdminAccess.swift */,
 				E34D6123C210440E9E1B4412 /* DrinkLookup.swift */,
 				E34D6123C210440E9E1B4416 /* AppDates.swift */,
@@ -833,6 +840,7 @@
 				B101B4B82F9C2F32009F7DDD /* CreateEventView.swift */,
 				B2D1A0002F9CD648009F7DDD /* DrinkPickerList.swift */,
 				C7A1E5300000000000000002 /* NightGlass.swift */,
+				4D0E9A11000000000000EF03 /* NightOverView.swift */,
 				B2D1A0022F9CD648009F7DDD /* NightFacts.swift */,
 				B2D1A0042F9CD648009F7DDD /* NightStatsSheet.swift */,
 				F60CE20FBF2947D4A1289203 /* NightBACChart.swift */,
@@ -1042,6 +1050,7 @@
 				4D0E9A110000000000000905 /* MorningPlanTests.swift */,
 				4D0E9A110000000000000907 /* MorningCheckInTests.swift */,
 				4D0E9A11000000000000EE03 /* IdleNightTests.swift */,
+				4D0E9A11000000000000EF05 /* NightOverTests.swift */,
 				4D0E9A110000000000000A01 /* MorningPlanFlowTests.swift */,
 				4D0E9A110000000000000B09 /* MorningPlanDisplayTests.swift */,
 				4D0E9A120000000000000003 /* PaywallTests.swift */,
@@ -1401,6 +1410,8 @@
 				E34D6123C210440E9E1B4401 /* ReportAlcoholDose.swift in Sources */,
 				4D0E9A110000000000000904 /* MorningCheckIn.swift in Sources */,
 				4D0E9A11000000000000EE02 /* IdleNight.swift in Sources */,
+				4D0E9A11000000000000EF02 /* NightOver.swift in Sources */,
+				4D0E9A11000000000000EF04 /* NightOverView.swift in Sources */,
 				4D0E9A110000000000000C02 /* AdminAccess.swift in Sources */,
 				4D0E9A110000000000000C04 /* PhotoReviewView.swift in Sources */,
 				4D0E9A110000000000000B02 /* MorningCheckInCard.swift in Sources */,
@@ -1539,6 +1550,7 @@
 				4D0E9A110000000000000906 /* MorningPlanTests.swift in Sources */,
 				4D0E9A110000000000000908 /* MorningCheckInTests.swift in Sources */,
 				4D0E9A11000000000000EE04 /* IdleNightTests.swift in Sources */,
+				4D0E9A11000000000000EF06 /* NightOverTests.swift in Sources */,
 				4D0E9A110000000000000A02 /* MorningPlanFlowTests.swift in Sources */,
 				4D0E9A110000000000000B0A /* MorningPlanDisplayTests.swift in Sources */,
 				4D0E9A120000000000000004 /* PaywallTests.swift in Sources */,
