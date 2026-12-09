@@ -181,6 +181,8 @@ nonisolated enum AppTabBarText {
 nonisolated enum AppTabBarLayout {
     /// The capsule's height.
     static let height: CGFloat = 64
+    /// How far above the bar the page fades out (`AppTabBarBackdrop`).
+    static let fadeHeight: CGFloat = 28
     /// From each side of the screen.
     static let sideInset: CGFloat = 16
     /// The centre button.
@@ -356,9 +358,9 @@ final class KeyboardPresence: ObservableObject {
 }
 
 extension View {
-    /// Hides the tab bar while this screen is on screen and `active`. The night screen uses
-    /// it: it has a bar of its own, with the camera. A night camera over the screen keeps the
-    /// bar hidden (`AppTabBarRelease`).
+    /// Hides the tab bar while this screen is on screen and `active`, as the full-screen
+    /// story pages do. A night camera over the screen keeps the bar hidden
+    /// (`AppTabBarRelease`).
     func hidesAppTabBar(active: Bool = true) -> some View {
         modifier(AppTabBarHider(active: active))
     }

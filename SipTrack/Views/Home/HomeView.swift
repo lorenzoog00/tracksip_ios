@@ -33,6 +33,8 @@ struct HomeView: View {
     @State private var deletingEventId: String? = nil
     /// Nights tapped again in the tab bar at this root: back to the top.
     @State private var scrollPosition = ScrollPosition(edge: .top)
+    /// What the night cards show (`NightCardMode`).
+    @AppStorage("home.nightCards") private var cardModeRaw = NightCardMode.photos.rawValue
 
     private var todayString: String {
         AppDates.formatter("EEEE, MMM d").string(from: Date())
@@ -50,7 +52,7 @@ struct HomeView: View {
             .ignoresSafeArea()
 
             ScrollView {
-                VStack(spacing: 24) {
+                VStack(spacing: 20) {
                     header
                     // The running night first, above the morning check-in and everything
                     // else: its BAC at a glance, one tap to the night.
@@ -260,13 +262,21 @@ struct HomeView: View {
         appState.visibleEvents.filter { $0.id != appState.activeEvent?.id }
     }
 
+    private var cardMode: Binding<NightCardMode> {
+        Binding(get: { NightCardMode(rawValue: cardModeRaw) ?? .photos },
+                set: { cardModeRaw = $0.rawValue })
+    }
+
     private var nightsCarousel: some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack {
+            HStack(spacing: 10) {
                 Text("Your nights")
                     .font(.system(size: 20, weight: .semibold))
                     .foregroundStyle(AppColors.text)
-                Spacer()
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                Spacer(minLength: 0)
+                CardModePicker(mode: cardMode)
                 NavigationLink(value: Route.calendar) {
                     Text("Calendar")
                         .font(.system(size: 15, weight: .medium))
@@ -281,22 +291,20 @@ struct HomeView: View {
             ScrollView(.horizontal) {
                 LazyHStack(spacing: 12) {
                     ForEach(pastNights) { event in
-                        NavigationLink(value: Route.summary(event.id)) {
-                            NightCard(event: event, drinkCount: appState.totalDrinks(for: event.id))
-                        }
-                        .buttonStyle(HubCardPressStyle())
-                        .contextMenu {
-                            Button(role: .destructive) {
-                                deletingEventId = event.id
-                            } label: {
-                                Label("Delete", systemImage: "trash")
+                        NightTile(event: event, mode: cardMode.wrappedValue,
+                                  isOnScreen: appState.selectedTab == .home)
+                            .contextMenu {
+                                Button(role: .destructive) {
+                                    deletingEventId = event.id
+                                } label: {
+                                    Label("Delete", systemImage: "trash")
+                                }
                             }
-                        }
-                        .scrollTransition { content, phase in
-                            content
-                                .scaleEffect(phase.isIdentity ? 1 : 0.92)
-                                .opacity(phase.isIdentity ? 1 : 0.6)
-                        }
+                            .scrollTransition { content, phase in
+                                content
+                                    .scaleEffect(phase.isIdentity ? 1 : 0.92)
+                                    .opacity(phase.isIdentity ? 1 : 0.6)
+                            }
                     }
                 }
                 .scrollTargetLayout()
@@ -304,7 +312,7 @@ struct HomeView: View {
             }
             .scrollTargetBehavior(.viewAligned)
             .scrollIndicators(.hidden)
-            .frame(height: 168)
+            .frame(height: NightTile.size.height)
         }
     }
 
@@ -567,12 +575,85 @@ nonisolated enum RingPeriod: String, CaseIterable {
     }
 }
 
-/// Drinks over the chosen period in the middle, the ring filling with the days out.
-/// Swipe it, tap it or use the pills to change the period.
+/// One night's numbers, for the ring.
+nonisolated struct NightNumbers: Equatable {
+    var drinks = 0
+    var calories = 0.0
+    var peakBAC = 0.0
+}
+
+/// What the Nights ring counts over its period.
+nonisolated enum RingMetric: String, CaseIterable {
+    case drinks, peakBAC, calories, nights
+
+    /// In the menu.
+    var title: String {
+        switch self {
+        case .drinks: "Drinks"
+        case .peakBAC: "Average peak BAC"
+        case .calories: "Calories"
+        case .nights: "Nights out"
+        }
+    }
+
+    var icon: String {
+        switch self {
+        case .drinks: "wineglass.fill"
+        case .peakBAC: "gauge.with.needle"
+        case .calories: "flame.fill"
+        case .nights: "moon.stars.fill"
+        }
+    }
+
+    /// Over the period's nights. The average peak leaves out nights with no drink.
+    func value(of nights: [NightNumbers]) -> Double {
+        switch self {
+        case .drinks: return Double(nights.reduce(0) { $0 + $1.drinks })
+        case .calories: return nights.reduce(0.0) { $0 + $1.calories }
+        case .nights: return Double(nights.count)
+        case .peakBAC:
+            let peaks = nights.map(\.peakBAC).filter { $0 > 0 }
+            return peaks.isEmpty ? 0 : peaks.reduce(0, +) / Double(peaks.count)
+        }
+    }
+
+    /// The number in the middle.
+    func formatted(_ value: Double) -> String {
+        switch self {
+        case .peakBAC: String(format: "%.3f", value)
+        case .calories: Int(value.rounded()).formatted()
+        case .drinks, .nights: "\(Int(value))"
+        }
+    }
+
+    /// Under the number: what it counts.
+    func unit(_ value: Double) -> String {
+        let one = Int(value) == 1
+        switch self {
+        case .drinks: return one ? "drink" : "drinks"
+        case .peakBAC: return "avg peak BAC"
+        case .calories: return "calories"
+        case .nights: return one ? "night out" : "nights out"
+        }
+    }
+
+    /// The line under that.
+    func detail(nights: Int, days: Int) -> String {
+        switch self {
+        case .nights: "in \(days) days"
+        default: nights == 1 ? "1 night" : "\(nights) nights"
+        }
+    }
+}
+
+/// The chosen number over the chosen period in the middle, the ring filling with the days
+/// out. Tap the number to choose what it counts; swipe the ring or use the pills to change
+/// the period.
 private struct PeriodRing: View {
     @EnvironmentObject var appState: AppState
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AppStorage("home.ringPeriod") private var stored = RingPeriod.week.rawValue
+    @AppStorage("home.ringMetric") private var storedMetric = RingMetric.drinks.rawValue
     @AppStorage("home.ringCustomFrom") private var customFrom = Date().addingTimeInterval(-89 * 86_400).timeIntervalSince1970
     @AppStorage("home.ringCustomTo") private var customTo = Date().timeIntervalSince1970
     @State private var drawn = false
@@ -580,24 +661,41 @@ private struct PeriodRing: View {
     @State private var pull: CGFloat = 0
     @Namespace private var pills
 
+    private struct Totals {
+        let value: Double
+        let nights: Int
+        let days: Int
+        let share: CGFloat
+    }
+
     private var period: RingPeriod { RingPeriod(rawValue: stored) ?? .week }
+    private var metric: RingMetric { RingMetric(rawValue: storedMetric) ?? .drinks }
 
     private var range: (from: Date, to: Date) {
         period.days(today: Date(), customFrom: Date(timeIntervalSince1970: customFrom),
                     customTo: Date(timeIntervalSince1970: customTo), calendar: .current)
     }
 
-    private var totals: (drinks: Int, nights: Int, share: CGFloat) {
+    private var totals: Totals {
         let calendar = Calendar.current
         let range = range
+        let metric = metric
         let nights = appState.visibleEvents.filter {
             let day = calendar.startOfDay(for: $0.startTime)
             return day >= range.from && day <= range.to
         }
-        let drinks = nights.reduce(0) { $0 + appState.totalDrinks(for: $1.id) }
+        // Only what the chosen number needs: the peak is worked out night by night.
+        let numbers = nights.map { night in
+            NightNumbers(
+                drinks: appState.totalDrinks(for: night.id),
+                calories: metric == .calories ? appState.totalCalories(for: night.id) : 0,
+                peakBAC: metric == .peakBAC ? appState.peakBAC(for: night) : 0
+            )
+        }
         let out = Set(nights.map { calendar.startOfDay(for: $0.startTime) }).count
         let length = (calendar.dateComponents([.day], from: range.from, to: range.to).day ?? 0) + 1
-        return (drinks, nights.count, CGFloat(out) / CGFloat(max(1, length)))
+        return Totals(value: metric.value(of: numbers), nights: nights.count, days: length,
+                      share: CGFloat(out) / CGFloat(max(1, length)))
     }
 
     private var spring: Animation? {
@@ -605,7 +703,7 @@ private struct PeriodRing: View {
     }
 
     var body: some View {
-        VStack(spacing: 16) {
+        VStack(spacing: 14) {
             selector
             ring
             if period == .custom {
@@ -668,6 +766,7 @@ private struct PeriodRing: View {
         return ZStack {
             Circle()
                 .stroke(Color.white.opacity(0.08), lineWidth: 14)
+                .accessibilityHidden(true)
             Circle()
                 .trim(from: 0, to: drawn ? totals.share : 0)
                 .stroke(
@@ -676,20 +775,11 @@ private struct PeriodRing: View {
                     style: StrokeStyle(lineWidth: 14, lineCap: .round)
                 )
                 .rotationEffect(.degrees(-90))
-            VStack(spacing: 0) {
-                Text("\(totals.drinks)")
-                    .font(.system(size: 64, weight: .bold, design: .serif))
-                    .foregroundStyle(AppColors.text)
-                    .contentTransition(.numericText(value: Double(totals.drinks)))
-                Text("\(totals.drinks == 1 ? "drink" : "drinks") · \(totals.nights) \(totals.nights == 1 ? "night" : "nights")")
-                    .font(.system(size: 14, weight: .medium))
-                    .foregroundStyle(AppColors.textSecondary)
-            }
+                .accessibilityHidden(true)
+            metricMenu(totals)
         }
-        .frame(width: 200, height: 200)
+        .frame(width: 184, height: 184)
         .offset(x: pull)
-        .contentShape(Circle())
-        .onTapGesture { choose(period == .custom ? .week : period.stepped(by: 1)) }
         // Sideways only, so a scroll that starts on the ring still scrolls.
         .simultaneousGesture(
             DragGesture(minimumDistance: 20)
@@ -704,8 +794,55 @@ private struct PeriodRing: View {
                     choose(period.stepped(by: width < 0 ? 1 : -1))
                 }
         )
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(period.title): \(totals.drinks) drinks over \(totals.nights) nights")
+    }
+
+    /// The number, and what it counts, with a menu to count something else.
+    private func metricMenu(_ totals: Totals) -> some View {
+        Menu {
+            Picker("Show", selection: metricChoice) {
+                ForEach(RingMetric.allCases, id: \.self) { option in
+                    Label(option.title, systemImage: option.icon).tag(option)
+                }
+            }
+        } label: {
+            VStack(spacing: 4) {
+                Text(metric.formatted(totals.value))
+                    .font(.system(size: 56, weight: .bold, design: .serif))
+                    .foregroundStyle(AppColors.text)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.5)
+                    .contentTransition(.numericText(value: totals.value))
+                HStack(spacing: 4) {
+                    Text(metric.unit(totals.value))
+                    Image(systemName: "chevron.down")
+                        .font(.system(size: 11, weight: .bold))
+                }
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(AppColors.text)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+                .padding(.horizontal, 10)
+                .frame(minHeight: 28)
+                .background(Color.white.opacity(0.08), in: Capsule())
+                Text(metric.detail(nights: totals.nights, days: totals.days))
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(AppColors.textSecondary)
+            }
+            .frame(maxWidth: 150)
+            .contentShape(Rectangle())
+        }
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .accessibilityLabel("\(metric.formatted(totals.value)) \(metric.unit(totals.value)), \(metric.detail(nights: totals.nights, days: totals.days)), \(period.title)")
+        .accessibilityHint("Chooses what the ring counts")
+    }
+
+    private var metricChoice: Binding<RingMetric> {
+        Binding(get: { metric }, set: { next in
+            guard next != metric else { return }
+            Haptics.shared.play(.selection)
+            withAnimation(spring) { storedMetric = next.rawValue }
+        })
     }
 
     private func choose(_ next: RingPeriod) {
@@ -741,13 +878,76 @@ private struct RangePicker: View {
     }
 }
 
-// MARK: - Night card
+// MARK: - Night cards
 
-private struct NightCard: View {
+/// What the night cards show.
+nonisolated enum NightCardMode: String, CaseIterable {
+    case photos, stats
+
+    var title: String {
+        switch self {
+        case .photos: "Photos"
+        case .stats: "Stats"
+        }
+    }
+}
+
+/// Photos or Stats, beside "Your nights".
+private struct CardModePicker: View {
+    @Binding var mode: NightCardMode
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Namespace private var pill
+
+    var body: some View {
+        HStack(spacing: 2) {
+            ForEach(NightCardMode.allCases, id: \.self) { option in
+                Button {
+                    guard option != mode else { return }
+                    Haptics.shared.play(.selection)
+                    withAnimation(reduceMotion ? nil : .spring(response: 0.35, dampingFraction: 0.8)) {
+                        mode = option
+                    }
+                } label: {
+                    Text(option.title)
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(option == mode ? Color.black : AppColors.textSecondary)
+                        .padding(.horizontal, 11)
+                        .frame(minHeight: 34)
+                        .background {
+                            if option == mode {
+                                Capsule()
+                                    .fill(AppColors.accent)
+                                    .matchedGeometryEffect(id: "mode", in: pill)
+                            }
+                        }
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(option == mode ? .isSelected : [])
+            }
+        }
+        .padding(3)
+        .background(Color.white.opacity(0.06), in: Capsule())
+    }
+}
+
+/// One past night in the carousel. Photos: the night's photos, one every 3 seconds, and a
+/// tap plays the slideshow; a night with none shows its drinks and opens the night. Stats: a
+/// short summary, and a tap opens the night.
+private struct NightTile: View {
+    @EnvironmentObject var appState: AppState
     let event: NightEvent
-    let drinkCount: Int
+    let mode: NightCardMode
+    /// False while another tab covers Nights, so the photos hold still.
+    let isOnScreen: Bool
 
+    static let size = CGSize(width: 136, height: 168)
     private static let tints = [AppColors.accent, Color(hex: "#9D8CFF"), Color(hex: "#3DBDA7"), Color(hex: "#6B99FF")]
+
+    /// Taken on this phone with the app's camera; nights from elsewhere have none here.
+    @State private var photos: [StoryAsset] = []
+    /// The photo on show.
+    @State private var photoIndex = 0
 
     /// By the night's day, so a card keeps its colour when others are added or deleted.
     private var tint: Color {
@@ -755,13 +955,43 @@ private struct NightCard: View {
         return Self.tints[day % Self.tints.count]
     }
 
+    private var showsPhotos: Bool { mode == .photos && !photos.isEmpty }
+
+    private var dateText: String { AppDates.formatter("EEE d MMM").string(from: event.startTime) }
+
+    private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: 22, style: .continuous) }
+
     var body: some View {
+        NavigationLink(value: showsPhotos ? Route.stories(event.id) : Route.summary(event.id)) {
+            Group {
+                if showsPhotos {
+                    photoFace
+                } else if mode == .stats {
+                    statsFace
+                } else {
+                    drinksFace
+                }
+            }
+            .frame(width: Self.size.width, height: Self.size.height, alignment: .leading)
+            .background(tint.opacity(0.13))
+            .clipShape(shape)
+            .contentShape(shape)
+            .accessibilityElement(children: .combine)
+            .accessibilityHint(showsPhotos ? "Plays the night's photos" : "Opens the night")
+        }
+        .buttonStyle(HubCardPressStyle())
+        .task(id: appState.nightPhotoRevision) {
+            photos = NightPhotoStore.assets(eventId: event.id)
+        }
+    }
+
+    private var drinksFace: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text(AppDates.formatter("EEE d MMM").string(from: event.startTime))
+            Text(dateText)
                 .font(.system(size: 13, weight: .medium))
                 .foregroundStyle(AppColors.textSecondary)
             Spacer()
-            Text("\(drinkCount)")
+            Text("\(appState.totalDrinks(for: event.id))")
                 .font(.system(size: 44, weight: .bold, design: .serif))
                 .foregroundStyle(tint)
             Text(event.displayName)
@@ -770,9 +1000,154 @@ private struct NightCard: View {
                 .lineLimit(1)
         }
         .padding(14)
-        .frame(width: 136, height: 168, alignment: .leading)
-        .background(tint.opacity(0.13), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-        .accessibilityElement(children: .combine)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+    }
+
+    private var photoFace: some View {
+        ZStack {
+            NightPhotoReel(photos: photos, size: Self.size, isPlaying: isOnScreen, index: $photoIndex)
+            LinearGradient(
+                stops: [.init(color: .black.opacity(0.55), location: 0),
+                        .init(color: .clear, location: 0.3),
+                        .init(color: .clear, location: 0.55),
+                        .init(color: .black.opacity(0.75), location: 1)],
+                startPoint: .top, endPoint: .bottom
+            )
+            VStack(alignment: .leading, spacing: 2) {
+                Text(dateText)
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(.white.opacity(0.85))
+                Spacer()
+                Text(event.displayName)
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .lineLimit(1)
+                Label(photos.count == 1 ? "1 photo" : "\(photos.count) photos", systemImage: "photo.on.rectangle")
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(.white.opacity(0.8))
+                    .labelStyle(.titleAndIcon)
+                // Which photo is on, as stories show it; past a dozen they'd be too thin.
+                if photos.count > 1 && photos.count <= 12 {
+                    HStack(spacing: 2) {
+                        ForEach(photos.indices, id: \.self) { i in
+                            Capsule()
+                                .fill(.white.opacity(i <= photoIndex ? 1 : 0.4))
+                                .frame(height: 2)
+                        }
+                    }
+                    .padding(.top, 3)
+                    .animation(.easeInOut(duration: 0.3), value: photoIndex)
+                }
+            }
+            .padding(14)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+        }
+    }
+
+    private var statsFace: some View {
+        let drinks = appState.totalDrinks(for: event.id)
+        let peak = appState.peakBAC(for: event)
+        let calories = Int(appState.totalCalories(for: event.id).rounded())
+        let minutes = max(0, Int(event.duration / 60))
+        return VStack(alignment: .leading, spacing: 0) {
+            Text(dateText)
+                .font(.system(size: 13, weight: .medium))
+                .foregroundStyle(AppColors.textSecondary)
+            Text(event.displayName)
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundStyle(AppColors.text)
+                .lineLimit(1)
+                .padding(.top, 2)
+            Spacer(minLength: 6)
+            VStack(alignment: .leading, spacing: 4) {
+                statLine("\(drinks)", drinks == 1 ? "drink" : "drinks")
+                statLine(peak > 0 ? String(format: "%.3f", peak) : "–", "peak BAC")
+                statLine(calories.formatted(), "cal")
+                statLine(minutes < 60 ? "\(minutes)m" : "\(minutes / 60)h \(minutes % 60)m", "out")
+            }
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+    }
+
+    private func statLine(_ value: String, _ label: String) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 4) {
+            Text(value)
+                .font(.system(size: 16, weight: .bold, design: .rounded))
+                .monospacedDigit()
+                .foregroundStyle(tint)
+            Text(label)
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(AppColors.textSecondary)
+        }
+        .lineLimit(1)
+        .minimumScaleFactor(0.8)
+    }
+}
+
+/// A night's photos one after another, 3 seconds each, back to the first after the last.
+/// Only the photo on show and the next one are in memory.
+private struct NightPhotoReel: View {
+    let photos: [StoryAsset]
+    let size: CGSize
+    let isPlaying: Bool
+    /// The photo on show; the card draws which one it is.
+    @Binding var index: Int
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var image: UIImage?
+
+    private struct Reel: Equatable {
+        let ids: [String]
+        let isPlaying: Bool
+    }
+
+    var body: some View {
+        ZStack {
+            if let image {
+                Image(uiImage: image)
+                    .resizable()
+                    .scaledToFill()
+                    .frame(width: size.width, height: size.height)
+                    .clipped()
+                    .id(index)
+                    .transition(.opacity)
+            }
+        }
+        .frame(width: size.width, height: size.height)
+        .task(id: Reel(ids: photos.map(\.id), isPlaying: isPlaying)) { await play() }
+        .accessibilityHidden(true)
+    }
+
+    private func play() async {
+        guard !photos.isEmpty else {
+            image = nil
+            return
+        }
+        if image == nil || index >= photos.count {
+            index = 0
+            image = await thumbnail(photos[0])
+        }
+        guard isPlaying, photos.count > 1 else { return }
+        while !Task.isCancelled {
+            let nextIndex = (index + 1) % photos.count
+            // Loaded while the current one is on show.
+            async let next = thumbnail(photos[nextIndex])
+            try? await Task.sleep(for: .seconds(3))
+            let nextImage = await next
+            guard !Task.isCancelled else { return }
+            withAnimation(.easeInOut(duration: reduceMotion ? 0.2 : 0.6)) {
+                index = nextIndex
+                image = nextImage
+            }
+        }
+    }
+
+    private func thumbnail(_ photo: StoryAsset) async -> UIImage? {
+        for await image in NightPhotoStore.thumbnail(for: photo.id, size: size) {
+            return image
+        }
+        return nil
     }
 }
 
