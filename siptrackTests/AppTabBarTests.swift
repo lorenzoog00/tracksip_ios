@@ -85,6 +85,18 @@ struct AppTabBarTests {
         #expect(AppTabBarCenter.cameraHint(isIncognito: false, hasUsername: true).isEmpty)
     }
 
+    @Test func theLensPicksTheSlotUnderTheFinger() {
+        // 6 pt of padding, then five 70 pt slots.
+        let width: CGFloat = 362
+        #expect(AppTabBarLayout.slot(at: 10, barWidth: width) == 0)
+        #expect(AppTabBarLayout.slot(at: 80, barWidth: width) == 1)
+        #expect(AppTabBarLayout.slot(at: 181, barWidth: width) == 2)
+        #expect(AppTabBarLayout.slot(at: 350, barWidth: width) == 4)
+        #expect(AppTabBarLayout.slot(at: -40, barWidth: width) == 0)
+        #expect(AppTabBarLayout.slot(at: 900, barWidth: width) == 4)
+        #expect(AppTabBarLayout.slot(at: 50, barWidth: 0) == 0)
+    }
+
     @Test func startNightGoldIsTheAccent() {
         #expect(AppTabBar.startNightColor == AppColors.accent)
     }
@@ -229,5 +241,29 @@ struct AppTabBarTests {
         #expect(LiveNightPillText.spokenElapsed(since: start, now: start.addingTimeInterval(61 * 60)) == "1 hour 1 minute")
         #expect(LiveNightPillText.spokenElapsed(since: start, now: start.addingTimeInterval(120 * 60)) == "2 hours")
         #expect(LiveNightPillText.spokenElapsed(since: start, now: start.addingTimeInterval(60)) == "1 minute")
+    }
+}
+
+struct RingPeriodTests {
+    private let calendar = Calendar(identifier: .gregorian)
+    private let today = Date(timeIntervalSince1970: 1_700_000_000)
+
+    private func length(_ period: RingPeriod, from: Date, to: Date) -> Int {
+        let days = period.days(today: today, customFrom: from, customTo: to, calendar: calendar)
+        return (calendar.dateComponents([.day], from: days.from, to: days.to).day ?? 0) + 1
+    }
+
+    @Test func fixedPeriodsEndTodayAndCustomTakesEitherOrder() {
+        #expect(length(.week, from: today, to: today) == 7)
+        #expect(length(.twoWeeks, from: today, to: today) == 14)
+        #expect(length(.month, from: today, to: today) == 30)
+        let earlier = today.addingTimeInterval(-3 * 86_400)
+        #expect(length(.custom, from: today, to: earlier) == 4)
+    }
+
+    @Test func swipingStopsAtTheEnds() {
+        #expect(RingPeriod.week.stepped(by: -1) == .week)
+        #expect(RingPeriod.week.stepped(by: 1) == .twoWeeks)
+        #expect(RingPeriod.custom.stepped(by: 1) == .custom)
     }
 }
