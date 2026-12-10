@@ -9,8 +9,6 @@ import SwiftUI
 struct FriendProfileView: View {
     @EnvironmentObject private var friends: FriendsStore
     @StateObject private var coordinator = FriendActionCoordinator()
-    /// Any open reaction picker; closed by a scroll or a tap elsewhere.
-    @ObservedObject private var pickerFocus = ReactionPickerFocus.shared
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dismiss) private var dismiss
 
@@ -75,15 +73,6 @@ struct FriendProfileView: View {
             .padding(.top, 8)
             .padding(.bottom, 24)
             .frame(maxWidth: .infinity)
-            .contentShape(Rectangle())
-            // Only while a reaction picker is open: a tap elsewhere closes it.
-            .gesture(
-                TapGesture().onEnded { ReactionPickerFocus.dismiss(reduceMotion: reduceMotion) },
-                including: pickerFocus.isOpen ? .all : .subviews
-            )
-        }
-        .onScrollPhaseChange { _, phase in
-            if phase.isScrolling { ReactionPickerFocus.dismiss(reduceMotion: reduceMotion) }
         }
         .refreshable { await load() }
         .background(AppColors.background.ignoresSafeArea())

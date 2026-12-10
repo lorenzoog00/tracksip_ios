@@ -11,9 +11,8 @@ nonisolated enum PushRoute: Equatable, Sendable {
     case add(username: String)
     /// Social, where someone without a profile picks a username.
     case social
-    /// The comment sheet of one night, or of one of its photos when `photoId` is set:
-    /// a reaction, comment, reply or mention on it.
-    case thread(owner: String, startedAt: Int64, photoId: String? = nil)
+    /// The comment sheet of one photo: a reaction, comment, reply or mention on it.
+    case thread(owner: String, startedAt: Int64, photoId: String)
 
     init(userInfo: [AnyHashable: Any]) {
         switch userInfo["route"] as? String {
@@ -26,12 +25,13 @@ nonisolated enum PushRoute: Equatable, Sendable {
         case "social":
             self = .social
         case "thread":
-            // The owner is a path segment of the thread doc id, so no slash.
+            // The owner is a path segment of the thread doc id, so no slash. A photo id is
+            // letters and digits only (no "/" or "_"). Older versions of the app still react
+            // to and comment on a night itself, which has no sheet: that push has no photo
+            // id, and opens Social.
             if let owner = userInfo["owner"] as? String, !owner.isEmpty, !owner.contains("/"),
-               let startedAt = Self.millis(userInfo["started_at"]) {
-                // A photo id is letters and digits only (no "/" or "_"); anything else
-                // opens the night's thread.
-                let photoId = (userInfo["photo_id"] as? String).flatMap { Self.isValidPhotoId($0) ? $0 : nil }
+               let startedAt = Self.millis(userInfo["started_at"]),
+               let photoId = userInfo["photo_id"] as? String, Self.isValidPhotoId(photoId) {
                 self = .thread(owner: owner, startedAt: startedAt, photoId: photoId)
             } else {
                 self = .social

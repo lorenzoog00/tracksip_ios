@@ -1,22 +1,19 @@
 import SwiftUI
 
 /// One shared night in the feed, as a post: who and how long, BAC, a mini curve that
-/// draws itself in, drink chips that cascade in, the last drink and reactions. Tapping
-/// the body opens the full night; the avatar and name open the profile when there is one
-/// to open.
+/// draws itself in, drink chips that cascade in and the last drink. Tapping it opens the
+/// full night; the avatar and name open the profile when there is one to open.
 struct FeedPostCard: View {
     let item: FeedItem
     let now: Date
-    /// My own night: labelled "You", no reacting.
+    /// My own night: labelled "You".
     let isMine: Bool
     let onOpenNight: () -> Void
     /// Nil on my own night and on the profile itself: the avatar and name are then
     /// part of the tap that opens the night.
     let onOpenProfile: (() -> Void)?
 
-    @EnvironmentObject private var friends: FriendsStore
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @ObservedObject private var store: NightThreadStore
 
     private static let radius: CGFloat = 20
     private static let maxChips = 3
@@ -29,10 +26,6 @@ struct FeedPostCard: View {
         self.isMine = isMine
         self.onOpenNight = onOpenNight
         self.onOpenProfile = onOpenProfile
-        // Shared with the night's page through the store cache.
-        let key = NightKey(owner: item.profile.uid, night: item.night)
-        let myUid = FirebaseManager.shared.currentUserId() ?? ""
-        _store = ObservedObject(wrappedValue: NightThreadStore.store(for: key, myUid: myUid))
     }
 
     var body: some View {
@@ -42,39 +35,32 @@ struct FeedPostCard: View {
         let stageColor = IntoxicationStage.stage(for: bac).color
 
         VStack(alignment: .leading, spacing: 12) {
-            // A tap gesture, not a Button: the avatar and name are real buttons inside it,
-            // and a Button inside another Button's label isn't relied on.
-            VStack(alignment: .leading, spacing: 12) {
-                header(live: live, bac: bac, color: stageColor)
-                MiniBACCurve(
-                    data: NightBACChartData(shared: night, now: now),
-                    live: live,
-                    color: IntoxicationStage.stage(for: night.peakBAC).color
-                )
-                chipsRow
-                lastDrinkLine
-            }
-            .contentShape(Rectangle())
-            .onTapGesture { openNight() }
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(accessibilityText(live: live, bac: bac))
-            .accessibilityHint("Opens the night")
-            .accessibilityAddTraits(.isButton)
-            // The default action (a double tap) opens the night, as the tap does.
-            .accessibilityAction { openNight() }
-            // The avatar and name buttons sit inside this ignored element.
-            .accessibilityActions {
-                if onOpenProfile != nil {
-                    Button("Open profile", action: openProfile)
-                }
-            }
-
-            footer
-                // 44 pt hit targets inside, 32 pt visuals: keep the visual rhythm.
-                .padding(.vertical, -6)
-                .zIndex(1)
+            header(live: live, bac: bac, color: stageColor)
+            MiniBACCurve(
+                data: NightBACChartData(shared: night, now: now),
+                live: live,
+                color: IntoxicationStage.stage(for: night.peakBAC).color
+            )
+            chipsRow
+            lastDrinkLine
         }
         .padding(14)
+        // A tap gesture, not a Button: the avatar and name are real buttons inside it,
+        // and a Button inside another Button's label isn't relied on.
+        .contentShape(Rectangle())
+        .onTapGesture { onOpenNight() }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(accessibilityText(live: live, bac: bac))
+        .accessibilityHint("Opens the night")
+        .accessibilityAddTraits(.isButton)
+        // The default action (a double tap) opens the night, as the tap does.
+        .accessibilityAction { onOpenNight() }
+        // The avatar and name buttons sit inside this ignored element.
+        .accessibilityActions {
+            if let onOpenProfile {
+                Button("Open profile", action: onOpenProfile)
+            }
+        }
         .premiumCard(
             radius: Self.radius,
             tint: AppColors.success,
@@ -87,36 +73,9 @@ struct FeedPostCard: View {
                     .allowsHitTesting(false)
             }
         }
-        .onAppear(perform: startStore)
-        // The same card can be handed a new night (the friend started another while
-        // it is on screen): the new night's store has to start too.
-        .onChange(of: store.key) { _, _ in startStore() }
-    }
-
-    private func startStore() {
-        if let me = friends.myProfile?.username, !me.isEmpty { store.myUsername = me }
-        store.start()
     }
 
     // MARK: - Taps
-
-    /// With a reaction picker open anywhere, a tap on the card only closes it.
-    private func openNight() {
-        if ReactionPickerFocus.shared.isOpen {
-            ReactionPickerFocus.dismiss(reduceMotion: reduceMotion)
-        } else {
-            onOpenNight()
-        }
-    }
-
-    /// Like `openNight`: with a reaction picker open, a tap only closes it.
-    private func openProfile() {
-        if ReactionPickerFocus.shared.isOpen {
-            ReactionPickerFocus.dismiss(reduceMotion: reduceMotion)
-        } else {
-            onOpenProfile?()
-        }
-    }
 
     /// `content` as its own button that opens the profile, inside the card's tap area
     /// (the button takes the tap over the card's gesture); just `content` when there is
@@ -126,8 +85,8 @@ struct FeedPostCard: View {
     private func profileButton<Content: View>(
         growX: CGFloat, growY: CGFloat, @ViewBuilder _ content: () -> Content
     ) -> some View {
-        if onOpenProfile != nil {
-            Button(action: openProfile) {
+        if let onOpenProfile {
+            Button(action: onOpenProfile) {
                 content()
                     .padding(.horizontal, growX)
                     .padding(.vertical, growY)
@@ -231,15 +190,6 @@ struct FeedPostCard: View {
             }
             .font(.caption)
             .foregroundStyle(AppColors.textSecondary)
-        }
-    }
-
-    // MARK: - Footer
-
-    private var footer: some View {
-        HStack(alignment: .center, spacing: 8) {
-            ReactionBar(store: store, canReact: true)
-            Spacer(minLength: 0)
         }
     }
 
