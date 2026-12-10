@@ -1539,6 +1539,55 @@ private struct PostPhotoImage: View {
     }
 }
 
+/// The newest comment on a photo, in one row that opens the rest.
+private struct LatestCommentRow: View {
+    let comment: ThreadComment
+    let now: Date
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(words)
+                    .font(.footnote)
+                    .lineLimit(2)
+                    .multilineTextAlignment(.leading)
+                    .contentTransition(.opacity)
+                Spacer(minLength: 0)
+                Text(FriendNightFormat.ago(now.timeIntervalSince(comment.at)))
+                    .font(.caption2)
+                    .foregroundStyle(AppColors.textTertiary)
+                    .lineLimit(1)
+                    .fixedSize()
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 10)
+            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            .background {
+                RoundedRectangle(cornerRadius: 12).fill(Color.white.opacity(0.04))
+            }
+            .contentShape(RoundedRectangle(cornerRadius: 12))
+        }
+        .buttonStyle(PostPressStyle())
+        .accessibilityLabel("Latest comment, @\(comment.username): \(comment.text)")
+        .accessibilityHint("Opens the comments")
+    }
+
+    /// "@beto " in bold, then the text with mentioned names in the accent colour.
+    private var words: AttributedString {
+        var result = AttributedString("@\(comment.username) ")
+        result.font = Font.footnote.weight(.semibold)
+        result.foregroundColor = AppColors.text
+        for (text, isMention) in MentionText.segments(comment.text, mentions: comment.mentions) {
+            var part = AttributedString(text)
+            part.foregroundColor = isMention ? AppColors.accent : AppColors.textSecondary
+            if isMention { part.font = Font.footnote.weight(.semibold) }
+            result += part
+        }
+        return result
+    }
+}
+
 /// A light press: dims and settles a touch. No scale under Reduce Motion.
 private struct PostPressStyle: ButtonStyle {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion

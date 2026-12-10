@@ -265,6 +265,11 @@ struct NightThreadTests {
         #expect(!FirebaseManager.isNightUnavailable(URLError(.notConnectedToInternet)))
     }
 
+    @Test func onlyPhotosTakeComments() {
+        #expect(NightKey(owner: "ana", startedAt: 1, photoId: "p1").takesComments)
+        #expect(!NightKey(owner: "ana", startedAt: 1).takesComments)
+    }
+
     // MARK: - Before the thread has loaded
 
     @Test func knownCommentsShowWhileTheThreadLoads() {

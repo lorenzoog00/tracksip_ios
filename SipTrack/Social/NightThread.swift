@@ -26,6 +26,9 @@ nonisolated struct NightKey: Hashable, Identifiable {
     /// Set when the thread is one photo's, not the night's.
     let photoId: String?
 
+    /// Comments go on photos; a night only takes reactions.
+    var takesComments: Bool { photoId != nil }
+
     var id: String {
         if let photoId { return "\(owner)_\(startedAt)_\(photoId)" }
         return "\(owner)_\(startedAt)"

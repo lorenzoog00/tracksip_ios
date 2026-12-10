@@ -166,19 +166,25 @@ struct NightThreadSheet: View {
                 unavailableNotice
             } else {
                 header
-                Rectangle()
-                    .fill(AppColors.border)
-                    .frame(height: 1)
-                comments(rows)
+                // A night takes reactions only. One commented on from an older version of the
+                // app still shows those, since their push opens this.
+                if key.takesComments || !rows.isEmpty {
+                    Rectangle()
+                        .fill(AppColors.border)
+                        .frame(height: 1)
+                    comments(rows)
+                } else {
+                    Spacer(minLength: 0)
+                }
             }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            if !isUnavailable { composer }
+            if key.takesComments && !isUnavailable { composer }
         }
         .background(AppColors.background.ignoresSafeArea())
         .preferredColorScheme(.dark)
         // Low enough that the post stays in view; typing doesn't grow it, a drag does.
-        .presentationDetents([.fraction(0.55), .large])
+        .presentationDetents([.fraction(key.takesComments ? 0.55 : 0.35), .large])
         .presentationDragIndicator(.visible)
         .presentationCornerRadius(28)
         .presentationBackground(AppColors.background)
