@@ -916,10 +916,11 @@ final class FirebaseManager: ObservableObject {
     // MARK: - Lock-screen live BAC
 
     /// Hands the server the lock screen's push token and this night's projected
-    /// BAC curve so it can keep the number current while the app is asleep. A nil
-    /// token or empty curve tells it to stop. Returns false on any failure; the
+    /// BAC curve so it can keep the number current while the app is asleep. At `endAt`
+    /// it closes the card, for a night the app isn't there to end. A nil token, or an
+    /// empty curve with no `endAt`, tells it to stop. Returns false on any failure; the
     /// lock screen then simply updates only when the app runs.
-    func syncLiveActivity(token: String?, template: Any?, samples: [[String: Any]]) async -> Bool {
+    func syncLiveActivity(token: String?, template: Any?, samples: [[String: Any]], endAt: Date? = nil) async -> Bool {
         guard auth.currentUser != nil else { return false }
         var data: [String: Any] = ["samples": samples]
         #if DEBUG
@@ -929,6 +930,7 @@ final class FirebaseManager: ObservableObject {
         #endif
         if let token { data["token"] = token }
         if let template { data["template"] = template }
+        if let endAt { data["endAt"] = endAt.timeIntervalSince1970 }
         do {
             _ = try await callFunction("syncLiveActivity", data: data)
             return true

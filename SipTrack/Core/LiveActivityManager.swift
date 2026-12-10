@@ -18,14 +18,17 @@ final class LiveActivityManager {
     private var observedTokenFor: String?
     private var lastTemplate: SipTrackActivityAttributes.ContentState?
     private var lastSamples: [[String: Any]] = []
+    /// When the night is over if nothing more is logged; the server closes the card then.
+    private var lastEndAt: Date?
     private var syncedToken: String?
     /// The non-BAC parts of the last state the server holds. The server pushes
     /// that state back every 5 minutes, so when these change (a water, which
     /// leaves the BAC curve alone, or new quick-add buttons) it must hear about
     /// it, or its next push puts the old hydration or buttons back on the lock screen.
+    /// Likewise when the end moves, or it closes the card of a night still going.
     private var syncedContentKey: String?
 
-    private static func contentKey(_ state: SipTrackActivityAttributes.ContentState) -> String {
+    private static func contentKey(_ state: SipTrackActivityAttributes.ContentState, endAt: Date?) -> String {
         [
             "\(state.drinkCount)",
             "\(state.hydrationBalance ?? 0)",
@@ -33,6 +36,7 @@ final class LiveActivityManager {
             state.currentDrinkName ?? "",
             state.quickDrinks.map(\.id).joined(separator: ","),
             "\(state.photoNudgeUntil?.timeIntervalSince1970 ?? 0)",
+            "\(endAt?.timeIntervalSince1970 ?? 0)",
         ].joined(separator: "|")
     }
     private var pendingUpdate: Task<Void, Never>?
@@ -114,7 +118,8 @@ final class LiveActivityManager {
     /// `quickDrinks` replaces the lock-screen buttons; nil keeps the current ones.
     /// `pushSamples` is the projected curve from now on, passed only when it has
     /// changed (a drink, food or a profile edit); nil keeps the one already sent.
-    func update(bac: Double, drinkCount: Int, stageName: String, stageColorHex: String, elapsedMinutes: Int, safeToDriveAt: Date?, soberAt: Date?, startedAt: Date?, hydrationBalance: Int? = nil, currentDrink: (name: String, symbol: String, startedAt: Date, minutes: Int)? = nil, quickDrinks: [SipTrackActivityAttributes.QuickDrink]? = nil, photoNudgeUntil: Date? = nil, pushSamples: [[String: Any]]? = nil) {
+    /// `endAt` is when the server closes the card if the app hasn't by then.
+    func update(bac: Double, drinkCount: Int, stageName: String, stageColorHex: String, elapsedMinutes: Int, safeToDriveAt: Date?, soberAt: Date?, startedAt: Date?, hydrationBalance: Int? = nil, currentDrink: (name: String, symbol: String, startedAt: Date, minutes: Int)? = nil, quickDrinks: [SipTrackActivityAttributes.QuickDrink]? = nil, photoNudgeUntil: Date? = nil, endAt: Date? = nil, pushSamples: [[String: Any]]? = nil) {
         guard let activity = currentActivity() else { return }
         let state = SipTrackActivityAttributes.ContentState(
             bac: bac,
@@ -153,11 +158,12 @@ final class LiveActivityManager {
             pendingUpdate = Task { await activity.update(content) }
         }
         lastTemplate = state
+        lastEndAt = endAt
         if let pushSamples {
             lastSamples = pushSamples
             syncPush()
         } else if pushToken != nil,
-                  pushToken != syncedToken || Self.contentKey(state) != syncedContentKey {
+                  pushToken != syncedToken || Self.contentKey(state, endAt: endAt) != syncedContentKey {
             syncPush()
         }
     }
@@ -202,15 +208,16 @@ final class LiveActivityManager {
         guard let templateJSON = try? JSONSerialization.jsonObject(with: JSONEncoder().encode(template))
         else { return }
         let samples = lastSamples
+        let endAt = lastEndAt
         // Recorded now, not on success, so the 10 s tick doesn't fire a second
         // sync while this one is in flight; a failure clears it to retry.
-        let key = Self.contentKey(template)
+        let key = Self.contentKey(template, endAt: endAt)
         syncedContentKey = key
         let previous = pendingSync
         pendingSync = Task { [weak self] in
             await previous?.value
             let ok = await FirebaseManager.shared.syncLiveActivity(
-                token: token, template: templateJSON, samples: samples
+                token: token, template: templateJSON, samples: samples, endAt: endAt
             )
             if ok {
                 self?.syncedToken = token
@@ -221,9 +228,11 @@ final class LiveActivityManager {
     }
 
     private func stopPush() {
-        let wasSynced = syncedToken != nil || !lastSamples.isEmpty
+        // syncedContentKey too: a sober night sends no samples, and may still be on its way.
+        let wasSynced = syncedToken != nil || syncedContentKey != nil || !lastSamples.isEmpty
         lastSamples = []
         lastTemplate = nil
+        lastEndAt = nil
         syncedToken = nil
         syncedContentKey = nil
         guard wasSynced else { return }

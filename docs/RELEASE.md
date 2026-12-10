@@ -76,8 +76,9 @@ Older clients' direct report writes will be rejected by the new rules.
    ```
 
    `syncLiveActivity` stores each night's projected curve in `live_activities/{uid}`
-   and `pushLiveActivities` pushes the current value every 5 minutes. Without the
-   key the lock screen still works but only updates when the app runs.
+   and `pushLiveActivities` pushes the current value every 5 minutes, then closes
+   the card of a night nobody ended. Without the key the lock screen still works
+   but only updates when the app runs.
 
 ### Validate and deploy
 

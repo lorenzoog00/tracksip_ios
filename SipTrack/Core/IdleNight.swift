@@ -4,7 +4,8 @@
 //
 //  A running night with nothing logged: after 2 hours the phone asks whether it is still
 //  on, and 5 hours later with no answer the night ends. A local notification can't run
-//  code, so the night is ended the next time the app runs (`AppState.endIdleNight`).
+//  code, so the night is ended the next time the app runs (`AppState.endIdleNight`). Its
+//  lock-screen card doesn't wait: the push server closes it at `deadline`.
 //
 
 import Foundation
@@ -39,8 +40,13 @@ nonisolated enum IdleNight {
         return delay > 0 ? delay : nil
     }
 
+    /// When the night is over if nothing more happens.
+    static func deadline(lastActivity: Date) -> Date {
+        lastActivity.addingTimeInterval(endAfter)
+    }
+
     static func isOver(lastActivity: Date, now: Date) -> Bool {
-        now.timeIntervalSince(lastActivity) >= endAfter
+        now >= deadline(lastActivity: lastActivity)
     }
 
     static func endTime(lastActivity: Date) -> Date {

@@ -8,12 +8,17 @@ const {HttpsError} = require("firebase-functions/v2/https");
 // five minutes until sober) plus the activity's push token; a scheduled job
 // pushes the value for "now". The server does no BAC maths of its own, so the
 // lock screen always matches the app's model.
+//
+// The app also says when a night with nothing more logged is over (`endAt`,
+// IdleNight.swift). It can only end that night once it runs again, so the job
+// closes the card then: that is the one push still owed after the curve ends.
 
 const COLLECTION = "live_activities";
 const MAX_SAMPLES = 300;
 const MAX_TEMPLATE_BYTES = 3000; // APNs caps a Live Activity payload at 4 KB.
 const APPLE_EPOCH_OFFSET = 978307200; // 2001-01-01 in Unix seconds.
 const STALE_AFTER_SECONDS = 600;
+const END_RETRY_MS = 60 * 60 * 1000;
 
 /**
  * @param {string} message
@@ -39,15 +44,18 @@ function validatePushToken(token, environment) {
 
 /**
  * Checks a syncLiveActivity request. Returns null when the client is telling
- * the server to stop (no token or no curve), else the document to store.
+ * the server to stop (no token, or neither a curve nor an end), else the
+ * document to store. With an `endAt` it lasts until then, curve or not.
  * @param {object} data the callable payload
  * @return {?object} the document, or null to delete
  */
 function parseSync(data) {
   if (!data || typeof data !== "object") throw invalid("Invalid request.");
-  const {token, template, samples, environment} = data;
-  if (token == null || !Array.isArray(samples) || samples.length === 0) {
-    return null;
+  const {token, template, samples, environment, endAt} = data;
+  if (token == null || !Array.isArray(samples)) return null;
+  if (samples.length === 0 && endAt == null) return null;
+  if (endAt != null && !(Number.isFinite(endAt) && endAt > 0)) {
+    throw invalid("Invalid end.");
   }
   validatePushToken(token, environment);
   if (!template || typeof template !== "object" || Array.isArray(template)) {
@@ -74,39 +82,50 @@ function parseSync(data) {
   for (let i = 1; i < clean.length; i++) {
     if (clean[i].t <= clean[i - 1].t) throw invalid("Samples out of order.");
   }
-  return {
-    token,
-    environment,
-    template,
-    samples: clean,
-    expiresAt: (clean[clean.length - 1].t + STALE_AFTER_SECONDS) * 1000,
-  };
+  const doc = {token, environment, template, samples: clean};
+  if (endAt != null) return {...doc, endAt, expiresAt: endAt * 1000};
+  return {...doc, expiresAt: curveEnd(doc) * 1000};
+}
+
+/**
+ * When a curve has nothing more to push: its last value, plus a grace so the
+ * job gets to send it. A night already sober has no curve, so always.
+ * @param {object} doc the stored document
+ * @return {number} Unix time
+ */
+function curveEnd({samples}) {
+  if (samples.length === 0) return 0;
+  return samples[samples.length - 1].t + STALE_AFTER_SECONDS;
 }
 
 /**
  * The lock-screen state for `nowSeconds`: the template with BAC interpolated
  * between the two samples around now, and the stage of the sample just before.
  * `final` is true once the curve has run out (sober), the last push to send.
+ * With no curve the template is the state, as the app last had it.
  * @param {object} doc the stored document
  * @param {number} nowSeconds Unix time
  * @return {{state: object, final: boolean}}
  */
 function stateAt(doc, nowSeconds) {
   const samples = doc.samples;
-  let i = 0;
-  while (i + 1 < samples.length && samples[i + 1].t <= nowSeconds) i++;
-  const at = samples[i];
-  const next = samples[i + 1];
-  let bac = at.b;
-  if (next && nowSeconds > at.t) {
-    const f = (nowSeconds - at.t) / (next.t - at.t);
-    bac = at.b + (next.b - at.b) * f;
-  }
-  const final = !next && nowSeconds >= at.t;
   const state = {...doc.template};
-  state.bac = Math.max(0, Math.round(bac * 100000) / 100000);
-  state.stageName = at.s;
-  state.stageColorHex = at.c;
+  let final = true;
+  if (samples.length > 0) {
+    let i = 0;
+    while (i + 1 < samples.length && samples[i + 1].t <= nowSeconds) i++;
+    const at = samples[i];
+    const next = samples[i + 1];
+    let bac = at.b;
+    if (next && nowSeconds > at.t) {
+      const f = (nowSeconds - at.t) / (next.t - at.t);
+      bac = at.b + (next.b - at.b) * f;
+    }
+    final = !next && nowSeconds >= at.t;
+    state.bac = Math.max(0, Math.round(bac * 100000) / 100000);
+    state.stageName = at.s;
+    state.stageColorHex = at.c;
+  }
   state.updatedAt = nowSeconds - APPLE_EPOCH_OFFSET;
   if (typeof doc.template.startedAt === "number") {
     const started = doc.template.startedAt + APPLE_EPOCH_OFFSET;
@@ -128,6 +147,24 @@ function apnsPayload(state, nowSeconds) {
       "event": "update",
       "content-state": state,
       "stale-date": nowSeconds + STALE_AFTER_SECONDS,
+    },
+  };
+}
+
+/**
+ * The APNs request body that ends a Live Activity and takes its card away.
+ * @param {object} state the ContentState, with dates as Apple-epoch seconds
+ * @param {number} nowSeconds Unix time
+ * @return {object}
+ */
+function apnsEndPayload(state, nowSeconds) {
+  return {
+    "aps": {
+      "timestamp": nowSeconds,
+      "event": "end",
+      "content-state": state,
+      // Without it iOS leaves the ended card up for four more hours.
+      "dismissal-date": nowSeconds,
     },
   };
 }
@@ -244,32 +281,51 @@ async function syncLiveActivity({db, uid, data}) {
 
 /**
  * One run of the scheduled job: push the current value to every live night,
- * and drop the ones that are over or whose token died.
+ * close the card of the ones the app says are over, and drop the ones that are
+ * done or whose token died.
  * @param {{db: object, nowMs: number, send: Function}} o
  * @return {Promise<{sent: number, removed: number}>}
  */
 async function pushDue({db, nowMs, send}) {
   const nowSeconds = Math.floor(nowMs / 1000);
   const col = db.collection(COLLECTION);
-  let removed = 0;
-  const expired = await col.where("expiresAt", "<=", nowMs).get();
-  await Promise.all(expired.docs.map((d) => {
-    removed++;
-    return d.ref.delete();
-  }));
-  const live = await col.where("expiresAt", ">", nowMs).get();
   let sent = 0;
-  await Promise.all(live.docs.map(async (d) => {
-    const doc = d.data();
-    const {state, final} = stateAt(doc, nowSeconds);
-    const result = await send(
-        doc.environment, doc.token, apnsPayload(state, nowSeconds));
+  let removed = 0;
+  const push = async (doc, payload) => {
+    const result = await send(doc.environment, doc.token, payload);
     if (result.status === 200) sent++;
-    if (final || tokenIsDead(result)) {
-      removed++;
-      await d.ref.delete();
+    return result;
+  };
+  const remove = (ref) => {
+    removed++;
+    return ref.delete();
+  };
+
+  const close = async (d) => {
+    const doc = d.data();
+    if (doc.endAt == null) return remove(d.ref);
+    const {state} = stateAt(doc, nowSeconds);
+    const result = await push(doc, apnsEndPayload(state, nowSeconds));
+    const done = result.status === 200 || tokenIsDead(result) ||
+      nowMs - doc.expiresAt >= END_RETRY_MS;
+    if (done) await remove(d.ref);
+  };
+  const update = async (d) => {
+    const doc = d.data();
+    // Sober, and only kept to close its card later.
+    if (doc.endAt != null && nowSeconds >= curveEnd(doc)) return;
+    const {state, final} = stateAt(doc, nowSeconds);
+    const result = await push(doc, apnsPayload(state, nowSeconds));
+    if ((final && doc.endAt == null) || tokenIsDead(result)) {
+      await remove(d.ref);
     }
-  }));
+  };
+
+  const [expired, live] = await Promise.all([
+    col.where("expiresAt", "<=", nowMs).get(),
+    col.where("expiresAt", ">", nowMs).get(),
+  ]);
+  await Promise.all([...expired.docs.map(close), ...live.docs.map(update)]);
   return {sent, removed};
 }
 
@@ -281,6 +337,7 @@ module.exports = {
   apnsHeaders,
   stateAt,
   apnsPayload,
+  apnsEndPayload,
   apnsJwt,
   apnsClient,
   tokenIsDead,
