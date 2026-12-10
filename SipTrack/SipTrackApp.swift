@@ -229,6 +229,8 @@ final class AppServices {
                 state.pendingFriendLink = username
             case .social:
                 state.selectedTab = .social
+            case .appStore:
+                state.pendingAppStore = true
             case .thread(let owner, let startedAt, let photoId):
                 // RootView switches to Social (after a cold-launch sign-in restore) and
                 // the feed opens the comment sheet.

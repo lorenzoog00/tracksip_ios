@@ -79,6 +79,8 @@ struct FriendLinkTests {
         #expect(PushRoute(userInfo: ["route": "add", "username": "no spaces"]) == .social)
         #expect(PushRoute(userInfo: ["route": "add"]) == .social)
         #expect(PushRoute(userInfo: ["route": "social"]) == .social)
+        // An update announcement (scripts/announce-update.mjs) opens the App Store.
+        #expect(PushRoute(userInfo: ["route": "update"]) == .appStore)
         // Reactions, comments, replies and mentions open that photo's comment sheet.
         func thread(owner: Any?, startedAt: Any?) -> PushRoute {
             var info: [AnyHashable: Any] = ["route": "thread", "photo_id": "p1"]
