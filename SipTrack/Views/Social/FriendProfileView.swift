@@ -26,8 +26,6 @@ struct FriendProfileView: View {
     @State private var statsFailed = false
     /// The night pushed by tapping a card.
     @State private var openedNight: FeedItem?
-    /// The night whose comment sheet is up.
-    @State private var thread: NightKey?
 
     /// Why Find friends suggested them, for the mutual-friends line; nil when opened
     /// from anywhere else.
@@ -102,9 +100,6 @@ struct FriendProfileView: View {
                 FriendNightView(item: openedNight)
                     .endsAboveAppTabBar()
             }
-        }
-        .sheet(item: $thread) { key in
-            NightThreadSheet(key: key, ownerName: profile.username)
         }
         // Once when opened: coming back from their night doesn't read again.
         .task {
@@ -477,7 +472,7 @@ struct FriendProfileView: View {
     // MARK: - Their night
 
     /// Their nights on the feed (live first, then the last 24 hours), as the same cards,
-    /// opening the full night and the comments as the feed does.
+    /// opening the full night.
     private var nightSection: some View {
         TimelineView(.periodic(from: .now, by: 30)) { context in
             let now = context.date
@@ -515,7 +510,6 @@ struct FriendProfileView: View {
             item: item,
             now: now,
             isMine: false,
-            onOpenThread: { thread = item.key },
             onOpenNight: { openedNight = item }
         )
     }

@@ -166,19 +166,25 @@ struct NightThreadSheet: View {
                 unavailableNotice
             } else {
                 header
-                Rectangle()
-                    .fill(AppColors.border)
-                    .frame(height: 1)
-                comments(rows)
+                // A night takes reactions only. One commented on from an older version of the
+                // app still shows those, since their push opens this.
+                if key.takesComments || !rows.isEmpty {
+                    Rectangle()
+                        .fill(AppColors.border)
+                        .frame(height: 1)
+                    comments(rows)
+                } else {
+                    Spacer(minLength: 0)
+                }
             }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            if !isUnavailable { composer }
+            if key.takesComments && !isUnavailable { composer }
         }
         .background(AppColors.background.ignoresSafeArea())
         .preferredColorScheme(.dark)
         // Low enough that the post stays in view; typing doesn't grow it, a drag does.
-        .presentationDetents([.fraction(0.55), .large])
+        .presentationDetents([.fraction(key.takesComments ? 0.55 : 0.35), .large])
         .presentationDragIndicator(.visible)
         .presentationCornerRadius(28)
         .presentationBackground(AppColors.background)
@@ -290,7 +296,7 @@ struct NightThreadSheet: View {
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 4) {
                         if rows.isEmpty {
-                            emptyComments
+                            noRows
                                 .transition(.opacity)
                         }
                         ForEach(rows) { row in
@@ -315,6 +321,35 @@ struct NightThreadSheet: View {
                     }
                 }
             }
+        }
+    }
+
+    /// Nothing to list: nobody has commented, or the thread isn't here yet.
+    @ViewBuilder
+    private var noRows: some View {
+        switch store.load {
+        case .loaded:
+            emptyComments
+        case .loading:
+            ProgressView()
+                .tint(AppColors.accent)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 48)
+                .accessibilityLabel("Loading comments")
+        case .failed:
+            // The sheet keeps asking every few seconds.
+            VStack(spacing: 8) {
+                Text("Couldn't load the comments")
+                    .font(.headline)
+                    .foregroundStyle(AppColors.text)
+                Text("Trying again…")
+                    .font(.subheadline)
+                    .foregroundStyle(AppColors.textSecondary)
+            }
+            .multilineTextAlignment(.center)
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 36)
+            .padding(.horizontal, 16)
         }
     }
 
@@ -616,7 +651,7 @@ struct NightThreadSheet: View {
     /// listener and pending data).
     private var visibleComments: [ThreadComment] {
         let blocked = blockedUids
-        return store.comments.filter { !blocked.contains($0.uid) }
+        return store.shownComments.filter { !blocked.contains($0.uid) }
     }
 
     private var commentRows: [CommentRow] {

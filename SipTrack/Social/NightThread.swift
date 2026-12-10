@@ -26,6 +26,9 @@ nonisolated struct NightKey: Hashable, Identifiable {
     /// Set when the thread is one photo's, not the night's.
     let photoId: String?
 
+    /// Comments go on photos; a night only takes reactions.
+    var takesComments: Bool { photoId != nil }
+
     var id: String {
         if let photoId { return "\(owner)_\(startedAt)_\(photoId)" }
         return "\(owner)_\(startedAt)"
@@ -89,6 +92,19 @@ nonisolated struct ThreadComment: Identifiable, Equatable {
             mentions: mentions,
             at: ThreadValue.date(row["at"]) ?? Date()
         )
+    }
+}
+
+/// How far a thread's comments have got.
+nonisolated enum ThreadLoad: Equatable {
+    case loading, loaded, failed
+
+    /// The comments to show: the thread's own once it has loaded. Until then, the newest ones,
+    /// which the summary already brought, then whatever of mine is on its way.
+    func comments(thread: [ThreadComment], latest: [ThreadComment]) -> [ThreadComment] {
+        guard self != .loaded else { return thread }
+        let known = Set(thread.map(\.id))
+        return latest.filter { !known.contains($0.id) } + thread
     }
 }
 

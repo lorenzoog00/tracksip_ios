@@ -1,16 +1,14 @@
 import SwiftUI
 
 /// One shared night in the feed, as a post: who and how long, BAC, a mini curve that
-/// draws itself in, drink chips that cascade in, the last drink, reactions, the
-/// comment count and the latest comment. Tapping the body opens the full night;
-/// 💬 and the latest comment open the thread; the avatar and name open the profile
-/// when there is one to open.
+/// draws itself in, drink chips that cascade in, the last drink and reactions. Tapping
+/// the body opens the full night; the avatar and name open the profile when there is one
+/// to open.
 struct FeedPostCard: View {
     let item: FeedItem
     let now: Date
     /// My own night: labelled "You", no reacting.
     let isMine: Bool
-    let onOpenThread: () -> Void
     let onOpenNight: () -> Void
     /// Nil on my own night and on the profile itself: the avatar and name are then
     /// part of the tap that opens the night.
@@ -24,15 +22,14 @@ struct FeedPostCard: View {
     private static let maxChips = 3
 
     init(item: FeedItem, now: Date, isMine: Bool,
-         onOpenThread: @escaping () -> Void, onOpenNight: @escaping () -> Void,
+         onOpenNight: @escaping () -> Void,
          onOpenProfile: (() -> Void)? = nil) {
         self.item = item
         self.now = now
         self.isMine = isMine
-        self.onOpenThread = onOpenThread
         self.onOpenNight = onOpenNight
         self.onOpenProfile = onOpenProfile
-        // Shared with the comment sheet through the store cache.
+        // Shared with the night's page through the store cache.
         let key = NightKey(owner: item.profile.uid, night: item.night)
         let myUid = FirebaseManager.shared.currentUserId() ?? ""
         _store = ObservedObject(wrappedValue: NightThreadStore.store(for: key, myUid: myUid))
@@ -43,7 +40,6 @@ struct FeedPostCard: View {
         let live = night.isLive(now: now)
         let bac = live ? night.bac(at: now) : night.peakBAC
         let stageColor = IntoxicationStage.stage(for: bac).color
-        let latest = latestVisibleComment
 
         VStack(alignment: .leading, spacing: 12) {
             // A tap gesture, not a Button: the avatar and name are real buttons inside it,
@@ -77,13 +73,7 @@ struct FeedPostCard: View {
                 // 44 pt hit targets inside, 32 pt visuals: keep the visual rhythm.
                 .padding(.vertical, -6)
                 .zIndex(1)
-
-            if let latest {
-                latestCommentRow(latest)
-                    .transition(.opacity)
-            }
         }
-        .animation(reduceMotion ? .easeInOut(duration: 0.2) : .easeInOut(duration: 0.3), value: latest?.id)
         .padding(14)
         .premiumCard(
             radius: Self.radius,
@@ -117,11 +107,6 @@ struct FeedPostCard: View {
         } else {
             onOpenNight()
         }
-    }
-
-    private func openThread() {
-        ReactionPickerFocus.dismiss(reduceMotion: reduceMotion)
-        onOpenThread()
     }
 
     /// Like `openNight`: with a reaction picker open, a tap only closes it.
@@ -252,89 +237,10 @@ struct FeedPostCard: View {
     // MARK: - Footer
 
     private var footer: some View {
-        // nil: some may be from people I blocked, so no number (the sheet has it).
-        let visible = store.summary.visibleCommentCount(blocked: friends.blockedUidSet)
-        let count = visible ?? 0
-        return HStack(alignment: .center, spacing: 8) {
+        HStack(alignment: .center, spacing: 8) {
             ReactionBar(store: store, canReact: true)
-                .layoutPriority(1)
-            Spacer(minLength: 8)
-            Button(action: openThread) {
-                HStack(spacing: 5) {
-                    Image(systemName: "bubble.left")
-                        .font(.system(size: 14, weight: .semibold))
-                    if count > 0 {
-                        Text("\(count)")
-                            .font(.caption.weight(.semibold).monospacedDigit())
-                            .contentTransition(.numericText(value: Double(count)))
-                    }
-                }
-                .foregroundStyle(AppColors.textSecondary)
-                .padding(.horizontal, 11)
-                .frame(height: 32)
-                .background { Capsule().fill(Color.white.opacity(0.06)) }
-                .overlay { Capsule().stroke(AppColors.border, lineWidth: 1) }
-                .fixedSize()
-                // 44 × 44 hit target at least around the 32 pt capsule.
-                .frame(minWidth: 44, minHeight: 44)
-                .contentShape(Rectangle())
-                .animation(reduceMotion ? .easeInOut(duration: 0.2) : .spring(response: 0.38, dampingFraction: 0.7),
-                           value: count)
-            }
-            .buttonStyle(CardPressStyle())
-            .accessibilityLabel(visible == nil ? "Comments" : (count == 1 ? "1 comment" : "\(count) comments"))
-            .accessibilityHint("Opens the comments")
+            Spacer(minLength: 0)
         }
-    }
-
-    // MARK: - Latest comment
-
-    /// The newest comment from someone I haven't blocked.
-    private var latestVisibleComment: ThreadComment? {
-        let blocked = friends.blockedUidSet
-        return store.summary.latest.last { !blocked.contains($0.uid) }
-    }
-
-    private func latestCommentRow(_ comment: ThreadComment) -> some View {
-        Button(action: openThread) {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text(commentText(comment))
-                    .font(.footnote)
-                    .lineLimit(2)
-                    .multilineTextAlignment(.leading)
-                    .contentTransition(.opacity)
-                Spacer(minLength: 0)
-                Text(FriendNightFormat.ago(now.timeIntervalSince(comment.at)))
-                    .font(.caption2)
-                    .foregroundStyle(AppColors.textTertiary)
-                    .lineLimit(1)
-                    .fixedSize()
-            }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 10)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background {
-                RoundedRectangle(cornerRadius: 12).fill(Color.white.opacity(0.04))
-            }
-            .contentShape(RoundedRectangle(cornerRadius: 12))
-        }
-        .buttonStyle(CardPressStyle())
-        .accessibilityLabel("Latest comment, @\(comment.username): \(comment.text)")
-        .accessibilityHint("Opens the comments")
-    }
-
-    /// "@beto " in bold, then the text with mentioned names in the accent colour.
-    private func commentText(_ comment: ThreadComment) -> AttributedString {
-        var result = AttributedString("@\(comment.username) ")
-        result.font = Font.footnote.weight(.semibold)
-        result.foregroundColor = AppColors.text
-        for (text, isMention) in MentionText.segments(comment.text, mentions: comment.mentions) {
-            var part = AttributedString(text)
-            part.foregroundColor = isMention ? AppColors.accent : AppColors.textSecondary
-            if isMention { part.font = Font.footnote.weight(.semibold) }
-            result += part
-        }
-        return result
     }
 
     // MARK: - Accessibility

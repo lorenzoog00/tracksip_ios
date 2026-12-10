@@ -17,6 +17,64 @@ nonisolated enum AppTabTap: Equatable {
     }
 }
 
+/// A finger on the bar, from coming down to letting go. The bar has this one touch for taps
+/// and slides alike, as a system tab bar does: the tabs used to be buttons of their own under
+/// the slide, and after a quick slide to the next tab the first tab's button could still take
+/// the release, so nothing changed.
+nonisolated struct AppTabBarTouch: Equatable {
+    /// Where along the bar it came down, and when.
+    let startX: CGFloat
+    let startedAt: Date
+    private(set) var x: CGFloat
+    /// It has moved along the bar, so it is no tap.
+    private(set) var slid = false
+
+    init(x: CGFloat, at time: Date) {
+        startX = x
+        startedAt = time
+        self.x = x
+    }
+
+    mutating func move(to newX: CGFloat) {
+        x = newX
+        if abs(newX - startX) > AppTabBarLayout.slideDistance { slid = true }
+    }
+
+    /// The slot letting go now picks, with the tab in slot `open` on screen and the finger
+    /// moving at `speed` points a second along the bar.
+    func slot(open: Int, speed: CGFloat = 0, barWidth: CGFloat) -> Int {
+        AppTabBarLayout.slot(from: startX, to: x, speed: speed, open: open, barWidth: barWidth)
+    }
+
+    /// How fast it leaves the bar: as `measured`, or for a touch that comes and goes in a
+    /// moment its average if that is faster, since so few samples can measure next to nothing.
+    func speed(measured: CGFloat, at time: Date) -> CGFloat {
+        let elapsed = time.timeIntervalSince(startedAt)
+        guard elapsed > 0, elapsed < AppTabBarLayout.flickTime else { return measured }
+        let average = (x - startX) / CGFloat(elapsed)
+        return abs(average) > abs(measured) ? average : measured
+    }
+
+    /// Letting go now is a plain tap: no slide, and no resting on the bar for a look.
+    func isTap(at time: Date) -> Bool {
+        !slid && time.timeIntervalSince(startedAt) < AppTabBarLayout.tapLimit
+    }
+}
+
+/// What letting go of the bar picks.
+nonisolated enum AppTabBarPick: Equatable {
+    case tab(AppTab)
+    case center
+    /// The tab already open, after a slide or a rest: only a tap goes back to its root.
+    case nothing
+
+    static func pick(slot: Int, selected: AppTab, isTap: Bool) -> AppTabBarPick {
+        guard AppTabBarLayout.tabs.indices.contains(slot) else { return .nothing }
+        guard let tab = AppTabBarLayout.tabs[slot] else { return .center }
+        return tab == selected && !isTap ? .nothing : .tab(tab)
+    }
+}
+
 /// The tab on screen tapped again, as a system tab bar does: back to the root of its stack,
 /// or, already there, back to the top.
 nonisolated enum AppTabReselect: Equatable {
@@ -213,11 +271,27 @@ nonisolated enum AppTabBarLayout {
         !size.isAccessibilitySize
     }
 
-    /// How long a finger rests on the bar before the lens comes up.
+    /// How long a finger rests on the centre before the lens comes up there; on a tab it
+    /// comes up at once.
     static let lensHold: TimeInterval = 0.25
-    /// The bar's own padding at each end of its five slots.
+    /// A touch let go within this, without sliding, is a tap.
+    static let tapLimit: TimeInterval = 0.4
+    /// How far along the bar a finger goes before it is sliding.
+    static let slideDistance: CGFloat = 12
+    /// A slide let go at this many points a second or more is a flick.
+    static let flickSpeed: CGFloat = 200
+    /// A slide over within this is fast enough to judge by its average speed.
+    static let flickTime: TimeInterval = 0.25
+    /// How long the lens takes to land on the tab before it is the pill again.
+    static let lensLanding: TimeInterval = 0.16
+    /// Letting go further above the bar than this picks nothing.
+    static let reach: CGFloat = 120
+    /// The bar's own padding at each end of its slots.
     static let rowPadding: CGFloat = 6
-    static let slots = 5
+    /// What is in each slot, left to right; nil is the centre.
+    static let tabs: [AppTab?] = [.social, .home, nil, .search, .settings]
+    static let centerSlot = 2
+    static var slots: Int { tabs.count }
 
     static func slotWidth(barWidth: CGFloat) -> CGFloat {
         max(0, barWidth - 2 * rowPadding) / CGFloat(slots)
@@ -229,6 +303,54 @@ nonisolated enum AppTabBarLayout {
         let width = slotWidth(barWidth: barWidth)
         guard width > 0 else { return 0 }
         return min(slots - 1, max(0, Int((x - rowPadding) / width)))
+    }
+
+    /// The slot a slide from `start` is on: the one under the finger.
+    ///
+    /// Sliding off the open tab takes less. A flick (`speed`) goes to the tab beside however
+    /// short it is, and a slower slide once it is a little past the middle. Neither does the
+    /// centre by itself: it starts a night or opens the camera, so a flick goes past it to
+    /// the next tab and a slide has to reach it. From any other tab nothing is guessed, or a
+    /// tap that slips would open the wrong one.
+    static func slot(from start: CGFloat, to x: CGFloat, speed: CGFloat = 0, open: Int,
+                     barWidth: CGFloat) -> Int {
+        let under = slot(at: x, barWidth: barWidth)
+        guard slot(at: start, barWidth: barWidth) == open else { return under }
+        let moved = x - start
+        let step = moved > 0 ? 1 : -1
+        let along = CGFloat(step)
+
+        if abs(moved) > slideDistance, speed * along >= flickSpeed {
+            var next = under == open ? open + step : under
+            if next == centerSlot { next += step }
+            return tabs.indices.contains(next) ? next : under
+        }
+
+        let width = slotWidth(barWidth: barWidth)
+        let pastMiddle = (x - slotCenter(open, barWidth: barWidth)) * along
+        let next = open + step
+        guard under == open, next != centerSlot, tabs.indices.contains(next),
+              abs(moved) >= width * 0.3, pastMiddle >= width * 0.2 else { return under }
+        return next
+    }
+
+    static func slot(of tab: AppTab) -> Int {
+        tabs.firstIndex(of: tab) ?? 0
+    }
+
+    /// The middle of a slot, along the bar.
+    static func slotCenter(_ slot: Int, barWidth: CGFloat) -> CGFloat {
+        rowPadding + (CGFloat(slot) + 0.5) * slotWidth(barWidth: barWidth)
+    }
+
+    /// Whether a finger `y` down from the bar's top is still close enough to pick.
+    static func reaches(y: CGFloat) -> Bool {
+        y > -reach
+    }
+
+    /// The pill behind the open tab, as far from the bar's edges all round.
+    static func pillSize(barWidth: CGFloat) -> CGSize {
+        CGSize(width: slotWidth(barWidth: barWidth), height: height - 2 * rowPadding)
     }
 
     /// The lens: a little wider than a slot and taller than the bar.
@@ -478,15 +600,11 @@ struct AppTabBar: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    /// Where the finger is along the bar, while it is down.
-    @State private var fingerX: CGFloat = 0
-    /// The lens is up: the finger rested or slid, and releasing picks what is under it.
+    /// The finger on the bar, while it is down.
+    @State private var touch: AppTabBarTouch?
+    /// The pill has lifted into the lens, under the finger.
     @State private var lensUp = false
     @State private var lensTimer: Task<Void, Never>?
-    /// The lens came up during this touch: it alone picks on release, so the button the
-    /// touch started on doesn't fire as well (a tab picked twice reads as a tap on an open
-    /// tab, which jumps back to its root).
-    @State private var lensTookTouch = false
     @State private var barWidth: CGFloat = 0
     /// False again however the touch ends, a cancelled one included.
     @GestureState private var touching = false
@@ -501,21 +619,15 @@ struct AppTabBar: View {
         }
         .padding(.horizontal, AppTabBarLayout.rowPadding)
         .frame(height: AppTabBarLayout.height)
+        .background(alignment: .leading) { pill }
         .modifier(AppTabBarMaterial())
         .overlay(alignment: .leading) { lens }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { barWidth = $0 }
-        // Takes the touch from the buttons once held, so only the lens acts on release.
-        .highPriorityGesture(LongPressGesture(minimumDuration: AppTabBarLayout.lensHold))
-        .simultaneousGesture(lensDrag)
+        .contentShape(Rectangle())
+        // The bar's only touch (`AppTabBarTouch`).
+        .gesture(slide)
         .onChange(of: touching) { _, down in
-            if down {
-                lensTookTouch = false
-            } else {
-                dropLens()
-                // Once the release has been handled, so a VoiceOver activation, which
-                // touches nothing, is never held back by an earlier slide.
-                Task { @MainActor in lensTookTouch = false }
-            }
+            if !down { dropLens() }
         }
         .onChange(of: lensSlot) { old, new in
             if old != nil, new != nil { Haptics.shared.play(.selection) }
@@ -523,108 +635,154 @@ struct AppTabBar: View {
         .padding(.horizontal, AppTabBarLayout.sideInset)
     }
 
+    /// The slot under the lens, while it is up.
     private var lensSlot: Int? {
-        lensUp ? AppTabBarLayout.slot(at: fingerX, barWidth: barWidth) : nil
+        lensUp ? touch?.slot(open: openSlot, barWidth: barWidth) : nil
     }
 
-    private var lensDrag: some Gesture {
+    private var openSlot: Int {
+        AppTabBarLayout.slot(of: selected)
+    }
+
+    private var slide: some Gesture {
         DragGesture(minimumDistance: 0)
             .updating($touching) { _, state, _ in state = true }
             .onChanged { value in
-                fingerX = value.location.x
-                if lensUp { return }
-                if abs(value.translation.width) > 12 {
-                    raiseLens()
-                } else if lensTimer == nil {
-                    lensTimer = Task { @MainActor in
-                        try? await Task.sleep(for: .seconds(AppTabBarLayout.lensHold))
-                        if !Task.isCancelled { raiseLens() }
-                    }
+                if touch?.startX == value.startLocation.x {
+                    touch?.move(to: value.location.x)
+                    if touch?.slid == true { raiseLens() }
+                } else {
+                    touchDown(value)
                 }
             }
-            .onEnded { value in
-                if lensUp {
-                    pick(AppTabBarLayout.slot(at: value.location.x, barWidth: barWidth))
-                }
-                dropLens()
-            }
+            .onEnded { value in letGo(value) }
+    }
+
+    /// On a tab the pill lifts into the lens and comes to the finger straight away. The centre
+    /// is an action, not a tab to rest on: the lens waits for a hold or a slide.
+    private func touchDown(_ value: DragGesture.Value) {
+        var finger = AppTabBarTouch(x: value.startLocation.x, at: value.time)
+        finger.move(to: value.location.x)
+        touch = finger
+        lensTimer?.cancel()
+        guard isOverCenter(finger), !finger.slid else {
+            raiseLens()
+            return
+        }
+        lensTimer = Task { @MainActor in
+            try? await Task.sleep(for: .seconds(AppTabBarLayout.lensHold))
+            if !Task.isCancelled { raiseLens() }
+        }
     }
 
     private func raiseLens() {
+        guard !lensUp else { return }
         lensTimer?.cancel()
-        lensTookTouch = true
-        Haptics.shared.play(.light)
         withAnimation(reduceMotion ? nil : .spring(response: 0.3, dampingFraction: 0.7)) {
             lensUp = true
         }
     }
 
+    private func letGo(_ value: DragGesture.Value) {
+        var finger = touch ?? AppTabBarTouch(x: value.startLocation.x, at: value.time)
+        finger.move(to: value.location.x)
+        if AppTabBarLayout.reaches(y: value.location.y) {
+            let speed = finger.speed(measured: value.velocity.width, at: value.time)
+            let slot = finger.slot(open: openSlot, speed: speed, barWidth: barWidth)
+            switch AppTabBarPick.pick(slot: slot, selected: selected,
+                                      isTap: finger.isTap(at: value.time)) {
+            case .tab(let tab): onTap(tab)
+            case .center: onCenter()
+            case .nothing: break
+            }
+        }
+        dropLens()
+    }
+
+    /// The lens glides to the open tab and settles back into the pill there. Also when the
+    /// touch is cut off.
     private func dropLens() {
         lensTimer?.cancel()
         lensTimer = nil
-        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { lensUp = false }
-    }
-
-    private func pick(_ slot: Int) {
-        switch slot {
-        case 0: pick(.social)
-        case 1: pick(.home)
-        case 2: onCenter()
-        case 3: pick(.search)
-        default: pick(.settings)
+        touch = nil
+        guard lensUp else { return }
+        if reduceMotion {
+            lensUp = false
+            return
+        }
+        lensTimer = Task { @MainActor in
+            try? await Task.sleep(for: .seconds(AppTabBarLayout.lensLanding))
+            guard !Task.isCancelled else { return }
+            withAnimation(.easeOut(duration: 0.25)) { lensUp = false }
         }
     }
 
-    /// Releasing on the tab already open does nothing: only a tap goes back to its root.
-    private func pick(_ tab: AppTab) {
-        if tab != selected { onTap(tab) }
+    /// Where the pill or the lens is along the bar: under the finger, or on the open tab.
+    private var markX: CGFloat {
+        if lensUp, let touch { return touch.x }
+        return AppTabBarLayout.slotCenter(openSlot, barWidth: barWidth)
+    }
+
+    /// Close behind the finger, then a soft settle onto the tab.
+    private var markAnimation: Animation? {
+        if reduceMotion { return nil }
+        return lensUp && touch != nil
+            ? Animation.interactiveSpring(response: 0.18, dampingFraction: 0.86)
+            : Animation.spring(response: 0.35, dampingFraction: 0.78)
+    }
+
+    /// Behind the open tab at rest; it lifts into the lens under a finger.
+    @ViewBuilder
+    private var pill: some View {
+        if barWidth > 0 {
+            let size = AppTabBarLayout.pillSize(barWidth: barWidth)
+            Capsule()
+                .fill(Color.white.opacity(0.12))
+                .frame(width: size.width, height: size.height)
+                .opacity(lensUp ? 0 : 1)
+                .offset(x: markX - size.width / 2)
+                .animation(markAnimation, value: markX)
+        }
     }
 
     /// The glass drop that follows the finger.
+    @ViewBuilder
     private var lens: some View {
-        AppTabBarLensPlace(isUp: lensUp, fingerX: fingerX, barWidth: barWidth) {
-            Color.clear.modifier(AppTabBarLens())
+        if barWidth > 0 {
+            AppTabBarLensPlace(isUp: lensUp, fingerX: markX, barWidth: barWidth) {
+                Color.clear.modifier(AppTabBarLens())
+            }
+            .animation(markAnimation, value: markX)
         }
     }
 
     private func tabButton(_ tab: AppTab) -> some View {
         let isSelected = tab == selected
         let title = AppTabBarText.title(tab)
-        return Button {
-            if !lensTookTouch { onTap(tab) }
-        } label: {
-            VStack(spacing: 3) {
-                tabIcon(tab, selected: isSelected)
-                    .frame(height: 28)
-                if AppTabBarLayout.showsLabels(at: dynamicTypeSize) {
-                    Text(title)
-                        .font(.caption2.weight(.semibold))
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.8)
-                        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-                }
+        let traits: AccessibilityTraits = isSelected ? [.isButton, .isSelected] : [.isButton]
+        return VStack(spacing: 3) {
+            tabIcon(tab, selected: isSelected)
+                .frame(height: 28)
+            if AppTabBarLayout.showsLabels(at: dynamicTypeSize) {
+                Text(title)
+                    .font(.caption2.weight(.semibold))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                    .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
             }
-            .foregroundStyle(isSelected ? Color.white : AppColors.textSecondary)
-            .scaleEffect(lensSlot == slotIndex(tab) ? 1.18 : 1)
-            .animation(reduceMotion ? nil : .spring(response: 0.25, dampingFraction: 0.7), value: lensSlot)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .foregroundStyle(isSelected ? Color.white : AppColors.textSecondary)
+        .scaleEffect(lensSlot == AppTabBarLayout.slot(of: tab) ? 1.18 : 1)
+        .animation(reduceMotion ? nil : .spring(response: 0.25, dampingFraction: 0.7), value: lensSlot)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        // A button to VoiceOver and Voice Control; a finger goes through the bar's own touch.
+        .accessibilityElement(children: .ignore)
         .accessibilityLabel(AppTabBarText.label(tab, pendingRequests: pendingRequests,
                                                 friendsOut: friendsOut, nightRunning: nightRunning))
-        .accessibilityAddTraits(isSelected ? .isSelected : [])
+        .accessibilityAddTraits(traits)
+        .accessibilityAction { onTap(tab) }
         .accessibilityShowsLargeContentViewer {
             Label(title, systemImage: AppTabBarText.symbol(tab))
-        }
-    }
-
-    private func slotIndex(_ tab: AppTab) -> Int {
-        switch tab {
-        case .social: return 0
-        case .home: return 1
-        case .search: return 3
-        case .settings: return 4
         }
     }
 
@@ -672,33 +830,31 @@ struct AppTabBar: View {
     private var centerButton: some View {
         let center = AppTabBarCenter.for(nightRunning: nightRunning)
         let inputLabels: [String] = center == .camera ? ["Take a photo", "Camera"] : ["Start a night"]
-        return Button {
-            if !lensTookTouch { onCenter() }
-        } label: {
-            // The moon says what it does: it sits in the row like a tab, its name on the
-            // tabs' line. The camera needs no words: a disc in the middle of the bar.
-            let named = center == .startNight && AppTabBarLayout.showsLabels(at: dynamicTypeSize)
-            let size = named ? AppTabBarLayout.namedCenterSize : AppTabBarLayout.centerSize
-            VStack(spacing: 3) {
-                Image(systemName: center.symbol)
-                    .font(.system(size: 21, weight: .semibold))
-                    .foregroundStyle(Color.black)
-                    .frame(width: size, height: size)
-                    .background(Circle().fill(centerFill(center)))
-                    // In the tabs' icon slot, growing upwards so the name stays level.
-                    .frame(height: named ? 28 : size, alignment: .bottom)
-                if named {
-                    Text("Start night")
-                        .font(.caption2.weight(.semibold))
-                        .foregroundStyle(AppColors.textSecondary)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.8)
-                        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-                }
+        // The moon says what it does: it sits in the row like a tab, its name on the tabs'
+        // line. The camera needs no words: a disc in the middle of the bar.
+        let named = center == .startNight && AppTabBarLayout.showsLabels(at: dynamicTypeSize)
+        let size = named ? AppTabBarLayout.namedCenterSize : AppTabBarLayout.centerSize
+        return VStack(spacing: 3) {
+            Image(systemName: center.symbol)
+                .font(.system(size: 21, weight: .semibold))
+                .foregroundStyle(Color.black)
+                .frame(width: size, height: size)
+                .background(Circle().fill(centerFill(center)))
+                // In the tabs' icon slot, growing upwards so the name stays level.
+                .frame(height: named ? 28 : size, alignment: .bottom)
+            if named {
+                Text("Start night")
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(AppColors.textSecondary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                    .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
             }
-            .contentShape(Rectangle())
         }
-        .buttonStyle(HubCardPressStyle())
+        // As `HubCardPressStyle`, under a finger that hasn't lifted the lens.
+        .opacity(pressesCenter ? 0.8 : 1)
+        .scaleEffect(pressesCenter && !reduceMotion ? 0.96 : 1)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: pressesCenter)
         .overlay {
             if center == .camera && nudgesPhoto {
                 PhotoNudgeRing(pulses: !reduceMotion,
@@ -709,13 +865,25 @@ struct AppTabBar: View {
         }
         .animation(.easeOut(duration: 0.3), value: nudgesPhoto)
         .frame(maxWidth: .infinity)
+        .accessibilityElement(children: .ignore)
         .accessibilityLabel(center.label)
         .accessibilityHint(centerHint)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityAction { onCenter() }
         // Voice Control: "Tap Camera" as well as the full label.
         .accessibilityInputLabels(inputLabels)
         .accessibilityShowsLargeContentViewer {
             Label(center.label, systemImage: center.symbol)
         }
+    }
+
+    private var pressesCenter: Bool {
+        guard !lensUp, let touch else { return false }
+        return isOverCenter(touch)
+    }
+
+    private func isOverCenter(_ finger: AppTabBarTouch) -> Bool {
+        AppTabBarLayout.slot(at: finger.x, barWidth: barWidth) == AppTabBarLayout.centerSlot
     }
 
     private func centerFill(_ center: AppTabBarCenter) -> Color {

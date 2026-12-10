@@ -308,7 +308,12 @@ struct PhotoPostCard: View {
                 // 44 pt hit targets inside, 32 pt visuals: keep the visual rhythm.
                 .padding(.vertical, -4)
                 .zIndex(1)
+            if let latestComment {
+                LatestCommentRow(comment: latestComment, now: now, action: openThread)
+                    .transition(.opacity)
+            }
         }
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: latestComment?.id)
         .onAppear {
             holdStore()
         }
@@ -334,6 +339,12 @@ struct PhotoPostCard: View {
             // off never leaves the inset hidden.
             if phase != .active { endBigPhotoHold() }
         }
+    }
+
+    /// The newest comment on the photo from someone I haven't blocked.
+    private var latestComment: ThreadComment? {
+        let blocked = friends.blockedUidSet
+        return store.summary.latest.last { !blocked.contains($0.uid) }
     }
 
     /// Listens to the photo's thread while the card is on screen. Held rather than
@@ -1525,6 +1536,55 @@ private struct PostPhotoImage: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+    }
+}
+
+/// The newest comment on a photo, in one row that opens the rest.
+private struct LatestCommentRow: View {
+    let comment: ThreadComment
+    let now: Date
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(words)
+                    .font(.footnote)
+                    .lineLimit(2)
+                    .multilineTextAlignment(.leading)
+                    .contentTransition(.opacity)
+                Spacer(minLength: 0)
+                Text(FriendNightFormat.ago(now.timeIntervalSince(comment.at)))
+                    .font(.caption2)
+                    .foregroundStyle(AppColors.textTertiary)
+                    .lineLimit(1)
+                    .fixedSize()
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 10)
+            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            .background {
+                RoundedRectangle(cornerRadius: 12).fill(Color.white.opacity(0.04))
+            }
+            .contentShape(RoundedRectangle(cornerRadius: 12))
+        }
+        .buttonStyle(PostPressStyle())
+        .accessibilityLabel("Latest comment, @\(comment.username): \(comment.text)")
+        .accessibilityHint("Opens the comments")
+    }
+
+    /// "@beto " in bold, then the text with mentioned names in the accent colour.
+    private var words: AttributedString {
+        var result = AttributedString("@\(comment.username) ")
+        result.font = Font.footnote.weight(.semibold)
+        result.foregroundColor = AppColors.text
+        for (text, isMention) in MentionText.segments(comment.text, mentions: comment.mentions) {
+            var part = AttributedString(text)
+            part.foregroundColor = isMention ? AppColors.accent : AppColors.textSecondary
+            if isMention { part.font = Font.footnote.weight(.semibold) }
+            result += part
+        }
+        return result
     }
 }
 

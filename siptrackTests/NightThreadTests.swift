@@ -265,6 +265,28 @@ struct NightThreadTests {
         #expect(!FirebaseManager.isNightUnavailable(URLError(.notConnectedToInternet)))
     }
 
+    @Test func onlyPhotosTakeComments() {
+        #expect(NightKey(owner: "ana", startedAt: 1, photoId: "p1").takesComments)
+        #expect(!NightKey(owner: "ana", startedAt: 1).takesComments)
+    }
+
+    // MARK: - Before the thread has loaded
+
+    @Test func knownCommentsShowWhileTheThreadLoads() {
+        func c(_ id: String) -> ThreadComment {
+            ThreadComment(id: id, uid: "a", username: "a", text: id, mentions: [],
+                          at: Date(timeIntervalSince1970: 0), isPending: false)
+        }
+        // The one the summary brought, before (or without) the thread itself.
+        #expect(ThreadLoad.loading.comments(thread: [], latest: [c("1")]).map(\.id) == ["1"])
+        #expect(ThreadLoad.failed.comments(thread: [], latest: [c("1")]).map(\.id) == ["1"])
+        // Mine on its way goes last, and nothing shows twice.
+        #expect(ThreadLoad.loading.comments(thread: [c("mine")], latest: [c("1")]).map(\.id) == ["1", "mine"])
+        #expect(ThreadLoad.loading.comments(thread: [c("1")], latest: [c("1")]).map(\.id) == ["1"])
+        // Loaded, the thread is all there is: a deleted comment doesn't come back.
+        #expect(ThreadLoad.loaded.comments(thread: [], latest: [c("1")]).isEmpty)
+    }
+
     // MARK: - Card comment count
 
     @Test func cardCommentCountLeavesOutBlockedPeopleOrShowsNone() {
