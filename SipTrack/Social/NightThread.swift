@@ -17,17 +17,15 @@ nonisolated enum Reaction: String, CaseIterable, Identifiable {
     }
 }
 
-/// One shared night: `{owner}_{startedAtMs}`, the id of its `night_threads` doc.
+/// One shared night, `{owner}_{startedAtMs}`, or one of its photos, `{owner}_{startedAtMs}_{photoId}`.
+/// Only a photo takes reactions and comments: its id is its `night_threads` doc's.
 /// Identifiable so the comment sheet can be presented with `.sheet(item:)`.
 nonisolated struct NightKey: Hashable, Identifiable {
     let owner: String
     /// The shared night's start in ms.
     let startedAt: Int64
-    /// Set when the thread is one photo's, not the night's.
+    /// Set when this is one photo, not the night.
     let photoId: String?
-
-    /// Comments go on photos; a night only takes reactions.
-    var takesComments: Bool { photoId != nil }
 
     var id: String {
         if let photoId { return "\(owner)_\(startedAt)_\(photoId)" }

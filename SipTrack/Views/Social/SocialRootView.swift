@@ -16,7 +16,7 @@ struct SocialRootView: View {
     @State private var showFriends = false
     /// FeedView's own thread sheet, pushed night or pushed profile is up.
     @State private var feedCovered = false
-    /// The night a tapped push opened, presented over the feed.
+    /// The photo a tapped push opened, presented over the feed.
     @State private var pushedThread: NightKey?
     @State private var pushedThreadOwnerName = ""
     /// Waits for the stack to reset before presenting `pushedThread`; replaced and
@@ -165,7 +165,7 @@ struct SocialRootView: View {
         )
     }
 
-    /// Opens a pushed night directly over the feed. When anything covers the feed (a
+    /// Opens a pushed photo's comments directly over the feed. When anything covers the feed (a
     /// pushed screen, the friend-link sheet, the feed's own thread sheet or pushed
     /// night, an earlier pushed thread, or the bar's sheet or camera) the stack is reset
     /// to the bare feed first, the bar's covers close, and the sheet follows once that

@@ -99,7 +99,7 @@ final class AppState: ObservableObject {
     /// which presents the add-friend sheet and clears this when it is dismissed.
     @Published var pendingFriendLink: String? = nil
     /// A reaction/comment/mention push was tapped: RootView switches to Social, whose
-    /// feed opens that night's comment sheet and clears this.
+    /// feed opens that photo's comment sheet and clears this.
     @Published var pendingThread: NightKey? = nil
 
     let store: StoreManager

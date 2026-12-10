@@ -243,7 +243,7 @@ struct NightThreadTests {
         #expect(!store.hasUser)
         #expect(NightThreadStore.cache[key] == nil)
         // Nothing reaches Firestore or a callable: these all return at once.
-        store.start()
+        store.hold()
         await store.refresh()
         let sent = await store.send("hi")
         #expect(sent == false)
@@ -263,11 +263,6 @@ struct NightThreadTests {
         // A function that isn't deployed is a 404 with no callable status.
         #expect(!FirebaseManager.isNightUnavailable(error(nil)))
         #expect(!FirebaseManager.isNightUnavailable(URLError(.notConnectedToInternet)))
-    }
-
-    @Test func onlyPhotosTakeComments() {
-        #expect(NightKey(owner: "ana", startedAt: 1, photoId: "p1").takesComments)
-        #expect(!NightKey(owner: "ana", startedAt: 1).takesComments)
     }
 
     // MARK: - Before the thread has loaded

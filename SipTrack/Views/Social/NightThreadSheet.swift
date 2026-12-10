@@ -106,24 +106,21 @@ nonisolated enum CommentRowKeys {
     }
 }
 
-/// The sheet's title and its "gone" line, for a night's thread or one photo's.
+/// The sheet's title and its "gone" line.
 nonisolated enum NightThreadCopy {
-    /// "Your night" / "@beto's night", or "Your photo" / "@beto's photo"; "Comments" when
-    /// a push opened it before the owner's name loaded.
-    static func title(isPhoto: Bool, isOwn: Bool, ownerName: String) -> String {
-        let noun = isPhoto ? "photo" : "night"
-        if isOwn { return "Your \(noun)" }
-        return ownerName.isEmpty ? "Comments" : "@\(ownerName)'s \(noun)"
+    /// "Your photo" / "@beto's photo"; "Comments" when a push opened it before the owner's
+    /// name loaded.
+    static func title(isOwn: Bool, ownerName: String) -> String {
+        if isOwn { return "Your photo" }
+        return ownerName.isEmpty ? "Comments" : "@\(ownerName)'s photo"
     }
 
-    static func unavailable(isPhoto: Bool) -> String {
-        isPhoto ? "This photo is no longer available" : "This night is no longer available"
-    }
+    static let unavailable = "This photo is no longer available"
 }
 
 // MARK: - Sheet
 
-/// One night's conversation: the six reactions (yours marked) and who reacted, the
+/// One photo's conversation: the reactions (yours marked) and who reacted, the
 /// comments, and a composer that suggests `@names`. Polls the full thread every 5 s
 /// while it is up.
 struct NightThreadSheet: View {
@@ -155,7 +152,7 @@ struct NightThreadSheet: View {
         _store = ObservedObject(wrappedValue: NightThreadStore.store(for: key, myUid: myUid))
     }
 
-    /// The night is gone or hidden from me (or nobody is signed in): no reactions,
+    /// The photo is gone or hidden from me (or nobody is signed in): no reactions,
     /// comments or composer, just a line saying so.
     private var isUnavailable: Bool { store.isUnavailable || !store.hasUser }
 
@@ -166,25 +163,19 @@ struct NightThreadSheet: View {
                 unavailableNotice
             } else {
                 header
-                // A night takes reactions only. One commented on from an older version of the
-                // app still shows those, since their push opens this.
-                if key.takesComments || !rows.isEmpty {
-                    Rectangle()
-                        .fill(AppColors.border)
-                        .frame(height: 1)
-                    comments(rows)
-                } else {
-                    Spacer(minLength: 0)
-                }
+                Rectangle()
+                    .fill(AppColors.border)
+                    .frame(height: 1)
+                comments(rows)
             }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            if key.takesComments && !isUnavailable { composer }
+            if !isUnavailable { composer }
         }
         .background(AppColors.background.ignoresSafeArea())
         .preferredColorScheme(.dark)
         // Low enough that the post stays in view; typing doesn't grow it, a drag does.
-        .presentationDetents([.fraction(key.takesComments ? 0.55 : 0.35), .large])
+        .presentationDetents([.fraction(0.55), .large])
         .presentationDragIndicator(.visible)
         .presentationCornerRadius(28)
         .presentationBackground(AppColors.background)
@@ -202,8 +193,7 @@ struct NightThreadSheet: View {
         }
         // The app's notices are hosted under the sheet; show them on it too.
         .noticeHost()
-        // Held, not started: a photo's store stops listening once neither its card nor
-        // this sheet is on screen. A night's store stays pinned by the night's own views.
+        // The photo's store stops listening once neither its card nor this sheet is on screen.
         .onAppear {
             syncUsername()
             if !holdsStore {
@@ -237,7 +227,7 @@ struct NightThreadSheet: View {
                 .font(.system(size: 28, weight: .semibold))
                 .foregroundStyle(AppColors.textTertiary)
                 .accessibilityHidden(true)
-            Text(NightThreadCopy.unavailable(isPhoto: key.photoId != nil))
+            Text(NightThreadCopy.unavailable)
                 .font(.headline)
                 .foregroundStyle(AppColors.text)
                 .multilineTextAlignment(.center)
@@ -250,15 +240,15 @@ struct NightThreadSheet: View {
 
     private var header: some View {
         VStack(spacing: 6) {
-            // ownerName is "" when a push opened a night whose owner isn't loaded.
-            Text(NightThreadCopy.title(isPhoto: key.photoId != nil, isOwn: store.isOwnNight, ownerName: ownerName))
+            // ownerName is "" when a push opened a photo whose owner isn't loaded.
+            Text(NightThreadCopy.title(isOwn: store.isOwnNight, ownerName: ownerName))
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(AppColors.text)
                 .lineLimit(1)
                 .accessibilityAddTraits(.isHeader)
 
             // The same 🍻 / 💧 pills as the card, counts included. Everyone can
-            // react, the night's owner too.
+            // react, the photo's owner too.
             ReactionBar(store: store, canReact: true)
 
             reactedLine
