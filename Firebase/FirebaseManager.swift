@@ -446,8 +446,8 @@ final class FirebaseManager: ObservableObject {
     /// Full replace (no merge) so removed keys such as a stale `ended_at` cannot linger.
     /// An ended night is also copied, in the same batch, to
     /// `shared_nights/{uid}/ended/{startedAtMs}`: the main doc is overwritten when the
-    /// next night starts, and the copy keeps the ended night (and its reactions and
-    /// comments) on friends' feeds for its full 24 h.
+    /// next night starts, and the copy keeps the ended night (and its photos) on
+    /// friends' feeds for its full 24 h.
     func writeSharedNight(_ night: SharedNight) async throws {
         guard let uid = currentUserId() else { return }
         let main = db.collection("shared_nights").document(uid)

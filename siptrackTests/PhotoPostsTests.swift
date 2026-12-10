@@ -22,13 +22,9 @@ struct PhotoPostsTests {
     }
 
     @Test func aPhotoThreadIsCalledAPhoto() {
-        #expect(NightThreadCopy.title(isPhoto: true, isOwn: false, ownerName: "beto") == "@beto's photo")
-        #expect(NightThreadCopy.title(isPhoto: true, isOwn: true, ownerName: "me") == "Your photo")
-        #expect(NightThreadCopy.title(isPhoto: false, isOwn: false, ownerName: "beto") == "@beto's night")
-        #expect(NightThreadCopy.title(isPhoto: false, isOwn: true, ownerName: "") == "Your night")
-        #expect(NightThreadCopy.title(isPhoto: true, isOwn: false, ownerName: "") == "Comments")
-        #expect(NightThreadCopy.unavailable(isPhoto: true) == "This photo is no longer available")
-        #expect(NightThreadCopy.unavailable(isPhoto: false) == "This night is no longer available")
+        #expect(NightThreadCopy.title(isOwn: false, ownerName: "beto") == "@beto's photo")
+        #expect(NightThreadCopy.title(isOwn: true, ownerName: "me") == "Your photo")
+        #expect(NightThreadCopy.title(isOwn: false, ownerName: "") == "Comments")
     }
 
     @Test func photoKeysAreDistinctFromTheNightKey() {
@@ -50,13 +46,15 @@ struct PhotoPostsTests {
         #expect(thread(photoId: "abc") == .thread(owner: "u", startedAt: 123, photoId: "abc"))
     }
 
-    @Test func pushRouteWithoutPhotoId() {
-        #expect(thread(photoId: nil) == .thread(owner: "u", startedAt: 123, photoId: nil))
+    /// A reaction or comment on the night itself, from an older version of the app: a night
+    /// takes neither here, so there is no sheet to open.
+    @Test func aPushAboutTheNightItselfOpensSocial() {
+        #expect(thread(photoId: nil) == .social)
     }
 
     @Test func pushRouteRejectsBadPhotoId() {
         for bad in ["a/b", "a_b", "", "a b", 7] as [Any] {
-            #expect(thread(photoId: bad) == .thread(owner: "u", startedAt: 123, photoId: nil))
+            #expect(thread(photoId: bad) == .social)
         }
     }
 

@@ -7,25 +7,12 @@ struct FriendNightView: View {
     @EnvironmentObject var friends: FriendsStore
     let item: FeedItem
 
-    /// Same cached store as the feed card, so reactions and counts match.
-    @ObservedObject private var store: NightThreadStore
-    @ObservedObject private var pickerFocus = ReactionPickerFocus.shared
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    init(item: FeedItem) {
-        self.item = item
-        let key = NightKey(owner: item.profile.uid, night: item.night)
-        let myUid = FirebaseManager.shared.currentUserId() ?? ""
-        _store = ObservedObject(wrappedValue: NightThreadStore.store(for: key, myUid: myUid))
-    }
-
     /// The store's copy only: a removed friend, deleted night or incognito switch drops it.
-    /// Looked up by night (owner and start), so the reactions shown here always belong to
-    /// the one opened: a new night by the same friend leaves this one on screen (through
-    /// its ended copy) until it expires.
+    /// Looked up by night (owner and start), so a new night by the same friend leaves the
+    /// one opened on screen (through its ended copy) until it expires.
     private var current: FeedItem? {
-        friends.myNights.first(where: { $0.key == store.key })
-            ?? friends.feed.first(where: { $0.key == store.key })
+        friends.myNights.first(where: { $0.key == item.key })
+            ?? friends.feed.first(where: { $0.key == item.key })
     }
 
     var body: some View {
@@ -45,13 +32,6 @@ struct FriendNightView: View {
         .background(AppColors.background.ignoresSafeArea())
         .navigationTitle("@\(item.profile.username)")
         .navigationBarTitleDisplayMode(.inline)
-        .onAppear {
-            if let me = friends.myProfile?.username, !me.isEmpty { store.myUsername = me }
-            store.start()
-        }
-        .onChange(of: friends.myProfile?.username) { _, name in
-            if let name, !name.isEmpty { store.myUsername = name }
-        }
     }
 
     private func content(_ item: FeedItem, now: Date) -> some View {
@@ -62,21 +42,9 @@ struct FriendNightView: View {
                 header(item, now: now, live: live)
                 chart(night, now: now, live: live)
                 stats(night, now: now, live: live)
-                // React from here too, my own night included.
-                ReactionBar(store: store, canReact: true)
-                    .zIndex(1)
                 if !night.drinks.isEmpty { drinkTimeline(night) }
             }
             .padding(16)
-            .contentShape(Rectangle())
-            // Only while a reaction picker is open: a tap elsewhere closes it.
-            .gesture(
-                TapGesture().onEnded { ReactionPickerFocus.dismiss(reduceMotion: reduceMotion) },
-                including: pickerFocus.isOpen ? .all : .subviews
-            )
-        }
-        .onScrollPhaseChange { _, phase in
-            if phase.isScrolling { ReactionPickerFocus.dismiss(reduceMotion: reduceMotion) }
         }
     }
 
