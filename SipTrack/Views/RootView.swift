@@ -116,6 +116,22 @@ struct UpdateRequiredView: View {
     }
 }
 
+/// Opens the App Store for a tapped update announcement. Waits for the app to be active:
+/// the tap can arrive before a cold launch or an unlock finishes, when opening a link
+/// may do nothing.
+private struct AppStoreTapHost: ViewModifier {
+    @EnvironmentObject private var appState: AppState
+    @Environment(\.scenePhase) private var scenePhase
+
+    func body(content: Content) -> some View {
+        content.onChange(of: appState.pendingAppStore && scenePhase == .active, initial: true) { _, ready in
+            guard ready else { return }
+            appState.pendingAppStore = false
+            UIApplication.shared.open(AppStoreUpdate.productURL)
+        }
+    }
+}
+
 struct RootView: View {
     @EnvironmentObject var appState: AppState
     @EnvironmentObject var firebase: FirebaseManager
@@ -368,6 +384,7 @@ struct RootView: View {
         .preferredColorScheme(.dark)
         // "Night over", over the tabs and their bars. Under the notices: a warning covers it.
         .modifier(NightOverHost(path: $path, isReady: showsTabs))
+        .modifier(AppStoreTapHost())
         // Toasts ("Posted" with Undo) at the bottom, in a window of their own over the app,
         // so one shows over any sheet or cover. None draws while a notice (a safety warning
         // above all) or the update wall is up, so those always cover a toast.

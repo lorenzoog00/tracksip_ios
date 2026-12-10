@@ -11,6 +11,8 @@ nonisolated enum PushRoute: Equatable, Sendable {
     case add(username: String)
     /// Social, where someone without a profile picks a username.
     case social
+    /// The App Store page: an update announcement (`scripts/announce-update.mjs`).
+    case appStore
     /// The comment sheet of one photo: a reaction, comment, reply or mention on it.
     case thread(owner: String, startedAt: Int64, photoId: String)
 
@@ -24,6 +26,8 @@ nonisolated enum PushRoute: Equatable, Sendable {
             }
         case "social":
             self = .social
+        case "update":
+            self = .appStore
         case "thread":
             // The owner is a path segment of the thread doc id, so no slash. A photo id is
             // letters and digits only (no "/" or "_"). Older versions of the app still react
