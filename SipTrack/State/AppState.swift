@@ -101,6 +101,8 @@ final class AppState: ObservableObject {
     /// A reaction/comment/mention push was tapped: RootView switches to Social, whose
     /// feed opens that photo's comment sheet and clears this.
     @Published var pendingThread: NightKey? = nil
+    /// An update announcement was tapped: `AppStoreTapHost` opens the App Store and clears this.
+    @Published var pendingAppStore = false
 
     let store: StoreManager
 
