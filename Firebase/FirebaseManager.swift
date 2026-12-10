@@ -81,6 +81,7 @@ final class FirebaseManager: ObservableObject {
         isSignedIn = usable
         userEmail = usable ? user?.email : nil
         phoneNumber = usable ? user?.phoneNumber : nil
+        Telemetry.setUser(usable ? user?.uid : nil)
         if !sessionKnown { sessionKnown = true }
     }
 
@@ -166,6 +167,27 @@ final class FirebaseManager: ObservableObject {
     /// falls back to a reCAPTCHA page it presents itself. The SMS is written in
     /// the phone's language (see `smsLanguageCode`).
     func sendPhoneCode(to e164: String) async throws -> String {
+        Telemetry.log(.smsCodeRequested)
+        do {
+            let verificationID = try await requestPhoneCode(to: e164)
+            Telemetry.log(.smsCodeSent)
+            return verificationID
+        } catch {
+            reportSMSFailure(step: "send", error)
+            throw error
+        }
+    }
+
+    /// Domain and code only: Firebase's own description can quote the number.
+    private func reportSMSFailure(step: String, _ error: Error) {
+        Telemetry.log(.smsFailed(step: step, code: Telemetry.code(of: error)))
+        guard FirebaseApp.app() != nil else { return }
+        let error = error as NSError
+        Crashlytics.crashlytics().record(error: NSError(domain: error.domain, code: error.code,
+                                                        userInfo: ["step": "sms_\(step)"]))
+    }
+
+    private func requestPhoneCode(to e164: String) async throws -> String {
         // Every phone-auth call traps inside Firebase when its managers are missing
         // (see `phoneAuth`): say "not available" instead of crashing.
         guard let phoneAuth = await preparePhoneAuth() else {
@@ -192,6 +214,16 @@ final class FirebaseManager: ObservableObject {
     /// phone is never a way to sign in here, only a second identity on the
     /// Apple, Google or email account.
     func confirmPhoneCode(_ code: String, verificationID: String) async throws {
+        do {
+            try await linkPhone(code: code, verificationID: verificationID)
+            Telemetry.log(.smsVerified)
+        } catch {
+            reportSMSFailure(step: "verify", error)
+            throw error
+        }
+    }
+
+    private func linkPhone(code: String, verificationID: String) async throws {
         guard let user = auth.currentUser else {
             throw NSError(domain: "FirebaseManager", code: 401,
                           userInfo: [NSLocalizedDescriptionKey: "Please sign in and try again."])
@@ -960,6 +992,7 @@ final class FirebaseManager: ObservableObject {
         if let signed = await signedProTransaction() {
             data["signedTransaction"] = signed
         }
+        Telemetry.log(.reportRequested(kind: kind))
         return try await callFunction("requestReport", data: data)
     }
 
@@ -1032,6 +1065,35 @@ final class FirebaseManager: ObservableObject {
     private func callFunction(
         _ name: String, data: [String: Any], idToken: String? = nil,
         forcingTokenRefresh: Bool = false
+    ) async throws -> [String: Any] {
+        do {
+            return try await performCall(name, data: data, idToken: idToken,
+                                         forcingTokenRefresh: forcingTokenRefresh)
+        } catch {
+            if Self.shouldReportCallFailure(function: name, data: data, error: error) {
+                let nsError = error as NSError
+                // Our own errors carry the HTTP status as their code; others have none.
+                Telemetry.log(.backendCallFailed(
+                    function: name,
+                    code: nsError.userInfo[Self.callableStatusKey] as? String ?? Telemetry.code(of: error),
+                    status: nsError.domain == "FirebaseManager" ? nsError.code : 0))
+            }
+            throw error
+        }
+    }
+
+    /// Not the camera's warm-up, which would drown the real failures, nor a call the app
+    /// itself gave up on.
+    nonisolated static func shouldReportCallFailure(function: String, data: [String: Any], error: Error) -> Bool {
+        if function == "postNightPhoto", data["warm"] != nil { return false }
+        if error is CancellationError { return false }
+        let error = error as NSError
+        return !(error.domain == NSURLErrorDomain && error.code == NSURLErrorCancelled)
+    }
+
+    private func performCall(
+        _ name: String, data: [String: Any], idToken: String?,
+        forcingTokenRefresh: Bool
     ) async throws -> [String: Any] {
         guard let project = FirebaseApp.app()?.options.projectID,
               let url = URL(string: "https://us-central1-\(project).cloudfunctions.net/\(name)") else {
@@ -1391,11 +1453,13 @@ extension FirebaseManager {
     @discardableResult
     func sendFriendRequest(toUid: String) async throws -> String {
         let r = try await callFunction("sendFriendRequest", data: ["toUid": toUid])
+        Telemetry.log(.friendRequestSent)
         return r["status"] as? String ?? "requested"
     }
 
     func respondToFriendRequest(fromUid: String, accept: Bool) async throws {
         _ = try await callFunction("respondToFriendRequest", data: ["fromUid": fromUid, "accept": accept])
+        if accept { Telemetry.log(.friendRequestAccepted) }
     }
 
     /// What this app can do with a push beyond friend requests. "threads": it opens
