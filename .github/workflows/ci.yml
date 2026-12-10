@@ -41,7 +41,9 @@ jobs:
 
   build-and-test:
     name: Build & test (iOS Simulator)
-    runs-on: macos-latest
+    # Not macos-latest: that is still Xcode 26, and Apple requires the iOS 27 SDK for
+    # every upload from April 2027 (ITMS-90725). testflight.yml must match.
+    runs-on: xcode-27
     timeout-minutes: 45
 
     steps:
@@ -63,25 +65,33 @@ jobs:
           restore-keys: spm-${{ runner.os }}-
 
       # Simulator model names churn between runner images, so resolve one at runtime
-      # instead of pinning a name that silently disappears.
+      # instead of pinning a name that silently disappears. The image also carries
+      # runtimes for newer Xcodes than the selected one, which cannot run on them, so
+      # only runtimes up to its SDK count. The foldable iPhone Duo is a last resort.
       - name: Pick an iPhone simulator
         id: sim
         run: |
+          SDK=$(xcrun --sdk iphonesimulator --show-sdk-version)
           UDID=$(xcrun simctl list devices available -j | /usr/bin/python3 -c '
-          import json, sys
-          runtimes = json.load(sys.stdin)["devices"]
-          chosen = None
-          for runtime, devices in runtimes.items():
-              if "iOS" not in runtime:
+          import json, re, sys
+          sdk = tuple(int(n) for n in sys.argv[1].split(".")[:2])
+          candidates = []
+          for runtime, devices in json.load(sys.stdin)["devices"].items():
+              version = re.search(r"iOS-(\d+)-(\d+)", runtime)
+              if not version:
+                  continue
+              version = (int(version.group(1)), int(version.group(2)))
+              if version > sdk:
                   continue
               for d in devices:
                   if d.get("isAvailable") and "iPhone" in d.get("name", ""):
-                      chosen = (d["udid"], d["name"], runtime)
-          if not chosen:
-              sys.exit("No available iPhone simulator on this runner")
-          print(chosen[0])
-          sys.stderr.write("Using %s (%s)\n" % (chosen[1], chosen[2]))
-          ')
+                      candidates.append(("Duo" not in d["name"], version, d["name"], d["udid"]))
+          if not candidates:
+              sys.exit("No available iPhone simulator for the iOS %s SDK" % sys.argv[1])
+          chosen = max(candidates)
+          print(chosen[3])
+          sys.stderr.write("Using %s (iOS %d.%d, SDK %s)\n" % (chosen[2], *chosen[1], sys.argv[1]))
+          ' "$SDK")
           echo "udid=$UDID" >> "$GITHUB_OUTPUT"
 
       # The Facebook SDK's binary XCFrameworks are downloaded from GitHub releases on
