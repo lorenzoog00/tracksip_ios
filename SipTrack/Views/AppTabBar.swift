@@ -40,9 +40,19 @@ nonisolated struct AppTabBarTouch: Equatable {
         if abs(newX - startX) > AppTabBarLayout.slideDistance { slid = true }
     }
 
-    /// The slot letting go now picks.
-    func slot(barWidth: CGFloat) -> Int {
-        AppTabBarLayout.slot(from: startX, to: x, barWidth: barWidth)
+    /// The slot letting go now picks, with the tab in slot `open` on screen and the finger
+    /// moving at `speed` points a second along the bar.
+    func slot(open: Int, speed: CGFloat = 0, barWidth: CGFloat) -> Int {
+        AppTabBarLayout.slot(from: startX, to: x, speed: speed, open: open, barWidth: barWidth)
+    }
+
+    /// How fast it leaves the bar: as `measured`, or for a touch that comes and goes in a
+    /// moment its average if that is faster, since so few samples can measure next to nothing.
+    func speed(measured: CGFloat, at time: Date) -> CGFloat {
+        let elapsed = time.timeIntervalSince(startedAt)
+        guard elapsed > 0, elapsed < AppTabBarLayout.flickTime else { return measured }
+        let average = (x - startX) / CGFloat(elapsed)
+        return abs(average) > abs(measured) ? average : measured
     }
 
     /// Letting go now is a plain tap: no slide, and no resting on the bar for a look.
@@ -268,6 +278,12 @@ nonisolated enum AppTabBarLayout {
     static let tapLimit: TimeInterval = 0.4
     /// How far along the bar a finger goes before it is sliding.
     static let slideDistance: CGFloat = 12
+    /// A slide let go at this many points a second or more is a flick.
+    static let flickSpeed: CGFloat = 200
+    /// A slide over within this is fast enough to judge by its average speed.
+    static let flickTime: TimeInterval = 0.25
+    /// How long the lens takes to land on the tab before it is the pill again.
+    static let lensLanding: TimeInterval = 0.16
     /// Letting go further above the bar than this picks nothing.
     static let reach: CGFloat = 120
     /// The bar's own padding at each end of its slots.
@@ -289,19 +305,33 @@ nonisolated enum AppTabBarLayout {
         return min(slots - 1, max(0, Int((x - rowPadding) / width)))
     }
 
-    /// The slot a slide from `start` is on: the one under the finger, except that on the way
-    /// out of the slot it started in, the next one takes over a little past the middle. A
-    /// short flick to the tab beside then changes tab without reaching all the way over it.
-    static func slot(from start: CGFloat, to x: CGFloat, barWidth: CGFloat) -> Int {
+    /// The slot a slide from `start` is on: the one under the finger.
+    ///
+    /// Sliding off the open tab takes less. A flick (`speed`) goes to the tab beside however
+    /// short it is, and a slower slide once it is a little past the middle. Neither does the
+    /// centre by itself: it starts a night or opens the camera, so a flick goes past it to
+    /// the next tab and a slide has to reach it. From any other tab nothing is guessed, or a
+    /// tap that slips would open the wrong one.
+    static func slot(from start: CGFloat, to x: CGFloat, speed: CGFloat = 0, open: Int,
+                     barWidth: CGFloat) -> Int {
         let under = slot(at: x, barWidth: barWidth)
-        guard under == slot(at: start, barWidth: barWidth) else { return under }
-        let width = slotWidth(barWidth: barWidth)
+        guard slot(at: start, barWidth: barWidth) == open else { return under }
         let moved = x - start
-        let pastMiddle = x - slotCenter(under, barWidth: barWidth)
-        guard abs(moved) >= width * 0.3 else { return under }
-        if moved > 0, pastMiddle >= width * 0.2 { return min(slots - 1, under + 1) }
-        if moved < 0, pastMiddle <= -width * 0.2 { return max(0, under - 1) }
-        return under
+        let step = moved > 0 ? 1 : -1
+        let along = CGFloat(step)
+
+        if abs(moved) > slideDistance, speed * along >= flickSpeed {
+            var next = under == open ? open + step : under
+            if next == centerSlot { next += step }
+            return tabs.indices.contains(next) ? next : under
+        }
+
+        let width = slotWidth(barWidth: barWidth)
+        let pastMiddle = (x - slotCenter(open, barWidth: barWidth)) * along
+        let next = open + step
+        guard under == open, next != centerSlot, tabs.indices.contains(next),
+              abs(moved) >= width * 0.3, pastMiddle >= width * 0.2 else { return under }
+        return next
     }
 
     static func slot(of tab: AppTab) -> Int {
@@ -607,7 +637,11 @@ struct AppTabBar: View {
 
     /// The slot under the lens, while it is up.
     private var lensSlot: Int? {
-        lensUp ? touch?.slot(barWidth: barWidth) : nil
+        lensUp ? touch?.slot(open: openSlot, barWidth: barWidth) : nil
+    }
+
+    private var openSlot: Int {
+        AppTabBarLayout.slot(of: selected)
     }
 
     private var slide: some Gesture {
@@ -631,7 +665,7 @@ struct AppTabBar: View {
         finger.move(to: value.location.x)
         touch = finger
         lensTimer?.cancel()
-        guard finger.slot(barWidth: barWidth) == AppTabBarLayout.centerSlot, !finger.slid else {
+        guard isOverCenter(finger), !finger.slid else {
             raiseLens()
             return
         }
@@ -653,7 +687,9 @@ struct AppTabBar: View {
         var finger = touch ?? AppTabBarTouch(x: value.startLocation.x, at: value.time)
         finger.move(to: value.location.x)
         if AppTabBarLayout.reaches(y: value.location.y) {
-            switch AppTabBarPick.pick(slot: finger.slot(barWidth: barWidth), selected: selected,
+            let speed = finger.speed(measured: value.velocity.width, at: value.time)
+            let slot = finger.slot(open: openSlot, speed: speed, barWidth: barWidth)
+            switch AppTabBarPick.pick(slot: slot, selected: selected,
                                       isTap: finger.isTap(at: value.time)) {
             case .tab(let tab): onTap(tab)
             case .center: onCenter()
@@ -663,25 +699,34 @@ struct AppTabBar: View {
         dropLens()
     }
 
-    /// The lens settles back into the pill, on the open tab. Also when the touch is cut off.
+    /// The lens glides to the open tab and settles back into the pill there. Also when the
+    /// touch is cut off.
     private func dropLens() {
         lensTimer?.cancel()
         lensTimer = nil
         touch = nil
         guard lensUp else { return }
-        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.25)) { lensUp = false }
+        if reduceMotion {
+            lensUp = false
+            return
+        }
+        lensTimer = Task { @MainActor in
+            try? await Task.sleep(for: .seconds(AppTabBarLayout.lensLanding))
+            guard !Task.isCancelled else { return }
+            withAnimation(.easeOut(duration: 0.25)) { lensUp = false }
+        }
     }
 
     /// Where the pill or the lens is along the bar: under the finger, or on the open tab.
     private var markX: CGFloat {
         if lensUp, let touch { return touch.x }
-        return AppTabBarLayout.slotCenter(AppTabBarLayout.slot(of: selected), barWidth: barWidth)
+        return AppTabBarLayout.slotCenter(openSlot, barWidth: barWidth)
     }
 
     /// Close behind the finger, then a soft settle onto the tab.
     private var markAnimation: Animation? {
         if reduceMotion { return nil }
-        return lensUp
+        return lensUp && touch != nil
             ? Animation.interactiveSpring(response: 0.18, dampingFraction: 0.86)
             : Animation.spring(response: 0.35, dampingFraction: 0.78)
     }
@@ -834,7 +879,11 @@ struct AppTabBar: View {
 
     private var pressesCenter: Bool {
         guard !lensUp, let touch else { return false }
-        return touch.slot(barWidth: barWidth) == AppTabBarLayout.centerSlot
+        return isOverCenter(touch)
+    }
+
+    private func isOverCenter(_ finger: AppTabBarTouch) -> Bool {
+        AppTabBarLayout.slot(at: finger.x, barWidth: barWidth) == AppTabBarLayout.centerSlot
     }
 
     private func centerFill(_ center: AppTabBarCenter) -> Color {
