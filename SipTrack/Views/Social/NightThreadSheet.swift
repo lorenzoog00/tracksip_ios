@@ -290,7 +290,7 @@ struct NightThreadSheet: View {
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 4) {
                         if rows.isEmpty {
-                            emptyComments
+                            noRows
                                 .transition(.opacity)
                         }
                         ForEach(rows) { row in
@@ -315,6 +315,35 @@ struct NightThreadSheet: View {
                     }
                 }
             }
+        }
+    }
+
+    /// Nothing to list: nobody has commented, or the thread isn't here yet.
+    @ViewBuilder
+    private var noRows: some View {
+        switch store.load {
+        case .loaded:
+            emptyComments
+        case .loading:
+            ProgressView()
+                .tint(AppColors.accent)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 48)
+                .accessibilityLabel("Loading comments")
+        case .failed:
+            // The sheet keeps asking every few seconds.
+            VStack(spacing: 8) {
+                Text("Couldn't load the comments")
+                    .font(.headline)
+                    .foregroundStyle(AppColors.text)
+                Text("Trying again…")
+                    .font(.subheadline)
+                    .foregroundStyle(AppColors.textSecondary)
+            }
+            .multilineTextAlignment(.center)
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 36)
+            .padding(.horizontal, 16)
         }
     }
 
@@ -616,7 +645,7 @@ struct NightThreadSheet: View {
     /// listener and pending data).
     private var visibleComments: [ThreadComment] {
         let blocked = blockedUids
-        return store.comments.filter { !blocked.contains($0.uid) }
+        return store.shownComments.filter { !blocked.contains($0.uid) }
     }
 
     private var commentRows: [CommentRow] {

@@ -92,6 +92,19 @@ nonisolated struct ThreadComment: Identifiable, Equatable {
     }
 }
 
+/// How far a thread's comments have got.
+nonisolated enum ThreadLoad: Equatable {
+    case loading, loaded, failed
+
+    /// The comments to show: the thread's own once it has loaded. Until then, the newest ones,
+    /// which the summary already brought, then whatever of mine is on its way.
+    func comments(thread: [ThreadComment], latest: [ThreadComment]) -> [ThreadComment] {
+        guard self != .loaded else { return thread }
+        let known = Set(thread.map(\.id))
+        return latest.filter { !known.contains($0.id) } + thread
+    }
+}
+
 /// The `night_threads/{key}` summary doc. A missing doc is an empty summary.
 nonisolated struct ThreadSummary: Equatable {
     var counts: [Reaction: Int] = [:]

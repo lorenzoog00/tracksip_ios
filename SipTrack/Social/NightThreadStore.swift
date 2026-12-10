@@ -40,9 +40,17 @@ final class NightThreadStore: ObservableObject {
     @Published private(set) var myReaction: Reaction?
     /// Oldest first; my unconfirmed comments last, flagged `isPending`.
     @Published private(set) var comments: [ThreadComment] = []
+    /// Whether `comments` is the whole thread yet. Until it is, an empty list doesn't mean
+    /// nobody has commented.
+    @Published private(set) var load: ThreadLoad = .loading
     /// Usernames of everyone else who reacted, oldest first. "you" is up to the view
     /// (from `myReaction`).
     @Published private(set) var reactedNames: [String] = []
+
+    /// `comments`, or what is known of them while the thread loads.
+    var shownComments: [ThreadComment] {
+        load.comments(thread: comments, latest: summary.latest)
+    }
 
     var isOwnNight: Bool { key.owner == myUid }
     /// False for the inert store made with no signed-in user.
@@ -334,12 +342,14 @@ final class NightThreadStore: ObservableObject {
             // Gone for good (expired, deleted, unfriended or blocked): say so. Any other
             // failure keeps the last good state.
             if FirebaseManager.isNightUnavailable(error) { isUnavailable = true }
+            if load == .loading { load = .failed }
             return
         }
         isUnavailable = false
         guard mutations == started else { return }
         let pending = comments.filter(\.isPending)
         comments = thread.comments.filter { !deleting.contains($0.id) } + pending
+        if load != .loaded { load = .loaded }
         reactedNames = thread.reactions
             .filter { $0.uid != myUid }
             .map { $0.username }

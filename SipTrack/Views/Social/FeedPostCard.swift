@@ -79,7 +79,7 @@ struct FeedPostCard: View {
                 .zIndex(1)
 
             if let latest {
-                latestCommentRow(latest)
+                LatestCommentRow(comment: latest, now: now, action: openThread)
                     .transition(.opacity)
             }
         }
@@ -295,48 +295,6 @@ struct FeedPostCard: View {
         return store.summary.latest.last { !blocked.contains($0.uid) }
     }
 
-    private func latestCommentRow(_ comment: ThreadComment) -> some View {
-        Button(action: openThread) {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text(commentText(comment))
-                    .font(.footnote)
-                    .lineLimit(2)
-                    .multilineTextAlignment(.leading)
-                    .contentTransition(.opacity)
-                Spacer(minLength: 0)
-                Text(FriendNightFormat.ago(now.timeIntervalSince(comment.at)))
-                    .font(.caption2)
-                    .foregroundStyle(AppColors.textTertiary)
-                    .lineLimit(1)
-                    .fixedSize()
-            }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 10)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background {
-                RoundedRectangle(cornerRadius: 12).fill(Color.white.opacity(0.04))
-            }
-            .contentShape(RoundedRectangle(cornerRadius: 12))
-        }
-        .buttonStyle(CardPressStyle())
-        .accessibilityLabel("Latest comment, @\(comment.username): \(comment.text)")
-        .accessibilityHint("Opens the comments")
-    }
-
-    /// "@beto " in bold, then the text with mentioned names in the accent colour.
-    private func commentText(_ comment: ThreadComment) -> AttributedString {
-        var result = AttributedString("@\(comment.username) ")
-        result.font = Font.footnote.weight(.semibold)
-        result.foregroundColor = AppColors.text
-        for (text, isMention) in MentionText.segments(comment.text, mentions: comment.mentions) {
-            var part = AttributedString(text)
-            part.foregroundColor = isMention ? AppColors.accent : AppColors.textSecondary
-            if isMention { part.font = Font.footnote.weight(.semibold) }
-            result += part
-        }
-        return result
-    }
-
     // MARK: - Accessibility
 
     private func accessibilityText(live: Bool, bac: Double) -> String {
@@ -517,6 +475,70 @@ private struct CurveShape: Shape {
             path.closeSubpath()
         }
         return path
+    }
+}
+
+/// The newest comment on a night or a photo, in one row that opens the rest.
+struct LatestCommentRow: View {
+    let comment: ThreadComment
+    let now: Date
+    /// What it is on, where the row alone doesn't say: "On your night".
+    var caption: String? = nil
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            VStack(alignment: .leading, spacing: 3) {
+                if let caption {
+                    Text(caption)
+                        .font(.caption)
+                        .foregroundStyle(AppColors.textSecondary)
+                }
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text(words)
+                        .font(.footnote)
+                        .lineLimit(2)
+                        .multilineTextAlignment(.leading)
+                        .contentTransition(.opacity)
+                    Spacer(minLength: 0)
+                    Text(FriendNightFormat.ago(now.timeIntervalSince(comment.at)))
+                        .font(.caption2)
+                        .foregroundStyle(AppColors.textTertiary)
+                        .lineLimit(1)
+                        .fixedSize()
+                }
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 10)
+            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            .background {
+                RoundedRectangle(cornerRadius: 12).fill(Color.white.opacity(0.04))
+            }
+            .contentShape(RoundedRectangle(cornerRadius: 12))
+        }
+        .buttonStyle(CardPressStyle())
+        .accessibilityLabel(spoken)
+        .accessibilityHint("Opens the comments")
+    }
+
+    private var spoken: String {
+        let said = "@\(comment.username): \(comment.text)"
+        guard let caption else { return "Latest comment, \(said)" }
+        return "\(caption), latest comment, \(said)"
+    }
+
+    /// "@beto " in bold, then the text with mentioned names in the accent colour.
+    private var words: AttributedString {
+        var result = AttributedString("@\(comment.username) ")
+        result.font = Font.footnote.weight(.semibold)
+        result.foregroundColor = AppColors.text
+        for (text, isMention) in MentionText.segments(comment.text, mentions: comment.mentions) {
+            var part = AttributedString(text)
+            part.foregroundColor = isMention ? AppColors.accent : AppColors.textSecondary
+            if isMention { part.font = Font.footnote.weight(.semibold) }
+            result += part
+        }
+        return result
     }
 }
 

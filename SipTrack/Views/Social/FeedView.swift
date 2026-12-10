@@ -159,6 +159,7 @@ struct FeedView: View {
                             }
                             .padding(.bottom, Rhythm.afterLiveRow)
                         }
+                        myNightComments(now: now)
                         myPendingRows(now: now)
                         ForEach(posts) { item in
                             postCard(item, now: now)
@@ -277,6 +278,17 @@ struct FeedView: View {
     private func reportCovered() {
         let covered = feedOwnCoverUp
         if isCovered != covered { isCovered = covered }
+    }
+
+    /// The newest comment on each night of mine still shown.
+    private func myNightComments(now: Date) -> some View {
+        ForEach(friends.myNights.filter { $0.night.expiresAt > now }) { night in
+            MyNightCommentRow(night: night, now: now, room: Rhythm.afterLiveRow) {
+                ReactionPickerFocus.dismiss(reduceMotion: reduceMotion)
+                threadOwnerName = night.profile.username
+                thread = night.key
+            }
+        }
     }
 
     /// My photos on their way, newest first like the photos under them: a card each while
@@ -453,6 +465,59 @@ struct FeedView: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.top, 6)
         }
+    }
+}
+
+/// The newest comment on a night of mine. Comments on a photo show under the photo; friends
+/// can also comment on the night itself, and my own night isn't in the Live now row, so once
+/// its push was gone there was nowhere to see one.
+private struct MyNightCommentRow: View {
+    let now: Date
+    /// Left under the row.
+    let room: CGFloat
+    let onOpen: () -> Void
+
+    @EnvironmentObject private var friends: FriendsStore
+    @ObservedObject private var store: NightThreadStore
+    /// The store this row holds while on screen (`NightThreadStore.hold()`).
+    @State private var heldStore: NightThreadStore?
+
+    init(night: FeedItem, now: Date, room: CGFloat, onOpen: @escaping () -> Void) {
+        self.now = now
+        self.room = room
+        self.onOpen = onOpen
+        let myUid = FirebaseManager.shared.currentUserId() ?? ""
+        _store = ObservedObject(wrappedValue: NightThreadStore.store(for: night.key, myUid: myUid))
+    }
+
+    private var latest: ThreadComment? {
+        let blocked = friends.blockedUidSet
+        return store.summary.latest.last { !blocked.contains($0.uid) }
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            // Always there, so the row listens before it has anything to show.
+            Color.clear.frame(height: 1)
+            if let latest {
+                LatestCommentRow(comment: latest, now: now, caption: "On your night", action: onOpen)
+                    .padding(.bottom, room)
+            }
+        }
+        .onAppear { hold() }
+        .onDisappear {
+            heldStore?.release()
+            heldStore = nil
+        }
+        .onChange(of: store.key) { _, _ in hold() }
+    }
+
+    private func hold() {
+        if let me = friends.myProfile?.username, !me.isEmpty { store.myUsername = me }
+        guard heldStore !== store else { return }
+        heldStore?.release()
+        store.hold()
+        heldStore = store
     }
 }
 

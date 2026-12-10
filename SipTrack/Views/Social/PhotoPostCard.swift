@@ -308,7 +308,12 @@ struct PhotoPostCard: View {
                 // 44 pt hit targets inside, 32 pt visuals: keep the visual rhythm.
                 .padding(.vertical, -4)
                 .zIndex(1)
+            if let latestComment {
+                LatestCommentRow(comment: latestComment, now: now, action: openThread)
+                    .transition(.opacity)
+            }
         }
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: latestComment?.id)
         .onAppear {
             holdStore()
         }
@@ -334,6 +339,12 @@ struct PhotoPostCard: View {
             // off never leaves the inset hidden.
             if phase != .active { endBigPhotoHold() }
         }
+    }
+
+    /// The newest comment on the photo from someone I haven't blocked.
+    private var latestComment: ThreadComment? {
+        let blocked = friends.blockedUidSet
+        return store.summary.latest.last { !blocked.contains($0.uid) }
     }
 
     /// Listens to the photo's thread while the card is on screen. Held rather than
