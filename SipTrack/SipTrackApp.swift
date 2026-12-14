@@ -14,6 +14,7 @@ struct SipTrackApp: App {
     @StateObject private var store: StoreManager
     @StateObject private var appState: AppState
     @StateObject private var friends: FriendsStore
+    @StateObject private var activity: ActivityStore
     @StateObject private var adManager = AdManager.shared
     @StateObject private var firebase  = FirebaseManager.shared
     @StateObject private var countryDetector = LocationCountryDetector()
@@ -28,6 +29,7 @@ struct SipTrackApp: App {
         _store    = StateObject(wrappedValue: AppServices.shared.store)
         _appState = StateObject(wrappedValue: AppServices.shared.appState)
         _friends  = StateObject(wrappedValue: AppServices.shared.friends)
+        _activity = StateObject(wrappedValue: AppServices.shared.activity)
     }
 
     var body: some Scene {
@@ -35,6 +37,7 @@ struct SipTrackApp: App {
             RootView()
                 .environmentObject(appState)
                 .environmentObject(friends)
+                .environmentObject(activity)
                 .environmentObject(store)
                 .environmentObject(adManager)
                 .environmentObject(firebase)
@@ -215,6 +218,7 @@ final class AppServices {
     let store: StoreManager
     let appState: AppState
     let friends: FriendsStore
+    let activity: ActivityStore
 
     private init() {
         // Normally a no-op: didFinishLaunching configured Firebase already. Kept so
@@ -222,9 +226,11 @@ final class AppServices {
         FirebaseSetup.configureIfNeeded()
         let s = StoreManager()
         let state = AppState(store: s)
+        let friendsStore = FriendsStore(appState: state)
         store = s
         appState = state
-        friends = FriendsStore(appState: state)
+        friends = friendsStore
+        activity = ActivityStore(friends: friendsStore)
         WatchBridge.shared.appState = state
         PushRegistration.onOpen = { [weak state] route in
             guard let state else { return }

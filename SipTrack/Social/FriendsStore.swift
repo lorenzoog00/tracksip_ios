@@ -16,6 +16,8 @@ final class FriendsStore: ObservableObject {
     @Published private(set) var myProfile: FriendProfile?
     @Published private(set) var friends: [FriendProfile] = []
     @Published private(set) var incoming: [FriendProfile] = []
+    /// `incoming` with when each request was sent (`created_at`), for the activity bell.
+    @Published private(set) var incomingRequests: [PendingRequest] = []
     @Published private(set) var outgoing: [FriendProfile] = []
     @Published private(set) var blocked: [FriendProfile] = []
     /// Friends' nights, one item per night: a friend's live night and the ended one
@@ -109,6 +111,9 @@ final class FriendsStore: ObservableObject {
 
     private var friendUids: [String] = []
     private var incomingUids: [String] = []
+    /// When each incoming request was sent, by sender. A request without a readable
+    /// `created_at` has none.
+    private var incomingDates: [String: Date] = [:]
     private var outgoingUids: [String] = []
     private var blockedUids: [String] = []
 
@@ -199,9 +204,11 @@ final class FriendsStore: ObservableObject {
             .addSnapshotListener { [weak self] snap, _ in
                 guard let snap else { return }
                 let ids = snap.documents.compactMap { $0.data()["from"] as? String }
+                let dates = Self.requestDates(snap.documents.map { $0.data() })
                 Task { @MainActor [weak self] in
                     guard let self, self.session == s else { return }
                     self.incomingUids = ids
+                    self.incomingDates = dates
                     self.resolveProfiles(Set(ids), session: s)
                     self.rebuild()
                 }
@@ -381,6 +388,7 @@ final class FriendsStore: ObservableObject {
         ReactionPickerFocus.shared.close()
         friendUids = []
         incomingUids = []
+        incomingDates = [:]
         outgoingUids = []
         blockedUids = []
         profiles = [:]
@@ -400,6 +408,7 @@ final class FriendsStore: ObservableObject {
         appState?.postingIdentity = .unknown
         friends = []
         incoming = []
+        incomingRequests = []
         outgoing = []
         blocked = []
         feed = []
@@ -438,6 +447,20 @@ final class FriendsStore: ObservableObject {
         FriendProfile.parse(data, uid: uid)
     }
 
+    /// When each of these `friend_requests` docs was sent, by sender: its `created_at`
+    /// (ms, or a Timestamp). A request without a readable one gets no entry.
+    private nonisolated static func requestDates(_ docs: [[String: Any]]) -> [String: Date] {
+        var dates: [String: Date] = [:]
+        for data in docs {
+            guard let from = data["from"] as? String,
+                  let sent = ThreadValue.date(data["created_at"]),
+                  sent.timeIntervalSince1970.isFinite
+            else { continue }
+            dates[from] = sent
+        }
+        return dates
+    }
+
     private func rebuild() {
         func list(_ ids: [String]) -> [FriendProfile] {
             ids.compactMap { profiles[$0] }
@@ -445,6 +468,8 @@ final class FriendsStore: ObservableObject {
         }
         friends = list(friendUids)
         incoming = list(incomingUids)
+        let requests = ActivityFeed.pendingRequests(profiles: incoming, dates: incomingDates)
+        if requests != incomingRequests { incomingRequests = requests }
         outgoing = list(outgoingUids)
         blocked = list(blockedUids)
         if !incoming.isEmpty && !askedPushForIncoming {
