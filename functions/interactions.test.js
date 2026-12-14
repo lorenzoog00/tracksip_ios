@@ -5,6 +5,7 @@ const {
   reactToNight, addComment, removeFromThread, deleteThreadsFor,
   deleteThreadOfNight, deleteThreadOfEndedCopy,
 } = require("./interactions");
+const {memoryDb} = require("./testing/memory-db");
 
 const T = 1700000000000;
 const NOW = T + 10 * 60 * 1000;
@@ -12,83 +13,6 @@ const MIN = 60 * 1000;
 const P1 = "photoOne1";
 const P2 = "photoTwo2";
 const NIGHT = `night_threads/A_${T}`;
-
-/**
- * An in-memory Firestore with the reads, queries and transactions the
- * thread callables use. Transactions run one after another, as Firestore's
- * locks make them.
- * @param {object} docs path to data
- * @return {object} the fake Firestore, with its store
- */
-function memoryDb(docs) {
-  const store = new Map(Object.entries(docs));
-  let autoId = 0;
-  const snap = (ref) => {
-    const value = store.get(ref.path);
-    return {exists: value !== undefined, id: ref.id, ref, data: () => value};
-  };
-  const children = (path) => [...store.keys()]
-      .filter((key) => key.startsWith(`${path}/`) &&
-        !key.slice(path.length + 1).includes("/"));
-  const query = (path, filters = [], order = null, max = Infinity) => ({
-    isQuery: true,
-    where: (field, op, value) =>
-      query(path, [...filters, [field, op, value]], order, max),
-    orderBy: (field, dir = "asc") => query(path, filters, [field, dir], max),
-    limit: (n) => query(path, filters, order, n),
-    select: () => query(path, filters, order, max),
-    run: () => {
-      let docs = children(path).map((key) => snap(docRef(key)))
-          .filter((s) => filters.every(([field, op, value]) =>
-            op === "==" && s.data()[field] === value));
-      if (order) {
-        const [field, dir] = order;
-        docs = docs.sort((a, b) => (a.data()[field] - b.data()[field]) *
-          (dir === "desc" ? -1 : 1));
-      }
-      docs = docs.slice(0, max);
-      return {docs, size: docs.length};
-    },
-    get: async () => query(path, filters, order, max).run(),
-  });
-  const collectionRef = (path) => ({
-    ...query(path),
-    doc: (id) => docRef(`${path}/${id || `auto${String(++autoId)
-        .padStart(16, "0")}`}`),
-  });
-  const docRef = (path) => ({
-    path,
-    id: path.split("/").pop(),
-    get: async () => snap(docRef(path)),
-    collection: (name) => collectionRef(`${path}/${name}`),
-  });
-  const tx = {
-    get: async (target) => target.isQuery ? target.run() : snap(target),
-    set: (ref, value, options) => {
-      store.set(ref.path, options && options.merge ?
-        {...(store.get(ref.path) || {}), ...value} : value);
-    },
-    delete: (ref) => store.delete(ref.path),
-  };
-  let queue = Promise.resolve();
-  return {
-    store,
-    doc: docRef,
-    collection: collectionRef,
-    runTransaction: (fn) => {
-      const result = queue.then(() => fn(tx));
-      queue = result.catch(() => {});
-      return result;
-    },
-    recursiveDelete: async (ref) => {
-      for (const key of [...store.keys()]) {
-        if (key === ref.path || key.startsWith(`${ref.path}/`)) {
-          store.delete(key);
-        }
-      }
-    },
-  };
-}
 
 /**
  * Owner A's live night T with photos P1 and P2; B, C and D are A's friends.

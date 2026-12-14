@@ -19,6 +19,7 @@
         "*.local",
         "integration",
         "**/*.test.js",
+        "testing",
         "certificates/README.md"
       ],
       "predeploy": [
