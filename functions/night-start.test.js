@@ -33,6 +33,14 @@ test("a deleted, ended or malformed night is not new", () => {
   }
 });
 
+test("the backend ending an idle night is not a new night", () => {
+  // night-end.js sets ended_at and expires_at on the open night; whether or
+  // not the night is still fresh, that must not tell friends it started.
+  const open = night({started_at: NOW - 3600000});
+  const ended = {...open, ended_at: NOW - 60000, expires_at: NOW + 86400000};
+  assert.equal(isNewNight(open, ended, NOW), null);
+});
+
 test("a night that began over six hours ago is not new", () => {
   assert.equal(FRESH_MS, 6 * 3600000);
   assert.equal(isNewNight(undefined, night({started_at: NOW - FRESH_MS}), NOW),

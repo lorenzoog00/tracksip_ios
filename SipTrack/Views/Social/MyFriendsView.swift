@@ -102,49 +102,63 @@ struct MyFriendsView: View {
 
     // MARK: - Rows
 
+    /// Two lines, so a long name can never squeeze the buttons (it cut "Accept" off):
+    /// the name with the ⋯ menu on top, cut short with "…" if it must be, and Accept
+    /// and Decline sharing the full width under it.
     private func requestRow(_ profile: FriendProfile) -> some View {
         // Accepted, the row says so at once; the call runs behind it.
         let accepted = friends.rowState(for: profile.uid) == .friend
         let disabled = coordinator.isBusy(profile) || friends.pending.isPending(profile.uid)
-        return HStack(spacing: 12) {
+        return HStack(alignment: .top, spacing: 12) {
             AvatarView(profile: profile, size: 40)
-            ProfileNameLabel(profile: profile)
-            Spacer()
-            if accepted {
-                Text("Friends")
-                    .font(.system(size: 14, weight: .semibold))
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 7)
-                    .foregroundStyle(AppColors.textSecondary)
-                    .background(AppColors.border)
-                    .clipShape(Capsule())
-            } else {
-                Button {
-                    coordinator.run(profile, failure: "Couldn't accept request") { try await friends.respond(to: profile.uid, accept: true) }
-                } label: {
-                    Text("Accept")
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(spacing: 8) {
+                    ProfileNameLabel(profile: profile)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    ReportBlockMenu(profile: profile, coordinator: coordinator)
+                }
+                if accepted {
+                    Text("Friends")
                         .font(.system(size: 14, weight: .semibold))
+                        .fixedSize()
                         .padding(.horizontal, 14)
                         .padding(.vertical, 7)
-                        .foregroundStyle(Color.black)
-                        .background(AppColors.accent)
-                        .clipShape(Capsule())
-                }
-                .buttonStyle(.borderless)
-                .disabled(disabled)
-                Button {
-                    coordinator.run(profile, failure: "Couldn't decline request") { try await friends.respond(to: profile.uid, accept: false) }
-                } label: {
-                    Image(systemName: "xmark")
-                        .font(.system(size: 14, weight: .semibold))
                         .foregroundStyle(AppColors.textSecondary)
-                        .padding(8)
+                        .background(AppColors.border)
+                        .clipShape(Capsule())
+                } else {
+                    HStack(spacing: 8) {
+                        Button {
+                            coordinator.run(profile, failure: "Couldn't accept request") { try await friends.respond(to: profile.uid, accept: true) }
+                        } label: {
+                            Text("Accept")
+                                .font(.system(size: 15, weight: .semibold))
+                                .fixedSize()
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 9)
+                                .foregroundStyle(Color.black)
+                                .background(AppColors.accent)
+                                .clipShape(Capsule())
+                        }
+                        .buttonStyle(.borderless)
+                        .disabled(disabled)
+                        Button {
+                            coordinator.run(profile, failure: "Couldn't decline request") { try await friends.respond(to: profile.uid, accept: false) }
+                        } label: {
+                            Text("Decline")
+                                .font(.system(size: 15, weight: .semibold))
+                                .fixedSize()
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 9)
+                                .foregroundStyle(AppColors.text)
+                                .background(AppColors.border)
+                                .clipShape(Capsule())
+                        }
+                        .buttonStyle(.borderless)
+                        .disabled(disabled)
+                    }
                 }
-                .buttonStyle(.borderless)
-                .disabled(disabled)
-                .accessibilityLabel("Decline")
             }
-            ReportBlockMenu(profile: profile, coordinator: coordinator)
         }
     }
 

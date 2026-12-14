@@ -16,10 +16,27 @@ final class ConsentManager: ObservableObject {
     private var sdkStarted = false
     private var attHandled = false
     private var gathering = false
+    /// The consent form and the tracking prompt wait for the tabs (`ConsentTiming`):
+    /// never over the welcome, sign-up or the launch logo. RootView opens this.
+    private var promptsAllowed = false
+
+    /// RootView, whenever the tabs come or go. Opening runs what launch and foreground
+    /// skipped while it was shut.
+    func setPromptsAllowed(_ allowed: Bool) async {
+        promptsAllowed = allowed
+        guard allowed else { return }
+        if canRequestAds {
+            await requestATTIfNeeded()
+        } else {
+            await gatherConsentAndInitializeAds()
+        }
+    }
 
     /// Call once on app launch. Gathers UMP consent, then starts AdMob and preloads.
     /// ATT comes last on purpose: it must never stand between consent and ads.
+    /// Does nothing until the tabs are on screen (`setPromptsAllowed`).
     func gatherConsentAndInitializeAds() async {
+        guard promptsAllowed else { return }
         // Launch and the first didBecomeActive both land here; only one may run.
         guard !gathering else { return }
         gathering = true
@@ -35,6 +52,7 @@ final class ConsentManager: ObservableObject {
     /// (no network, consent form still loading) and picks up a pending ATT prompt,
     /// so a single bad launch can't leave the app ad-free for its whole session.
     func refreshOnForeground() async {
+        guard promptsAllowed else { return }
         await requestATTIfNeeded()
         guard !canRequestAds else { return }
         await gatherConsentAndInitializeAds()
@@ -110,6 +128,11 @@ final class ConsentManager: ObservableObject {
         attHandled = true
         // Let any UMP modal finish dismissing before stacking a system alert on it.
         try? await Task.sleep(for: .seconds(1))
+        // Signed out in that second: the welcome is back, so not over it.
+        guard promptsAllowed else {
+            attHandled = false
+            return
+        }
         let status = await ATTrackingManager.requestTrackingAuthorization()
         log.info("ATT status=\(status.rawValue, privacy: .public)")
     }

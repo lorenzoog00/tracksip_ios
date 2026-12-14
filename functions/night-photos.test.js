@@ -40,6 +40,18 @@ const FIRST_ATTEMPT = {last_at: NOW, window_start: NOW, window_attempts: 1,
   expires_at: NOW + 48 * HOUR};
 const ENDED = `shared_nights/u/ended/${S}`;
 const MIN = 60000;
+const IMMUTABLE = "private, max-age=31536000, immutable";
+// Stand-ins for the feed copies: sharp can't read the fake JPEGs above, and
+// the real copies are checked in feed-photos.test.js.
+const MAIN_FEED = Buffer.from("main feed copy");
+const INSET_FEED = Buffer.from("inset feed copy");
+const PREVIEW = Buffer.from("preview").toString("base64");
+const fakeFeed = async ({inset}) => ({
+  mainFeed: MAIN_FEED, insetFeed: inset ? INSET_FEED : null, preview: PREVIEW,
+});
+// Every file of post PID, in the order a removal deletes them.
+const POST_FILES = ["main", "inset", "main_feed", "inset_feed"]
+    .map((kind) => `night_photos/u/${S}/${PID}_${kind}.jpg`);
 
 /**
  * A fake Firestore that keeps what is written, so a repeated call sees it.
@@ -160,6 +172,7 @@ const run = (over = {}) => {
       uid: "u",
       data: {...baseData(), ...over.data},
       safeSearch,
+      feedPhotos: over.feedPhotos || fakeFeed,
       now: over.now || NOW,
     }),
   };
@@ -170,29 +183,35 @@ const rejectsWith = (promise, code, message) => assert.rejects(
     (e) => e.code === code && (message === undefined || e.message === message),
 );
 
-test("posts both photos with token URLs and returns the post", async () => {
+test("posts both photos and their feed copies with token URLs and returns " +
+    "the post", async () => {
   const {db, bucket, promise} = run();
   const post = await promise;
   const id = "AbCdEfGhIjKlMnOpQrSt";
-  assert.deepEqual(bucket.calls.map((c) => c.name), [
-    `night_photos/u/${S}/${id}_main.jpg`,
-    `night_photos/u/${S}/${id}_inset.jpg`,
-  ]);
-  assert.deepEqual(bucket.calls[0].buf, JPEG);
-  assert.deepEqual(bucket.calls[1].buf, INSET);
+  assert.deepEqual(bucket.calls.map((c) => c.name), POST_FILES);
+  assert.deepEqual(bucket.calls.map((c) => c.buf),
+      [JPEG, INSET, MAIN_FEED, INSET_FEED]);
+  const tokens = new Set();
   for (const c of bucket.calls) {
     assert.equal(c.options.metadata.contentType, "image/jpeg");
-    assert.equal(
-        c.options.metadata.cacheControl, "private, max-age=172800");
-    assert.match(
-        c.options.metadata.metadata.firebaseStorageDownloadTokens,
-        /^[0-9a-f-]{36}$/);
+    // No URL ever changes, so every file may be cached for good.
+    assert.equal(c.options.metadata.cacheControl, IMMUTABLE);
+    const token = c.options.metadata.metadata.firebaseStorageDownloadTokens;
+    assert.match(token, /^[0-9a-f-]{36}$/);
+    tokens.add(token);
   }
+  assert.equal(tokens.size, 4, "each file has its own token");
   assert.equal(post.id, id);
   assert.equal(post.started_at, S);
   assert.equal(post.taken_at, NOW - 1000);
   assert.ok(post.main_url.includes("token="));
   assert.ok(post.inset_url.includes("token="));
+  assert.ok(post.main_feed_url.includes(
+      encodeURIComponent(`${id}_main_feed.jpg`)));
+  assert.ok(post.inset_feed_url.includes(
+      encodeURIComponent(`${id}_inset_feed.jpg`)));
+  assert.ok(post.main_feed_url.includes("token="));
+  assert.equal(post.preview, PREVIEW);
   assert.equal(post.drink_name, "Margarita");
   assert.equal(post.drink_icon, "cocktail");
   assert.equal(post.drink_number, 3);
@@ -204,6 +223,10 @@ test("posts both photos with token URLs and returns the post", async () => {
   assert.equal(photoSet.value.bac, 0.061);
   assert.equal(photoSet.value.drink_name, "Margarita");
   assert.equal(photoSet.value.main_url, post.main_url);
+  assert.equal(photoSet.value.main_feed_url, post.main_feed_url);
+  assert.equal(photoSet.value.inset_url, post.inset_url);
+  assert.equal(photoSet.value.inset_feed_url, post.inset_feed_url);
+  assert.equal(photoSet.value.preview, PREVIEW);
   assert.equal(
       photoSet.value.expires_at.toMillis(), NOW + HOUR + 48 * HOUR);
   const counter = db.data[`night_photos/u/nights/${S}`];
@@ -225,14 +248,126 @@ test("no inset and no bac are stored as absent and returned as null",
         },
       });
       const post = await promise;
-      assert.equal(bucket.calls.length, 1);
+      assert.deepEqual(bucket.calls.map((c) => c.name),
+          [POST_FILES[0], POST_FILES[2]]);
       assert.equal(post.inset_url, null);
+      assert.equal(post.inset_feed_url, null);
+      assert.ok(post.main_feed_url);
       assert.equal(post.bac, null);
       assert.equal(post.drink_name, null);
       assert.equal(post.drink_icon, null);
       const photoSet = db.calls.find((c) => c.path.includes("/photos/"));
-      for (const key of ["inset_url", "bac", "drink_name", "drink_icon"]) {
+      for (const key of ["inset_url", "inset_feed_url", "bac", "drink_name",
+        "drink_icon"]) {
         assert.ok(!(key in photoSet.value), key);
+      }
+    });
+
+test("feed copies are made from the very bytes SafeSearch passed", async () => {
+  const made = [];
+  const {checked, promise} = run({
+    feedPhotos: (images) => {
+      made.push(images);
+      return fakeFeed(images);
+    },
+  });
+  await promise;
+  assert.equal(made.length, 1);
+  assert.equal(made[0].main, checked[0]);
+  assert.equal(made[0].inset, checked[1]);
+
+  // A rejected photo gets no copies.
+  made.length = 0;
+  const rejected = run({
+    safeSearch: async () => ({...CLEAN, adult: "VERY_LIKELY"}),
+    feedPhotos: (images) => {
+      made.push(images);
+      return fakeFeed(images);
+    },
+  });
+  await rejectsWith(rejected.promise, "invalid-argument");
+  assert.equal(made.length, 0);
+});
+
+test("a real photo gets its copies from sharp by default", async () => {
+  // Required here, not at the top: the other tests never load sharp.
+  const sharp = require("sharp");
+  const real = (width, height) => sharp({create: {
+    width, height, channels: 3, background: {r: 120, g: 60, b: 30},
+  }}).jpeg({quality: 90}).toBuffer();
+  const db = fakeDb({night: liveNight()});
+  const bucket = fakeBucket();
+  const post = await postNightPhoto({
+    db, bucket, uid: "u", safeSearch: async () => CLEAN, now: NOW,
+    data: {
+      ...baseData(),
+      mainJpegBase64: b64(await real(1440, 1920)),
+      insetJpegBase64: b64(await real(810, 1080)),
+    },
+  });
+  assert.deepEqual(bucket.calls.map((c) => c.name), POST_FILES);
+  const sizes = await Promise.all(bucket.calls.slice(2).map(async (c) => {
+    const meta = await sharp(c.buf).metadata();
+    return [meta.width, meta.height];
+  }));
+  assert.deepEqual(sizes, [[810, 1080], [810, 1080]]);
+  assert.ok(post.main_feed_url && post.inset_feed_url);
+  const preview = await sharp(Buffer.from(post.preview, "base64")).metadata();
+  assert.deepEqual([preview.width, preview.height], [24, 32]);
+});
+
+test("a post whose copies sharp can't make goes out without them",
+    async () => {
+      const errors = [];
+      const logged = console.error;
+      console.error = (...args) => errors.push(args);
+      try {
+        const {db, bucket, promise} = run({
+          feedPhotos: async () => {
+            throw new Error("Input buffer contains unsupported image format");
+          },
+        });
+        const post = await promise;
+        assert.deepEqual(bucket.calls.map((c) => c.name),
+            [POST_FILES[0], POST_FILES[1]]);
+        assert.ok(post.main_url && post.inset_url);
+        assert.equal(post.main_feed_url, null);
+        assert.equal(post.inset_feed_url, null);
+        assert.equal(post.preview, null);
+        const photoSet = db.calls.find((c) => c.path === PHOTO);
+        for (const key of ["main_feed_url", "inset_feed_url", "preview"]) {
+          assert.ok(!(key in photoSet.value), key);
+        }
+        assert.equal(db.data[COUNTER].count, 1);
+        assert.equal(errors.length, 1, "logged");
+      } finally {
+        console.error = logged;
+      }
+    });
+
+test("a feed copy that can't be stored is left out, not the post",
+    async () => {
+      const bucket = fakeBucket();
+      const file = bucket.file;
+      bucket.file = (name) => (name.endsWith("_inset_feed.jpg") ? {
+        ...file(name),
+        save: async () => {
+          throw new Error("503 Service Unavailable");
+        },
+      } : file(name));
+      const logged = console.error;
+      console.error = () => {};
+      try {
+        const {db, promise} = run({bucket});
+        const post = await promise;
+        assert.ok(post.main_feed_url);
+        assert.equal(post.inset_feed_url, null);
+        assert.equal(post.preview, PREVIEW);
+        const photoSet = db.calls.find((c) => c.path === PHOTO);
+        assert.ok(!("inset_feed_url" in photoSet.value));
+        assert.equal(photoSet.value.main_feed_url, post.main_feed_url);
+      } finally {
+        console.error = logged;
       }
     });
 
@@ -387,10 +522,8 @@ test("a night gone incognito during the upload takes the post back",
         ["recursiveDelete", `night_threads/u_${S}_${PID}`],
       ]);
       assert.deepEqual(
-          bucket.calls.filter((c) => c.op === "delete").map((c) => c.name), [
-            `night_photos/u/${S}/${PID}_main.jpg`,
-            `night_photos/u/${S}/${PID}_inset.jpg`,
-          ]);
+          bucket.calls.filter((c) => c.op === "delete").map((c) => c.name),
+          POST_FILES);
     });
 
 test("a null ended_at still counts as live", async () => {
@@ -789,9 +922,11 @@ test("a post stored meanwhile is returned from the transaction without a slot",
           inTx: {[PHOTO]: stored},
         }),
       });
+      // A post from before the feed copies comes back with null for them.
       assert.deepEqual(await promise, {
         id: PID, started_at: S, taken_at: NOW - 2000, main_url: "m",
-        inset_url: "i", drink_name: "Beer", drink_icon: null,
+        main_feed_url: null, inset_url: "i", inset_feed_url: null,
+        preview: null, drink_name: "Beer", drink_icon: null,
         drink_number: 2, bac: null,
       });
       assert.equal(checked.length, 2);
@@ -848,7 +983,7 @@ test("refuses a deleting account and a caller with no username, finally",
       assert.equal(b.bucket.calls.length, 0);
     });
 
-test("delete leaves a tombstone, then removes the doc, both files and the " +
+test("delete leaves a tombstone, then removes the doc, every file and the " +
     "photo thread, and is idempotent", async () => {
   const id = "AbCdEfGhIjKlMnOpQrSt";
   const db = fakeDb({night: liveNight()});
@@ -869,10 +1004,8 @@ test("delete leaves a tombstone, then removes the doc, both files and the " +
   assert.deepEqual(Object.keys(value).sort(), ["deleted_at", "expires_at"]);
   assert.equal(value.deleted_at, NOW);
   assert.equal(value.expires_at.toMillis(), NOW + HOUR + 48 * HOUR);
-  assert.deepEqual(bucket.calls.slice(0, 2).map((c) => c.name), [
-    `night_photos/u/${S}/${id}_main.jpg`,
-    `night_photos/u/${S}/${id}_inset.jpg`,
-  ]);
+  // Both photos and their feed copies, each whether or not it exists.
+  assert.deepEqual(bucket.calls.slice(0, 4).map((c) => c.name), POST_FILES);
   assert.ok(bucket.calls.every((c) => c.options.ignoreNotFound === true));
   assert.equal(db.calls.length, 6);
 
@@ -942,10 +1075,8 @@ test("a delete landing during the upload wins: the post is taken back",
         ["recursiveDelete", `night_threads/u_${S}_${PID}`],
       ]);
       assert.deepEqual(
-          bucket.calls.filter((c) => c.op === "delete").map((c) => c.name), [
-            `night_photos/u/${S}/${PID}_main.jpg`,
-            `night_photos/u/${S}/${PID}_inset.jpg`,
-          ]);
+          bucket.calls.filter((c) => c.op === "delete").map((c) => c.name),
+          POST_FILES);
     });
 
 test("delete is refused once the account is being deleted", async () => {
@@ -1289,11 +1420,16 @@ test("sweep deletes orphaned files after a day and report copies after 30 days",
         "night_photos/": [
           file(`night_photos/u/${S}/${A}_main.jpg`, 2 * DAY),
           file(`night_photos/u/${S}/${A}_inset.jpg`, 2 * DAY),
+          file(`night_photos/u/${S}/${A}_main_feed.jpg`, 2 * DAY),
+          file(`night_photos/u/${S}/${A}_inset_feed.jpg`, 2 * DAY),
           file(`night_photos/u/${S}/${B}_main.jpg`, 2 * DAY),
           file(`night_photos/u/${S}/${B}_inset.jpg`, 2 * DAY),
+          file(`night_photos/u/${S}/${B}_main_feed.jpg`, 2 * DAY),
+          file(`night_photos/u/${S}/${B}_inset_feed.jpg`, 2 * DAY),
           file(`night_photos/u/${S}/${C}_main.jpg`, HOUR),
           file(`night_photos/u/${S}/not-a-photo.txt`, 2 * DAY),
           file(`night_photos/u/${S}/${A}_big.jpg`, 2 * DAY),
+          file(`night_photos/u/${S}/${A}_big_feed.jpg`, 2 * DAY),
         ],
         "reports/photos/": [
           file("reports/photos/old.jpg", 31 * DAY),
@@ -1315,9 +1451,13 @@ test("sweep deletes orphaned files after a day and report copies after 30 days",
       await sweepNightPhotos({db, bucket, now: NOW});
       const deleted = (list) => list.filter((f) => f.deleted)
           .map((f) => f.name);
+      // An orphan's feed copies go with it; a file the app never names is
+      // left alone.
       assert.deepEqual(deleted(files["night_photos/"]), [
         `night_photos/u/${S}/${B}_main.jpg`,
         `night_photos/u/${S}/${B}_inset.jpg`,
+        `night_photos/u/${S}/${B}_main_feed.jpg`,
+        `night_photos/u/${S}/${B}_inset_feed.jpg`,
       ]);
       assert.deepEqual(deleted(files["reports/photos/"]),
           ["reports/photos/old.jpg"]);
@@ -1340,7 +1480,9 @@ test("sweep deletes a night's files once the night is no longer visible",
       const files = [
         sweptFile(`night_photos/u/${S}/${A}_main.jpg`, HOUR),
         sweptFile(`night_photos/u/${S}/${A}_inset.jpg`, HOUR),
+        sweptFile(`night_photos/u/${S}/${A}_main_feed.jpg`, HOUR),
         sweptFile(`night_photos/u/${S2}/${B}_main.jpg`, HOUR),
+        sweptFile(`night_photos/u/${S2}/${B}_main_feed.jpg`, HOUR),
       ];
       const db = cleanupDb({
         main: {...liveMain(), started_at: S2},
@@ -1359,6 +1501,7 @@ test("sweep deletes a night's files once the night is no longer visible",
       assert.deepEqual(files.filter((f) => f.deleted).map((f) => f.name), [
         `night_photos/u/${S}/${A}_main.jpg`,
         `night_photos/u/${S}/${A}_inset.jpg`,
+        `night_photos/u/${S}/${A}_main_feed.jpg`,
       ]);
       // One visibility lookup per night, however many files it has.
       assert.equal(

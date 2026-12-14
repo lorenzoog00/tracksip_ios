@@ -80,6 +80,62 @@ extension AppTab {
     static let launch: AppTab = .social
 }
 
+/// The full-screen state RootView shows. Pure, so the order of the checks is tested.
+nonisolated enum RootScreen: Equatable {
+    case loadingLocalData, welcome, restoringProfile, onboarding, tabs
+
+    /// `welcomeDismissed`: "Not now" on the welcome (`AppState.shouldShowAuth` false).
+    static func pick(localDataReady: Bool, sessionKnown: Bool, signedIn: Bool, welcomeDismissed: Bool,
+                     onboardingComplete: Bool, restoringProfile: Bool) -> RootScreen {
+        // Started before the phone's first unlock after a restart: the profile on the
+        // phone is unread, so "has this account been set up?" has no answer yet.
+        // Deciding anyway is what asked people for their weight again after a dead
+        // battery.
+        guard localDataReady else { return .loadingLocalData }
+        // Firebase hasn't said yet whether anyone is signed in: not "signed out" yet.
+        guard sessionKnown else { return .loadingLocalData }
+        // Signed out: the welcome (Apple, Google or email) at every cold start and after
+        // a sign-out, until "Not now" leaves the tabs' signed-out screens for this run.
+        // Never the tabs straight away: Social had nothing to connect to and said
+        // "Connecting…" for good.
+        guard signedIn else { return welcomeDismissed ? .tabs : .welcome }
+        // Signing out wipes the local profile, so the instant someone signs back in
+        // a returning user is indistinguishable from a new one. Wait for the cloud
+        // to say which, instead of asking a long-standing customer for their weight
+        // again, and worse, overwriting the real measurements when they answer.
+        guard onboardingComplete else { return restoringProfile ? .restoringProfile : .onboarding }
+        return .tabs
+    }
+}
+
+/// When the ad consent form and the tracking prompt may show: over the tabs only, once
+/// the launch logo has gone. Never over the welcome, sign-up or the update wall, so a
+/// new account meets them when sign-up finishes, and a "Not now" when the tabs first
+/// show. Pure, so it is tested.
+nonisolated enum ConsentTiming {
+    static func mayPrompt(screen: RootScreen, updateRequired: Bool, covered: Bool) -> Bool {
+        screen == .tabs && !updateRequired && !covered
+    }
+}
+
+/// Opens `ConsentManager`'s prompts when `ConsentTiming` allows, and closes them again
+/// when the tabs go (a sign-out). A modifier of its own so RootView isn't rebuilt
+/// whenever the launch feed state changes.
+private struct ConsentPromptHost: ViewModifier {
+    let screen: RootScreen
+    let updateRequired: Bool
+
+    @ObservedObject private var launch = LaunchFeedState.shared
+
+    func body(content: Content) -> some View {
+        content.onChange(of: ConsentTiming.mayPrompt(screen: screen, updateRequired: updateRequired,
+                                                     covered: launch.isCovered),
+                         initial: true) { _, may in
+            Task { await ConsentManager.shared.setPromptsAllowed(may) }
+        }
+    }
+}
+
 /// Covers the whole app when this version is below `RequiredUpdate`'s
 /// minimum. No close button: the only way out is the App Store.
 struct UpdateRequiredView: View {
@@ -143,12 +199,21 @@ struct RootView: View {
     /// A lock-screen camera tap waiting for the app to finish coming to the front.
     @State private var pendingCamera: CameraRequest?
 
-    /// True when the tabs are on screen, not sign-in, onboarding or the
+    private var screen: RootScreen {
+        RootScreen.pick(
+            localDataReady: appState.localDataReady,
+            sessionKnown: firebase.sessionKnown,
+            signedIn: firebase.isSignedIn,
+            welcomeDismissed: !appState.shouldShowAuth,
+            onboardingComplete: appState.userProfile.onboardingComplete,
+            restoringProfile: appState.isRestoringCloudProfile
+        )
+    }
+
+    /// True when the tabs are on screen, not the welcome, onboarding or the
     /// update-required wall.
     private var showsTabs: Bool {
-        !appState.shouldShowAuth
-            && !(firebase.isSignedIn && !appState.userProfile.onboardingComplete)
-            && !updateRequired
+        screen == .tabs && !updateRequired
     }
 
     /// The lock-screen camera button. The request moves to `pendingCamera` and is
@@ -312,6 +377,39 @@ struct RootView: View {
         ))
     }
 
+    /// Coach for accounts from before it came on by default, asked once (`CoachIntro`).
+    /// After What's new, and only over a quiet screen; up to a minute for the cloud
+    /// profile and that screen, else at the next launch.
+    private func presentCoachIntro() async {
+        guard firebase.isSignedIn else { return }
+        try? await Task.sleep(for: .seconds(4))
+        for _ in 0..<60 {
+            guard !Task.isCancelled, firebase.isSignedIn, let uid = appState.currentUserId else { return }
+            let profile = appState.userProfile
+            if profile.aiReportsEnabled == true || CoachIntro.isAnswered(uid: uid) { return }
+            let quiet = showsTabs && NoticeCenter.shared.current == nil && appState.nightEnding == nil
+                && appState.pendingCheckIn == nil && appState.pendingFriendLink == nil
+                && appState.pendingThread == nil && pendingCamera == nil
+            if quiet, CoachIntro.shouldAsk(coachOn: false, onboardingComplete: profile.onboardingComplete,
+                                           cloudMerged: appState.hasAppliedCloudData, answered: false) {
+                NoticeCenter.shared.show(Notice(
+                    icon: "sparkles",
+                    title: CoachIntro.title,
+                    message: CoachIntro.message,
+                    actions: [
+                        NoticeAction("Turn on Coach") {
+                            CoachIntro.markAnswered(uid: uid)
+                            appState.setAIReportsEnabled(true)
+                        },
+                        NoticeAction("Not now", kind: .quiet) { CoachIntro.markAnswered(uid: uid) }
+                    ]
+                ))
+                return
+            }
+            try? await Task.sleep(for: .seconds(1))
+        }
+    }
+
     private static var appIsActive: Bool {
         UIApplication.shared.applicationState == .active
     }
@@ -346,20 +444,14 @@ struct RootView: View {
 
     var body: some View {
         Group {
-            if appState.shouldShowAuth {
-                AuthView()
-            } else if firebase.isSignedIn && !appState.userProfile.onboardingComplete {
-                // Signing out wipes the local profile, so the instant someone
-                // signs back in a returning user is indistinguishable from a
-                // new one. Wait for the cloud to say which, instead of asking
-                // a long-standing customer for their weight again — and worse,
-                // overwriting the real measurements when they answer.
-                if appState.isRestoringCloudProfile {
-                    RestoringProfileView()
-                } else {
-                    OnboardingView()
-                }
-            } else {
+            switch screen {
+            case .loadingLocalData, .restoringProfile:
+                RestoringProfileView()
+            case .welcome:
+                WelcomeView()
+            case .onboarding:
+                OnboardingView()
+            case .tabs:
                 // The four tabs over the bottom bar, each alive with its own stack so
                 // switching keeps each one's place (`AppTabsView`).
                 AppTabsView(path: $path)
@@ -402,7 +494,10 @@ struct RootView: View {
         // Over everything, the wall included: the launch screen until there's content.
         // It also keeps toasts, which draw in a window over this one, off the wall.
         .modifier(LaunchCoverHost(updateRequired: updateRequired))
+        // The ad consent form and the tracking prompt wait for the tabs.
+        .modifier(ConsentPromptHost(screen: screen, updateRequired: updateRequired))
         .task(id: firebase.isSignedIn) { await presentWhatsNew() }
+        .task(id: firebase.isSignedIn) { await presentCoachIntro() }
         .task(id: scenePhase) {
             guard scenePhase == .active else { return }
             let required = await RequiredUpdate.check()
