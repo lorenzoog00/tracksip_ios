@@ -135,6 +135,10 @@ jobs:
       # The runner's simulator sometimes hangs instead of running the tests; the script
       # then resets it and runs them once more (see its header). Diagnostics stay off:
       # after a hang, collecting them stalled for their full 10 min before xcodebuild failed.
+      # Parallel testing stays off: with it, xcodebuild clones the simulator ("Clone 1 of
+      # iPhone Air") and every hang since 2026-12-10 happened on that clone, while
+      # connecting to it ("unable to connect to com.apple.instruments.deviceservice.lockdown"),
+      # preparing the test runner on it, or running tests on it.
       - name: Test
         run: |
           bash scripts/run-simulator-tests.sh xcodebuild test-without-building \
@@ -143,6 +147,7 @@ jobs:
             -destination "id=${{ steps.sim.outputs.udid }}" \
             -derivedDataPath build \
             -skip-testing:siptrackUITests \
+            -parallel-testing-enabled NO \
             -collect-test-diagnostics never \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO
