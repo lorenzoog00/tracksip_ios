@@ -176,6 +176,32 @@ test("wrong types and unknown fields are rejected, not silently stored", async (
   }
 });
 
+test("the app records a night's last activity but can't forge an idle end",
+    async () => {
+      await db.doc("users/alice/night_events/a").set(EVENT);
+      const client = env.authenticatedContext("alice").firestore();
+      const ref = doc(client, "users/alice/night_events/a");
+      // After every log the app updates active_at alone, in ms.
+      await assertSucceeds(updateDoc(ref, {active_at: 1764000000000.5}));
+      await assertSucceeds(updateDoc(ref, {active_at: 1764000000001}));
+      await assertFails(updateDoc(ref, {active_at: "now"}));
+      await assertFails(updateDoc(ref, {active_at: null}));
+      // It never creates a night with it.
+      await assertFails(setDoc(doc(client, "users/alice/night_events/b"), {
+        ...EVENT, active_at: 1,
+      }));
+      // ended_by is written only by the backend (night-end.js).
+      await assertFails(updateDoc(ref, {ended_by: "idle"}));
+      await assertFails(setDoc(doc(client, "users/alice/night_events/c"), {
+        ...EVENT, ended_by: "idle",
+      }));
+      // A night the backend ended still takes the app's own merge push.
+      await db.doc("users/alice/night_events/a")
+          .update({ended_at: 2, ended_by: "idle"});
+      await assertSucceeds(setDoc(ref, {...EVENT, ended_at: 2}, {merge: true}));
+      await assertSucceeds(updateDoc(ref, {active_at: 3}));
+    });
+
 test("the spend ledger cannot be reset or deleted by its owner", async () => {
   await db.doc("users/alice/report_usage/current").set({total: 5});
   await db.doc("users/alice/report_jobs/j1").set({status: "done"});
@@ -4164,4 +4190,69 @@ test("photo threads: comment limits and reaction pushes count per night", async 
   const night = makeNotify();
   await react("B", "beer", {notify: night.notify, now: 17 * minute});
   assert.equal(night.calls.length, 1);
+});
+
+// --- The backend ends idle nights -------------------------------------------
+const nightEnd = require("../night-end");
+
+test("endIdleNights ends an idle night everywhere the app would, and " +
+    "leaves a live one", async () => {
+  const HOUR = 3600000;
+  const now = Date.now();
+  // Whole second on the shared night; the night itself kept a fraction.
+  const started = Math.floor((now - 10 * HOUR) / 1000) * 1000;
+  const lastDrink = now - 8 * HOUR;
+  await db.doc("users/A/night_events/n1").set({
+    started_at: started + 250.5, driving_mode: false, created_at: started,
+  });
+  await db.doc("users/A/drink_entries/d1").set({
+    ...ENTRY, event_id: "n1", timestamp_ms: lastDrink,
+  });
+  await db.doc("shared_nights/A").set({
+    started_at: started,
+    last_drink_at: lastDrink,
+    expires_at: AdminTimestamp.fromMillis(lastDrink + 24 * HOUR),
+    samples: [{t: started, b: 0.02}],
+    drinks: [{name: "Beer"}],
+  });
+  await db.doc("live_activities/A").set({
+    token: "ab".repeat(32), template: {eventId: "n1"}, samples: [],
+    expiresAt: started,
+  });
+  // B logged a drink an hour ago: B's night goes on.
+  await db.doc("users/B/night_events/m1").set({
+    started_at: started, driving_mode: false, created_at: started,
+  });
+  await db.doc("users/B/drink_entries/d1").set({
+    ...ENTRY, event_id: "m1", timestamp_ms: now - HOUR,
+  });
+
+  const result = await nightEnd.endIdleNights({db, now});
+  assert.deepEqual(result, {checked: 2, ended: 1});
+
+  const end = lastDrink + HOUR;
+  const n1 = (await db.doc("users/A/night_events/n1").get()).data();
+  assert.equal(n1.ended_at, end);
+  assert.equal(n1.ended_by, "idle");
+  const shared = (await db.doc("shared_nights/A").get()).data();
+  assert.equal(shared.ended_at, end);
+  assert.equal(shared.expires_at.toMillis(), end + 24 * HOUR);
+  assert.equal(shared.last_drink_at, lastDrink);
+  const copy = (await db.doc(`shared_nights/A/ended/${started}`).get()).data();
+  assert.deepEqual(copy, shared);
+  assert.equal((await db.doc("live_activities/A").get()).data().endedAt, end);
+  const m1 = (await db.doc("users/B/night_events/m1").get()).data();
+  assert.equal(m1.ended_at, undefined);
+
+  // The ended night reads as ended to the app's own rules: its next push
+  // still lands.
+  const client = env.authenticatedContext("A").firestore();
+  await assertSucceeds(setDoc(doc(client, "users/A/night_events/n1"), {
+    started_at: started + 250.5, driving_mode: false, created_at: started,
+    ended_at: end,
+  }, {merge: true}));
+
+  // A second run finds nothing more to do.
+  assert.deepEqual(await nightEnd.endIdleNights({db, now: now + HOUR}),
+      {checked: 2, ended: 0});
 });
