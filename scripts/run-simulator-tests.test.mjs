@@ -15,6 +15,7 @@ const script = posix(fileURLToPath(new URL("./run-simulator-tests.sh", import.me
 const PASS = `echo "Testing started"; echo "Test case 'NightTests/ends()' passed on 'Clone 1' (0.1 seconds)"; exit 0`;
 const FAIL = `echo "Testing started"; echo "Test case 'NightTests/ends()' failed on 'Clone 1' (0.1 seconds)"; echo "** TEST EXECUTE FAILED **"; exit 65`;
 const NEVER_CONNECTS = `echo "siptrack (25498) encountered an error (The test runner hung before establishing connection.)"; exit 65`;
+const TIMES_OUT_PREPARING = `echo "Testing started"; echo "Test case 'NightTests/ends()' passed on 'Clone 1' (0.1 seconds)"; echo "Testing failed:"; echo "rendersTheBar() encountered an error (The test runner timed out while preparing to run tests.)"; echo "** TEST EXECUTE FAILED **"; exit 65`;
 const GOES_QUIET = `echo "Testing started"; echo "Test case 'NightTests/ends()' passed on 'Clone 1' (0.1 seconds)"; exec sleep 30`;
 const FAILS_THEN_GOES_QUIET = `echo "Testing started"; echo "Test case 'NightTests/ends()' failed on 'Clone 1' (0.1 seconds)"; exec sleep 30`;
 const NEVER_STARTS = `exec sleep 30`;
@@ -67,6 +68,13 @@ describe("run-simulator-tests.sh", { concurrency: true, timeout: 60_000 }, () =>
     assert.equal(tries, 2);
     assert.match(out, /::warning title=Simulator hung - running the tests again::First try: The test runner hung before establishing connection\./);
     assert.match(out, /passed on the second try/);
+  });
+
+  test("a test runner that times out while preparing, after some tests passed, gets one more try", async () => {
+    const { status, out, tries } = await run(TIMES_OUT_PREPARING, PASS);
+    assert.equal(status, 0);
+    assert.equal(tries, 2);
+    assert.match(out, /First try: The test runner timed out while preparing to run tests\./);
   });
 
   test("a run that goes quiet halfway is stopped and run again", async () => {

@@ -34,7 +34,7 @@ FLUSH_WAIT=${FLUSH_WAIT:-10}
 # A line that means tests are running.
 STARTED_RE="^Testing started|Test [Cc]ase '.*' (passed|failed|skipped)"
 # What xcodebuild says when the runner or the simulator never got going.
-HANG_RE="The test runner hung before establishing connection|Test runner never began executing tests|Failed to establish communication with the test runner|Failed to clone device|Unable to boot (the )?(device|[Ss]imulator)"
+HANG_RE="The test runner hung before establishing connection|The test runner timed out while preparing to run tests|Test runner never began executing tests|Failed to establish communication with the test runner|Failed to clone device|Unable to boot (the )?(device|[Ss]imulator)"
 
 if [ "$#" -eq 0 ]; then
   echo "usage: $0 <test command> [arguments...]" >&2
