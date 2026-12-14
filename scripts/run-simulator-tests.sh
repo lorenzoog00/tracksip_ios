@@ -31,8 +31,10 @@ POLL=${POLL:-5}
 STOP_GRACE=${STOP_GRACE:-20}
 FLUSH_WAIT=${FLUSH_WAIT:-10}
 
-# A line that means tests are running.
-STARTED_RE="^Testing started|Test [Cc]ase '.*' (passed|failed|skipped)"
+# A line that means tests are running. Without parallel testing, xcodebuild prints
+# "Testing started" only at the end, and Swift Testing prints its own lines
+# ("◇ Test run started.", "✔ Test ends() passed after 0.1 seconds.").
+STARTED_RE="^Testing started|Test [Ss]uite '.*' started|Test run started|Test [Cc]ase '.*' (passed|failed|skipped)"
 # What xcodebuild says when the runner or the simulator never got going.
 HANG_RE="The test runner hung before establishing connection|The test runner timed out while preparing to run tests|Test runner never began executing tests|Failed to establish communication with the test runner|Failed to clone device|Unable to boot (the )?(device|[Ss]imulator)"
 
@@ -168,8 +170,12 @@ if [ "$STATUS" -eq 0 ] || [ -z "$HUNG" ]; then
 fi
 
 message="First try: $HUNG."
-failed_before=$(grep -oE "Test [Cc]ase '[^']*' failed" "$WORK/attempt-1.log" |
-  sed -E "s/^Test [Cc]ase '(.*)' failed$/\1/" | head -n 5 | paste -s -d ' ' -)
+# XCTest and the clone's lines say "Test case 'NightTests/ends()' failed";
+# Swift Testing's own lines say "✘ Test ends() failed after 0.1 seconds".
+failed_before=$( {
+  grep -oE "Test [Cc]ase '[^']*' failed" "$WORK/attempt-1.log" | sed -E "s/^Test [Cc]ase '(.*)' failed$/\1/"
+  grep -oE "Test [^ ]+ failed after" "$WORK/attempt-1.log" | sed -E "s/^Test (.*) failed after$/\1/"
+} | head -n 5 | paste -s -d ' ' -)
 if [ -n "$failed_before" ]; then
   message="$message Before that these tests failed, check them in the log: $failed_before"
 fi

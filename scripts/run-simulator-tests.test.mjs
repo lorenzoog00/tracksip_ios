@@ -21,6 +21,8 @@ const FAILS_THEN_GOES_QUIET = `echo "Testing started"; echo "Test case 'NightTes
 const NEVER_STARTS = `exec sleep 30`;
 const NEVER_FINISHES = `echo "Testing started"; while true; do echo "Test case 'NightTests/ends()' passed on 'Clone 1' (0.1 seconds)"; sleep 0.5; done`;
 const CRASHES = `echo "Testing started"; exit 133`;
+// Swift Testing's own output, as printed without parallel testing.
+const SWIFT_TESTING_FAILS_THEN_GOES_QUIET = `echo "◇ Test run started."; echo "✘ Test ends() failed after 0.1 seconds with 1 issue."; exec sleep 30`;
 
 // Runs the script with a fake test command that does attempts[n - 1] on try n.
 function run(...attempts) {
@@ -110,6 +112,13 @@ describe("run-simulator-tests.sh", { concurrency: true, timeout: 60_000 }, () =>
     assert.equal(status, 65);
     assert.equal(tries, 2);
     assert.match(out, /Before that these tests failed, check them in the log: NightTests\/ends\(\)/);
+  });
+
+  test("Swift Testing's own lines count as started, and its failures are named", async () => {
+    const { status, out, tries } = await run(SWIFT_TESTING_FAILS_THEN_GOES_QUIET, PASS);
+    assert.equal(status, 0);
+    assert.equal(tries, 2);
+    assert.match(out, /First try: nothing was printed for 2 s while testing\. Before that these tests failed, check them in the log: ends\(\)/);
   });
 
   test("hanging twice fails with an error and no third try", async () => {
