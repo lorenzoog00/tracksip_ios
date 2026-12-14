@@ -54,6 +54,51 @@ const POST_FILES = ["main", "inset", "main_feed", "inset_feed"]
     .map((kind) => `night_photos/u/${S}/${PID}_${kind}.jpg`);
 
 /**
+ * The collection group and batch parts of a fake Firestore: a group query
+ * finds the seeded activity rows that pass its `==` filters, and a batch
+ * records each delete in `calls`.
+ * @param {object} opts
+ * @param {Array} opts.rows seeded docs, each `{path, data}`
+ * @param {Array} opts.calls where deletes are recorded
+ * @param {Array} opts.groupQueries where each group query is recorded
+ * @param {?Error} opts.groupError makes a group query reject with it
+ * @return {object} `collectionGroup` and `batch` for a fake Firestore
+ */
+function groupParts({rows, calls, groupQueries, groupError}) {
+  return {
+    collectionGroup: (name) => {
+      const filters = [];
+      const query = {
+        where: (field, op, value) => {
+          filters.push([field, op, value]);
+          groupQueries.push([name, field, op, value]);
+          return query;
+        },
+        get: async () => {
+          if (groupError) throw groupError;
+          return {
+            docs: rows
+                .filter(({path}) => path.split("/").slice(-2)[0] === name)
+                .filter(({data}) => filters.every(([field, op, value]) =>
+                  op === "==" && data[field] === value))
+                .map(({path, data}) => ({
+                  id: path.split("/").pop(),
+                  ref: {path},
+                  data: () => data,
+                })),
+          };
+        },
+      };
+      return query;
+    },
+    batch: () => ({
+      delete: (r) => calls.push({op: "delete", path: r.path}),
+      commit: async () => {},
+    }),
+  };
+}
+
+/**
  * A fake Firestore that keeps what is written, so a repeated call sees it.
  * @param {object} opts
  * @param {?object} opts.night shared_nights/u data, or null for none
@@ -66,11 +111,15 @@ const POST_FILES = ["main", "inset", "main_feed", "inset_feed"]
  * @param {boolean} opts.profile public_profiles/u exists
  * @param {object} opts.inTx docs (path to data, null for none) that read
  *     differently inside the transaction, as if written meanwhile
+ * @param {Array} opts.rows activity rows `{path, data}` a group query finds
+ * @param {?Error} opts.groupError makes every group query reject with it
  * @return {object} a recording fake Firestore
  */
 function fakeDb({night, ended = null, counter = null, user = null,
-  photo = null, tomb = null, deleting = false, profile = true, inTx = {}}) {
+  photo = null, tomb = null, deleting = false, profile = true, inTx = {},
+  rows = [], groupError = null}) {
   const calls = [];
+  const groupQueries = [];
   const data = {
     "shared_nights/u": night,
     [ENDED]: ended,
@@ -110,6 +159,8 @@ function fakeDb({night, ended = null, counter = null, user = null,
   let queue = Promise.resolve();
   return {
     calls,
+    groupQueries,
+    ...groupParts({rows, calls, groupQueries, groupError}),
     data,
     doc: (path) => ref(path),
     runTransaction: (fn) => {
@@ -1089,6 +1140,39 @@ test("delete is refused once the account is being deleted", async () => {
   assert.deepEqual(bucket.calls, []);
 });
 
+const THREAD = `u_${S}_${PID}`;
+const ROWS = [
+  {path: "activity/B/items/c_x", data: {thread: THREAD}},
+  {path: "activity/C/items/r_x", data: {thread: `u_${S}_other`}},
+];
+
+test("deleting a post removes its activity rows before its thread",
+    async () => {
+      const db = fakeDb({night: liveNight(), rows: ROWS});
+      await deleteNightPhoto({
+        db, bucket: fakeBucket(), uid: "u", data: {startedAt: S, photoId: PID},
+        now: NOW,
+      });
+      assert.deepEqual(db.groupQueries, [["items", "thread", "==", THREAD]]);
+      assert.deepEqual(db.calls.slice(1).map((c) => [c.op, c.path]), [
+        ["delete", PHOTO],
+        ["delete", "activity/B/items/c_x"],
+        ["recursiveDelete", `night_threads/${THREAD}`],
+      ]);
+    });
+
+test("a failed activity row delete fails the post removal and keeps its " +
+    "thread", async () => {
+  const db = fakeDb({
+    night: liveNight(), groupError: new Error("index missing"),
+  });
+  await assert.rejects(deleteNightPhoto({
+    db, bucket: fakeBucket(), uid: "u", data: {startedAt: S, photoId: PID},
+    now: NOW,
+  }), /index missing/);
+  assert.ok(!db.calls.some((c) => c.op === "recursiveDelete"));
+});
+
 test("delete rejects a bad photo id or start time", async () => {
   const db = fakeDb({night: liveNight()});
   for (const data of [
@@ -1115,12 +1199,14 @@ test("delete rejects a bad photo id or start time", async () => {
  * and night, each with the given photo_id (null for the night's own thread)
  * @param {string[]} opts.photoDocs photo post ids that still exist
  * @param {Array} opts.reports [id, data] of the reports collection's docs
+ * @param {Array} opts.rows activity rows `{path, data}` a group query finds
  * @return {object} a recording fake Firestore
  */
 function cleanupDb({main = null, copy = null, threads = [], photoDocs = [],
-  reports = []}) {
+  reports = [], rows = []}) {
   const calls = [];
   const queries = [];
+  const groupQueries = [];
   const data = {
     "shared_nights/u": main,
     [`shared_nights/u/ended/${S}`]: copy,
@@ -1143,6 +1229,8 @@ function cleanupDb({main = null, copy = null, threads = [], photoDocs = [],
     data,
     calls,
     queries,
+    groupQueries,
+    ...groupParts({rows, calls, groupQueries, groupError: null}),
     doc: ref,
     collection: (name) => {
       const filters = [];
@@ -1171,6 +1259,7 @@ function cleanupDb({main = null, copy = null, threads = [], photoDocs = [],
           }
           return {
             docs: threads.map(([id, photoId]) => ({
+              id,
               ref: {path: `night_threads/${id}`},
               data: () => ({owner: "u", started_at: S, photo_id: photoId}),
             })),
@@ -1216,6 +1305,26 @@ test("a deleted live night takes its photos, files and photo threads",
       ]);
       assert.deepEqual(db.queries[0].filters, [
         ["owner", "==", "u"], ["started_at", "==", S],
+      ]);
+    });
+
+test("a deleted night's photo threads take their activity rows",
+    async () => {
+      const db = cleanupDb({
+        threads: [[THREAD, PID], [`u_${S}`, undefined]],
+        rows: [
+          ...ROWS,
+          {path: "activity/D/items/n_x", data: {thread: `u_${S}`}},
+        ],
+      });
+      await deletePhotosOfNight({
+        db, bucket: withDeleteFiles(), uid: "u", startedAt: S,
+      });
+      assert.deepEqual(db.groupQueries, [["items", "thread", "==", THREAD]]);
+      assert.deepEqual(db.calls.map((c) => [c.op, c.path]), [
+        ["recursiveDelete", `night_photos/u/nights/${S}`],
+        ["delete", "activity/B/items/c_x"],
+        ["recursiveDelete", `night_threads/${THREAD}`],
       ]);
     });
 
