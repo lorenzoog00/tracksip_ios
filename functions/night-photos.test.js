@@ -310,7 +310,7 @@ test("a real photo gets its copies from sharp by default", async () => {
     const meta = await sharp(c.buf).metadata();
     return [meta.width, meta.height];
   }));
-  assert.deepEqual(sizes, [[810, 1080], [300, 400]]);
+  assert.deepEqual(sizes, [[810, 1080], [810, 1080]]);
   assert.ok(post.main_feed_url && post.inset_feed_url);
   const preview = await sharp(Buffer.from(post.preview, "base64")).metadata();
   assert.deepEqual([preview.width, preview.height], [24, 32]);

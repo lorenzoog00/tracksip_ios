@@ -4,10 +4,11 @@
 // They are made here, from the very bytes SafeSearch passed, so friends never
 // see a version of a photo other than the one that was checked.
 
-// Long sides in px. 1080 fills the feed's full-width cell on a 3x phone; the
-// inset is drawn far smaller than that.
+// Long sides in px. 1080 fills the feed's full-width cell on a 3x phone. The
+// inset gets the same: it is drawn small, but a tap in the feed swaps it into
+// the full cell, where a smaller copy would show blurred.
 const FEED_MAIN_MAX = 1080;
-const FEED_INSET_MAX = 400;
+const FEED_INSET_MAX = 1080;
 // The placeholder the app blurs and shows at once, before the photo loads:
 // a few hundred bytes, so it rides in the post doc itself.
 const PREVIEW_MAX = 32;

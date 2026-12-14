@@ -13,8 +13,8 @@ nonisolated struct PhotoPost: Identifiable, Equatable {
     var mainURL: URL
     var insetURL: URL?
     /// The light copies the server makes for the feed: `main_feed_url` (long side at most
-    /// 1080 px) and `inset_feed_url` (at most 400 px), several times fewer bytes than the
-    /// photos as posted. nil on older posts and from a server that doesn't make them yet:
+    /// 1080 px) and `inset_feed_url` (1080 px too, since a tap swaps it into the full frame),
+    /// fewer bytes than the photos as posted. nil on older posts and from a server that doesn't make them yet:
     /// the feed then loads the photos as posted (`feedMain`, `feedInset`).
     var mainFeedURL: URL? = nil
     var insetFeedURL: URL? = nil

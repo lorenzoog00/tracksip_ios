@@ -28,7 +28,7 @@ const isJpeg = (buffer) =>
 test("the feed copies are the app's photos at feed size, and the preview " +
     "is tiny plain base64", async () => {
   assert.deepEqual([FEED_MAIN_MAX, FEED_INSET_MAX, PREVIEW_MAX],
-      [1080, 400, 32]);
+      [1080, 1080, 32]);
   // What the app sends: a 1440 px main photo and an inset of 1080.
   const main = await photo(1440, 1920);
   const inset = await photo(810, 1080);
@@ -43,7 +43,7 @@ test("the feed copies are the app's photos at feed size, and the preview " +
 
   assert.ok(isJpeg(copies.insetFeed));
   const insetMeta = await sharp(copies.insetFeed).metadata();
-  assert.deepEqual([insetMeta.width, insetMeta.height], [300, 400]);
+  assert.deepEqual([insetMeta.width, insetMeta.height], [810, 1080]);
   assert.equal(insetMeta.isProgressive, true);
 
   assert.equal(typeof copies.preview, "string");
