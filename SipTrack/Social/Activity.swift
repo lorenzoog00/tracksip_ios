@@ -408,3 +408,56 @@ nonisolated enum ActivityText {
         return result
     }
 }
+
+/// A photo opened from its row or its push: its thread, the owner's name as the row
+/// carried it (empty from a push), the comment to mark (none from a reaction row) and the
+/// row it came from.
+nonisolated struct ActivityPhotoTarget: Hashable, Identifiable {
+    var key: NightKey
+    var ownerName: String
+    var commentId: String?
+    var itemId: String?
+
+    /// The thread, and the comment when there is one: the same photo's sheet marked and
+    /// not marked are two different items.
+    var id: String { key.id + (commentId ?? "") }
+}
+
+/// What `ActivityPhotoView` shows: which post, which comment is marked, and its title.
+nonisolated enum ActivityPhotoResolve {
+    /// The feed's own item if loaded; else the post read from its doc on its night; nil when gone.
+    static func item(target: ActivityPhotoTarget, feedItems: [PhotoFeedItem], nights: [FeedItem],
+                     post: PhotoPost?, myUid: String) -> PhotoFeedItem? {
+        if let loaded = feedItems.first(where: { $0.threadKey == target.key }) { return loaded }
+        // A photo shows only on its night as FriendsStore lists it (mine or a friend's),
+        // like on the feed; a post read for another photo is never this one.
+        let nightKey = NightKey(owner: target.key.owner, startedAt: target.key.startedAt)
+        guard let post,
+              NightKey(owner: post.owner, startedAt: post.startedAt, photoId: post.id) == target.key,
+              let listed = nights.first(where: { $0.key == nightKey })
+        else { return nil }
+        return PhotoFeedItem(profile: listed.profile, night: listed.night, post: post,
+                             isMine: !myUid.isEmpty && listed.profile.uid == myUid)
+    }
+
+    /// The comment to mark: `wanted`, only while it is among the comments shown. A deleted
+    /// one, or one by someone blocked, marks nothing, and the sheet opens as usual.
+    static func highlight(commentIds: [String], wanted: String?) -> String? {
+        guard let wanted, !wanted.isEmpty, commentIds.contains(wanted) else { return nil }
+        return wanted
+    }
+
+    /// The owner's name: as the row carried it, or, from a push (which names nobody), as
+    /// their night has it. Empty while that night isn't listed.
+    static func ownerName(target: ActivityPhotoTarget, nights: [FeedItem]) -> String {
+        guard target.ownerName.isEmpty else { return target.ownerName }
+        let nightKey = NightKey(owner: target.key.owner, startedAt: target.key.startedAt)
+        return nights.first { $0.key == nightKey }?.profile.username ?? ""
+    }
+
+    /// The screen's title: "Your photo", "@ana's photo", or "Photo" with no name to give.
+    static func title(target: ActivityPhotoTarget, nights: [FeedItem], myUid: String) -> String {
+        ActivityText.photoTitle(ownerName: ownerName(target: target, nights: nights),
+                                isMine: !myUid.isEmpty && target.key.owner == myUid)
+    }
+}
