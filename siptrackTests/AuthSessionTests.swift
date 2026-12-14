@@ -68,6 +68,48 @@ struct AuthSessionTests {
         #expect(FirebaseManager.requiresPasswordReauth(providerIDs: ["apple.com", "phone"]) == false)
     }
 
+    // MARK: - "Use a different email" on the verification screen
+
+    /// The account made on a mistyped address goes: left behind, it tells the
+    /// address's real owner "email already in use" when they sign up.
+    @Test func unverifiedPasswordAccount_isDeleted() {
+        #expect(FirebaseManager.changeEmailCleanup(providerIDs: ["password"],
+                                                   isEmailVerified: false) == .delete)
+    }
+
+    @Test func verifiedAccount_isOnlySignedOut() {
+        #expect(FirebaseManager.changeEmailCleanup(providerIDs: ["password"],
+                                                   isEmailVerified: true) == .signOut)
+    }
+
+    /// The reload failed, so whether the link was tapped is unknown: nothing is
+    /// deleted on a guess.
+    @Test func unknownVerification_isOnlySignedOut() {
+        #expect(FirebaseManager.changeEmailCleanup(providerIDs: ["password"],
+                                                   isEmailVerified: nil) == .signOut)
+    }
+
+    /// Apple, Google or a phone on it makes it a real account, verified address or not.
+    @Test func accountWithAnotherSignIn_isOnlySignedOut() {
+        for other in ["apple.com", "google.com", "phone"] {
+            #expect(FirebaseManager.changeEmailCleanup(providerIDs: ["password", other],
+                                                       isEmailVerified: false) == .signOut)
+        }
+    }
+
+    @Test func accountWithoutAPassword_isOnlySignedOut() {
+        #expect(FirebaseManager.changeEmailCleanup(providerIDs: [],
+                                                   isEmailVerified: false) == .signOut)
+        #expect(FirebaseManager.changeEmailCleanup(providerIDs: ["google.com"],
+                                                   isEmailVerified: false) == .signOut)
+    }
+
+    /// The sign-in failed (offline, or the account is gone already).
+    @Test func nobodySignedIn_needsNothing() {
+        #expect(FirebaseManager.changeEmailCleanup(providerIDs: nil,
+                                                   isEmailVerified: nil) == .nothing)
+    }
+
     // MARK: - Which form the user lands on
 
     /// "Create Account" on the signed-out home used to push the same bare
