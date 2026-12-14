@@ -440,21 +440,163 @@ struct SocialHubTests {
         #expect(!lockedSignedOut.isReady)
     }
 
+    private func root(localDataReady: Bool = true, sessionKnown: Bool = true, signedIn: Bool = true,
+                      welcomeDismissed: Bool = false, onboardingComplete: Bool = true,
+                      restoringProfile: Bool = false) -> RootScreen {
+        RootScreen.pick(localDataReady: localDataReady, sessionKnown: sessionKnown, signedIn: signedIn,
+                        welcomeDismissed: welcomeDismissed, onboardingComplete: onboardingComplete,
+                        restoringProfile: restoringProfile)
+    }
+
     @Test func anUnreadProfileNeverSendsAnAccountToOnboarding() {
         // The bug: an unread profile reads as "not set up" and asked for the weight again.
-        #expect(RootScreen.pick(localDataReady: false, shouldShowAuth: false, signedIn: true,
+        #expect(RootScreen.pick(localDataReady: false, sessionKnown: true, signedIn: true, welcomeDismissed: true,
                                 onboardingComplete: false, restoringProfile: false) == .loadingLocalData)
-        #expect(RootScreen.pick(localDataReady: true, shouldShowAuth: false, signedIn: true,
+        #expect(RootScreen.pick(localDataReady: true, sessionKnown: true, signedIn: true, welcomeDismissed: true,
                                 onboardingComplete: true, restoringProfile: false) == .tabs)
         // A real new account still gets onboarding, once the cloud has answered.
-        #expect(RootScreen.pick(localDataReady: true, shouldShowAuth: false, signedIn: true,
+        #expect(RootScreen.pick(localDataReady: true, sessionKnown: true, signedIn: true, welcomeDismissed: true,
                                 onboardingComplete: false, restoringProfile: true) == .restoringProfile)
-        #expect(RootScreen.pick(localDataReady: true, shouldShowAuth: false, signedIn: true,
+        #expect(RootScreen.pick(localDataReady: true, sessionKnown: true, signedIn: true, welcomeDismissed: true,
                                 onboardingComplete: false, restoringProfile: false) == .onboarding)
-        #expect(RootScreen.pick(localDataReady: true, shouldShowAuth: true, signedIn: false,
-                                onboardingComplete: false, restoringProfile: false) == .auth)
-        #expect(RootScreen.pick(localDataReady: true, shouldShowAuth: false, signedIn: false,
-                                onboardingComplete: false, restoringProfile: false) == .tabs)
+        // Still first: unread files say nothing about being signed out either.
+        #expect(root(localDataReady: false, signedIn: false) == .loadingLocalData)
+    }
+
+    // MARK: - Welcome and guided sign-up
+
+    @Test func signedOutOpensOnTheWelcomeUntilNotNow() {
+        // A fresh install, or a sign-out: the welcome, never Social's "Connecting…".
+        #expect(root(signedIn: false, onboardingComplete: false) == .welcome)
+        #expect(root(signedIn: false, onboardingComplete: true) == .welcome)
+        // "Not now": the tabs, with their signed-out screens.
+        #expect(root(signedIn: false, welcomeDismissed: true, onboardingComplete: false) == .tabs)
+    }
+
+    @Test func theWelcomeWaitsUntilSignInIsKnown() {
+        // isSignedIn is false until Firebase answers: not yet "signed out".
+        #expect(root(sessionKnown: false, signedIn: false) == .loadingLocalData)
+        #expect(root(sessionKnown: false, signedIn: false, welcomeDismissed: true) == .loadingLocalData)
+    }
+
+    @Test func aSignedInAccountNeverSeesTheWelcome() {
+        // Signing in from the welcome moves on by itself, whatever the flag still says.
+        #expect(root(signedIn: true, welcomeDismissed: false) == .tabs)
+        #expect(root(signedIn: true, welcomeDismissed: false, onboardingComplete: false) == .onboarding)
+        #expect(root(signedIn: true, welcomeDismissed: false, onboardingComplete: false,
+                     restoringProfile: true) == .restoringProfile)
+    }
+
+    @Test func aNewAccountIsGuidedThroughEveryStepInOrder() {
+        #expect(GuidedSetup.steps(profileKnown: true, hasUsername: false, bodyDone: false,
+                                  disclaimerAccepted: false, phoneDone: false)
+                == [.username, .body, .disclaimer, .phone])
+    }
+
+    @Test func guidedSetupSkipsWhatIsAlreadyDone() {
+        // A returning account that already has a username.
+        #expect(GuidedSetup.steps(profileKnown: true, hasUsername: true, bodyDone: false,
+                                  disclaimerAccepted: false, phoneDone: false) == [.body, .disclaimer, .phone])
+        // Body saved on an earlier try; a number already linked or answered.
+        #expect(GuidedSetup.steps(profileKnown: true, hasUsername: true, bodyDone: true,
+                                  disclaimerAccepted: false, phoneDone: true) == [.disclaimer])
+        // An accepted disclaimer means the body step came before it.
+        #expect(GuidedSetup.steps(profileKnown: true, hasUsername: true, bodyDone: false,
+                                  disclaimerAccepted: true, phoneDone: false) == [.phone])
+        // Nothing left: the flow ends at once.
+        #expect(GuidedSetup.steps(profileKnown: true, hasUsername: true, bodyDone: true,
+                                  disclaimerAccepted: true, phoneDone: true).isEmpty)
+    }
+
+    @Test func anUnknownUsernameIsLeftToSocial() {
+        // Offline, or the profile listener failed: sign-up never waits on it, and Social
+        // asks for the username once it connects.
+        #expect(GuidedSetup.steps(profileKnown: false, hasUsername: false, bodyDone: false,
+                                  disclaimerAccepted: false, phoneDone: false) == [.body, .disclaimer, .phone])
+    }
+
+    @Test func onlyTheBodyStepCanBeGoneBackTo() {
+        let plan: [SignUpStep] = [.username, .body, .disclaimer, .phone]
+        #expect(!GuidedSetup.canGoBack(from: 0, in: plan))
+        // The username is claimed on the server: Back would only offer a rename.
+        #expect(!GuidedSetup.canGoBack(from: 1, in: plan))
+        #expect(GuidedSetup.canGoBack(from: 2, in: plan))
+        // The disclaimer is accepted and saved before the phone step.
+        #expect(!GuidedSetup.canGoBack(from: 3, in: plan))
+        #expect(!GuidedSetup.canGoBack(from: 0, in: [.disclaimer, .phone]))
+        #expect(!GuidedSetup.canGoBack(from: 5, in: plan))
+    }
+
+    @Test func weightTakesAPointOrACommaWithinLimits() {
+        #expect(GuidedSetup.weightKg("70") == 70)
+        #expect(GuidedSetup.weightKg("72,5") == 72.5)
+        #expect(GuidedSetup.weightKg(" 80.5 ") == 80.5)
+        #expect(GuidedSetup.weightKg("30") == 30)
+        #expect(GuidedSetup.weightKg("300") == 300)
+        #expect(GuidedSetup.weightKg("") == nil)
+        #expect(GuidedSetup.weightKg("29.9") == nil)
+        #expect(GuidedSetup.weightKg("301") == nil)
+        #expect(GuidedSetup.weightKg("seventy") == nil)
+    }
+
+    @Test func heightAndBirthYearAreOptionalButChecked() {
+        #expect(GuidedSetup.heightCm("180") == 180)
+        #expect(GuidedSetup.heightCm("172,5") == 172.5)
+        #expect(GuidedSetup.heightCm("99") == nil)
+        #expect(GuidedSetup.heightCm("251") == nil)
+        #expect(GuidedSetup.birthYear("1995", currentYear: 2026) == 1995)
+        #expect(GuidedSetup.birthYear("1900", currentYear: 2026) == nil)
+        #expect(GuidedSetup.birthYear("2026", currentYear: 2026) == nil)
+        // Left empty is fine; something unreadable holds Continue back.
+        #expect(GuidedSetup.optionalEntryIsValid("", hasValue: false))
+        #expect(GuidedSetup.optionalEntryIsValid("  ", hasValue: false))
+        #expect(GuidedSetup.optionalEntryIsValid("180", hasValue: true))
+        #expect(!GuidedSetup.optionalEntryIsValid("18", hasValue: false))
+    }
+
+    @Test func socialSignedOutAsksForAnAccountInsteadOfConnecting() {
+        #expect(SocialRootStage.pick(signedIn: false, profileLoaded: false, profileFailed: false,
+                                     hasUsername: false) == .signedOut)
+        #expect(SocialRootStage.pick(signedIn: false, profileLoaded: false, profileFailed: true,
+                                     hasUsername: false) == .signedOut)
+    }
+
+    @Test func socialSaysWhenItCouldNotConnect() {
+        #expect(SocialRootStage.pick(signedIn: true, profileLoaded: false, profileFailed: false,
+                                     hasUsername: false) == .connecting)
+        #expect(SocialRootStage.pick(signedIn: true, profileLoaded: false, profileFailed: true,
+                                     hasUsername: false) == .couldNotConnect)
+        // A late answer wins over the failure.
+        #expect(SocialRootStage.pick(signedIn: true, profileLoaded: true, profileFailed: true,
+                                     hasUsername: true) == .feed)
+        #expect(SocialRootStage.pick(signedIn: true, profileLoaded: true, profileFailed: false,
+                                     hasUsername: false) == .chooseUsername)
+    }
+
+    @Test func theLaunchLogoStepsAsideForCouldNotConnect() {
+        var failed = launch(profileLoaded: false, hasUsername: false, feedAnswered: false)
+        failed.profileFailed = true
+        #expect(failed.isReady)
+        #expect(!launch(profileLoaded: false, hasUsername: false, feedAnswered: false).isReady)
+    }
+
+    @Test func consentAndTrackingWaitForTheTabs() {
+        #expect(!ConsentTiming.mayPrompt(screen: .welcome, updateRequired: false, covered: false))
+        #expect(!ConsentTiming.mayPrompt(screen: .onboarding, updateRequired: false, covered: false))
+        #expect(!ConsentTiming.mayPrompt(screen: .restoringProfile, updateRequired: false, covered: false))
+        #expect(!ConsentTiming.mayPrompt(screen: .loadingLocalData, updateRequired: false, covered: false))
+        // Not over the launch logo or the update wall either.
+        #expect(!ConsentTiming.mayPrompt(screen: .tabs, updateRequired: false, covered: true))
+        #expect(!ConsentTiming.mayPrompt(screen: .tabs, updateRequired: true, covered: false))
+        #expect(ConsentTiming.mayPrompt(screen: .tabs, updateRequired: false, covered: false))
+    }
+
+    @Test func verificationResendCountsDownInWholeSeconds() {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        #expect(EmailVerificationView.resendWait(until: now.addingTimeInterval(29.2), now: now) == 30)
+        #expect(EmailVerificationView.resendWait(until: now.addingTimeInterval(1), now: now) == 1)
+        #expect(EmailVerificationView.resendWait(until: now, now: now) == 0)
+        #expect(EmailVerificationView.resendWait(until: now.addingTimeInterval(-5), now: now) == 0)
     }
 
     @Test func theLaunchLogoWaitsForSignInToBeKnown() {

@@ -30,6 +30,9 @@ nonisolated struct LaunchReadiness: Equatable {
     var socialShowing: Bool
     /// My social profile's first snapshot has come in.
     var profileLoaded: Bool
+    /// The profile listener failed, or no answer came in time: Social says "Couldn't
+    /// connect" with Try again, which is real content.
+    var profileFailed: Bool = false
     var hasUsername: Bool
     /// The feed has friends' photos to show, or knows there are none.
     var feedAnswered: Bool
@@ -38,13 +41,13 @@ nonisolated struct LaunchReadiness: Equatable {
         // Nothing on screen is right until the profile and nights are read.
         guard localDataReady else { return false }
         guard sessionKnown else { return false }
-        // Sign-in shows at once.
+        // The welcome shows at once.
         guard signedIn else { return true }
         // Onboarding, once it's known this isn't a returning user.
         guard onboardingComplete else { return !restoringProfile }
         // Nights reads what's on the phone.
         guard socialShowing else { return true }
-        guard profileLoaded else { return false }
+        guard profileLoaded else { return profileFailed }
         // Without a username, Social's first screen is the username form.
         return !hasUsername || feedAnswered
     }
@@ -90,6 +93,7 @@ struct LaunchCoverHost: ViewModifier {
             restoringProfile: appState.isRestoringCloudProfile,
             socialShowing: appState.selectedTab == .social,
             profileLoaded: friends.profileLoaded,
+            profileFailed: friends.profileFailed,
             hasUsername: friends.myProfile != nil,
             feedAnswered: feed.friendPhotosLoaded
         )
