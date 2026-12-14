@@ -54,4 +54,21 @@ struct IdleNightTests {
                                  actionId: UNNotificationDismissActionIdentifier) == nil)
         #expect(IdleNight.answer(categoryId: "other", actionId: IdleNight.endAction) == nil)
     }
+
+    // MARK: - Ended by the server
+
+    @Test func theServerMarksOnlyTheNightsItEndedForBeingIdle() {
+        let ids = FirebaseManager.idleEndedIds([
+            (id: "quiet", data: ["started_at": 1.0, "ended_at": 2.0, "ended_by": "idle"]),
+            (id: "ended-by-hand", data: ["started_at": 1.0, "ended_at": 2.0]),
+            (id: "running", data: ["started_at": 1.0, "active_at": 1.5]),
+            (id: "odd", data: ["ended_by": 7])
+        ])
+        #expect(ids == ["quiet"])
+    }
+
+    @Test func aServerIdleEndReadsLikeThisPhonesOwn() {
+        #expect(AppState.cloudEndHow(endedIdle: true) == .quiet)
+        #expect(AppState.cloudEndHow(endedIdle: false) == .elsewhere)
+    }
 }

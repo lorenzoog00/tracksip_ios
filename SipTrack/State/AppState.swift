@@ -977,6 +977,12 @@ final class AppState: ObservableObject {
         setNightEnding(nil)
     }
 
+    /// How a night that came back from the cloud already ended is announced: the server's
+    /// idle end reads like this phone's own ("Nothing logged for 7 hours…").
+    nonisolated static func cloudEndHow(endedIdle: Bool) -> NightEnding.How {
+        endedIdle ? .quiet : .elsewhere
+    }
+
     /// nil means the caller didn't choose (Watch, intents): use the profile default.
     nonisolated static func resolveIncognito(_ explicit: Bool?, profileDefault: Bool) -> Bool {
         explicit ?? profileDefault
@@ -2334,6 +2340,22 @@ final class AppState: ObservableObject {
                                       answered: IdleNight.answered(eventId: event.id))
     }
 
+    /// What the server last heard of the running night's activity, so a refresh with
+    /// nothing new sends nothing.
+    private var reportedActivity: (eventId: String, at: Date)?
+
+    /// Tells the server when the running night was last active (`touchNight`), so it can
+    /// end the night after 7 quiet hours even when this phone never opens the app again.
+    /// Every drink, glass of water, food and "I'm still out" passes through here.
+    private func reportNightActivity(_ event: NightEvent) {
+        guard currentUserId != nil else { return }
+        let last = idleSince(event)
+        if let reported = reportedActivity, reported.eventId == event.id, reported.at == last { return }
+        let eventId = event.id
+        reportedActivity = (eventId, last)
+        Task { try? await FirebaseManager.shared.touchNight(eventId, lastActivity: last) }
+    }
+
     /// Queues "Still out?" for 2 hours after the last activity of the running night.
     private func refreshIdleReminder() {
         let center = UNUserNotificationCenter.current()
@@ -2342,6 +2364,7 @@ final class AppState: ObservableObject {
             center.removeDeliveredNotifications(withIdentifiers: [IdleNight.notificationId])
             return
         }
+        reportNightActivity(event)
         // Past its time the question has been asked; leave it where it is.
         guard let delay = IdleNight.askDelay(lastActivity: idleSince(event), now: Date()) else { return }
         center.removeDeliveredNotifications(withIdentifiers: [IdleNight.notificationId])
@@ -2350,10 +2373,12 @@ final class AppState: ObservableObject {
 
     /// Ends the running night once it has gone unanswered. Only after a cloud pull, so a
     /// drink logged or an end made on another device is seen first.
-    private func endIdleNight(cloudEvents: [NightEvent]) {
+    private func endIdleNight(cloudEvents: [NightEvent], idleEnded: Set<String> = []) {
         guard let event = activeEvent else { return }
         if let end = cloudEvents.first(where: { $0.id == event.id })?.endTime {
-            endEvent(event.id, at: end, how: .elsewhere)
+            // The server ends a night after 7 quiet hours (`endIdleNights`): say so the
+            // way this phone's own idle end does, not "ended on another device".
+            endEvent(event.id, at: end, how: Self.cloudEndHow(endedIdle: idleEnded.contains(event.id)))
             return
         }
         let last = idleSince(event)
@@ -2819,7 +2844,7 @@ final class AppState: ObservableObject {
         // held (deletes still go out); refreshOnForeground/retrySync try again.
         if data.succeeded { hasAppliedCloudData = true }
         syncSharedNight()
-        if data.succeeded { endIdleNight(cloudEvents: data.events) }
+        if data.succeeded { endIdleNight(cloudEvents: data.events, idleEnded: data.idleEndedIds) }
         // A night another phone just made incognito comes out of the stats too.
         if incognitoChanged { profileStatsHeld = true }
         // A stats publish held for this merge (sign-in, launch, a stale foreground, or a
