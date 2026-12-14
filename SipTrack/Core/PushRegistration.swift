@@ -106,6 +106,32 @@ nonisolated enum WhatsNew {
     static func markSeen() { UserDefaults.standard.set(id, forKey: seenKey) }
 }
 
+/// Coach is on by default for new accounts: they choose it on the disclaimer step. The
+/// accounts from before have it off (the cloud stored "never chose" as off), so each is
+/// asked once on each phone. Their data goes to Anthropic only after that tap (App Store
+/// guideline 5.1.2(i)), never because of a default.
+nonisolated enum CoachIntro {
+    static let title = "Coach is ready"
+    static let message = "Coach writes a report after each night, a weekly recap and a plan for the morning after."
+        + "\n\nTo write them, your drink logs, BAC estimates, body measurements, night details and how you feel"
+        + " the morning after are sent to Anthropic. AI can be wrong and is not medical advice."
+        + " You can turn it off any time in Settings."
+
+    private static func key(_ uid: String) -> String { "siptrack.coach-intro.answered.\(uid)" }
+
+    static func isAnswered(uid: String) -> Bool { UserDefaults.standard.bool(forKey: key(uid)) }
+
+    static func markAnswered(uid: String) { UserDefaults.standard.set(true, forKey: key(uid)) }
+
+    static func forget(uid: String) { UserDefaults.standard.removeObject(forKey: key(uid)) }
+
+    /// Whether to ask now. Waits for the cloud profile, which may already have Coach on
+    /// from another phone.
+    static func shouldAsk(coachOn: Bool, onboardingComplete: Bool, cloudMerged: Bool, answered: Bool) -> Bool {
+        !coachOn && !answered && onboardingComplete && cloudMerged
+    }
+}
+
 /// Remote push for friend requests and contacts joining. The permission prompt only
 /// appears once there is a reason for it (the user sent a request or received one),
 /// never at launch.

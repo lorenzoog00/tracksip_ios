@@ -2,6 +2,69 @@ import Testing
 import Foundation
 @testable import siptrack
 
+/// A launch before the phone's first unlock after a restart reads every file as empty.
+/// Saving what that left in memory must never replace the real files.
+@MainActor
+struct DataStoreHoldTests {
+
+    private func temporaryStore() throws -> (DataStore, URL) {
+        let folder = FileManager.default.temporaryDirectory
+            .appendingPathComponent("DataStoreHoldTests-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        return (DataStore(directory: folder), folder)
+    }
+
+    @Test func aHeldStoreKeepsTheRealProfile() throws {
+        let (store, folder) = try temporaryStore()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        var real = UserProfile()
+        real.weightKg = 82
+        real.onboardingComplete = true
+        store.saveUserProfile(real)
+
+        store.holdsWrites = true
+        // What a locked launch held in memory.
+        store.saveUserProfile(UserProfile())
+        store.saveWaterEntries([])
+        #expect(store.loadUserProfile().onboardingComplete)
+        #expect(store.loadUserProfile().weightKg == 82)
+    }
+
+    @Test func savesGoThroughOnceTheFilesAreRead() throws {
+        let (store, folder) = try temporaryStore()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        store.holdsWrites = true
+        store.holdsWrites = false
+        var profile = UserProfile()
+        profile.weightKg = 64
+        store.saveUserProfile(profile)
+        #expect(store.loadUserProfile().weightKg == 64)
+    }
+}
+
+/// Accounts from before Coach came on by default are asked once, on a quiet screen,
+/// and never before the cloud profile (which may have it on already) is in.
+struct CoachIntroTests {
+
+    @Test func asksOncePerAccount() {
+        let uid = "coach-intro-\(UUID().uuidString)"
+        defer { CoachIntro.forget(uid: uid) }
+        #expect(!CoachIntro.isAnswered(uid: uid))
+        CoachIntro.markAnswered(uid: uid)
+        #expect(CoachIntro.isAnswered(uid: uid))
+        #expect(!CoachIntro.isAnswered(uid: "coach-intro-other-\(UUID().uuidString)"))
+    }
+
+    @Test func asksOnlyAnAccountWithCoachOffOnceTheCloudIsIn() {
+        #expect(CoachIntro.shouldAsk(coachOn: false, onboardingComplete: true, cloudMerged: true, answered: false))
+        #expect(!CoachIntro.shouldAsk(coachOn: true, onboardingComplete: true, cloudMerged: true, answered: false))
+        #expect(!CoachIntro.shouldAsk(coachOn: false, onboardingComplete: true, cloudMerged: false, answered: false))
+        #expect(!CoachIntro.shouldAsk(coachOn: false, onboardingComplete: true, cloudMerged: true, answered: true))
+        // New accounts choose on the disclaimer instead.
+        #expect(!CoachIntro.shouldAsk(coachOn: false, onboardingComplete: false, cloudMerged: true, answered: false))
+    }
+}
+
 struct HapticsPreferenceTests {
 
     @Test func hapticsEnabled_defaultsToTrue() {

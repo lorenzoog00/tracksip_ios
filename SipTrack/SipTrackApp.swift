@@ -135,7 +135,9 @@ struct SipTrackApp: App {
         .backgroundTask(.appRefresh(LiveActivityRefresh.identifier)) {
             await MainActor.run {
                 appState.refreshLiveState()
-                LiveActivityRefresh.schedule(active: appState.activeEvent != nil)
+                // Before the first unlock after a restart the night isn't read yet:
+                // keep the refreshes coming rather than take that for "no night".
+                LiveActivityRefresh.schedule(active: appState.activeEvent != nil || !appState.localDataReady)
             }
         }
     }
@@ -246,8 +248,10 @@ final class AppServices {
             AdManager.shared.suppressAppOpenAd(for: 30)
             state?.cameraRequest = CameraRequest(eventId: eventId)
         }
+        // Not before the phone's first unlock after a restart: the night isn't read
+        // yet, and the log would land in an empty list and be lost.
         LiveActivityActions.addDrink = { [weak state] eventId, drinkTypeId in
-            guard let state else { return }
+            guard let state, state.localDataReady else { return }
             let name = state.allDrinkTypes.first { $0.id == drinkTypeId }?.name ?? "Drink"
             LiveActivityManager.shared.alertOnNextUpdate("\(name) added")
             state.addDrink(eventId: eventId, drinkTypeId: drinkTypeId)
@@ -255,7 +259,7 @@ final class AppServices {
             await LiveActivityActions.showActionBriefly()
         }
         LiveActivityActions.addWater = { [weak state] eventId in
-            guard let state else { return }
+            guard let state, state.localDataReady else { return }
             LiveActivityManager.shared.alertOnNextUpdate("Water added")
             state.addWater(eventId: eventId)
             await LiveActivityManager.shared.flush()

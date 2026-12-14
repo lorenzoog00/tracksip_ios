@@ -10,6 +10,8 @@ struct OnboardingView: View {
     @State private var showDisclaimer   = false
     /// Set by the disclaimer's accept; the phone step opens once its sheet is gone.
     @State private var disclaimerAcceptedAt: Date?
+    /// The Coach switch on the disclaimer, on unless they turned it off there.
+    @State private var coachOn          = true
     @State private var showAddPhone     = false
 
     var body: some View {
@@ -130,7 +132,8 @@ struct OnboardingView: View {
         .sheet(isPresented: $showDisclaimer, onDismiss: {
             if disclaimerAcceptedAt != nil { showAddPhone = true }
         }) {
-            DisclaimerView {
+            DisclaimerView { on in
+                coachOn = on
                 disclaimerAcceptedAt = Date()
             }
         }
@@ -173,6 +176,9 @@ struct OnboardingView: View {
         let currentYear = Calendar.current.component(.year, from: Date())
         if let y = Int(birthYear), y > 1900, y < currentYear { profile.birthYear = y }
         profile.disclaimerAcceptedAt = disclaimerAcceptedAt ?? Date()
+        // Chosen on the disclaimer, next to what Coach shares with Anthropic.
+        profile.aiReportsEnabled = coachOn
+        if let uid = appState.currentUserId { CoachIntro.markAnswered(uid: uid) }
         profile.onboardingComplete = true
         appState.updateUserProfile(profile)
         showDisclaimer = false

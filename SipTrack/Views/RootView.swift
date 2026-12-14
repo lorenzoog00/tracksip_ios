@@ -80,6 +80,29 @@ extension AppTab {
     static let launch: AppTab = .social
 }
 
+/// The full-screen state RootView shows. Pure, so the order of the checks is tested.
+nonisolated enum RootScreen: Equatable {
+    case loadingLocalData, auth, restoringProfile, onboarding, tabs
+
+    static func pick(localDataReady: Bool, shouldShowAuth: Bool, signedIn: Bool,
+                     onboardingComplete: Bool, restoringProfile: Bool) -> RootScreen {
+        // Started before the phone's first unlock after a restart: the profile on the
+        // phone is unread, so "has this account been set up?" has no answer yet.
+        // Deciding anyway is what asked people for their weight again after a dead
+        // battery.
+        guard localDataReady else { return .loadingLocalData }
+        if shouldShowAuth { return .auth }
+        // Signing out wipes the local profile, so the instant someone signs back in
+        // a returning user is indistinguishable from a new one. Wait for the cloud
+        // to say which, instead of asking a long-standing customer for their weight
+        // again, and worse, overwriting the real measurements when they answer.
+        if signedIn && !onboardingComplete {
+            return restoringProfile ? .restoringProfile : .onboarding
+        }
+        return .tabs
+    }
+}
+
 /// Covers the whole app when this version is below `RequiredUpdate`'s
 /// minimum. No close button: the only way out is the App Store.
 struct UpdateRequiredView: View {
@@ -143,12 +166,20 @@ struct RootView: View {
     /// A lock-screen camera tap waiting for the app to finish coming to the front.
     @State private var pendingCamera: CameraRequest?
 
+    private var screen: RootScreen {
+        RootScreen.pick(
+            localDataReady: appState.localDataReady,
+            shouldShowAuth: appState.shouldShowAuth,
+            signedIn: firebase.isSignedIn,
+            onboardingComplete: appState.userProfile.onboardingComplete,
+            restoringProfile: appState.isRestoringCloudProfile
+        )
+    }
+
     /// True when the tabs are on screen, not sign-in, onboarding or the
     /// update-required wall.
     private var showsTabs: Bool {
-        !appState.shouldShowAuth
-            && !(firebase.isSignedIn && !appState.userProfile.onboardingComplete)
-            && !updateRequired
+        screen == .tabs && !updateRequired
     }
 
     /// The lock-screen camera button. The request moves to `pendingCamera` and is
@@ -312,6 +343,39 @@ struct RootView: View {
         ))
     }
 
+    /// Coach for accounts from before it came on by default, asked once (`CoachIntro`).
+    /// After What's new, and only over a quiet screen; up to a minute for the cloud
+    /// profile and that screen, else at the next launch.
+    private func presentCoachIntro() async {
+        guard firebase.isSignedIn else { return }
+        try? await Task.sleep(for: .seconds(4))
+        for _ in 0..<60 {
+            guard !Task.isCancelled, firebase.isSignedIn, let uid = appState.currentUserId else { return }
+            let profile = appState.userProfile
+            if profile.aiReportsEnabled == true || CoachIntro.isAnswered(uid: uid) { return }
+            let quiet = showsTabs && NoticeCenter.shared.current == nil && appState.nightEnding == nil
+                && appState.pendingCheckIn == nil && appState.pendingFriendLink == nil
+                && appState.pendingThread == nil && pendingCamera == nil
+            if quiet, CoachIntro.shouldAsk(coachOn: false, onboardingComplete: profile.onboardingComplete,
+                                           cloudMerged: appState.hasAppliedCloudData, answered: false) {
+                NoticeCenter.shared.show(Notice(
+                    icon: "sparkles",
+                    title: CoachIntro.title,
+                    message: CoachIntro.message,
+                    actions: [
+                        NoticeAction("Turn on Coach") {
+                            CoachIntro.markAnswered(uid: uid)
+                            appState.setAIReportsEnabled(true)
+                        },
+                        NoticeAction("Not now", kind: .quiet) { CoachIntro.markAnswered(uid: uid) }
+                    ]
+                ))
+                return
+            }
+            try? await Task.sleep(for: .seconds(1))
+        }
+    }
+
     private static var appIsActive: Bool {
         UIApplication.shared.applicationState == .active
     }
@@ -346,20 +410,14 @@ struct RootView: View {
 
     var body: some View {
         Group {
-            if appState.shouldShowAuth {
+            switch screen {
+            case .loadingLocalData, .restoringProfile:
+                RestoringProfileView()
+            case .auth:
                 AuthView()
-            } else if firebase.isSignedIn && !appState.userProfile.onboardingComplete {
-                // Signing out wipes the local profile, so the instant someone
-                // signs back in a returning user is indistinguishable from a
-                // new one. Wait for the cloud to say which, instead of asking
-                // a long-standing customer for their weight again — and worse,
-                // overwriting the real measurements when they answer.
-                if appState.isRestoringCloudProfile {
-                    RestoringProfileView()
-                } else {
-                    OnboardingView()
-                }
-            } else {
+            case .onboarding:
+                OnboardingView()
+            case .tabs:
                 // The four tabs over the bottom bar, each alive with its own stack so
                 // switching keeps each one's place (`AppTabsView`).
                 AppTabsView(path: $path)
@@ -403,6 +461,7 @@ struct RootView: View {
         // It also keeps toasts, which draw in a window over this one, off the wall.
         .modifier(LaunchCoverHost(updateRequired: updateRequired))
         .task(id: firebase.isSignedIn) { await presentWhatsNew() }
+        .task(id: firebase.isSignedIn) { await presentCoachIntro() }
         .task(id: scenePhase) {
             guard scenePhase == .active else { return }
             let required = await RequiredUpdate.check()

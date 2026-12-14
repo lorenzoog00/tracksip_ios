@@ -16,6 +16,9 @@ nonisolated enum LaunchCover {
 
 /// When the launch logo may step aside.
 nonisolated struct LaunchReadiness: Equatable {
+    /// The phone's files are read (`AppState.localDataReady`). False only when iOS
+    /// started the app before the first unlock after a restart.
+    var localDataReady: Bool = true
     /// Firebase has said whether someone is signed in.
     var sessionKnown: Bool
     var signedIn: Bool
@@ -32,6 +35,8 @@ nonisolated struct LaunchReadiness: Equatable {
     var feedAnswered: Bool
 
     var isReady: Bool {
+        // Nothing on screen is right until the profile and nights are read.
+        guard localDataReady else { return false }
         guard sessionKnown else { return false }
         // Sign-in shows at once.
         guard signedIn else { return true }
@@ -78,6 +83,7 @@ struct LaunchCoverHost: ViewModifier {
 
     private var readiness: LaunchReadiness {
         LaunchReadiness(
+            localDataReady: appState.localDataReady,
             sessionKnown: firebase.sessionKnown,
             signedIn: firebase.isSignedIn,
             onboardingComplete: appState.userProfile.onboardingComplete,

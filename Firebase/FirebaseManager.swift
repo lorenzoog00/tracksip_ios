@@ -669,6 +669,9 @@ final class FirebaseManager: ObservableObject {
         /// not served from the offline cache). A failed or cached read says nothing
         /// reliable about what another device did to incognito.
         var succeeded: Bool = false
+        /// True only when the server itself says the account has no profile document:
+        /// not when the read failed, and not from the offline cache.
+        var profileMissing: Bool = false
     }
 
     func pullUserData() async -> PulledData {
@@ -801,7 +804,8 @@ final class FirebaseManager: ObservableObject {
 
         return PulledData(events: events, entries: entries, drinkTypes: drinkTypes,
                           challenges: challenges, profile: profile, coachReports: coachReports,
-                          succeeded: eDocs.map { !$0.metadata.isFromCache } ?? false)
+                          succeeded: eDocs.map { !$0.metadata.isFromCache } ?? false,
+                          profileMissing: pDoc.map { !$0.exists && !$0.metadata.isFromCache } ?? false)
     }
 
     // MARK: - AI Coach Report (Firestore trigger)
