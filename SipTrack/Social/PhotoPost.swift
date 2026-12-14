@@ -12,16 +12,46 @@ nonisolated struct PhotoPost: Identifiable, Equatable {
     var takenAt: Date
     var mainURL: URL
     var insetURL: URL?
+    /// The light copies the server makes for the feed: `main_feed_url` (long side at most
+    /// 1080 px) and `inset_feed_url` (at most 400 px), several times fewer bytes than the
+    /// photos as posted. nil on older posts and from a server that doesn't make them yet:
+    /// the feed then loads the photos as posted (`feedMain`, `feedInset`).
+    var mainFeedURL: URL? = nil
+    var insetFeedURL: URL? = nil
+    /// The big photo shrunk to a JPEG of at most 32 px a side (`preview`, base64 in the doc),
+    /// drawn blurred the moment the post shows, so it never sits as a dark box while the
+    /// photo loads. nil on older posts.
+    var preview: Data? = nil
     var drinkName: String?
     var drinkIcon: String?
     var drinkNumber: Int
     var bac: Double?
 
+    /// The big photo as the feed loads it: its light copy when there is one. Whatever opens
+    /// a photo whole uses `mainURL`, the photo as posted.
+    var feedMain: FeedPhotoSource {
+        FeedPhotoSource(url: mainFeedURL ?? mainURL, postedURL: mainURL)
+    }
+
+    /// The small photo as the feed loads it, when there is one: a light copy alone, without
+    /// the photo as posted, is no inset.
+    var feedInset: FeedPhotoSource? {
+        guard let insetURL else { return nil }
+        return FeedPhotoSource(url: insetFeedURL ?? insetURL, postedURL: insetURL)
+    }
+
+    /// Both photos, the big one first: what loading the post ahead of its row loads.
+    var feedPhotos: [FeedPhotoSource] {
+        guard let feedInset else { return [feedMain] }
+        return [feedMain, feedInset]
+    }
+
     /// A photo doc from Firestore, or `postNightPhoto`'s answer: both use snake_case keys
     /// and `taken_at` in ms (a Firestore Timestamp is read too). Missing optionals come
     /// as absent keys or NSNull. nil without an https `main_url` or a finite `taken_at`;
-    /// an unusable `inset_url` only drops the inset. Docs are written by the server, but
-    /// numbers are still range-checked so nothing here can trap later.
+    /// an unusable `inset_url` only drops the inset, and an unusable light copy or preview
+    /// only drops that (the feed falls back to the photos as posted). Docs are written by
+    /// the server, but numbers are still range-checked so nothing here can trap later.
     static func parse(_ dict: [String: Any], id: String, owner: String, startedAt: Int64) -> PhotoPost? {
         guard let mainURL = httpsURL(dict["main_url"]),
               let takenAt = ThreadValue.date(dict["taken_at"]),
@@ -37,11 +67,29 @@ nonisolated struct PhotoPost: Identifiable, Equatable {
             takenAt: takenAt,
             mainURL: mainURL,
             insetURL: httpsURL(dict["inset_url"]),
+            mainFeedURL: httpsURL(dict["main_feed_url"]),
+            insetFeedURL: httpsURL(dict["inset_feed_url"]),
+            preview: previewData(dict["preview"]),
             drinkName: dict["drink_name"] as? String,
             drinkIcon: dict["drink_icon"] as? String,
             drinkNumber: drinkNumber,
             bac: bac
         )
+    }
+
+    /// The longest `preview` read. A 32 px JPEG is about 1 KB, under 2,000 characters of
+    /// base64: anything near this is no preview, and is never decoded.
+    static let previewMaxCharacters = 16_000
+
+    /// `preview` as the server writes it: a tiny JPEG in base64, with no `data:` prefix (one
+    /// is still read). nil when it is missing, isn't base64, or is too big to be a preview.
+    static func previewData(_ value: Any?) -> Data? {
+        guard var text = value as? String, !text.isEmpty, text.utf8.count <= previewMaxCharacters else { return nil }
+        if text.hasPrefix("data:"), let comma = text.firstIndex(of: ",") {
+            text = String(text[text.index(after: comma)...])
+        }
+        guard let data = Data(base64Encoded: text), !data.isEmpty else { return nil }
+        return data
     }
 
     private static func httpsURL(_ value: Any?) -> URL? {
@@ -52,6 +100,14 @@ nonisolated struct PhotoPost: Identifiable, Equatable {
         else { return nil }
         return url
     }
+}
+
+/// One of a post's two photos as the feed loads it (`FeedPhotoLoader`).
+nonisolated struct FeedPhotoSource: Equatable {
+    /// What the feed loads: the light copy made for the feed, else the photo as posted.
+    var url: URL
+    /// The photo as posted: mine just uploaded are kept under it (`PostedPhotoCache`).
+    var postedURL: URL
 }
 
 /// What `postNightPhoto` is sent. `photoId` is made once, when the photo is taken, so a

@@ -235,9 +235,10 @@ final class AppState: ObservableObject {
                 // Photos waiting to post belong to the account that took them: never
                 // send them under the next one.
                 PhotoPostCenter.shared.signOut()
-                // Friends' night photos (and avatars) cached on disk by AsyncImage: none
-                // of them stays on this phone for the next account.
+                // Friends' night photos (and avatars) cached on disk, and the feed's photos
+                // kept decoded in memory: none of them stays on this phone for the next account.
                 URLCache.shared.removeAllCachedResponses()
+                FeedPhotoLoader.shared.removeAll()
                 self?.currentUserId = nil
                 self?.hasSocialProfile = false
                 self?.lastSentSharedNight = nil

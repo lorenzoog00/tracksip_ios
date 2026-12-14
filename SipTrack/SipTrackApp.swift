@@ -21,9 +21,9 @@ struct SipTrackApp: App {
     /// The autoclosures run when SwiftUI first builds the state objects, which
     /// configures Firebase and builds `AppServices` (see `FirebaseSetup`).
     init() {
-        // Friends' photo posts load through AsyncImage, which caches in the shared
-        // URLCache. Its default size holds only a handful of them, so scrolling back up
-        // the feed downloaded each photo again. Set before anything loads a URL.
+        // Friends' photo posts load through FeedPhotoLoader, which keeps the files in the
+        // shared URLCache. Its default size holds only a handful of them, so scrolling back
+        // up the feed downloaded each photo again. Set before anything loads a URL.
         URLCache.shared = URLCache(memoryCapacity: 50 * 1024 * 1024, diskCapacity: 300 * 1024 * 1024)
         _store    = StateObject(wrappedValue: AppServices.shared.store)
         _appState = StateObject(wrappedValue: AppServices.shared.appState)
@@ -62,6 +62,12 @@ struct SipTrackApp: App {
                     appState.refreshWaterReminder()
                     appState.refreshLiveState()
                     appState.refreshOnForeground()
+                    // Back in front with a night running, a photo is likely next: wake the
+                    // posting function now, as the camera does, so the post doesn't wait on
+                    // a cold start (at most once a minute, see `PostWarmUp`).
+                    if let night = appState.activeEvent {
+                        NightPhotoCapture.warmUp(night, appState: appState)
+                    }
                     // Back in front: posts waiting out a back-off go now.
                     PhotoPostCenter.shared.makeDueNow()
                     Task {

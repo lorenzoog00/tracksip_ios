@@ -362,8 +362,8 @@ struct PostPreviewScreen: View {
     }
 }
 
-/// Waking `postNightPhoto` as a night camera opens, so the post a moment later lands on a
-/// warm server: at most once a minute.
+/// Waking `postNightPhoto` as a night camera opens, or the app comes back with a night
+/// running, so the post a moment later lands on a warm server: at most once a minute.
 nonisolated enum PostWarmUp {
     static let spacing: TimeInterval = 60
 

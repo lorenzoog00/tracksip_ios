@@ -119,6 +119,11 @@ struct FeedView: View {
     /// For "Waiting for network" on my posts on their way.
     @ObservedObject private var postCenter = PhotoPostCenter.shared
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.displayScale) private var displayScale
+    /// A post's photo's width, the feed's inside its margins: photos loaded ahead of their
+    /// rows are loaded at the size their cards will ask for (`FeedPhotoLoader.pixels`).
+    @State private var photoWidth: CGFloat = 0
 
     /// The top of the feed's scroll id.
     private static let topID = "hubTop"
@@ -143,8 +148,7 @@ struct FeedView: View {
         TimelineView(.periodic(from: .now, by: 30)) { context in
             let now = context.date
             let liveRow = PhotoFeedOrdering.liveRow(nights: friends.feed, now: now)
-            // A photo shows exactly as long as its night does.
-            let posts = photoFeed.items.filter { $0.night.expiresAt > now && !deleting.contains($0.id) }
+            let posts = shownPosts(now: now)
             ScrollViewReader { proxy in
                 ScrollView {
                     // No spacing of its own: each part keeps its own room under it (Rhythm).
@@ -165,6 +169,11 @@ struct FeedView: View {
                                 .padding(.bottom, Rhythm.betweenPosts)
                                 // A pinched photo draws over the posts around it.
                                 .zIndex(zoom.postId == item.id ? 1 : 0)
+                                // The next posts' photos start loading before they scroll
+                                // in, so they are there when they do.
+                                .onAppear {
+                                    loadPhotos(of: FeedPhotoPrefetch.posts(after: item.id, in: posts))
+                                }
                         }
                         // Only once friends are known, so it never flashes up at a cold
                         // start before the friends list has loaded.
@@ -179,6 +188,10 @@ struct FeedView: View {
                                 loadingPlaceholders
                             }
                         }
+                    }
+                    // A post's photo is as wide as the feed inside its margins.
+                    .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width in
+                        photoWidth = width
                     }
                     .padding(.horizontal, 16)
                     // The tab bar's own inset keeps the last post clear of it.
@@ -252,6 +265,33 @@ struct FeedView: View {
         .onChange(of: actions.thanksTarget?.uid) { _, _ in reportCovered() }
         .onChange(of: actions.reportTarget?.uid) { _, _ in reportCovered() }
         .onChange(of: actions.removeTarget?.uid) { _, _ in reportCovered() }
+        // Back to the app: the newest photos start loading at once, before their cards ask.
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { loadNewestPhotos() }
+        }
+        // New posts at the top (the feed's first answer, a friend posting while I'm scrolled
+        // down), or the photos' size known at last.
+        .onChange(of: photoFeed.items.prefix(FeedPhotoPrefetch.top).map(\.id)) { _, _ in loadNewestPhotos() }
+        .onChange(of: photoWidth) { _, _ in loadNewestPhotos() }
+    }
+
+    /// The posts the feed shows at `now`: a photo shows exactly as long as its night does.
+    private func shownPosts(now: Date) -> [PhotoFeedItem] {
+        photoFeed.items.filter { $0.night.expiresAt > now && !deleting.contains($0.id) }
+    }
+
+    /// The newest posts' photos start loading, only while the feed is in front: Social stays
+    /// alive under the other tabs once opened.
+    private func loadNewestPhotos() {
+        guard scenePhase == .active, appState.selectedTab == .social else { return }
+        loadPhotos(of: FeedPhotoPrefetch.first(shownPosts(now: Date())))
+    }
+
+    /// `posts`' photos start loading at the size their cards will ask for (none until the
+    /// feed's width is known).
+    private func loadPhotos(of posts: [PhotoPost]) {
+        guard !posts.isEmpty else { return }
+        FeedPhotoLoader.shared.prefetch(posts, pixels: FeedPhotoLoader.pixels(forWidth: photoWidth, scale: displayScale))
     }
 
     /// Social tapped again: a night or profile pushed from here pops, an open reaction
