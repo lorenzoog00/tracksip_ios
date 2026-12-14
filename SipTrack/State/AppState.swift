@@ -37,6 +37,14 @@ final class AppState: ObservableObject {
     /// True between signing in and the cloud profile arriving, while it is not
     /// yet known whether this is a returning user or a new one.
     @Published var isRestoringCloudProfile: Bool = false
+    /// False while this phone's files are unread: the app was started before the
+    /// first unlock after a restart, when iOS keeps them encrypted. A Live Activity
+    /// on the Lock Screen when the battery died makes iOS do exactly that. Every
+    /// load then came back empty, and the gate took a long-standing account for a
+    /// new one and asked for the weight again (`loadAfterUnlock`).
+    @Published private(set) var localDataReady = false
+    /// Whether iOS lets the app read its files now.
+    private static var protectedDataAvailable: Bool { UIApplication.shared.isProtectedDataAvailable }
     @Published var syncFailed: Bool          = false
     @Published var generatingReportForEventId: String? = nil
     /// Set by the lock-screen camera button; RootView consumes it at once.
@@ -198,17 +206,24 @@ final class AppState: ObservableObject {
     init(store: StoreManager) {
         self.store = store
         currentUserId = FirebaseManager.shared.currentUserId()
-        loadAll()
+        if Self.protectedDataAvailable {
+            loadAll()
+            localDataReady = true
+        } else {
+            // Nothing is read, written or scheduled from the empty values a locked
+            // phone hands back; the files are read once iOS allows it.
+            DataStore.shared.holdsWrites = true
+            unlockCancellable = NotificationCenter.default
+                .publisher(for: UIApplication.protectedDataDidBecomeAvailableNotification)
+                .receive(on: RunLoop.main)
+                .sink { [weak self] _ in self?.loadAfterUnlock() }
+        }
         // A tapped morning notification (WaterReminderManager) opens the check-in.
         MorningCheckIn.onOpen = { [weak self] eventId, preselected in
             self?.openMorningCheckIn(eventId: eventId, preselected: preselected)
         }
         IdleNight.onAnswer = { [weak self] eventId, answer in
             self?.answerIdleNight(eventId: eventId, answer: answer)
-        }
-        refreshWaterReminder()
-        if let active = activeEvent {
-            startBACRefreshTimer(for: active.id)
         }
         // Signing in pulls the account's data down. Clearing it is driven by the
         // explicit sign-out event below, never inferred from a signed-in →
@@ -246,10 +261,34 @@ final class AppState: ObservableObject {
                 self?.resetProfileStatsSession()
                 self?.resetProfile()
             }
+        if localDataReady { startUp() }
+    }
+
+    private var unlockCancellable: AnyCancellable?
+
+    /// The launch work that reads or changes the night's data: reminders, the BAC
+    /// tick, the cloud pull and reports. Runs once the phone's files are read.
+    private func startUp() {
+        refreshWaterReminder()
+        if let active = activeEvent {
+            startBACRefreshTimer(for: active.id)
+        }
         refreshFromFirebase()
         checkAndGenerateAutoReports()
         syncPendingRecoveries()
         scheduleCoachReportReminders()
+    }
+
+    /// Reads the phone's files once iOS allows it, then does the launch work held
+    /// back for it. Called by iOS's "protected data is available" notification and,
+    /// in case that one comes after the app is already in front, by every foreground.
+    func loadAfterUnlock() {
+        guard !localDataReady, Self.protectedDataAvailable else { return }
+        unlockCancellable = nil
+        loadAll()
+        DataStore.shared.holdsWrites = false
+        localDataReady = true
+        startUp()
     }
 
     private func resetProfile() {
@@ -319,6 +358,9 @@ final class AppState: ObservableObject {
     private var cloudPullQueued = false
 
     func refreshFromFirebase() {
+        // Merging the cloud into files not read yet would write over them; the pull
+        // runs from `loadAfterUnlock` instead.
+        guard localDataReady else { return }
         guard let uid = currentUserId else {
             endCloudRestore()
             return
@@ -336,6 +378,12 @@ final class AppState: ObservableObject {
     /// turned on elsewhere, so shared-night writes are held again until a fresh pull
     /// succeeds (deletes still go out).
     func refreshOnForeground() {
+        // In front before the unlock notification reached the app: read the files
+        // now. That load runs the full launch pull itself.
+        if !localDataReady {
+            loadAfterUnlock()
+            return
+        }
         guard let uid = currentUserId else { return }
         hasAppliedCloudData = false
         // The 90-day window moves with the clock: stats a day old are recomputed once
@@ -678,7 +726,7 @@ final class AppState: ObservableObject {
     /// last foreground. Until then a local night can still say "not incognito" when
     /// another device already turned incognito on, so shared-night writes wait (deletes
     /// may go ahead).
-    private var hasAppliedCloudData = false
+    private(set) var hasAppliedCloudData = false
 
     /// Incognito is sticky across devices: a night incognito in the cloud stays
     /// incognito locally, whatever this device last knew.
@@ -891,6 +939,7 @@ final class AppState: ObservableObject {
     /// so without this the screen showed the time it was left at until the next
     /// tick, and the lock screen kept the last value from before it was locked.
     func refreshLiveState() {
+        guard localDataReady else { return }
         bacTick = Date()
         if let active = activeEvent {
             if bacTimerTask == nil { startBACRefreshTimer(for: active.id) }
@@ -926,6 +975,12 @@ final class AppState: ObservableObject {
 
     func nightEndingClosed() {
         setNightEnding(nil)
+    }
+
+    /// How a night that came back from the cloud already ended is announced: the server's
+    /// idle end reads like this phone's own ("Nothing logged for 7 hours…").
+    nonisolated static func cloudEndHow(endedIdle: Bool) -> NightEnding.How {
+        endedIdle ? .quiet : .elsewhere
     }
 
     /// nil means the caller didn't choose (Watch, intents): use the profile default.
@@ -2257,6 +2312,9 @@ final class AppState: ObservableObject {
     // MARK: - Water
 
     func refreshWaterReminder() {
+        // With the files unread there is no running night in memory, and this would
+        // cancel the real night's reminders.
+        guard localDataReady else { return }
         // Every change that moves the water reminder can move the idle question too.
         refreshIdleReminder()
         guard let event = activeEvent else {
@@ -2282,6 +2340,22 @@ final class AppState: ObservableObject {
                                       answered: IdleNight.answered(eventId: event.id))
     }
 
+    /// What the server last heard of the running night's activity, so a refresh with
+    /// nothing new sends nothing.
+    private var reportedActivity: (eventId: String, at: Date)?
+
+    /// Tells the server when the running night was last active (`touchNight`), so it can
+    /// end the night after 7 quiet hours even when this phone never opens the app again.
+    /// Every drink, glass of water, food and "I'm still out" passes through here.
+    private func reportNightActivity(_ event: NightEvent) {
+        guard currentUserId != nil else { return }
+        let last = idleSince(event)
+        if let reported = reportedActivity, reported.eventId == event.id, reported.at == last { return }
+        let eventId = event.id
+        reportedActivity = (eventId, last)
+        Task { try? await FirebaseManager.shared.touchNight(eventId, lastActivity: last) }
+    }
+
     /// Queues "Still out?" for 2 hours after the last activity of the running night.
     private func refreshIdleReminder() {
         let center = UNUserNotificationCenter.current()
@@ -2290,6 +2364,7 @@ final class AppState: ObservableObject {
             center.removeDeliveredNotifications(withIdentifiers: [IdleNight.notificationId])
             return
         }
+        reportNightActivity(event)
         // Past its time the question has been asked; leave it where it is.
         guard let delay = IdleNight.askDelay(lastActivity: idleSince(event), now: Date()) else { return }
         center.removeDeliveredNotifications(withIdentifiers: [IdleNight.notificationId])
@@ -2298,10 +2373,12 @@ final class AppState: ObservableObject {
 
     /// Ends the running night once it has gone unanswered. Only after a cloud pull, so a
     /// drink logged or an end made on another device is seen first.
-    private func endIdleNight(cloudEvents: [NightEvent]) {
+    private func endIdleNight(cloudEvents: [NightEvent], idleEnded: Set<String> = []) {
         guard let event = activeEvent else { return }
         if let end = cloudEvents.first(where: { $0.id == event.id })?.endTime {
-            endEvent(event.id, at: end, how: .elsewhere)
+            // The server ends a night after 7 quiet hours (`endIdleNights`): say so the
+            // way this phone's own idle end does, not "ended on another device".
+            endEvent(event.id, at: end, how: Self.cloudEndHow(endedIdle: idleEnded.contains(event.id)))
             return
         }
         let last = idleSince(event)
@@ -2673,6 +2750,7 @@ final class AppState: ObservableObject {
 
     // Called after sign-in: merges cloud data into local storage without wiping local records.
     func applyCloudData(_ data: FirebaseManager.PulledData) {
+        guard localDataReady else { return }
         let localEventIds = Set(events.map { $0.id })
         let newEvents = data.events.filter { !localEventIds.contains($0.id) }
         // Events already here keep the local copy, except incognito: if another
@@ -2736,7 +2814,10 @@ final class AppState: ObservableObject {
             // The same: kept on this phone only.
             merged.showCalories = userProfile.showCalories
             updateUserProfile(merged)
-        } else {
+        } else if data.profileMissing {
+            // Only when the server says the account has no profile yet. A read that
+            // failed (offline right after a restart, say) proves nothing, and pushing
+            // then would merge this phone's values over the account's real ones.
             push { try await FirebaseManager.shared.pushProfile(self.userProfile) }
         }
         // The switch changed on another phone: the doc follows it here too, once the
@@ -2763,7 +2844,7 @@ final class AppState: ObservableObject {
         // held (deletes still go out); refreshOnForeground/retrySync try again.
         if data.succeeded { hasAppliedCloudData = true }
         syncSharedNight()
-        if data.succeeded { endIdleNight(cloudEvents: data.events) }
+        if data.succeeded { endIdleNight(cloudEvents: data.events, idleEnded: data.idleEndedIds) }
         // A night another phone just made incognito comes out of the stats too.
         if incognitoChanged { profileStatsHeld = true }
         // A stats publish held for this merge (sign-in, launch, a stale foreground, or a

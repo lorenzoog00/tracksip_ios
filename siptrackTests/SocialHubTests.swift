@@ -429,6 +429,34 @@ struct SocialHubTests {
                         profileLoaded: profileLoaded, hasUsername: hasUsername, feedAnswered: feedAnswered)
     }
 
+    @Test func theLaunchLogoWaitsForThePhonesFilesToBeRead() {
+        // iOS started the app before the first unlock after a restart (a dead battery
+        // with a Live Activity up): nothing is known about this account yet.
+        var locked = launch(signedIn: true, onboardingComplete: false)
+        locked.localDataReady = false
+        #expect(!locked.isReady)
+        var lockedSignedOut = launch(signedIn: false)
+        lockedSignedOut.localDataReady = false
+        #expect(!lockedSignedOut.isReady)
+    }
+
+    @Test func anUnreadProfileNeverSendsAnAccountToOnboarding() {
+        // The bug: an unread profile reads as "not set up" and asked for the weight again.
+        #expect(RootScreen.pick(localDataReady: false, shouldShowAuth: false, signedIn: true,
+                                onboardingComplete: false, restoringProfile: false) == .loadingLocalData)
+        #expect(RootScreen.pick(localDataReady: true, shouldShowAuth: false, signedIn: true,
+                                onboardingComplete: true, restoringProfile: false) == .tabs)
+        // A real new account still gets onboarding, once the cloud has answered.
+        #expect(RootScreen.pick(localDataReady: true, shouldShowAuth: false, signedIn: true,
+                                onboardingComplete: false, restoringProfile: true) == .restoringProfile)
+        #expect(RootScreen.pick(localDataReady: true, shouldShowAuth: false, signedIn: true,
+                                onboardingComplete: false, restoringProfile: false) == .onboarding)
+        #expect(RootScreen.pick(localDataReady: true, shouldShowAuth: true, signedIn: false,
+                                onboardingComplete: false, restoringProfile: false) == .auth)
+        #expect(RootScreen.pick(localDataReady: true, shouldShowAuth: false, signedIn: false,
+                                onboardingComplete: false, restoringProfile: false) == .tabs)
+    }
+
     @Test func theLaunchLogoWaitsForSignInToBeKnown() {
         // isSignedIn is false until Firebase answers: not yet "signed out".
         #expect(!launch(sessionKnown: false, signedIn: false).isReady)

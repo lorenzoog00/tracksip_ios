@@ -65,7 +65,10 @@ struct DrinkPickerList: View {
     private var filteredDrinks: [DrinkType] {
         let base = drinkTypes.filter { filter.matches($0, isFav: appState.isFavorite($0.id)) }
         guard !searchQuery.isEmpty else { return base }
-        return base.filter { $0.name.localizedCaseInsensitiveContains(searchQuery) }
+        // Every word has to appear, in any order, ignoring case and accents:
+        // "gin tonic" finds "Gin & Tonic" and "jager" finds "Jägermeister".
+        let words = searchQuery.split(whereSeparator: \.isWhitespace)
+        return base.filter { drink in words.allSatisfy { drink.name.localizedStandardContains($0) } }
     }
 
     private var catalogDrinks: [DrinkType] {
