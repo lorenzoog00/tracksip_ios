@@ -1489,7 +1489,7 @@ private struct PostPhotoImage: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// The photo as this view loaded it, and for which key: one that lands after the photo
     /// or its size changed never shows.
-    @State private var loaded: LoadedPhoto?
+    @State private var loaded: LoadedPhoto? = nil
     @State private var failed = false
 
     private struct LoadedPhoto {
@@ -1849,7 +1849,12 @@ nonisolated final class FeedPhotoLoader: @unchecked Sendable {
         let task = Task.detached(priority: priority) { [self] () async throws -> UIImage in
             defer { self.finishLoad(key, token: token) }
             let data = try await self.download(url, priority: priority).value
-            guard let image = FeedPhotoLoader.decode(data, filling: pixels) else { throw LoadError.undecodable }
+            guard let image = FeedPhotoLoader.decode(data, filling: pixels) else {
+                // Not a photo, though the answer said it was (a Wi-Fi login page answers
+                // anything): never kept, so a retry asks again.
+                URLCache.shared.removeCachedResponse(for: FeedPhotoLoader.photoRequest(url))
+                throw LoadError.undecodable
+            }
             self.images.setObject(image, forKey: key as NSString, cost: FeedPhotoLoader.cost(of: image))
             return image
         }
@@ -1895,11 +1900,16 @@ nonisolated final class FeedPhotoLoader: @unchecked Sendable {
         badPreviews.insert(key)
     }
 
-    /// The bytes at `url`. A post's photo never changes at its URL, so a copy on disk is used
-    /// whatever its age, without asking again; an answer that isn't a photo is never kept, so
-    /// a retry asks again.
+    /// How a photo is asked for. A post's photo never changes at its URL, so a copy on disk is
+    /// used whatever its age, without asking the server again.
+    private static func photoRequest(_ url: URL) -> URLRequest {
+        URLRequest(url: url, cachePolicy: .returnCacheDataElseLoad, timeoutInterval: 30)
+    }
+
+    /// The bytes at `url`, from disk when they are there. An answer that isn't a photo is
+    /// never kept, so a retry asks again.
     private static func fetch(_ url: URL) async throws -> Data {
-        let request = URLRequest(url: url, cachePolicy: .returnCacheDataElseLoad, timeoutInterval: 30)
+        let request = photoRequest(url)
         let (data, response) = try await URLSession.shared.data(for: request)
         guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode), !data.isEmpty else {
             URLCache.shared.removeCachedResponse(for: request)
