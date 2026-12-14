@@ -93,16 +93,19 @@ async function deleteSocialData({db, bucket, uid}) {
       touched.set(threadRef.path, threadRef);
     }
   }
+  // A photo owner's row of reactions names them until it is rebuilt. It is
+  // rebuilt without them first, while their reaction doc still marks the
+  // thread as touched, so a failure leaves either that evidence (the retry
+  // redoes the thread) or a row already clean. The rebuild after the removal
+  // catches a friend's reaction that re-added the name in between. Errors
+  // propagate, here and from deleteActivityOf.
   for (const threadRef of touched.values()) {
-    await removeFromThread({db, threadRef, uid});
-  }
-  // A photo owner's row of reactions still names them until it is rebuilt
-  // from the thread. These and deleteActivityOf propagate their errors, so a
-  // retry finishes the job rather than leaving a deleted person's name.
-  for (const threadRef of touched.values()) {
-    if (photoOfThread(threadRef.id) !== null) {
-      await rebuildReactionItem({db, thread: threadRef.id});
+    const isPhoto = photoOfThread(threadRef.id) !== null;
+    if (isPhoto) {
+      await rebuildReactionItem({db, thread: threadRef.id, without: uid});
     }
+    await removeFromThread({db, threadRef, uid});
+    if (isPhoto) await rebuildReactionItem({db, thread: threadRef.id});
   }
   await deleteActivityOf({db, uid});
   await db.doc(`push_tokens/${uid}`).delete();

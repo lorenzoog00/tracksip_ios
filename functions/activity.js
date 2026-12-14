@@ -223,9 +223,13 @@ async function hiddenFrom(db, uid) {
  * @param {string} args.thread the thread key
  * @param {number} args.now epoch ms
  * @param {?object} args.bump {ownerName, post, expiresAt}, or null
+ * @param {?string} args.without a uid to leave out of the row even while
+ *     their reaction doc still exists, or null
  * @return {Promise<void>} resolves once written
  */
-async function rebuildReactionItem({db, thread, now, bump = null}) {
+async function rebuildReactionItem({
+  db, thread, now, bump = null, without = null,
+}) {
   const photo = photoOfThread(thread);
   if (!photo) return;
   const owner = photo.owner;
@@ -238,7 +242,7 @@ async function rebuildReactionItem({db, thread, now, bump = null}) {
           .collection("reactions").orderBy("at", "desc").limit(500)),
     ]);
     const people = found.docs.map((doc) => doc.data()).filter((r) =>
-      r.uid !== owner && !hidden.has(r.uid) &&
+      r.uid !== owner && r.uid !== without && !hidden.has(r.uid) &&
       REACTION_KEYS.includes(r.emoji));
     if (people.length === 0) {
       if (row.exists) tx.delete(rowRef);

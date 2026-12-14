@@ -7,7 +7,9 @@ const FRESH = NOW / 1000 - 30;
 
 /** Records every write the function makes so tests can assert the order. */
 // eslint-disable-next-line require-jsdoc
-function fakeDb({owners = [], threads = [], groups = {}} = {}) {
+function fakeDb({
+  owners = [], threads = [], groups = {}, rows = [], rebuildDocs = {},
+} = {}) {
   const calls = {
     tombstone: null,
     recursiveDeleted: [],
@@ -19,6 +21,8 @@ function fakeDb({owners = [], threads = [], groups = {}} = {}) {
     threadQueries: [],
     threadSets: [],
     txGets: [],
+    events: [],
+    rowUpdates: [],
   };
   const emptyQuery = {get: () => Promise.resolve({docs: []})};
   // A night_threads ref, enough for removeFromThread's transaction: its
@@ -57,14 +61,31 @@ function fakeDb({owners = [], threads = [], groups = {}} = {}) {
   };
   const runTransaction = async (fn) => fn({
     get: async (target) => {
-      if (target.path) calls.txGets.push(target.path);
+      if (target.path) {
+        calls.txGets.push(target.path);
+        calls.events.push(`get:${target.path}`);
+      }
+      if (target.rebuildOf) {
+        // The rebuild's read of a photo thread's reactions.
+        const docs = (rebuildDocs[target.rebuildOf] || [])
+            .map((reaction) => ({data: () => reaction}));
+        return {docs, size: docs.length};
+      }
       if (target.mine) return groupDocsIn(target.mine, target.thread);
       if (target.newest) return {docs: [], size: 0};
-      const exists = (groups.reactions || []).includes(target.path);
+      const exists = (groups.reactions || []).includes(target.path) ||
+        rows.includes(target.path);
       return {exists, data: () => ({emoji: "beer"})};
     },
-    delete: (ref) => calls.docDeletes.push(ref.path),
+    delete: (ref) => {
+      calls.events.push(`delete:${ref.path}`);
+      calls.docDeletes.push(ref.path);
+    },
     set: (ref) => calls.threadSets.push(ref.path),
+    update: (ref, fields) => {
+      calls.events.push(`update:${ref.path}`);
+      calls.rowUpdates.push({path: ref.path, fields});
+    },
   });
   const db = {
     doc: (path) => {
@@ -96,7 +117,9 @@ function fakeDb({owners = [], threads = [], groups = {}} = {}) {
           path: `${path}/${id}/${name}`,
           get: () => Promise.resolve({docs: []}),
           doc: (docId) => ({path: `${path}/${id}/${name}/${docId}`}),
-          orderBy: () => ({limit: () => ({newest: true})}),
+          orderBy: () => ({
+            limit: () => ({newest: true, rebuildOf: `${path}/${id}`}),
+          }),
         }),
       }),
       get: () => Promise.resolve({docs: []}),
@@ -282,8 +305,18 @@ test("a delete removes the user's threads, reactions, comments and prefs", async
 });
 
 test("a deleted account leaves no name on a friend's reaction row", async () => {
+  const thread = "night_threads/f1_7_photoOne1";
+  const mine = `${thread}/reactions/u1`;
+  const row = "activity/f1/items/r_f1_7_photoOne1";
   const {db, calls} = fakeDb({
-    groups: {reactions: ["night_threads/f1_7_photoOne1/reactions/u1"]},
+    groups: {reactions: [mine]},
+    rows: [row],
+    rebuildDocs: {
+      [thread]: [
+        {uid: "u1", username: "me", emoji: "beer", at: 2},
+        {uid: "u2", username: "other", emoji: "beer", at: 1},
+      ],
+    },
   });
   const {auth} = fakeAuth();
 
@@ -291,14 +324,19 @@ test("a deleted account leaves no name on a friend's reaction row", async () => 
     db, auth, bucket: db.bucket, uid: "u1", authTime: FRESH, now: NOW,
   });
 
-  // The friend's row is rebuilt from the thread after the reaction is gone,
-  // so it is read after removeFromThread's own reads and writes.
-  const row = "activity/f1/items/r_f1_7_photoOne1";
-  assert.ok(calls.txGets.includes(row));
-  assert.ok(
-      calls.txGets.indexOf(row) >
-      calls.txGets.indexOf("night_threads/f1_7_photoOne1/reactions/u1"),
-  );
+  // The row is rebuilt without them while their reaction doc still marks the
+  // thread as touched, then again once removeFromThread has deleted it.
+  const reads = calls.events.flatMap((event, i) =>
+    event === `get:${row}` ? [i] : []);
+  const removed = calls.events.indexOf(`delete:${mine}`);
+  assert.equal(reads.length, 2);
+  assert.ok(removed !== -1);
+  assert.ok(reads[0] < removed && removed < reads[1]);
+  // The first rebuild leaves the deleted account out of the row.
+  const [first] = calls.rowUpdates;
+  assert.equal(first.path, row);
+  assert.deepEqual(first.fields.reactors.map((r) => r.uid), ["u2"]);
+  assert.equal(first.fields.count, 1);
   // The deleted account's own inbox goes before its push token.
   assert.ok(calls.recursiveDeleted.includes("activity/u1"));
 });

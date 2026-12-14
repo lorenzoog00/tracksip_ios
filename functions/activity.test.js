@@ -201,6 +201,29 @@ test("activity: taking a reaction back renames without reopening",
       assert.deepEqual(row.reactors.map((r) => r.uid), ["D", "C", "B"]);
     });
 
+test("activity: a row rebuilt without a person drops them and stays closed",
+    async () => {
+      const db = reactedDb({[ROW]: {kind: "reaction", opened: true, at: 5}});
+      db.store.delete(REACTIONS + "D");
+      db.store.delete(REACTIONS + "E");
+      await rebuildReactionItem({db, thread: THREAD, now: NOW, without: "B"});
+      const row = db.store.get(ROW);
+      assert.deepEqual(row.reactors.map((r) => r.uid), ["C"]);
+      assert.equal(row.count, 1);
+      assert.deepEqual(row.emojis, {beer: 1});
+      assert.equal(row.opened, true);
+      assert.equal(row.at, 5);
+      // Their reaction doc is untouched: only the row leaves them out.
+      assert.equal(db.store.has(REACTIONS + "B"), true);
+    });
+
+test("activity: without the only reactor deletes the row", async () => {
+  const db = reactedDb({[ROW]: {kind: "reaction", opened: true, at: 5}});
+  for (const uid of ["C", "D", "E"]) db.store.delete(REACTIONS + uid);
+  await rebuildReactionItem({db, thread: THREAD, now: NOW, without: "B"});
+  assert.equal(db.store.has(ROW), false);
+});
+
 test("activity: taking back the only water leaves no water key",
     async () => {
       const db = reactedDb({[ROW]: {kind: "reaction", opened: true, at: 5}});
