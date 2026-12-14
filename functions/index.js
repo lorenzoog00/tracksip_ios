@@ -51,6 +51,7 @@ const liveActivity = require("./live-activity");
 const social = require("./social");
 const interactions = require("./interactions");
 const nightStart = require("./night-start");
+const nightEnd = require("./night-end");
 const {setAvatar, verdictOf} = require("./avatar");
 const nightPhotos = require("./night-photos");
 const {
@@ -320,7 +321,8 @@ exports.syncLiveActivity = onCall(
     },
 );
 
-// Every 5 minutes, push each live night's current BAC to its lock screen.
+// Every 5 minutes, push each live night's current BAC to its lock screen, and
+// end the lock-screen activity of a night that ended while its app slept.
 exports.pushLiveActivities = onSchedule(
     {schedule: "every 5 minutes", secrets: [apnsKey], timeoutSeconds: 120},
     async () => {
@@ -472,6 +474,16 @@ exports.notifyFriendsOfNight = onDocumentWritten(
     },
 );
 
+// Every 15 minutes, end the nights nobody has touched for 7 hours, as the app
+// does when it next runs: friends stop seeing the night as live and its lock
+// screen is cleared even if that phone never opens the app again.
+exports.endIdleNights = onSchedule(
+    {schedule: "every 15 minutes", timeoutSeconds: 300},
+    async () => {
+      await nightEnd.endIdleNights({db: getFirestore()});
+    },
+);
+
 // Going incognito, deleting the shared night or the account deletes
 // shared_nights/{uid}; the thread of the night that doc held goes with it,
 // unless that night's unexpired ended copy still shows it (cleanupEndedThread
@@ -617,7 +629,9 @@ exports.setAvatar = onCall(
 );
 
 // Each request holds ~10 MB (the JSON body, decoded images, Vision payloads),
-// so an instance takes 16 at once rather than the default 80.
+// so an instance takes 16 at once rather than the default 80. The feed copies
+// sharp makes fit in that too: 16 posts' copies made at once peaked ~30 MB
+// above the idle process (measured 2026-12-14), so the memory stays.
 exports.postNightPhoto = onCall(
     {
       timeoutSeconds: 60, memory: "512MiB", concurrency: 16,

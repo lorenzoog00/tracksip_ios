@@ -8,12 +8,24 @@ const {HttpsError} = require("firebase-functions/v2/https");
 // five minutes until sober) plus the activity's push token; a scheduled job
 // pushes the value for "now". The server does no BAC maths of its own, so the
 // lock screen always matches the app's model.
+//
+// A night can also end while the app sleeps (night-end.js ends idle nights),
+// so a doc outlives its curve: once the curve runs out it is marked final
+// and gets no more updates, and when its night ends the job sends the push
+// that ends the activity and takes it off the lock screen.
 
 const COLLECTION = "live_activities";
 const MAX_SAMPLES = 300;
 const MAX_TEMPLATE_BYTES = 3000; // APNs caps a Live Activity payload at 4 KB.
 const APPLE_EPOCH_OFFSET = 978307200; // 2001-01-01 in Unix seconds.
 const STALE_AFTER_SECONDS = 600;
+// A doc the app hasn't synced for this long goes, whatever its state, so
+// docs never pile up. By then iOS has long ended the activity on its own (it
+// ends one after 8 h, and takes it off the lock screen within 4 more).
+const STALE_DOC_MS = 24 * 3600 * 1000;
+// Firestore's FAILED_PRECONDITION and NOT_FOUND: a write conditioned on the
+// doc being as it was read found it changed or gone.
+const DOC_CHANGED = new Set([9, 5]);
 
 /**
  * @param {string} message
@@ -133,6 +145,26 @@ function apnsPayload(state, nowSeconds) {
 }
 
 /**
+ * The APNs request body that ends a Live Activity and takes it off the lock
+ * screen now, as the app's own end does (dismissalPolicy .immediate). iOS
+ * wants a final content state with it; it is the state for now, like an
+ * update's.
+ * @param {object} state the ContentState, with dates as Apple-epoch seconds
+ * @param {number} nowSeconds Unix time
+ * @return {object}
+ */
+function apnsEndPayload(state, nowSeconds) {
+  return {
+    "aps": {
+      "timestamp": nowSeconds,
+      "event": "end",
+      "content-state": state,
+      "dismissal-date": nowSeconds,
+    },
+  };
+}
+
+/**
  * A provider token for APNs (ES256 JWT). Apple wants it refreshed at most
  * every 60 minutes, and not more often than every 20.
  * @param {{key: string, keyId: string, teamId: string, nowSeconds: number}} o
@@ -227,6 +259,66 @@ function tokenIsDead({status, reason}) {
 }
 
 /**
+ * APNs answers worth sending the same push again later: no answer at all,
+ * our own credentials refused (fixing them makes it go through), too many
+ * requests, or a server error. Anything else will be the same next time.
+ * @param {{status: number}} result
+ * @return {boolean}
+ */
+function mayRetry({status}) {
+  return status === 0 || status === 403 || status === 429 || status >= 500;
+}
+
+/**
+ * Whether a doc can go whatever its state: not synced by the app for
+ * STALE_DOC_MS (or, without a sync time, past its curve that long).
+ * @param {object} doc the stored document
+ * @param {number} nowMs
+ * @return {boolean}
+ */
+function isStale(doc, nowMs) {
+  const touched = Number.isFinite(doc.updatedAt) ?
+    doc.updatedAt : doc.expiresAt;
+  return !(nowMs - touched < STALE_DOC_MS);
+}
+
+/**
+ * Runs a write conditioned on the doc being as it was read. False when the
+ * doc had changed or gone meanwhile: the write is dropped and the next run
+ * sees the doc as it is then.
+ * @param {Function} write () => Promise
+ * @return {Promise<boolean>} whether it was written
+ */
+async function ifUnchanged(write) {
+  try {
+    await write();
+    return true;
+  } catch (error) {
+    if (error && DOC_CHANGED.has(error.code)) return false;
+    throw error;
+  }
+}
+
+/**
+ * Asks the next run of the job to end this person's Live Activity, because
+ * its night ended while the app wasn't running (night-end.js). Only a doc of
+ * that night is marked: there is one doc per person, and it may already
+ * belong to a newer night. Written in the transaction that ends the night.
+ * @param {object} params
+ * @param {object} params.tx the transaction
+ * @param {object} params.snap live_activities/{uid}, read in that transaction
+ * @param {string} params.eventId the night that ended
+ * @param {number} params.endedAtMs when it ended
+ * @return {boolean} whether the doc was marked
+ */
+function markNightEnded({tx, snap, eventId, endedAtMs}) {
+  const doc = snap.exists ? snap.data() : null;
+  if (!doc || !doc.template || doc.template.eventId !== eventId) return false;
+  tx.update(snap.ref, {endedAt: endedAtMs});
+  return true;
+}
+
+/**
  * Stores (or clears) a user's lock-screen curve.
  * @param {{db: object, uid: string, data: object}} o
  * @return {Promise<object>}
@@ -243,47 +335,66 @@ async function syncLiveActivity({db, uid, data}) {
 }
 
 /**
- * One run of the scheduled job: push the current value to every live night,
- * and drop the ones that are over or whose token died.
+ * One run of the scheduled job. A doc whose night has ended gets the push
+ * that ends its activity, and goes once APNs has taken it (or won't, ever).
+ * Every other doc with its curve still running gets the value for now; the
+ * last value marks it final, and a final doc waits, with no more pushes, for
+ * its night to end. A doc goes too when its token dies or it is stale.
+ * Every doc is read each run: there are a few, at most one per person who
+ * had a night in the last day.
  * @param {{db: object, nowMs: number, send: Function}} o
- * @return {Promise<{sent: number, removed: number}>}
+ * @return {Promise<{sent: number, ended: number, removed: number}>}
  */
 async function pushDue({db, nowMs, send}) {
   const nowSeconds = Math.floor(nowMs / 1000);
-  const col = db.collection(COLLECTION);
-  let removed = 0;
-  const expired = await col.where("expiresAt", "<=", nowMs).get();
-  await Promise.all(expired.docs.map((d) => {
-    removed++;
-    return d.ref.delete();
-  }));
-  const live = await col.where("expiresAt", ">", nowMs).get();
+  const all = await db.collection(COLLECTION).get();
   let sent = 0;
-  await Promise.all(live.docs.map(async (d) => {
+  let ended = 0;
+  let removed = 0;
+  await Promise.all(all.docs.map(async (d) => {
     const doc = d.data();
+    // The app may sync a new curve while a push is out (a drink after
+    // sobering up): what this run writes must not land on that one.
+    const unchanged = {lastUpdateTime: d.updateTime};
+    const remove = async () => {
+      if (await ifUnchanged(() => d.ref.delete(unchanged))) removed++;
+    };
+    if (isStale(doc, nowMs)) return remove();
+    if (Number.isFinite(doc.endedAt)) {
+      const result = await send(doc.environment, doc.token,
+          apnsEndPayload(stateAt(doc, nowSeconds).state, nowSeconds));
+      if (result.status === 200) ended++;
+      if (!mayRetry(result)) await remove();
+      return;
+    }
+    if (doc.final === true || !(doc.expiresAt > nowMs)) return;
     const {state, final} = stateAt(doc, nowSeconds);
     const result = await send(
         doc.environment, doc.token, apnsPayload(state, nowSeconds));
     if (result.status === 200) sent++;
-    if (final || tokenIsDead(result)) {
-      removed++;
-      await d.ref.delete();
+    if (tokenIsDead(result)) return remove();
+    if (final) {
+      await ifUnchanged(() => d.ref.update({final: true}, unchanged));
     }
   }));
-  return {sent, removed};
+  return {sent, ended, removed};
 }
 
 module.exports = {
   COLLECTION,
   APPLE_EPOCH_OFFSET,
+  STALE_DOC_MS,
   parseSync,
   validatePushToken,
   apnsHeaders,
   stateAt,
   apnsPayload,
+  apnsEndPayload,
   apnsJwt,
   apnsClient,
   tokenIsDead,
+  mayRetry,
+  markNightEnded,
   syncLiveActivity,
   pushDue,
 };
