@@ -755,8 +755,9 @@ enum NightPhotoCapture {
     /// How long "Posted" offers Undo.
     static let undoSeconds: Double = 5
 
-    /// Wakes `postNightPhoto` as a night camera opens on a night that posts, at most once a
-    /// minute (`PostWarmUp`): the post a moment later then lands on a warm server.
+    /// Wakes `postNightPhoto` as a night camera opens on a night that posts, or as the app
+    /// comes back to the front with that night running, at most once a minute (`PostWarmUp`):
+    /// the post a moment later then lands on a warm server.
     static func warmUp(_ night: NightEvent, appState: AppState) {
         guard !keepsOnPhone(night, appState: appState) else { return }
         FirebaseManager.shared.warmPostNightPhoto()
