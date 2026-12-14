@@ -30,6 +30,16 @@ struct DrinkServingSizeTests {
         #expect(type("margarita").servingSizeOptions.last?.volumeMl == 360)
     }
 
+    @Test func largeNeverTriplesAShortDrink() {
+        // The cocktail category's 360 mL would make a Large Negroni three Negronis.
+        #expect(type("negroni").servingSizeOptions.last?.volumeMl == 180)
+        #expect(type("dry-martini").servingSizeOptions.last?.volumeMl == 135)
+        #expect(type("carajillo").servingSizeOptions.last?.volumeMl == 225)
+        for drink in DrinkType.presets {
+            #expect((drink.servingSizeOptions.last?.volumeMl ?? 0) <= drink.defaultVolumeMl * 2, "\(drink.id)")
+        }
+    }
+
     @Test func largeStaysAboveAnEditedStandardServing() {
         var beer = type("beer")
         beer.defaultVolumeMl = 710

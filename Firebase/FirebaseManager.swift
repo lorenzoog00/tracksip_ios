@@ -443,6 +443,21 @@ final class FirebaseManager: ObservableObject {
         try await col.document(event.id).setData(data, merge: true)
     }
 
+    /// The running night's last activity (`AppState.idleSince`), which the server's
+    /// `endIdleNights` reads to end a night after 7 quiet hours when this phone never
+    /// opens the app again. `updateData`: it never creates a night document by itself.
+    /// Callers ignore its errors: it is its own write, so a server whose rules don't
+    /// know `active_at` yet refuses only this.
+    func touchNight(_ eventId: String, lastActivity: Date) async throws {
+        guard let col = col("night_events") else { return }
+        try await col.document(eventId).updateData(["active_at": lastActivity.timeIntervalSince1970 * 1000])
+    }
+
+    /// The nights the server ended for being idle (`ended_by: "idle"`).
+    nonisolated static func idleEndedIds(_ docs: [(id: String, data: [String: Any])]) -> Set<String> {
+        Set(docs.compactMap { $0.data["ended_by"] as? String == "idle" ? $0.id : nil })
+    }
+
     /// Full replace (no merge) so removed keys such as a stale `ended_at` cannot linger.
     /// An ended night is also copied, in the same batch, to
     /// `shared_nights/{uid}/ended/{startedAtMs}`: the main doc is overwritten when the
@@ -672,6 +687,8 @@ final class FirebaseManager: ObservableObject {
         /// True only when the server itself says the account has no profile document:
         /// not when the read failed, and not from the offline cache.
         var profileMissing: Bool = false
+        /// Nights the server ended after 7 quiet hours (`idleEndedIds`).
+        var idleEndedIds: Set<String> = []
     }
 
     func pullUserData() async -> PulledData {
@@ -805,7 +822,8 @@ final class FirebaseManager: ObservableObject {
         return PulledData(events: events, entries: entries, drinkTypes: drinkTypes,
                           challenges: challenges, profile: profile, coachReports: coachReports,
                           succeeded: eDocs.map { !$0.metadata.isFromCache } ?? false,
-                          profileMissing: pDoc.map { !$0.exists && !$0.metadata.isFromCache } ?? false)
+                          profileMissing: pDoc.map { !$0.exists && !$0.metadata.isFromCache } ?? false,
+                          idleEndedIds: Self.idleEndedIds(eDocs?.documents.map { (id: $0.documentID, data: $0.data()) } ?? []))
     }
 
     // MARK: - AI Coach Report (Firestore trigger)
