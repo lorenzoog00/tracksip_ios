@@ -39,9 +39,10 @@ enum DrinkLookup {
     /// an example that `localMatch` answers from the presets teaches the user
     /// that the feature only repeats what they could have tapped, which is the
     /// opposite of the point. `DrinkLookupTests` asserts that.
-    /// Paloma, carajillo and rum & coke were here until they became presets;
+    /// Paloma, carajillo and rum & coke were here until they became presets,
+    /// and so were aperol spritz, negroni, clericot and espresso martini;
     /// `noSuggestedExampleIsAlreadyInTheCatalog` is what caught it.
-    static let examples = ["aperol spritz", "negroni", "clericot", "espresso martini"]
+    static let examples = ["mai tai", "rebujito", "agua de valencia", "pacharán"]
 
     /// Mirrors the server's bounds. A response that clears the server and
     /// fails here means the two have drifted apart, which is worth failing on
@@ -172,9 +173,14 @@ enum DrinkLookup {
         return nil
     }
 
+    /// Case, accents and the joining word fall away, so "gin tonic" and
+    /// "gin and tonic" are the preset "Gin & Tonic" rather than a containment
+    /// match on the plain "Gin".
     private static func fold(_ text: String) -> String {
         text.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: Locale(identifier: "en_US"))
-            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .components(separatedBy: .whitespacesAndNewlines)
+            .filter { !$0.isEmpty && $0 != "&" && $0 != "and" }
+            .joined(separator: " ")
     }
 
     private static func stripLeadingCount(_ query: String) -> String {
