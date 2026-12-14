@@ -47,8 +47,8 @@ jobs:
     # Not macos-latest: that is still Xcode 26, and Apple requires the iOS 27 SDK for
     # every upload from April 2027 (ITMS-90725). testflight.yml must match.
     runs-on: xcode-27
-    # Room for the build (about 10 min) and two test runs of up to about 27 min
-    # each, since a hung simulator gets one more try inside the Test step.
+    # Room for the build (about 10 min) and two test runs of at most 30 min each,
+    # since a hung simulator gets one more try inside the Test step.
     timeout-minutes: 75
 
     steps:

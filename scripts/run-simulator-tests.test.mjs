@@ -18,6 +18,7 @@ const NEVER_CONNECTS = `echo "siptrack (25498) encountered an error (The test ru
 const GOES_QUIET = `echo "Testing started"; echo "Test case 'NightTests/ends()' passed on 'Clone 1' (0.1 seconds)"; exec sleep 30`;
 const FAILS_THEN_GOES_QUIET = `echo "Testing started"; echo "Test case 'NightTests/ends()' failed on 'Clone 1' (0.1 seconds)"; exec sleep 30`;
 const NEVER_STARTS = `exec sleep 30`;
+const NEVER_FINISHES = `echo "Testing started"; while true; do echo "Test case 'NightTests/ends()' passed on 'Clone 1' (0.1 seconds)"; sleep 0.5; done`;
 const CRASHES = `echo "Testing started"; exit 133`;
 
 // Runs the script with a fake test command that does attempts[n - 1] on try n.
@@ -30,7 +31,7 @@ function run(...attempts) {
   ].join("\n");
   return new Promise((resolve) => {
     const child = spawn("bash", [script, "bash", "-c", fake], {
-      env: { ...process.env, START_LIMIT: "3", SILENCE_LIMIT: "2", POLL: "0.2", STOP_GRACE: "2", FLUSH_WAIT: "1.5" },
+      env: { ...process.env, START_LIMIT: "3", SILENCE_LIMIT: "2", ATTEMPT_LIMIT: "5", POLL: "0.2", STOP_GRACE: "2", FLUSH_WAIT: "2" },
     });
     let out = "";
     child.stdout.on("data", (chunk) => (out += chunk));
@@ -80,6 +81,13 @@ describe("run-simulator-tests.sh", { concurrency: true, timeout: 60_000 }, () =>
     assert.equal(status, 0);
     assert.equal(tries, 2);
     assert.match(out, /no test had started after 3 s/);
+  });
+
+  test("a run that keeps printing but never finishes is stopped and run again", async () => {
+    const { status, out, tries } = await run(NEVER_FINISHES, PASS);
+    assert.equal(status, 0);
+    assert.equal(tries, 2);
+    assert.match(out, /the tests had not finished after 5 s/);
   });
 
   test("a crash of the test command gets one more try", async () => {

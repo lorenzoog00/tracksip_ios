@@ -12,10 +12,12 @@
 #
 # A run counts as hung when:
 # - no test has started START_LIMIT seconds after launch. A healthy start took
-#   up to 16.5 min, and xcodebuild's own check fired after 12-16 min.
+#   up to 16.5 min, and xcodebuild's own check fired after 14-25 min.
 # - once tests are running, nothing is printed for SILENCE_LIMIT seconds. The
 #   longest quiet stretch in a healthy run was 164 s; hung runs went quiet for
 #   8-10 min.
+# - the run is still going after ATTEMPT_LIMIT seconds. A healthy one took
+#   15-16 min; a stuck one on 2026-12-14 was still running 39 min in.
 # - xcodebuild says the test runner never got going, or xcodebuild crashed.
 #
 # Written for the macOS system bash (3.2), so no newer bash features.
@@ -24,9 +26,10 @@ set -u
 
 START_LIMIT=${START_LIMIT:-1500}
 SILENCE_LIMIT=${SILENCE_LIMIT:-360}
+ATTEMPT_LIMIT=${ATTEMPT_LIMIT:-1800}
 POLL=${POLL:-5}
 STOP_GRACE=${STOP_GRACE:-20}
-FLUSH_WAIT=${FLUSH_WAIT:-2}
+FLUSH_WAIT=${FLUSH_WAIT:-10}
 
 # A line that means tests are running.
 STARTED_RE="^Testing started|Test [Cc]ase '.*' (passed|failed|skipped)"
@@ -96,15 +99,20 @@ reset_simulators() {
 # Runs the tests once and streams their output. Sets STATUS to the exit status,
 # and HUNG to why the run counts as hung (empty when it did not hang).
 run_once() {
-  local attempt=$1 log runner streamer started=0 start now size last_size="" last_change
+  local attempt=$1 log fifo runner streamer started=0 start now size last_size="" last_change waited
   shift
   log="$WORK/attempt-$attempt.log"
+  fifo="$WORK/attempt-$attempt.fifo"
   : > "$log"
+  mkfifo "$fifo" || exit 2
   HUNG=""
-  TEST_ATTEMPT=$attempt "$@" > "$log" 2>&1 &
-  runner=$!
-  tail -n +1 -f "$log" &
+  # The output goes through a pipe, as it did before this script, and tee
+  # copies it to the job log and to the file the checks below read. tail -f
+  # let the job log fall minutes behind that file and dropped its end.
+  tee "$log" < "$fifo" &
   streamer=$!
+  TEST_ATTEMPT=$attempt "$@" > "$fifo" 2>&1 &
+  runner=$!
   start=$(date +%s)
   last_change=$start
   while kill -0 "$runner" 2>/dev/null; do
@@ -125,6 +133,9 @@ run_once() {
     elif [ $((now - last_change)) -ge "$SILENCE_LIMIT" ]; then
       HUNG="nothing was printed for $SILENCE_LIMIT s while testing"
     fi
+    if [ -z "$HUNG" ] && [ $((now - start)) -ge "$ATTEMPT_LIMIT" ]; then
+      HUNG="the tests had not finished after $ATTEMPT_LIMIT s"
+    fi
     if [ -n "$HUNG" ]; then
       echo "Stopping the tests: $HUNG."
       stop_tree "$runner"
@@ -133,8 +144,13 @@ run_once() {
   done
   wait "$runner" 2>/dev/null
   STATUS=$?
-  # Let tail print the last lines before it goes.
-  sleep "$FLUSH_WAIT"
+  # tee ends once every writer has closed the pipe. Something the test command
+  # left running can hold it open, so stop waiting after FLUSH_WAIT seconds.
+  waited=0
+  while kill -0 "$streamer" 2>/dev/null && [ "$waited" -lt "$FLUSH_WAIT" ]; do
+    sleep 1
+    waited=$((waited + 1))
+  done
   kill "$streamer" 2>/dev/null
   wait "$streamer" 2>/dev/null
   if [ -z "$HUNG" ] && [ "$STATUS" -ne 0 ]; then
