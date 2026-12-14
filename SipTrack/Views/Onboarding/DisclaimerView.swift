@@ -1,5 +1,7 @@
 import SwiftUI
 
+/// The guided sign-up's disclaimer step (`OnboardingView`), shown in place rather than in
+/// a sheet, so it never dismisses anything itself: the flow moves on in `onAccept`.
 struct DisclaimerView: View {
     /// Called with whether Coach stays on.
     let onAccept: (_ coachOn: Bool) -> Void
@@ -7,7 +9,6 @@ struct DisclaimerView: View {
     /// Coach is on by default (the owner's call). Its data goes to Anthropic, so the
     /// switch sits here, above "Continue", with what it shares (App Store 5.1.2(i)).
     @State private var coachOn = true
-    @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         ZStack {
@@ -44,7 +45,6 @@ struct DisclaimerView: View {
                 Divider().background(AppColors.border)
 
                 Button {
-                    dismiss()
                     onAccept(coachOn)
                 } label: {
                     Text("I Understand — Continue")

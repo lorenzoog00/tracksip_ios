@@ -82,24 +82,57 @@ extension AppTab {
 
 /// The full-screen state RootView shows. Pure, so the order of the checks is tested.
 nonisolated enum RootScreen: Equatable {
-    case loadingLocalData, auth, restoringProfile, onboarding, tabs
+    case loadingLocalData, welcome, restoringProfile, onboarding, tabs
 
-    static func pick(localDataReady: Bool, shouldShowAuth: Bool, signedIn: Bool,
+    /// `welcomeDismissed`: "Not now" on the welcome (`AppState.shouldShowAuth` false).
+    static func pick(localDataReady: Bool, sessionKnown: Bool, signedIn: Bool, welcomeDismissed: Bool,
                      onboardingComplete: Bool, restoringProfile: Bool) -> RootScreen {
         // Started before the phone's first unlock after a restart: the profile on the
         // phone is unread, so "has this account been set up?" has no answer yet.
         // Deciding anyway is what asked people for their weight again after a dead
         // battery.
         guard localDataReady else { return .loadingLocalData }
-        if shouldShowAuth { return .auth }
+        // Firebase hasn't said yet whether anyone is signed in: not "signed out" yet.
+        guard sessionKnown else { return .loadingLocalData }
+        // Signed out: the welcome (Apple, Google or email) at every cold start and after
+        // a sign-out, until "Not now" leaves the tabs' signed-out screens for this run.
+        // Never the tabs straight away: Social had nothing to connect to and said
+        // "Connecting…" for good.
+        guard signedIn else { return welcomeDismissed ? .tabs : .welcome }
         // Signing out wipes the local profile, so the instant someone signs back in
         // a returning user is indistinguishable from a new one. Wait for the cloud
         // to say which, instead of asking a long-standing customer for their weight
         // again, and worse, overwriting the real measurements when they answer.
-        if signedIn && !onboardingComplete {
-            return restoringProfile ? .restoringProfile : .onboarding
-        }
+        guard onboardingComplete else { return restoringProfile ? .restoringProfile : .onboarding }
         return .tabs
+    }
+}
+
+/// When the ad consent form and the tracking prompt may show: over the tabs only, once
+/// the launch logo has gone. Never over the welcome, sign-up or the update wall, so a
+/// new account meets them when sign-up finishes, and a "Not now" when the tabs first
+/// show. Pure, so it is tested.
+nonisolated enum ConsentTiming {
+    static func mayPrompt(screen: RootScreen, updateRequired: Bool, covered: Bool) -> Bool {
+        screen == .tabs && !updateRequired && !covered
+    }
+}
+
+/// Opens `ConsentManager`'s prompts when `ConsentTiming` allows, and closes them again
+/// when the tabs go (a sign-out). A modifier of its own so RootView isn't rebuilt
+/// whenever the launch feed state changes.
+private struct ConsentPromptHost: ViewModifier {
+    let screen: RootScreen
+    let updateRequired: Bool
+
+    @ObservedObject private var launch = LaunchFeedState.shared
+
+    func body(content: Content) -> some View {
+        content.onChange(of: ConsentTiming.mayPrompt(screen: screen, updateRequired: updateRequired,
+                                                     covered: launch.isCovered),
+                         initial: true) { _, may in
+            Task { await ConsentManager.shared.setPromptsAllowed(may) }
+        }
     }
 }
 
@@ -169,14 +202,15 @@ struct RootView: View {
     private var screen: RootScreen {
         RootScreen.pick(
             localDataReady: appState.localDataReady,
-            shouldShowAuth: appState.shouldShowAuth,
+            sessionKnown: firebase.sessionKnown,
             signedIn: firebase.isSignedIn,
+            welcomeDismissed: !appState.shouldShowAuth,
             onboardingComplete: appState.userProfile.onboardingComplete,
             restoringProfile: appState.isRestoringCloudProfile
         )
     }
 
-    /// True when the tabs are on screen, not sign-in, onboarding or the
+    /// True when the tabs are on screen, not the welcome, onboarding or the
     /// update-required wall.
     private var showsTabs: Bool {
         screen == .tabs && !updateRequired
@@ -413,8 +447,8 @@ struct RootView: View {
             switch screen {
             case .loadingLocalData, .restoringProfile:
                 RestoringProfileView()
-            case .auth:
-                AuthView()
+            case .welcome:
+                WelcomeView()
             case .onboarding:
                 OnboardingView()
             case .tabs:
@@ -460,6 +494,8 @@ struct RootView: View {
         // Over everything, the wall included: the launch screen until there's content.
         // It also keeps toasts, which draw in a window over this one, off the wall.
         .modifier(LaunchCoverHost(updateRequired: updateRequired))
+        // The ad consent form and the tracking prompt wait for the tabs.
+        .modifier(ConsentPromptHost(screen: screen, updateRequired: updateRequired))
         .task(id: firebase.isSignedIn) { await presentWhatsNew() }
         .task(id: firebase.isSignedIn) { await presentCoachIntro() }
         .task(id: scenePhase) {

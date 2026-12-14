@@ -9,6 +9,12 @@ struct ChooseUsernameView: View {
     var mode: Mode = .create
     /// Room kept under the form, so it scrolls clear of Social's floating camera.
     var bottomRoom: CGFloat = 0
+    /// Create mode in the guided sign-up: the username is claimed (and the photo tried),
+    /// so the flow moves on. Social needs none: its profile listener does that.
+    var onClaimed: (() -> Void)? = nil
+    /// Create mode in the guided sign-up: "Skip for now" appears once a claim has failed,
+    /// so a bad connection never holds sign-up. Social asks again later.
+    var onSkip: (() -> Void)? = nil
 
     @EnvironmentObject var friends: FriendsStore
     @Environment(\.dismiss) private var dismiss
@@ -16,6 +22,8 @@ struct ChooseUsernameView: View {
     @State private var username = ""
     @State private var errorMessage: String?
     @State private var isSubmitting = false
+    /// A claim has failed at least once (see `onSkip`).
+    @State private var claimFailed = false
     @State private var pickerItem: PhotosPickerItem?
     @State private var pickedImage: UIImage?
     @FocusState private var focused: Bool
@@ -105,6 +113,15 @@ struct ChooseUsernameView: View {
                         .clipShape(RoundedRectangle(cornerRadius: 14))
                     }
                     .disabled(!isValid || isSubmitting)
+
+                    if let onSkip, claimFailed, !isSubmitting {
+                        Button(action: onSkip) {
+                            Text("Skip for now")
+                                .font(.system(size: 17))
+                                .foregroundStyle(AppColors.textSecondary)
+                                .frame(minHeight: 44)
+                        }
+                    }
                 }
                 .padding(.horizontal, 20)
                 .padding(.bottom, bottomRoom)
@@ -180,9 +197,12 @@ struct ChooseUsernameView: View {
                 }
                 isSubmitting = false
                 if mode == .rename { dismiss() }
-                // In create mode the profile listener flips SocialRootView to the feed.
+                // In create mode the profile listener flips SocialRootView to the feed;
+                // the guided sign-up moves on.
+                if mode == .create { onClaimed?() }
             } catch {
                 isSubmitting = false
+                claimFailed = true
                 errorMessage = error.localizedDescription
             }
         }

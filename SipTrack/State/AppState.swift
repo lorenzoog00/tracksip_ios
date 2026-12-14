@@ -33,7 +33,9 @@ final class AppState: ObservableObject {
     @Published var undoWaterEntry: WaterEntry? = nil
     @Published var showWaterNudge: Bool      = false
     @Published var currentUserId: String?    = nil
-    @Published var shouldShowAuth: Bool      = false
+    /// The welcome is wanted while signed out: at every cold start and after a sign-out.
+    /// "Not now" on it sets this false for the rest of the run (`RootScreen.welcome`).
+    @Published var shouldShowAuth: Bool      = true
     /// True between signing in and the cloud profile arriving, while it is not
     /// yet known whether this is a returning user or a new one.
     @Published var isRestoringCloudProfile: Bool = false

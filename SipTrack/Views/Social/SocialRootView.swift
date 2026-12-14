@@ -1,5 +1,27 @@
 import SwiftUI
 
+/// Which of Social's root screens shows. Pure, so the order is tested.
+nonisolated enum SocialRootStage: Equatable {
+    /// "Not now" on the welcome: what an account brings, and the way to make one. Never
+    /// "Connecting…": signed out, there is nothing to connect to.
+    case signedOut
+    /// Before the first profile snapshot (offline at a cold start, say): a missing
+    /// profile is not "no username" yet.
+    case connecting
+    /// The profile listener failed, or no answer came in time: says so, with Try again,
+    /// while FriendsStore keeps trying.
+    case couldNotConnect
+    case chooseUsername
+    case feed
+
+    static func pick(signedIn: Bool, profileLoaded: Bool, profileFailed: Bool,
+                     hasUsername: Bool) -> SocialRootStage {
+        guard signedIn else { return .signedOut }
+        guard profileLoaded else { return profileFailed ? .couldNotConnect : .connecting }
+        return hasUsername ? .feed : .chooseUsername
+    }
+}
+
 /// The Social tab: pick a username first, then the friends feed.
 struct SocialRootView: View {
     @EnvironmentObject var friends: FriendsStore
@@ -31,32 +53,27 @@ struct SocialRootView: View {
     /// The screen kept while the account is being deleted (see
     /// `FirebaseManager.isDeletingAccount`), so the profile going first doesn't flip Social to
     /// "Choose a username" before the delete has finished.
-    @State private var deletionHeldStage: RootStage?
+    @State private var deletionHeldStage: SocialRootStage?
     /// Photos posted to every night FriendsStore shows; follows FriendsStore once started.
     @StateObject private var photoFeed = PhotoFeedStore()
 
-    /// Which of Social's root screens shows.
-    private enum RootStage {
-        /// Before the first profile snapshot (offline at a cold start, say): a missing
-        /// profile is not "no username" yet.
-        case connecting
-        case chooseUsername
-        case feed
+    private var liveStage: SocialRootStage {
+        SocialRootStage.pick(signedIn: firebase.isSignedIn, profileLoaded: friends.profileLoaded,
+                             profileFailed: friends.profileFailed, hasUsername: friends.myProfile != nil)
     }
 
-    private var liveStage: RootStage {
-        guard friends.profileLoaded else { return .connecting }
-        return friends.myProfile == nil ? .chooseUsername : .feed
-    }
-
-    private var stage: RootStage { deletionHeldStage ?? liveStage }
+    private var stage: SocialRootStage { deletionHeldStage ?? liveStage }
 
     var body: some View {
         NavigationStack {
             Group {
             switch stage {
+            case .signedOut:
+                signedOut
             case .connecting:
                 connecting
+            case .couldNotConnect:
+                couldNotConnect
             case .chooseUsername:
                 ChooseUsernameView(mode: .create)
             case .feed:
@@ -150,6 +167,102 @@ struct SocialRootView: View {
             }
         }
         // Nothing in the navigation bar: the content starts under the status bar.
+        .toolbar(.hidden, for: .navigationBar)
+    }
+
+    /// Signed out after "Not now" on the welcome: what an account brings here, and the two
+    /// ways in. Tracking a night needs an account too, so the bar's centre asks the same.
+    private var signedOut: some View {
+        ZStack {
+            AppColors.background.ignoresSafeArea()
+            ScrollView {
+                VStack(spacing: 24) {
+                    Image(systemName: "person.2.fill")
+                        .font(.system(size: 48))
+                        .foregroundStyle(AppColors.accent)
+                        .accessibilityHidden(true)
+                    VStack(spacing: 8) {
+                        Text("Your friends' nights")
+                            .font(.title2.bold())
+                            .foregroundStyle(AppColors.text)
+                        Text("Create an account to track your nights, post photos from them and see your friends'.")
+                            .font(.body)
+                            .foregroundStyle(AppColors.textSecondary)
+                    }
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal, 8)
+                    VStack(spacing: 12) {
+                        NavigationLink {
+                            AuthView(startOnSignUp: true)
+                                .endsAboveAppTabBar()
+                        } label: {
+                            Text("Create Account")
+                                .font(.system(size: 18, weight: .semibold))
+                                .foregroundStyle(.black)
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 16)
+                                .background(AppColors.accent, in: RoundedRectangle(cornerRadius: 14))
+                        }
+                        .buttonStyle(.plain)
+                        NavigationLink {
+                            AuthView(startOnSignUp: false)
+                                .endsAboveAppTabBar()
+                        } label: {
+                            Text("Sign In")
+                                .font(.system(size: 18, weight: .semibold))
+                                .foregroundStyle(AppColors.accent)
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 16)
+                                .background(AppColors.surface, in: RoundedRectangle(cornerRadius: 14))
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(.horizontal, 24)
+                .padding(.top, 72)
+                .padding(.bottom, 24)
+                .frame(maxWidth: .infinity)
+            }
+        }
+        .navigationTitle("Social")
+        .toolbar(.hidden, for: .navigationBar)
+    }
+
+    /// The profile listener failed, or nothing came back in time: said plainly, with a way
+    /// to try again. FriendsStore keeps trying by itself, and coming back to the app
+    /// tries too; the first answer replaces this with the feed or the username form.
+    private var couldNotConnect: some View {
+        ZStack {
+            AppColors.background.ignoresSafeArea()
+            VStack(spacing: 20) {
+                Image(systemName: "wifi.exclamationmark")
+                    .font(.system(size: 44))
+                    .foregroundStyle(AppColors.textSecondary)
+                    .accessibilityHidden(true)
+                VStack(spacing: 8) {
+                    Text("Couldn't connect")
+                        .font(.title2.bold())
+                        .foregroundStyle(AppColors.text)
+                    Text("Check your connection. We'll keep trying, and you can still track a night meanwhile.")
+                        .font(.body)
+                        .foregroundStyle(AppColors.textSecondary)
+                }
+                .multilineTextAlignment(.center)
+                Button {
+                    friends.retryProfileConnection()
+                } label: {
+                    Text("Try Again")
+                        .font(.system(size: 18, weight: .semibold))
+                        .foregroundStyle(.black)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 16)
+                        .background(AppColors.accent, in: RoundedRectangle(cornerRadius: 14))
+                }
+                .buttonStyle(.plain)
+            }
+            .padding(.horizontal, 32)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
         .toolbar(.hidden, for: .navigationBar)
     }
 
