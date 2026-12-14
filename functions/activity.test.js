@@ -6,6 +6,7 @@ const {
   acceptedItemId, photoOfThread, photoFields, writeCommentItem,
   writeAcceptedItem, deleteItemsOfThread, deleteItemsOfComment,
   deleteAcceptedBetween, deleteActivityOf, activityBadge,
+  rebuildReactionItem, deleteItemsBetween,
 } = require("./activity");
 const {memoryDb} = require("./testing/memory-db");
 
@@ -141,3 +142,117 @@ test("activity: reaction keys match the thread's", () => {
   assert.deepEqual(REACTION_KEYS,
       Object.keys(require("./interactions").REACTIONS));
 });
+
+const POST = {main_url: "https://m", main_feed_url: "https://f", preview: "AAA"};
+const BUMP = {
+  ownerName: "alice", post: POST, expiresAt: Timestamp.fromMillis(NOW + 5000),
+};
+const ROW = "activity/A/items/r_" + THREAD;
+const REACTIONS = "night_threads/" + THREAD + "/reactions/";
+
+/**
+ * A fake db with four people reacting to A's photo, oldest first.
+ * @param {object} extra more docs
+ * @return {object} the fake db
+ */
+function reactedDb(extra = {}) {
+  const emojis = {B: "beer", C: "beer", D: "water", E: "beer"};
+  const docs = {};
+  Object.keys(emojis).forEach((uid, i) => {
+    docs[REACTIONS + uid] = {
+      uid, username: uid.toLowerCase() + "name", emoji: emojis[uid], at: i + 1,
+    };
+  });
+  return memoryDb({...docs, ...extra});
+}
+
+test("activity: a new reaction makes the owner's row with the newest three " +
+    "names", async () => {
+  const db = reactedDb();
+  await rebuildReactionItem({db, thread: THREAD, now: NOW, bump: BUMP});
+  const row = db.store.get(ROW);
+  assert.equal(row.count, 4);
+  assert.deepEqual(row.emojis, {beer: 3, water: 1});
+  assert.deepEqual(row.reactors.map((r) => r.uid), ["E", "D", "C"]);
+  assert.equal(row.opened, false);
+  assert.equal(row.at, NOW);
+  assert.equal(row.thumb_url, "https://f");
+  assert.equal(row.owner_name, "alice");
+  assert.equal(row.kind, "reaction");
+});
+
+test("activity: a new or changed reaction reopens an opened row",
+    async () => {
+      const db = reactedDb({[ROW]: {kind: "reaction", opened: true, at: 5}});
+      await rebuildReactionItem({db, thread: THREAD, now: NOW, bump: BUMP});
+      assert.equal(db.store.get(ROW).opened, false);
+      assert.equal(db.store.get(ROW).at, NOW);
+    });
+
+test("activity: taking a reaction back renames without reopening",
+    async () => {
+      const db = reactedDb({[ROW]: {kind: "reaction", opened: true, at: 5}});
+      db.store.delete(REACTIONS + "E");
+      await rebuildReactionItem({db, thread: THREAD, now: NOW});
+      const row = db.store.get(ROW);
+      assert.equal(row.opened, true);
+      assert.equal(row.at, 5);
+      assert.equal(row.count, 3);
+      assert.deepEqual(row.reactors.map((r) => r.uid), ["D", "C", "B"]);
+    });
+
+test("activity: taking back the only water leaves no water key",
+    async () => {
+      const db = reactedDb({[ROW]: {kind: "reaction", opened: true, at: 5}});
+      db.store.delete(REACTIONS + "D");
+      await rebuildReactionItem({db, thread: THREAD, now: NOW});
+      assert.deepEqual(db.store.get(ROW).emojis, {beer: 3});
+    });
+
+test("activity: taking a reaction back never creates a row", async () => {
+  const db = reactedDb();
+  await rebuildReactionItem({db, thread: THREAD, now: NOW});
+  assert.equal(db.store.has(ROW), false);
+});
+
+test("activity: the row goes when nobody is left", async () => {
+  const db = memoryDb({[ROW]: {kind: "reaction", opened: true, at: 5}});
+  await rebuildReactionItem({db, thread: THREAD, now: NOW});
+  assert.equal(db.store.has(ROW), false);
+});
+
+test("activity: the owner never counts", async () => {
+  const db = reactedDb({
+    [REACTIONS + "A"]: {uid: "A", username: "alice", emoji: "beer", at: 9},
+  });
+  await rebuildReactionItem({db, thread: THREAD, now: NOW, bump: BUMP});
+  const row = db.store.get(ROW);
+  assert.equal(row.count, 4);
+  assert.equal(row.reactors.some((r) => r.uid === "A"), false);
+});
+
+test("activity: people with a block either way are left out", async () => {
+  const db = reactedDb({
+    "blocks/A/blocked/B": {uid: "B"},
+    "blocks/C/blocked/A": {uid: "A"},
+  });
+  await rebuildReactionItem({db, thread: THREAD, now: NOW, bump: BUMP});
+  const row = db.store.get(ROW);
+  assert.deepEqual(row.reactors.map((r) => r.uid), ["E", "D"]);
+  assert.equal(row.count, 2);
+});
+
+test("activity: a block removes rows both ways and renames reaction rows",
+    async () => {
+      const db = memoryDb({
+        [REACTIONS + "B"]: {uid: "B", username: "b", emoji: "beer", at: 1},
+        "activity/A/items/c_1": {kind: "reply", from: "B", owner: "A"},
+        "activity/A/items/c_2": {kind: "reply", from: "D", owner: "B"},
+        [ROW]: {kind: "reaction", thread: THREAD, owner: "A", opened: false},
+        "activity/B/items/c_3": {kind: "reply", from: "A", owner: "B"},
+        "blocks/A/blocked/B": {uid: "B"},
+      });
+      await deleteItemsBetween({db, a: "A", b: "B"});
+      const left = [...db.store.keys()].filter((k) => k.startsWith("activity/"));
+      assert.deepEqual(left, []);
+    });
