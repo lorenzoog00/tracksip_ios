@@ -59,7 +59,7 @@ Agregar a `DrinkType.presets` (ids estables en kebab-case, ABV calculado de la r
 
 ## 6. Fotos rápidas (serverless)
 
-- `postNightPhoto` (ya revisa con SafeSearch la foto principal) genera con `sharp`, desde la foto revisada: `main_feed_url` (lado largo ≤ 1080 px, JPEG ~72), `inset_feed_url` (≤ 400 px) y `preview` (JPEG de ≤ 32 px en base64, en el documento del post). Caché `private, max-age=31536000, immutable` (las URLs nunca cambian).
+- `postNightPhoto` (ya revisa con SafeSearch la foto principal) genera con `sharp`, desde la foto revisada: `main_feed_url` (lado largo ≤ 1080 px, JPEG ~72), `inset_feed_url` (≤ 1080 px también: en el feed un toque la cambia a la grande) y `preview` (JPEG de ≤ 32 px en base64, en el documento del post). Caché `private, max-age=31536000, immutable` (las URLs nunca cambian).
 - App: el feed usa `main_feed_url ?? main_url` y `inset_feed_url ?? inset_url`; la vista completa usa `main_url`. Dibuja el `preview` borroso al instante (adiós cuadro negro) y luego la foto con un fundido. Cargador propio: caché en memoria de imágenes ya decodificadas y reducidas al tamaño de pantalla, caché en disco (URLCache), una sola descarga por URL, y precarga de los siguientes posts al bajar y de los primeros al volver a la app.
 - Publicar más rápido: calentar `postNightPhoto` también cuando hay una noche activa y la app vuelve al frente (como ya pasa al abrir la cámara, máximo una vez por minuto). Sin instancias mínimas.
 - Costo fijo: US$0. Bajan los bytes descargados unas 5–8 veces.
