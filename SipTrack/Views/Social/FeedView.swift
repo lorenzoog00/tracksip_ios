@@ -95,9 +95,6 @@ struct FeedView: View {
     /// True while this feed has its own thread sheet up or a night or profile pushed, so
     /// SocialRootView knows a pushed thread can't present over it directly.
     @Binding var isCovered: Bool
-    /// True while a night or profile is pushed from here, so Social's root has no bell. Not
-    /// for the thread sheet or the alerts: the feed still shows under those.
-    @Binding var isPushed: Bool
 
     /// The photo whose comment sheet is up.
     @State private var thread: NightKey?
@@ -141,11 +138,9 @@ struct FeedView: View {
         static let aboveEmptyState: CGFloat = 28
     }
 
-    init(photoFeed: PhotoFeedStore, isCovered: Binding<Bool>, isPushed: Binding<Bool> = .constant(false),
-         onAddFriend: @escaping () -> Void) {
+    init(photoFeed: PhotoFeedStore, isCovered: Binding<Bool>, onAddFriend: @escaping () -> Void) {
         self._photoFeed = ObservedObject(wrappedValue: photoFeed)
         self._isCovered = isCovered
-        self._isPushed = isPushed
         self.onAddFriend = onAddFriend
     }
 
@@ -319,13 +314,9 @@ struct FeedView: View {
         return thread != nil || openedNight != nil || openedProfile != nil || peekedNight != nil || alertUp
     }
 
-    /// Tells SocialRootView what covers the feed, and whether a screen is pushed over it
-    /// (`peekedNight` is a sheet).
     private func reportCovered() {
         let covered = feedOwnCoverUp
         if isCovered != covered { isCovered = covered }
-        let pushed = openedNight != nil || openedProfile != nil
-        if isPushed != pushed { isPushed = pushed }
     }
 
     /// My photos on their way, newest first like the photos under them: a card each while

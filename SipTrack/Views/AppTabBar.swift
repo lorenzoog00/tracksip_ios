@@ -1125,8 +1125,8 @@ struct LiveNightPillSlot: View {
 
 extension View {
     /// The live night pill along the top of a tab's root, above its content, while a night
-    /// runs. With `bellAction` (Social's root, nothing pushed) the row stays without a night,
-    /// for the activity bell at its right.
+    /// runs. With `bellAction` (Social's feed) the row stays without a night, for the activity
+    /// bell at its right.
     func liveNightPill(bellAction: (() -> Void)? = nil) -> some View {
         safeAreaInset(edge: .top, spacing: 0) {
             LiveNightPillSlot(bellAction: bellAction)

@@ -28,7 +28,6 @@ struct SocialRootView: View {
     @EnvironmentObject var appState: AppState
     @EnvironmentObject var firebase: FirebaseManager
     @EnvironmentObject var activity: ActivityStore
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// The bar's New Night sheet or camera, presented outside this stack, so resetting
     /// `stackID` doesn't close them: counted as covering the feed, and closed for a pushed
     /// thread (`openPendingThread`). The bar closes them itself for a friend link.
@@ -44,8 +43,6 @@ struct SocialRootView: View {
     @State private var highlightRequest: String?
     /// FeedView's own thread sheet, pushed night or pushed profile is up.
     @State private var feedCovered = false
-    /// A night or profile is pushed from FeedView (its sheet and alerts don't count).
-    @State private var feedPushed = false
     /// The photo a tapped push opened, presented over the feed.
     @State private var pushedThread: NightKey?
     @State private var pushedThreadOwnerName = ""
@@ -71,16 +68,6 @@ struct SocialRootView: View {
     }
 
     private var stage: SocialRootStage { deletionHeldStage ?? liveStage }
-
-    /// A screen is pushed on Social's stack, over its root.
-    private var stackPushed: Bool {
-        showSearch || showFriends || showsActivity || feedPushed
-    }
-
-    /// The bell goes only at the root of Social: on the feed, with nothing pushed over it.
-    private var bellAtRoot: Bool {
-        stage == .feed && !stackPushed
-    }
 
     var body: some View {
         NavigationStack {
@@ -142,12 +129,9 @@ struct SocialRootView: View {
             }
             }
             .navigationBarTitleDisplayMode(.inline)
-            // On every Social root state, above the feed's Live now row, with the bell
-            // beside it at the root.
-            .liveNightPill(bellAction: bellAtRoot ? { showsActivity = true } : nil)
-            // The bell's row comes and goes as a screen is pushed and popped: the feed
-            // slides with it rather than jumping, and moves at once under Reduce Motion.
-            .animation(reduceMotion ? nil : .easeInOut(duration: 0.3), value: stackPushed)
+            // On every Social root state, above the feed's Live now row; on the feed, with
+            // the bell beside it. Only the root has the row: pushed screens never show it.
+            .liveNightPill(bellAction: stage == .feed ? { showsActivity = true } : nil)
             .endsAboveAppTabBar()
         }
         .id(stackID)
@@ -348,7 +332,6 @@ struct SocialRootView: View {
         showSearch = false
         showFriends = false
         feedCovered = false
-        feedPushed = false
         pushedThread = nil
         showPhonePrompt = false
         appState.pendingFriendLink = nil
@@ -437,8 +420,7 @@ struct SocialRootView: View {
                     }
                     .buttonStyle(.plain)
                 }
-                FeedView(photoFeed: photoFeed, isCovered: $feedCovered, isPushed: $feedPushed,
-                         onAddFriend: { showSearch = true })
+                FeedView(photoFeed: photoFeed, isCovered: $feedCovered, onAddFriend: { showSearch = true })
             }
         }
         // State-driven rather than value-less NavigationLinks, so a pushed thread can
@@ -453,6 +435,7 @@ struct SocialRootView: View {
         .onChange(of: appState.socialReselect) { _, _ in
             showSearch = false
             showFriends = false
+            showsActivity = false
         }
         // The back button's title on pushed screens. The bar itself is hidden here, so the
         // Live now row is the first thing on screen.
