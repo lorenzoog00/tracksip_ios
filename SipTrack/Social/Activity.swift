@@ -263,7 +263,8 @@ nonisolated enum ActivityFeed {
         }
     }
 
-    /// 0 until both listeners have answered once (`loaded`), and 0 while the list is open (`viewing`).
+    /// 0 until the inbox doc has been read and its rows have answered (`loaded`), and 0 while
+    /// the list is open (`viewing`).
     static func unseenCount(_ rows: [ActivityRow], seenAt: Date?, loaded: Bool, viewing: Bool) -> Int {
         guard loaded, !viewing else { return 0 }
         return rows.filter { isUnseen($0, seenAt: seenAt) }.count

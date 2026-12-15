@@ -13,8 +13,8 @@ import FirebaseFirestore
 final class ActivityStore: ObservableObject {
     /// What the list shows, newest first.
     @Published private(set) var rows: [ActivityRow] = []
-    /// What came in since the bell was last opened: 0 until the inbox doc and its rows
-    /// have answered once, and while the list is open.
+    /// What came in since the bell was last opened: 0 until the inbox doc has been read
+    /// and its rows have answered once, and while the list is open.
     @Published private(set) var unseenCount = 0
     /// While the list is open: the rows of its "New" section.
     @Published private(set) var newIds: Set<String> = []
@@ -29,14 +29,19 @@ final class ActivityStore: ObservableObject {
     private var inboxListener: ListenerRegistration?
     private var itemsListener: ListenerRegistration?
 
-    /// `seen_at`; nil while the bell was never opened (or the doc can't be read).
+    /// `seen_at` as last read; nil while the bell was never opened. A failure after a read
+    /// keeps it.
     private var seenAt: Date?
     /// The newest rows, parsed; a row this version can't read is left out.
     private var items: [ActivityItem] = []
-    /// Each listener has answered at least once. A failure counts, with nothing in it.
-    private var inboxAnswered = false
+    /// `activity/{uid}` has answered without an error in this session; a doc that doesn't
+    /// exist yet is read too, with no `seen_at`. Until then no row shows, nothing counts or
+    /// rings (with no `seen_at`, every pending request would count), and `seen_at` is never
+    /// written (it would mark rows nobody saw as seen). A failure after a read keeps it.
+    private var inboxRead = false
+    /// The rows' listener has answered at least once. A failure counts, with nothing in it.
     private var itemsAnswered = false
-    private var loaded: Bool { inboxAnswered && itemsAnswered }
+    private var loaded: Bool { inboxRead && itemsAnswered }
 
     /// FriendsStore's, as last published (@Published sends a value before storing it).
     private var requests: [PendingRequest] = []
@@ -144,7 +149,7 @@ final class ActivityStore: ObservableObject {
         uid = nil
         seenAt = nil
         items = []
-        inboxAnswered = false
+        inboxRead = false
         itemsAnswered = false
         viewing = false
         since = nil
@@ -241,21 +246,23 @@ final class ActivityStore: ObservableObject {
         declined.contains(sender) || kept.contains { $0.profile.uid == sender }
     }
 
-    /// Once the list is open and the inbox doc has answered: keeps the `seen_at` from
-    /// before as `since`, then writes the new one. Waiting for the doc matters when the
+    /// Once the list is open and the inbox doc has been read: keeps the `seen_at` from
+    /// before as `since`, then writes the new one. Waiting for the read matters when the
     /// list opens first (from a push at launch): written sooner, the doc would only ever
-    /// show the new `seen_at`, and every unopened row would land in "New".
+    /// show the new `seen_at`, and every unopened row would land in "New". A doc that is
+    /// never read leaves the list empty and `seen_at` as it was.
     private func markSeenIfReady() {
-        guard viewing, !sinceKnown, inboxAnswered else { return }
+        guard viewing, !sinceKnown, inboxRead else { return }
         since = seenAt
         sinceKnown = true
         writeSeen()
     }
 
     /// `seen_at` = the server's time, which the rules require. It is also set here, so the
-    /// counts don't wait for the listener to bring the write back.
+    /// counts don't wait for the listener to bring the write back. Never before the inbox
+    /// doc has been read: until then the list is empty, so closing it saw nothing.
     private func writeSeen() {
-        guard let uid else { return }
+        guard let uid, inboxRead else { return }
         seenAt = max(seenAt ?? .distantPast, Date())
         db.collection("activity").document(uid)
             .setData(["seen_at": FieldValue.serverTimestamp()], completion: nil)
@@ -267,7 +274,9 @@ final class ActivityStore: ObservableObject {
     /// `setBadge`: set the app badge even if the number didn't change.
     private func rebuild(setBadge: Bool = false) {
         var next: [ActivityRow] = []
-        if uid != nil {
+        // No rows until the inbox doc has been read: counted with no `seen_at`, every pending
+        // request would be unseen. Social's "N friend requests" row still leads to them.
+        if uid != nil, inboxRead {
             // Requests answered on the open list: accepted ones come back through `kept`.
             let answered = declined.union(kept.map(\.profile.uid))
             // Everyone I blocked, even before their profile loads. Who blocked me is the
@@ -368,14 +377,16 @@ final class ActivityStore: ObservableObject {
             }
     }
 
-    /// A failed listener (the rules not deployed yet, say) has answered, with nothing in it,
-    /// and says nothing on screen. It is dead: it comes back with the app.
+    /// An answer without an error is a read (`inboxRead`), a doc that doesn't exist yet
+    /// included. A failed listener (the rules not deployed yet, say) says nothing on screen
+    /// and is dead: it comes back with the app. Failing before any read, the bell stays
+    /// empty and without a number; failing after one, it keeps the last `seen_at`.
     private func applyInbox(seen: Date?, failed: Bool) {
-        inboxAnswered = true
         if failed {
             inboxListener?.remove()
             inboxListener = nil
         } else {
+            inboxRead = true
             seenAt = seen
         }
         markSeenIfReady()
