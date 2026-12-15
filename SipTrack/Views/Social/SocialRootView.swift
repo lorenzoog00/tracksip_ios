@@ -27,6 +27,8 @@ struct SocialRootView: View {
     @EnvironmentObject var friends: FriendsStore
     @EnvironmentObject var appState: AppState
     @EnvironmentObject var firebase: FirebaseManager
+    @EnvironmentObject var activity: ActivityStore
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// The bar's New Night sheet or camera, presented outside this stack, so resetting
     /// `stackID` doesn't close them: counted as covering the feed, and closed for a pushed
     /// thread (`openPendingThread`). The bar closes them itself for a friend link.
@@ -36,8 +38,14 @@ struct SocialRootView: View {
     /// User search from the feed's "no friends yet" button; the Search tab has its own.
     @State private var showSearch = false
     @State private var showFriends = false
+    /// The bell's list (`ActivityView`) is pushed.
+    @State private var showsActivity = false
+    /// A request push's sender, for the list to bring their request into view.
+    @State private var highlightRequest: String?
     /// FeedView's own thread sheet, pushed night or pushed profile is up.
     @State private var feedCovered = false
+    /// A night or profile is pushed from FeedView (its sheet and alerts don't count).
+    @State private var feedPushed = false
     /// The photo a tapped push opened, presented over the feed.
     @State private var pushedThread: NightKey?
     @State private var pushedThreadOwnerName = ""
@@ -63,6 +71,16 @@ struct SocialRootView: View {
     }
 
     private var stage: SocialRootStage { deletionHeldStage ?? liveStage }
+
+    /// A screen is pushed on Social's stack, over its root.
+    private var stackPushed: Bool {
+        showSearch || showFriends || showsActivity || feedPushed
+    }
+
+    /// The bell goes only at the root of Social: on the feed, with nothing pushed over it.
+    private var bellAtRoot: Bool {
+        stage == .feed && !stackPushed
+    }
 
     var body: some View {
         NavigationStack {
@@ -124,11 +142,33 @@ struct SocialRootView: View {
             }
             }
             .navigationBarTitleDisplayMode(.inline)
-            // On every Social root state, above the feed's Live now row.
-            .liveNightPill()
+            // On every Social root state, above the feed's Live now row, with the bell
+            // beside it at the root.
+            .liveNightPill(bellAction: bellAtRoot ? { showsActivity = true } : nil)
+            // The bell's row comes and goes as a screen is pushed and popped: the feed
+            // slides with it rather than jumping, and moves at once under Reduce Motion.
+            .animation(reduceMotion ? nil : .easeInOut(duration: 0.3), value: stackPushed)
             .endsAboveAppTabBar()
         }
         .id(stackID)
+        // The list has closed, however it went: a stack reset under a photo or profile
+        // pushed from it included, where its own onDisappear doesn't run again.
+        .onChange(of: showsActivity) { _, shown in
+            if !shown {
+                activity.endViewing()
+                highlightRequest = nil
+            }
+        }
+        // The tabs stay alive side by side, so the list never disappears on a tab switch:
+        // away from Social its counts run again, and back on it what came in meanwhile is new.
+        .onChange(of: appState.selectedTab) { old, new in
+            guard showsActivity, (old == .social) != (new == .social) else { return }
+            if new == .social {
+                activity.beginViewing()
+            } else {
+                activity.endViewing()
+            }
+        }
         // The delete removes the profile before it returns; without this the stage flips
         // to "Choose a username" mid-delete.
         .onChange(of: firebase.isDeletingAccount) { _, deleting in
@@ -308,6 +348,7 @@ struct SocialRootView: View {
         showSearch = false
         showFriends = false
         feedCovered = false
+        feedPushed = false
         pushedThread = nil
         showPhonePrompt = false
         appState.pendingFriendLink = nil
@@ -339,7 +380,7 @@ struct SocialRootView: View {
         guard appState.selectedTab == .social, !showPhonePrompt,
               appState.pendingThread == nil, pushedThread == nil, pushedThreadTask == nil,
               appState.pendingFriendLink == nil,
-              !showSearch, !showFriends, !feedCovered, !barCovers.up,
+              !showSearch, !showFriends, !showsActivity, !feedCovered, !barCovers.up,
               let uid = firebase.currentUserId() else { return }
         if PhonePrompt.shouldPrompt(hasPhone: firebase.phoneNumber != nil,
                                     hasUsername: friends.myProfile != nil,
@@ -396,13 +437,18 @@ struct SocialRootView: View {
                     }
                     .buttonStyle(.plain)
                 }
-                FeedView(photoFeed: photoFeed, isCovered: $feedCovered, onAddFriend: { showSearch = true })
+                FeedView(photoFeed: photoFeed, isCovered: $feedCovered, isPushed: $feedPushed,
+                         onAddFriend: { showSearch = true })
             }
         }
         // State-driven rather than value-less NavigationLinks, so a pushed thread can
         // pop every one of them (and whatever they pushed) by clearing these.
         .navigationDestination(isPresented: $showSearch) { UserSearchView().endsAboveAppTabBar() }
         .navigationDestination(isPresented: $showFriends) { MyFriendsView().endsAboveAppTabBar() }
+        // The bell's list keeps clear of the tab bar itself.
+        .navigationDestination(isPresented: $showsActivity) {
+            ActivityView(highlightRequestFrom: highlightRequest, photoFeed: photoFeed)
+        }
         // Social tapped again in the bar: these pop too, as the feed goes back to its top.
         .onChange(of: appState.socialReselect) { _, _ in
             showSearch = false

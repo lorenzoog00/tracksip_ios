@@ -483,6 +483,7 @@ private nonisolated enum AppTabBarCover: Hashable {
 private struct AppTabBarSlot: View {
     @EnvironmentObject var appState: AppState
     @EnvironmentObject var friends: FriendsStore
+    @EnvironmentObject var activity: ActivityStore
     @EnvironmentObject var firebase: FirebaseManager
     let shown: Bool
     let margin: CGFloat
@@ -497,7 +498,7 @@ private struct AppTabBarSlot: View {
                     selected: appState.selectedTab,
                     nightRunning: appState.activeEvent != nil,
                     profile: friends.myProfile,
-                    pendingRequests: friends.pendingCount,
+                    unseenActivity: activity.unseenCount,
                     friendsOut: friends.liveCount > 0,
                     nudgesPhoto: nudgesPhoto,
                     centerHint: centerHint,

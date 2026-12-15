@@ -106,12 +106,12 @@ struct TabBarScreenshotTests {
             }
         }
 
-        // The post-drink ring round the camera, and Social's friend-request count.
+        // The post-drink ring round the camera, and Social's activity count.
         let nudged = Self.bar(selected: .home, nightRunning: true, nudgesPhoto: true)
         let nudgedImage = try await Self.render(Self.overBackdrop(nudged, margin: margin, text: .large),
                                                 phone: phone, in: scene)
         try Self.save(nudgedImage, as: "bar-nights-night-nudge-default.png", in: directory)
-        let requests = Self.bar(selected: .social, nightRunning: false, pendingRequests: 3)
+        let requests = Self.bar(selected: .social, nightRunning: false, unseenActivity: 3)
         let requestsImage = try await Self.render(Self.overBackdrop(requests, margin: margin, text: .large),
                                                   phone: phone, in: scene)
         try Self.save(requestsImage, as: "bar-social-requests-default.png", in: directory)
@@ -240,12 +240,12 @@ struct TabBarScreenshotTests {
     private static let now = Date()
 
     private static func bar(selected: AppTab, nightRunning: Bool, nudgesPhoto: Bool = false,
-                            pendingRequests: Int = 0) -> AppTabBar {
+                            unseenActivity: Int = 0) -> AppTabBar {
         AppTabBar(
             selected: selected,
             nightRunning: nightRunning,
             profile: me,
-            pendingRequests: pendingRequests,
+            unseenActivity: unseenActivity,
             friendsOut: true,
             nudgesPhoto: nudgesPhoto,
             centerHint: "",

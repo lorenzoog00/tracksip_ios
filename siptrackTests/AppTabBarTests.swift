@@ -244,17 +244,22 @@ struct AppTabBarTests {
         #expect(AppTabBarText.title(.home) == "Nights")
         #expect(AppTabBarText.title(.search) == "Search")
         #expect(AppTabBarText.title(.settings) == "Settings")
-        #expect(AppTabBarText.label(.social, pendingRequests: 0, friendsOut: false, nightRunning: false) == "Social")
-        #expect(AppTabBarText.label(.social, pendingRequests: 1, friendsOut: true, nightRunning: false)
-                == "Social, 1 friend request")
-        #expect(AppTabBarText.label(.social, pendingRequests: 3, friendsOut: false, nightRunning: false)
-                == "Social, 3 friend requests")
-        #expect(AppTabBarText.label(.social, pendingRequests: 0, friendsOut: true, nightRunning: false)
+        #expect(AppTabBarText.label(.social, unseenActivity: 0, friendsOut: false, nightRunning: false) == "Social")
+        #expect(AppTabBarText.label(.social, unseenActivity: 1, friendsOut: true, nightRunning: false)
+                == "Social, 1 new")
+        #expect(AppTabBarText.label(.social, unseenActivity: 3, friendsOut: false, nightRunning: false)
+                == "Social, 3 new")
+        #expect(AppTabBarText.label(.social, unseenActivity: 0, friendsOut: true, nightRunning: false)
                 == "Social, friends out now")
-        #expect(AppTabBarText.label(.home, pendingRequests: 0, friendsOut: false, nightRunning: true)
+        #expect(AppTabBarText.label(.home, unseenActivity: 0, friendsOut: false, nightRunning: true)
                 == "Nights, night running")
-        #expect(AppTabBarText.label(.home, pendingRequests: 2, friendsOut: true, nightRunning: false) == "Nights")
-        #expect(AppTabBarText.label(.settings, pendingRequests: 2, friendsOut: true, nightRunning: true) == "Settings")
+        #expect(AppTabBarText.label(.home, unseenActivity: 2, friendsOut: true, nightRunning: false) == "Nights")
+        #expect(AppTabBarText.label(.settings, unseenActivity: 2, friendsOut: true, nightRunning: true) == "Settings")
+    }
+
+    @Test func bellLabelSaysHowManyAreNew() {
+        #expect(ActivityText.bellLabel(0) == "Activity")
+        #expect(ActivityText.bellLabel(3) == "Activity, 3 new")
     }
 
     @Test func anotherTabSelectsAndTheSameOneReselects() {
