@@ -5,19 +5,27 @@ import FirebaseAuth
 /// Where a tapped remote push leads. The server sends `route` (and `username`)
 /// beside `aps`; pushes from before that field existed are friend requests.
 nonisolated enum PushRoute: Equatable, Sendable {
-    /// My friends: a request arrived or was accepted.
+    /// My friends, as in 1.0.26: a friend push without a `kind` (a phone without the
+    /// bell gets none), with one this version doesn't know, or without a valid username.
     case friends
+    /// A friend request: the bell's list, on that request.
+    case friendRequest(username: String)
+    /// My friend request was accepted: their profile. `itemId` is its row in the bell.
+    case friendAccepted(username: String, itemId: String?)
     /// The add sheet for someone who has you in their contacts.
     case add(username: String)
     /// Social, where someone without a profile picks a username.
     case social
     /// The App Store page: an update announcement (`scripts/announce-update.mjs`).
     case appStore
-    /// The comment sheet of one photo: a reaction, comment, reply or mention on it.
-    case thread(owner: String, startedAt: Int64, photoId: String)
+    /// One photo: a reaction, comment, reply or mention on it. `commentId` is the comment
+    /// to mark, `itemId` its row in the bell; nil when the push has none (or a bad one).
+    case thread(owner: String, startedAt: Int64, photoId: String, commentId: String? = nil, itemId: String? = nil)
 
     init(userInfo: [AnyHashable: Any]) {
         switch userInfo["route"] as? String {
+        case "friends":
+            self = Self.friendPush(userInfo)
         case "add":
             if let name = (userInfo["username"] as? String)?.lowercased(), FriendLink.isValid(name) {
                 self = .add(username: name)
@@ -36,7 +44,9 @@ nonisolated enum PushRoute: Equatable, Sendable {
             if let owner = userInfo["owner"] as? String, !owner.isEmpty, !owner.contains("/"),
                let startedAt = Self.millis(userInfo["started_at"]),
                let photoId = userInfo["photo_id"] as? String, Self.isValidPhotoId(photoId) {
-                self = .thread(owner: owner, startedAt: startedAt, photoId: photoId)
+                self = .thread(owner: owner, startedAt: startedAt, photoId: photoId,
+                               commentId: Self.commentId(userInfo["comment_id"]),
+                               itemId: Self.activityItemId(userInfo["item"]))
             } else {
                 self = .social
             }
@@ -45,8 +55,42 @@ nonisolated enum PushRoute: Equatable, Sendable {
         }
     }
 
+    /// A friend push. A request or an acceptance (`kind`, sent only to phones with the bell)
+    /// names who with a valid username; anything else opens My friends, as in 1.0.26.
+    private static func friendPush(_ userInfo: [AnyHashable: Any]) -> PushRoute {
+        guard let name = (userInfo["username"] as? String)?.lowercased(), FriendLink.isValid(name) else {
+            return .friends
+        }
+        switch userInfo["kind"] as? String {
+        case "request":
+            return .friendRequest(username: name)
+        case "accepted":
+            return .friendAccepted(username: name, itemId: activityItemId(userInfo["item"]))
+        default:
+            return .friends
+        }
+    }
+
     private static func isValidPhotoId(_ id: String) -> Bool {
         !id.isEmpty && id.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber) }
+    }
+
+    /// A comment's id: 1 to 64 ASCII letters and digits. Anything else is nil, and the
+    /// photo opens with nothing marked.
+    private static func commentId(_ value: Any?) -> String? {
+        guard let id = value as? String, (1...64).contains(id.count),
+              id.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber) })
+        else { return nil }
+        return id
+    }
+
+    /// A bell row's id (`r_…`, `c_…` or `a_…`): 1 to 200 ASCII letters, digits and "_".
+    /// Anything else is nil: nothing is marked opened, and the push opens all the same.
+    private static func activityItemId(_ value: Any?) -> String? {
+        guard let id = value as? String, (1...200).contains(id.count),
+              id.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "_") })
+        else { return nil }
+        return id
     }
 
     /// Epoch milliseconds as APNs hands them over: an NSNumber from the JSON, or a

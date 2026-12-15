@@ -237,6 +237,15 @@ final class AppServices {
             switch route {
             case .friends:
                 state.pendingOpenFriends = true
+            case .friendRequest(let username):
+                // RootView switches to Social (after a cold-launch sign-in restore), which
+                // opens the bell's list on the request.
+                AdManager.shared.suppressAppOpenAd(for: 30)
+                state.pendingActivity = .requests(username: username)
+            case .friendAccepted(let username, let itemId):
+                // The same way to Social, which opens the new friend's profile.
+                AdManager.shared.suppressAppOpenAd(for: 30)
+                state.pendingActivity = .profile(username: username, itemId: itemId)
             case .add(let username):
                 // The same add sheet a shared profile link opens.
                 AdManager.shared.suppressAppOpenAd(for: 30)
@@ -245,11 +254,16 @@ final class AppServices {
                 state.selectedTab = .social
             case .appStore:
                 state.pendingAppStore = true
-            case .thread(let owner, let startedAt, let photoId):
-                // RootView switches to Social (after a cold-launch sign-in restore) and
-                // the feed opens the comment sheet.
+            case .thread(let owner, let startedAt, let photoId, let commentId, let itemId):
+                // The same way to Social, which opens the photo with the comment marked. A
+                // push names nobody: the photo's screen takes the owner's name from the night.
                 AdManager.shared.suppressAppOpenAd(for: 30)
-                state.pendingThread = NightKey(owner: owner, startedAt: startedAt, photoId: photoId)
+                state.pendingActivity = .photo(ActivityPhotoTarget(
+                    key: NightKey(owner: owner, startedAt: startedAt, photoId: photoId),
+                    ownerName: "",
+                    commentId: commentId,
+                    itemId: itemId
+                ))
             }
         }
         // Lock-screen buttons. iOS runs these in a background launch and ends it

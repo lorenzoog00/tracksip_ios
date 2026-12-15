@@ -452,6 +452,17 @@ nonisolated struct ActivityPhotoTarget: Hashable, Identifiable {
     var id: String { key.id + (commentId ?? "") }
 }
 
+/// Where a tapped activity push leads once Social takes it (`AppState.pendingActivity`).
+/// Its row, when it has one, counts as opened.
+nonisolated enum ActivityOpen: Equatable, Sendable {
+    /// A reaction, comment, reply or mention: the photo, with the comment marked.
+    case photo(ActivityPhotoTarget)
+    /// A friend request: the bell's list, with the sender's request brought into view.
+    case requests(username: String?)
+    /// My friend request was accepted: the new friend's profile, else the bell's list.
+    case profile(username: String, itemId: String?)
+}
+
 /// What `ActivityPhotoView` shows: which post, which comment is marked, and its title.
 nonisolated enum ActivityPhotoResolve {
     /// The feed's own item if loaded; else the post read from its doc on its night; nil when gone.
