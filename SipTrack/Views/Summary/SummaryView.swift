@@ -265,12 +265,8 @@ struct SummaryView: View {
         .onAppear {
             notes = event.notes ?? ""
             refreshStoryPreview(for: event)
-            // Show interstitial when browsing past summaries (not triggered by endEvent which already fires one).
-            // Uses the alternating method so it only fires every other visit.
             if appState.justEndedEventId == eventId {
                 appState.justEndedEventId = nil
-            } else {
-                AdManager.shared.showInterstitialForBrowse(isPro: appState.isPro)
             }
         }
         .onChange(of: scenePhase) { _, phase in

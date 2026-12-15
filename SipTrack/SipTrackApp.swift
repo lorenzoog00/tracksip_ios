@@ -15,7 +15,6 @@ struct SipTrackApp: App {
     @StateObject private var appState: AppState
     @StateObject private var friends: FriendsStore
     @StateObject private var activity: ActivityStore
-    @StateObject private var adManager = AdManager.shared
     @StateObject private var firebase  = FirebaseManager.shared
     @StateObject private var countryDetector = LocationCountryDetector()
 
@@ -39,7 +38,6 @@ struct SipTrackApp: App {
                 .environmentObject(friends)
                 .environmentObject(activity)
                 .environmentObject(store)
-                .environmentObject(adManager)
                 .environmentObject(firebase)
                 .environmentObject(countryDetector)
                 .preferredColorScheme(.dark)
@@ -52,9 +50,6 @@ struct SipTrackApp: App {
                     Task {
                         await store.refreshStatus()
                         appState.syncSubscriptionFromStore()
-                    }
-                    Task {
-                        await ConsentManager.shared.gatherConsentAndInitializeAds()
                     }
                 }
                 .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
@@ -76,10 +71,7 @@ struct SipTrackApp: App {
                     Task {
                         await store.refreshStatus()
                         appState.syncSubscriptionFromStore()
-                        await ConsentManager.shared.refreshOnForeground()
-                        if firebase.isSignedIn {
-                            AdManager.shared.showAppOpenAdIfReady(isPro: appState.isPro)
-                        }
+                        await TrackingPermission.shared.refreshOnForeground()
                     }
                 }
                 .onReceive(NotificationCenter.default.publisher(for: UIApplication.willTerminateNotification)) { _ in
@@ -107,8 +99,6 @@ struct SipTrackApp: App {
                     if firebase.handlesAuthURL(url) { return }
                     if GIDSignIn.sharedInstance.handle(url) { return }
                     if let username = FriendLink.username(from: url) {
-                        // The app-open ad would present on the same root as the sheet.
-                        AdManager.shared.suppressAppOpenAd(for: 30)
                         appState.pendingFriendLink = username
                         return
                     }
@@ -128,9 +118,7 @@ struct SipTrackApp: App {
                     case "water":
                         if mayLog { appState.addWater(eventId: eventId) }
                     case "camera":
-                        // RootView checks the night is still running. The app-open
-                        // ad would present on the same root and knock the camera out.
-                        AdManager.shared.suppressAppOpenAd(for: 30)
+                        // RootView checks the night is still running.
                         appState.cameraRequest = CameraRequest(eventId: eventId)
                     default:
                         break
@@ -240,15 +228,12 @@ final class AppServices {
             case .friendRequest(let username):
                 // RootView switches to Social (after a cold-launch sign-in restore), which
                 // opens the bell's list on the request.
-                AdManager.shared.suppressAppOpenAd(for: 30)
                 state.pendingActivity = .requests(username: username)
             case .friendAccepted(let username, let itemId):
                 // The same way to Social, which opens the new friend's profile.
-                AdManager.shared.suppressAppOpenAd(for: 30)
                 state.pendingActivity = .profile(username: username, itemId: itemId)
             case .add(let username):
                 // The same add sheet a shared profile link opens.
-                AdManager.shared.suppressAppOpenAd(for: 30)
                 state.pendingFriendLink = username
             case .social:
                 state.selectedTab = .social
@@ -257,7 +242,6 @@ final class AppServices {
             case .thread(let owner, let startedAt, let photoId, let commentId, let itemId):
                 // The same way to Social, which opens the photo with the comment marked. A
                 // push names nobody: the photo's screen takes the owner's name from the night.
-                AdManager.shared.suppressAppOpenAd(for: 30)
                 state.pendingActivity = .photo(ActivityPhotoTarget(
                     key: NightKey(owner: owner, startedAt: startedAt, photoId: photoId),
                     ownerName: "",
@@ -270,8 +254,6 @@ final class AppServices {
         // when the intent returns, so each one waits for the lock screen and the
         // push server to hear about the change first.
         LiveActivityActions.openCamera = { [weak state] eventId in
-            // The app-open ad would present on the same root and knock the camera out.
-            AdManager.shared.suppressAppOpenAd(for: 30)
             state?.cameraRequest = CameraRequest(eventId: eventId)
         }
         // Not before the phone's first unlock after a restart: the night isn't read

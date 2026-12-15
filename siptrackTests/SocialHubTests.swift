@@ -591,6 +591,18 @@ struct SocialHubTests {
         #expect(ConsentTiming.mayPrompt(screen: .tabs, updateRequired: false, covered: false))
     }
 
+    @Test func theTrackingPromptAsksOnlyWhenEverythingAllows() {
+        func ask(notDetermined: Bool = true, active: Bool = true, allowed: Bool = true, asked: Bool = false) -> Bool {
+            TrackingPermission.shouldAsk(notDetermined: notDetermined, appActive: active,
+                                         promptsAllowed: allowed, alreadyAsked: asked)
+        }
+        #expect(ask())
+        #expect(!ask(notDetermined: false))
+        #expect(!ask(active: false))
+        #expect(!ask(allowed: false))
+        #expect(!ask(asked: true))
+    }
+
     @Test func verificationResendCountsDownInWholeSeconds() {
         let now = Date(timeIntervalSince1970: 1_800_000_000)
         #expect(EmailVerificationView.resendWait(until: now.addingTimeInterval(29.2), now: now) == 30)

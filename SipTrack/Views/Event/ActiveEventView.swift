@@ -165,7 +165,6 @@ struct ActiveEventView: View {
                         // "Night over" (`NightOverHost`).
                         appState.justEndedEventId = eventId
                         appState.endEvent(eventId)
-                        AdManager.shared.showInterstitialIfReady(isPro: appState.isPro)
                     },
                     NoticeAction("Keep going", kind: .quiet)
                 ]
@@ -269,10 +268,6 @@ struct ActiveEventView: View {
             ForEach(items) { item in
                 logRow(item, latestDrinkId: drinks.first?.id)
             }
-
-            BannerAdView()
-                .padding(.horizontal)
-                .nightRow()
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)

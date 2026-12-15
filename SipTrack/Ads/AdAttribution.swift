@@ -4,12 +4,12 @@ import FacebookCore
 import TikTokBusinessSDK
 
 /// Install attribution for Meta and TikTok ads: tells each network that an
-/// install, open or Pro purchase came from one of its ads, so campaigns can be
+/// install or open came from one of its ads, so campaigns can be
 /// measured and optimized.
 ///
 /// Both SDKs log installs, launches and App Store purchases on their own, so
 /// nothing is logged by hand here (that would double count). Both read the ATT
-/// answer ConsentManager collects; with ATT denied they fall back to
+/// answer TrackingPermission collects; with ATT denied they fall back to
 /// SKAdNetwork, whose IDs are already in Info.plist.
 enum AdAttribution {
     private static let log = Logger(subsystem: "com.siptrack.ads", category: "attribution")

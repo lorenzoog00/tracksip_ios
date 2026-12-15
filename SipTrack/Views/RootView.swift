@@ -108,17 +108,16 @@ nonisolated enum RootScreen: Equatable {
     }
 }
 
-/// When the ad consent form and the tracking prompt may show: over the tabs only, once
-/// the launch logo has gone. Never over the welcome, sign-up or the update wall, so a
-/// new account meets them when sign-up finishes, and a "Not now" when the tabs first
-/// show. Pure, so it is tested.
+/// When the tracking prompt may show: over the tabs only, once the launch logo has gone.
+/// Never over the welcome, sign-up or the update wall, so a new account meets it when
+/// sign-up finishes. Pure, so it is tested.
 nonisolated enum ConsentTiming {
     static func mayPrompt(screen: RootScreen, updateRequired: Bool, covered: Bool) -> Bool {
         screen == .tabs && !updateRequired && !covered
     }
 }
 
-/// Opens `ConsentManager`'s prompts when `ConsentTiming` allows, and closes them again
+/// Opens `TrackingPermission`'s prompt when `ConsentTiming` allows, and closes it again
 /// when the tabs go (a sign-out). A modifier of its own so RootView isn't rebuilt
 /// whenever the launch feed state changes.
 private struct ConsentPromptHost: ViewModifier {
@@ -131,7 +130,7 @@ private struct ConsentPromptHost: ViewModifier {
         content.onChange(of: ConsentTiming.mayPrompt(screen: screen, updateRequired: updateRequired,
                                                      covered: launch.isCovered),
                          initial: true) { _, may in
-            Task { await ConsentManager.shared.setPromptsAllowed(may) }
+            Task { await TrackingPermission.shared.setPromptsAllowed(may) }
         }
     }
 }

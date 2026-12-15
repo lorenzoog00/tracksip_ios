@@ -113,10 +113,6 @@
 		A5E1F2C3D4B5009F7DDE0002 /* NightRecovery.swift in Sources */ = {isa = PBXBuildFile; fileRef = A5E1F2C3D4B5009F7DDE0001 /* NightRecovery.swift */; };
 		A5E1F2C3D4B5009F7DDE0004 /* RecoveryBriefCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = A5E1F2C3D4B5009F7DDE0003 /* RecoveryBriefCard.swift */; };
 		B101B4D92F9CD5E0009F7DDD /* SipTrackApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = B101B4C82F9C2F32009F7DDD /* SipTrackApp.swift */; };
-		B101B4DB2F9CD648009F7DDD /* AdConfig.swift in Sources */ = {isa = PBXBuildFile; fileRef = B101B4902F9C2F32009F7DDD /* AdConfig.swift */; };
-		B101B4DC2F9CD648009F7DDD /* AdManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = B101B4912F9C2F32009F7DDD /* AdManager.swift */; };
-		B101B4DD2F9CD648009F7DDD /* BannerAdView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B101B4922F9C2F32009F7DDD /* BannerAdView.swift */; };
-		B101B4DE2F9CD648009F7DDD /* NativeAdCardView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B101B4932F9C2F32009F7DDD /* NativeAdCardView.swift */; };
 		B101B4DF2F9CD648009F7DDD /* AppColors.swift in Sources */ = {isa = PBXBuildFile; fileRef = B101B4952F9C2F32009F7DDD /* AppColors.swift */; };
 		B101C0012FA00001009F7DDD /* AppNotice.swift in Sources */ = {isa = PBXBuildFile; fileRef = B101C0022FA00002009F7DDD /* AppNotice.swift */; };
 		B101B4E02F9CD648009F7DDD /* Analytics.swift in Sources */ = {isa = PBXBuildFile; fileRef = B101B4972F9C2F32009F7DDD /* Analytics.swift */; };
@@ -169,14 +165,13 @@
 		B1C5E7A02FB0A00100D1E5C1 /* LaunchCover.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1C5E7A02FB0A00100D1E5C0 /* LaunchCover.swift */; };
 		B1C5E7A02FB0A00100D1E703 /* AppTabsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1C5E7A02FB0A00100D1E702 /* AppTabsView.swift */; };
 		B1C5E7A02FB0A00100D1E701 /* AppTabBar.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1C5E7A02FB0A00100D1E700 /* AppTabBar.swift */; };
-		B101B5142F9EB92E009F7DDD /* GoogleMobileAds in Frameworks */ = {isa = PBXBuildFile; productRef = B101B5122F9EB92E009F7DDD /* GoogleMobileAds */; };
 		B15DA93A2FA938B200345F64 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = B15DA9392FA938B200345F64 /* PrivacyInfo.xcprivacy */; };
 		B15DA93C2FA9390900345F64 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = B15DA93B2FA9390900345F64 /* Assets.xcassets */; };
 		B15DA9492FA9733900345F64 /* WaterReminderManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = B15DA9482FA9733900345F64 /* WaterReminderManager.swift */; };
 		AD7A00012FD0000000AD7A00 /* AdAttribution.swift in Sources */ = {isa = PBXBuildFile; fileRef = AD7A00022FD0000000AD7A00 /* AdAttribution.swift */; };
 		AD7A00072FD0000000AD7A00 /* FacebookCore in Frameworks */ = {isa = PBXBuildFile; productRef = AD7A00052FD0000000AD7A00 /* FacebookCore */; };
 		AD7A00082FD0000000AD7A00 /* TikTokBusinessSDK in Frameworks */ = {isa = PBXBuildFile; productRef = AD7A00062FD0000000AD7A00 /* TikTokBusinessSDK */; };
-		B15DA94B2FAABF7600345F64 /* ConsentManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = B15DA94A2FAABF7600345F64 /* ConsentManager.swift */; };
+		B15DA94B2FAABF7600345F64 /* TrackingPermission.swift in Sources */ = {isa = PBXBuildFile; fileRef = B15DA94A2FAABF7600345F64 /* TrackingPermission.swift */; };
 		B15DA9642FAB947B00345F64 /* FirebaseAuth in Frameworks */ = {isa = PBXBuildFile; productRef = B15DA9632FAB947B00345F64 /* FirebaseAuth */; };
 		C0DE00012FAB947B00345F64 /* FirebaseAppCheck in Frameworks */ = {isa = PBXBuildFile; productRef = C0DE00022FAB947B00345F64 /* FirebaseAppCheck */; };
 		B15DA96E2FAB947B00345F64 /* FirebaseFirestore in Frameworks */ = {isa = PBXBuildFile; productRef = B15DA96D2FAB947B00345F64 /* FirebaseFirestore */; };
@@ -407,10 +402,6 @@
 		B101B4622F9C2B24009F7DDD /* siptrack.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = siptrack.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		B101B46F2F9C2B29009F7DDD /* siptrackTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = siptrackTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		B101B4792F9C2B29009F7DDD /* siptrackUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = siptrackUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
-		B101B4902F9C2F32009F7DDD /* AdConfig.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AdConfig.swift; sourceTree = "<group>"; };
-		B101B4912F9C2F32009F7DDD /* AdManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AdManager.swift; sourceTree = "<group>"; };
-		B101B4922F9C2F32009F7DDD /* BannerAdView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BannerAdView.swift; sourceTree = "<group>"; };
-		B101B4932F9C2F32009F7DDD /* NativeAdCardView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeAdCardView.swift; sourceTree = "<group>"; };
 		B101B4952F9C2F32009F7DDD /* AppColors.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppColors.swift; sourceTree = "<group>"; };
 		B101C0022FA00002009F7DDD /* AppNotice.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppNotice.swift; sourceTree = "<group>"; };
 		B101B4972F9C2F32009F7DDD /* Analytics.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Analytics.swift; sourceTree = "<group>"; };
@@ -471,7 +462,7 @@
 		B15DA93B2FA9390900345F64 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		B15DA9482FA9733900345F64 /* WaterReminderManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WaterReminderManager.swift; sourceTree = "<group>"; };
 		AD7A00022FD0000000AD7A00 /* AdAttribution.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AdAttribution.swift; sourceTree = "<group>"; };
-		B15DA94A2FAABF7600345F64 /* ConsentManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConsentManager.swift; sourceTree = "<group>"; };
+		B15DA94A2FAABF7600345F64 /* TrackingPermission.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TrackingPermission.swift; sourceTree = "<group>"; };
 		B15DA9852FAB993000345F64 /* FirebaseManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FirebaseManager.swift; sourceTree = "<group>"; };
 
 		B15DA9A72FABAC1600345F64 /* GoogleService-Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = "GoogleService-Info.plist"; sourceTree = "<group>"; };
@@ -574,7 +565,6 @@
 			files = (
 				B15DA98C2FAB9EED00345F64 /* GoogleSignIn in Frameworks */,
 				B1AE99082F9F37E7001DD5F8 /* StoreKit.framework in Frameworks */,
-				B101B5142F9EB92E009F7DDD /* GoogleMobileAds in Frameworks */,
 				AD7A00072FD0000000AD7A00 /* FacebookCore in Frameworks */,
 				AD7A00082FD0000000AD7A00 /* TikTokBusinessSDK in Frameworks */,
 				B15DA98E2FAB9EED00345F64 /* GoogleSignInSwift in Frameworks */,
@@ -702,11 +692,7 @@
 			isa = PBXGroup;
 			children = (
 				AD7A00022FD0000000AD7A00 /* AdAttribution.swift */,
-				B15DA94A2FAABF7600345F64 /* ConsentManager.swift */,
-				B101B4902F9C2F32009F7DDD /* AdConfig.swift */,
-				B101B4912F9C2F32009F7DDD /* AdManager.swift */,
-				B101B4922F9C2F32009F7DDD /* BannerAdView.swift */,
-				B101B4932F9C2F32009F7DDD /* NativeAdCardView.swift */,
+				B15DA94A2FAABF7600345F64 /* TrackingPermission.swift */,
 			);
 			path = Ads;
 			sourceTree = "<group>";
@@ -1130,7 +1116,6 @@
 			);
 			name = siptrack;
 			packageProductDependencies = (
-				B101B5122F9EB92E009F7DDD /* GoogleMobileAds */,
 				AD7A00052FD0000000AD7A00 /* FacebookCore */,
 				AD7A00062FD0000000AD7A00 /* TikTokBusinessSDK */,
 				B1CC00052FA00001000CCCCC /* SipTrackActivityKit */,
@@ -1326,7 +1311,6 @@
 			mainGroup = B101B4592F9C2B24009F7DDD;
 			minimizedProjectReferenceProxies = 1;
 			packageReferences = (
-				B101B5112F9EB92E009F7DDD /* XCRemoteSwiftPackageReference "swift-package-manager-google-mobile-ads" */,
 				B1AE996E2FA02EA5001DD5F8 /* XCLocalSwiftPackageReference "SipTrackActivityKit" */,
 				B15DA9542FAB940400345F64 /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */,
 				B15DA9882FAB9E3600345F64 /* XCRemoteSwiftPackageReference "GoogleSignIn-iOS" */,
@@ -1410,13 +1394,9 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				B101B4DB2F9CD648009F7DDD /* AdConfig.swift in Sources */,
-				B101B4DC2F9CD648009F7DDD /* AdManager.swift in Sources */,
-				B101B4DD2F9CD648009F7DDD /* BannerAdView.swift in Sources */,
 				B15DA9BE2FAD420300345F64 /* NightReportPDF.swift in Sources */,
 				B15DA9BF2FAD420300345F64 /* AIReportCard.swift in Sources */,
 				B18BC02F2FB69C1D00CEFB3C /* AppleSignInCoordinator.swift in Sources */,
-				B101B4DE2F9CD648009F7DDD /* NativeAdCardView.swift in Sources */,
 				B101B4DF2F9CD648009F7DDD /* AppColors.swift in Sources */,
 				B101C0012FA00001009F7DDD /* AppNotice.swift in Sources */,
 				A0WB1001000000000000001A /* WatchBridge.swift in Sources */,
@@ -1442,7 +1422,7 @@
 				B101B4E22F9CD648009F7DDD /* ChallengeUtils.swift in Sources */,
 				B101B4E32F9CD648009F7DDD /* IntoxicationStage.swift in Sources */,
 				AD7A00012FD0000000AD7A00 /* AdAttribution.swift in Sources */,
-				B15DA94B2FAABF7600345F64 /* ConsentManager.swift in Sources */,
+				B15DA94B2FAABF7600345F64 /* TrackingPermission.swift in Sources */,
 				B101B4E42F9CD648009F7DDD /* WarningSystem.swift in Sources */,
 				B101B4E52F9CD648009F7DDD /* Challenge.swift in Sources */,
 				6d03191640c54d6ca2734dfaa02ef4ac /* CoachReport.swift in Sources */,
@@ -2287,14 +2267,6 @@
 /* End XCLocalSwiftPackageReference section */
 
 /* Begin XCRemoteSwiftPackageReference section */
-		B101B5112F9EB92E009F7DDD /* XCRemoteSwiftPackageReference "swift-package-manager-google-mobile-ads" */ = {
-			isa = XCRemoteSwiftPackageReference;
-			repositoryURL = "https://github.com/googleads/swift-package-manager-google-mobile-ads.git";
-			requirement = {
-				kind = upToNextMajorVersion;
-				minimumVersion = 13.2.0;
-			};
-		};
 		B15DA9542FAB940400345F64 /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */ = {
 			isa = XCRemoteSwiftPackageReference;
 			repositoryURL = "https://github.com/firebase/firebase-ios-sdk";
@@ -2338,11 +2310,6 @@
 /* End XCRemoteSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
-		B101B5122F9EB92E009F7DDD /* GoogleMobileAds */ = {
-			isa = XCSwiftPackageProductDependency;
-			package = B101B5112F9EB92E009F7DDD /* XCRemoteSwiftPackageReference "swift-package-manager-google-mobile-ads" */;
-			productName = GoogleMobileAds;
-		};
 		B15DA9632FAB947B00345F64 /* FirebaseAuth */ = {
 			isa = XCSwiftPackageProductDependency;
 			package = B15DA9542FAB940400345F64 /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */;

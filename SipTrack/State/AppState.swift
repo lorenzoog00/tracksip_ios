@@ -1348,8 +1348,6 @@ final class AppState: ObservableObject {
     func openMorningCheckIn(eventId: String, preselected: Symptom?) {
         let hasPlan = morningPlans[eventId] != nil
         guard hasPlan || morningCheckInEventId() == eventId else { return }
-        // The app-open ad would present on the same root and knock the check-in out.
-        AdManager.shared.suppressAppOpenAd(for: 30)
         pendingCheckIn = PendingCheckIn(eventId: eventId, preselected: hasPlan ? nil : preselected)
     }
 
