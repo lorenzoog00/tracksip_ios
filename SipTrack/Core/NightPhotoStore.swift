@@ -152,7 +152,7 @@ final class NightCameraHostingController: UIHostingController<AnyView> {
 
 /// Presents the camera for the lock-screen button straight from UIKit, on top of
 /// whatever is showing. A SwiftUI cover from the root was dropped without a word
-/// whenever anything else was already presented (a sheet, the app-open ad, the
+/// whenever anything else was already presented (a sheet, the
 /// tail of the unlock transition), which is how the button kept doing nothing.
 enum LockScreenCamera {
     private static weak var host: UIViewController?

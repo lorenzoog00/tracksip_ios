@@ -20,10 +20,6 @@ struct SettingsView: View {
     var body: some View {
         List {
             SettingsHeaderSection()
-            // Nothing to buy while the whole app is free.
-            if !StoreManager.everyoneHasPro {
-                SettingsProSection()
-            }
             SettingsYouSection()
             SettingsAppSection()
             SettingsHelpSection()
@@ -204,36 +200,6 @@ private struct SettingsPlaceholderHeader: View {
     }
 }
 
-private struct SettingsProSection: View {
-    @EnvironmentObject var appState: AppState
-
-    var body: some View {
-        Section {
-            NavigationLink {
-                ProView(presentation: .pushed)
-                    .endsAboveAppTabBar()
-            } label: {
-                HStack(spacing: 12) {
-                    Image(systemName: "sparkle")
-                        .font(.system(size: 16, weight: .semibold))
-                        .foregroundStyle(AppColors.background)
-                        .frame(width: 32, height: 32)
-                        .background(AppColors.accent, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
-                        .accessibilityHidden(true)
-                    Text("Tracksip Pro")
-                        .font(.body.weight(.semibold))
-                        .foregroundStyle(AppColors.text)
-                    Spacer(minLength: 8)
-                    Text(SettingsCopy.proDetail(isPro: appState.isPro))
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(AppColors.accent)
-                }
-            }
-            .listRowBackground(SettingsStyle.proBackground)
-        }
-    }
-}
-
 private struct SettingsYouSection: View {
     @EnvironmentObject var appState: AppState
     @EnvironmentObject var friends: FriendsStore
@@ -398,9 +364,8 @@ enum SettingsStyle {
     static let separator = Color(hex: "#22222E")
     static let tile = Color(hex: "#22222E")
     static let goldTile = Color(hex: "#2A2312")
-    static let proBackground = Color(hex: "#1A160D")
     static let chevron = Color(hex: "#5C5C68")
-    /// Switches are the system green; gold is kept for Pro and AI.
+    /// Switches are the system green; gold is kept for AI.
     static let switchTint = Color.green
 }
 
@@ -412,10 +377,6 @@ enum SettingsLinks {
 
 /// The words on Settings rows, kept out of the views so the tests can reach them.
 enum SettingsCopy {
-    static func proDetail(isPro: Bool) -> String {
-        isPro ? "Member" : "Upgrade"
-    }
-
     static func accountDetail(isSignedIn: Bool, hasPhone: Bool) -> String {
         guard isSignedIn else { return "Sign in" }
         return hasPhone ? "Phone added" : "Add phone"

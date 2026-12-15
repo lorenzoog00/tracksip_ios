@@ -65,12 +65,6 @@ struct HomeView: View {
                     }
                     if firebase.isSignedIn {
                         signedInContent
-                        // Free users always get at least this one slot — the native
-                        // cards above need two past nights before they appear.
-                        // Never on the signed-out screen: an ad under "Create
-                        // Account" competes with the one thing it asks for.
-                        BannerAdView()
-                            .padding(.horizontal)
                     } else {
                         noAccountContent
                     }
@@ -244,15 +238,14 @@ struct HomeView: View {
 
         HStack(alignment: .top, spacing: 0) {
             ShortcutButton(title: "Stats", icon: "chart.bar.fill", accent: AppColors.accent,
-                           locked: !appState.isPro, destination: .dashboard)
+                           destination: .dashboard)
             ShortcutButton(title: "Coach", icon: "brain.head.profile", accent: Color(hex: "#BF5AF2"),
-                           locked: !appState.isPro, destination: .coach,
+                           destination: .coach,
                            flagged: appState.latestWeeklyReport != nil || appState.latestMonthlyReport != nil)
             ShortcutButton(title: "Goals", icon: "trophy.fill", accent: Color(hex: "#E8834A"),
-                           locked: !appState.isPro, destination: .challenges)
-            // Free: add and edit custom drinks.
+                           destination: .challenges)
             ShortcutButton(title: "Drinks", icon: "wineglass.fill", accent: Color(hex: "#3DBDA7"),
-                           locked: false, destination: .drinks)
+                           destination: .drinks)
         }
         .padding(.horizontal)
     }
@@ -1169,24 +1162,13 @@ private struct ShortcutButton: View {
     let title: String
     let icon: String
     let accent: Color
-    let locked: Bool
     let destination: Route
     var flagged = false
-    @State private var showPaywall = false
 
     var body: some View {
-        Group {
-            if locked {
-                Button { showPaywall = true } label: { label }
-            } else {
-                NavigationLink(value: destination) { label }
-            }
-        }
-        .buttonStyle(HubCardPressStyle())
-        .frame(maxWidth: .infinity)
-        .sheet(isPresented: $showPaywall) {
-            ProView(presentation: .modal)
-        }
+        NavigationLink(value: destination) { label }
+            .buttonStyle(HubCardPressStyle())
+            .frame(maxWidth: .infinity)
     }
 
     private var label: some View {

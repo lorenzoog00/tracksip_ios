@@ -12,8 +12,8 @@ import UIKit
 /// Draws posting as the owner sees it, for a look without a device: "Posted · Undo" from
 /// the real toast window above the tab bar, at the default and the largest text size,
 /// and a post on its way in each of its states (posting, waiting, posted, couldn't post).
-/// The PNGs land in `build/paywall-shots/posting/`, which CI uploads with the
-/// `paywall-shots` artifact. Only a missing image fails; how they look is for a person.
+/// The PNGs land in `build/screenshots/posting/`, which CI uploads with the
+/// `screenshots` artifact. Only a missing image fails; how they look is for a person.
 @Suite(.serialized)
 @MainActor
 struct PostingScreenshotTests {
@@ -177,7 +177,7 @@ struct PostingScreenshotTests {
     private static let now = Date()
 
     private static func appStateWithNight() -> AppState {
-        let state = AppState(store: StoreManager())
+        let state = AppState()
         state.entries = []
         state.waterEntries = []
         state.foodEntries = []
@@ -284,7 +284,7 @@ struct PostingScreenshotTests {
             .deletingLastPathComponent()
             .deletingLastPathComponent()
             .appendingPathComponent("build", isDirectory: true)
-            .appendingPathComponent("paywall-shots", isDirectory: true)
+            .appendingPathComponent("screenshots", isDirectory: true)
             .appendingPathComponent("posting", isDirectory: true)
         #else
         let directory = FileManager.default.temporaryDirectory

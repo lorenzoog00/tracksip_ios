@@ -2189,8 +2189,6 @@ extension PhotoPostsTests {
         #expect(!ToastLayering.draws(noticeUp: true, walled: false))
         #expect(!ToastLayering.draws(noticeUp: false, walled: true))
         #expect(!ToastLayering.draws(noticeUp: true, walled: true))
-        // Nothing of the app's may cover a full-screen ad.
-        #expect(!ToastLayering.draws(noticeUp: false, walled: false, adUp: true))
     }
 
     @Test func onlyTheToastsCardTakesTouches() {

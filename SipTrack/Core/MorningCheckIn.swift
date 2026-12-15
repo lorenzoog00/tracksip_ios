@@ -7,7 +7,7 @@ enum MorningOutcome: Equatable {
     case ready(MorningRecord)
     /// Another request for this night is still being built: poll the doc.
     case poll
-    /// A free user is out of plans this month: show the blurred sample.
+    /// The server refused for its monthly budget: shown as a failure with a retry.
     case locked
     /// Nothing in the photo library fits this check-in, so the server refused
     /// it (for free): a friendly "no plan for this one", not an error.
@@ -53,9 +53,6 @@ enum MorningCheckIn {
     /// night ends. A "Morning after" card days later is nonsense.
     static let checkInWindow: TimeInterval = 48 * 3600
 
-    /// Free plans a month, as `FREE_LIMITS.morning` on the server.
-    static let freeMonthlyPlans = 3
-
     /// The callable's answer to a `morning` request.
     typealias Response = (record: MorningRecord?, pending: Bool, remaining: Int?)
 
@@ -90,18 +87,17 @@ enum MorningCheckIn {
     // MARK: - Eligibility
 
     /// Whether to schedule the morning notification: only when a plan can
-    /// really be built (signed in, AI reports on, Pro or free plans left) and
+    /// really be built (signed in, AI reports on) and
     /// the night wasn't light.
     ///
     /// A night with servings the app couldn't measure (`missingServings > 0`)
     /// counts as at least 3 standard drinks, as the server treats such a dose
     /// as heavy.
     static func shouldNotify(standardDrinks: Double, missingServings: Int = 0, signedIn: Bool,
-                             aiEnabled: Bool, isPro: Bool, freePlansLeft: Int) -> Bool {
+                             aiEnabled: Bool) -> Bool {
         let heavyEnough = missingServings > 0
             || (standardDrinks.isFinite && standardDrinks >= lightNightStandardDrinks)
-        guard heavyEnough, signedIn, aiEnabled else { return false }
-        return isPro || freePlansLeft > 0
+        return heavyEnough && signedIn && aiEnabled
     }
 
     /// The night the Home check-in card is for, or nil.
@@ -127,28 +123,6 @@ enum MorningCheckIn {
               isWithinCheckInWindow(nightEnd: end, now: now),
               loggedServings(latest) > 0 else { return nil }
         return latest.id
-    }
-
-    // MARK: - Free plans
-
-    /// The quota month as the server counts it: UTC `yyyy-MM`.
-    static func monthKey(for date: Date) -> String {
-        var utc = Calendar(identifier: .gregorian)
-        utc.timeZone = TimeZone(secondsFromGMT: 0) ?? .current
-        let parts = utc.dateComponents([.year, .month], from: date)
-        return String(format: "%04d-%02d", parts.year ?? 0, parts.month ?? 0)
-    }
-
-    /// Free plans left this month from the stored `[month: left]` allowance;
-    /// a month with nothing stored starts at the full allowance.
-    static func freePlansLeft(allowance: [String: Int], now: Date) -> Int {
-        max(0, allowance[monthKey(for: now)] ?? freeMonthlyPlans)
-    }
-
-    /// The allowance to store after setting this month's count to `left`.
-    /// Earlier months are dropped.
-    static func allowance(left: Int, now: Date) -> [String: Int] {
-        [monthKey(for: now): max(0, left)]
     }
 
     // MARK: - Tiles and notification actions
@@ -274,7 +248,7 @@ enum MorningCheckIn {
 
     /// Maps one request's result to what the app does next. The callable's
     /// status arrives as `RESOURCE_EXHAUSTED` (or `resource-exhausted`):
-    /// free plans used up. `FAILED_PRECONDITION`: nothing in the library fits
+    /// the server's monthly budget is spent. `FAILED_PRECONDITION`: nothing in the library fits
     /// this check-in. Any other error, or an answer with neither a plan nor
     /// `pending`, is a failure.
     static func outcome(for error: Error?, response: Response?) -> MorningOutcome {

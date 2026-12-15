@@ -3,7 +3,6 @@ import SwiftUI
 struct ChallengesView: View {
     @EnvironmentObject var appState: AppState
     @State private var showCreate = false
-    @State private var showPaywall = false
 
     private var progresses: [ChallengeProgress] {
         let shown = ChallengeType.choices(showsCalories: appState.showsCalories)
@@ -23,9 +22,7 @@ struct ChallengesView: View {
 
     var body: some View {
         Group {
-            if !appState.isPro {
-                challengesPaywall
-            } else if progresses.isEmpty {
+            if progresses.isEmpty {
                 ZStack {
                     AppColors.background.ignoresSafeArea()
                     EmptyGoalsView(showsCalories: appState.showsCalories) { showCreate = true }
@@ -38,66 +35,13 @@ struct ChallengesView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
-                if appState.isPro {
-                    Button { showCreate = true } label: {
-                        Image(systemName: "plus")
-                            .foregroundStyle(AppColors.accent)
-                    }
+                Button { showCreate = true } label: {
+                    Image(systemName: "plus")
+                        .foregroundStyle(AppColors.accent)
                 }
             }
         }
         .sheet(isPresented: $showCreate) { CreateGoalSheet() }
-        .sheet(isPresented: $showPaywall) { ProView(presentation: .modal) }
-    }
-
-    private var challengesPaywall: some View {
-        ZStack {
-            AppColors.background.ignoresSafeArea()
-            VStack(spacing: 24) {
-                Spacer()
-                ZStack {
-                    Circle()
-                        .fill(AppColors.accent.opacity(0.12))
-                        .frame(width: 80, height: 80)
-                    Image(systemName: "trophy.fill")
-                        .font(.system(size: 36))
-                        .foregroundStyle(AppColors.accent)
-                }
-
-                VStack(spacing: 8) {
-                    Text("Challenges & Goals")
-                        .font(.system(size: 24, weight: .bold))
-                        .foregroundStyle(AppColors.text)
-                    Text("Set weekly drink limits, dry weeks, and more. Track your progress over time.")
-                        .font(.system(size: 17))
-                        .foregroundStyle(AppColors.textSecondary)
-                        .multilineTextAlignment(.center)
-                        .padding(.horizontal, 32)
-                }
-
-                Button { showPaywall = true } label: {
-                    HStack(spacing: 8) {
-                        Image(systemName: "crown.fill")
-                            .font(.system(size: 16))
-                        Text("Unlock with Pro")
-                            .font(.system(size: 18, weight: .bold))
-                    }
-                    .foregroundStyle(.black)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 16)
-                    .background(
-                        LinearGradient(
-                            colors: [AppColors.accentWarm, AppColors.accent],
-                            startPoint: .leading, endPoint: .trailing
-                        )
-                    )
-                    .cornerRadius(14)
-                    .shadow(color: AppColors.accent.opacity(0.45), radius: 12, y: 5)
-                }
-                .padding(.horizontal, 32)
-                Spacer()
-            }
-        }
     }
 
     private var challengesList: some View {

@@ -262,16 +262,6 @@ final class DataStore {
     }
     #endif
 
-    /// Free morning plans left, as `[UTC month: count]` for the current month
-    /// only (see `MorningCheckIn.freePlansLeft`).
-    func loadMorningAllowance() -> [String: Int] {
-        load([String: Int].self, key: "siptrack_morning_allowance") ?? [:]
-    }
-
-    func saveMorningAllowance(_ allowance: [String: Int]) {
-        save(allowance, key: "siptrack_morning_allowance")
-    }
-
     // MARK: - Ceiling Crossings
 
     // Ids of the nights whose ceiling-crossed haptic has already played, so it

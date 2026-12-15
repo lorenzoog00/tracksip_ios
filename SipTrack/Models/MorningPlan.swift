@@ -108,8 +108,7 @@ struct MorningPlan: Codable, Hashable {
     var activities: [PlanPhotoItem]
     var skip: PlanSkip?
 
-    /// A realistic plan shown blurred behind the upgrade button for a free user
-    /// who is out of plans. Static, so the locked state never makes a request.
+    /// A realistic plan for previews and tests. Static: it makes no request.
     static let sample = MorningPlan(
         headline: "Tequila and five hours of sleep. Water and salt first, food in an hour, then get outside.",
         rightNow: [
