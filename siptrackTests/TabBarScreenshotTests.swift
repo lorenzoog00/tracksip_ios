@@ -298,7 +298,7 @@ struct TabBarScreenshotTests {
     }
 
     private static func appState(night: NightEvent?) -> AppState {
-        let state = AppState(store: StoreManager())
+        let state = AppState()
         state.entries = []
         state.waterEntries = []
         state.foodEntries = []

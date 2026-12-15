@@ -13,29 +13,6 @@ import UIKit
 
 struct siptrackTests {
 
-    @Test func proEntitlementRequiresKnownActivePurchase() {
-        let now = Date(timeIntervalSince1970: 100)
-        func allowed(_ product: String, expiration: Date? = nil, revoked: Date? = nil, upgraded: Bool = false) -> Bool {
-            StoreManager.grantsPro(productID: product, expirationDate: expiration,
-                                   revocationDate: revoked, isUpgraded: upgraded, now: now)
-        }
-        let monthly = "com.lorenzoog.siptrack.pro.monthly"
-        let lifetime = "com.lorenzoog.siptrack.pro.lifetime"
-        #expect(allowed(monthly, expiration: now.addingTimeInterval(1)))
-        #expect(!allowed(monthly, expiration: now))
-        #expect(!allowed(monthly))
-        #expect(!allowed("unrelated.product", expiration: now.addingTimeInterval(1)))
-        #expect(allowed(lifetime))
-        #expect(!allowed(lifetime, revoked: now))
-        #expect(!allowed(lifetime, upgraded: true))
-    }
-
-    /// The whole app is free: one switch opens every Pro gate and limit and turns the ads
-    /// off, while the StoreKit code above stays for turning it back.
-    @Test func theWholeAppIsFreeWithNoAds() {
-        #expect(StoreManager.everyoneHasPro)
-    }
-
     /// Info.plist's `UILaunchScreen` names this colour. It has to live in the
     /// asset catalog the app target builds (the repo-root `Assets.xcassets`),
     /// or iOS shows its default background while the app launches.

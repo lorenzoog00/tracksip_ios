@@ -11,7 +11,6 @@ import Combine
 struct SipTrackApp: App {
 
     @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
-    @StateObject private var store: StoreManager
     @StateObject private var appState: AppState
     @StateObject private var friends: FriendsStore
     @StateObject private var activity: ActivityStore
@@ -25,7 +24,6 @@ struct SipTrackApp: App {
         // shared URLCache. Its default size holds only a handful of them, so scrolling back
         // up the feed downloaded each photo again. Set before anything loads a URL.
         URLCache.shared = URLCache(memoryCapacity: 50 * 1024 * 1024, diskCapacity: 300 * 1024 * 1024)
-        _store    = StateObject(wrappedValue: AppServices.shared.store)
         _appState = StateObject(wrappedValue: AppServices.shared.appState)
         _friends  = StateObject(wrappedValue: AppServices.shared.friends)
         _activity = StateObject(wrappedValue: AppServices.shared.activity)
@@ -37,7 +35,6 @@ struct SipTrackApp: App {
                 .environmentObject(appState)
                 .environmentObject(friends)
                 .environmentObject(activity)
-                .environmentObject(store)
                 .environmentObject(firebase)
                 .environmentObject(countryDetector)
                 .preferredColorScheme(.dark)
@@ -47,10 +44,6 @@ struct SipTrackApp: App {
                     firebase.startListening()
                     // Photos still queued from the last run.
                     PhotoPostCenter.shared.resume()
-                    Task {
-                        await store.refreshStatus()
-                        appState.syncSubscriptionFromStore()
-                    }
                 }
                 .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
                     PostTrace.log("active")
@@ -69,8 +62,6 @@ struct SipTrackApp: App {
                     // Back in front: posts waiting out a back-off go now.
                     PhotoPostCenter.shared.makeDueNow()
                     Task {
-                        await store.refreshStatus()
-                        appState.syncSubscriptionFromStore()
                         await TrackingPermission.shared.refreshOnForeground()
                     }
                 }
@@ -86,9 +77,6 @@ struct SipTrackApp: App {
                     Haptics.shared.stop()
                     appState.refreshLiveState()
                     LiveActivityRefresh.schedule(active: appState.activeEvent != nil)
-                }
-                .onChange(of: store.isPro) { _, _ in
-                    appState.syncSubscriptionFromStore()
                 }
                 // A post the server has just confirmed, from wherever it was taken.
                 .onReceive(PhotoPostCenter.shared.didPost) { notice in
@@ -203,7 +191,6 @@ enum FirebaseSetup {
 final class AppServices {
     static let shared = AppServices()
 
-    let store: StoreManager
     let appState: AppState
     let friends: FriendsStore
     let activity: ActivityStore
@@ -212,10 +199,8 @@ final class AppServices {
         // Normally a no-op: didFinishLaunching configured Firebase already. Kept so
         // nothing can reach the stores before Firebase exists.
         FirebaseSetup.configureIfNeeded()
-        let s = StoreManager()
-        let state = AppState(store: s)
+        let state = AppState()
         let friendsStore = FriendsStore(appState: state)
-        store = s
         appState = state
         friends = friendsStore
         activity = ActivityStore(friends: friendsStore)

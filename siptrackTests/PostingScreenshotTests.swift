@@ -177,7 +177,7 @@ struct PostingScreenshotTests {
     private static let now = Date()
 
     private static func appStateWithNight() -> AppState {
-        let state = AppState(store: StoreManager())
+        let state = AppState()
         state.entries = []
         state.waterEntries = []
         state.foodEntries = []

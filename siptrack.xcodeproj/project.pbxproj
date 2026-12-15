@@ -135,7 +135,6 @@
 		B101B4E92F9CD648009F7DDD /* Route.swift in Sources */ = {isa = PBXBuildFile; fileRef = B101B4A22F9C2F32009F7DDD /* Route.swift */; };
 		B101B4EA2F9CD648009F7DDD /* AppState.swift in Sources */ = {isa = PBXBuildFile; fileRef = B101B4A42F9C2F32009F7DDD /* AppState.swift */; };
 		B101B4EB2F9CD648009F7DDD /* AppStorage.swift in Sources */ = {isa = PBXBuildFile; fileRef = B101B4A62F9C2F32009F7DDD /* AppStorage.swift */; };
-		B101B4EC2F9CD648009F7DDD /* StoreManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = B101B4A82F9C2F32009F7DDD /* StoreManager.swift */; };
 		E8ED4CBC394E4A3881D17C22 /* AppStoreUpdate.swift in Sources */ = {isa = PBXBuildFile; fileRef = E8ED4CBC394E4A3881D17C23 /* AppStoreUpdate.swift */; };
 		B101B4EE2F9CD648009F7DDD /* CalendarView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B101B4AC2F9C2F32009F7DDD /* CalendarView.swift */; };
 		B101B4EF2F9CD648009F7DDD /* ChallengesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B101B4AE2F9C2F32009F7DDD /* ChallengesView.swift */; };
@@ -420,7 +419,6 @@
 		B101B4A22F9C2F32009F7DDD /* Route.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Route.swift; sourceTree = "<group>"; };
 		B101B4A42F9C2F32009F7DDD /* AppState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppState.swift; sourceTree = "<group>"; };
 		B101B4A62F9C2F32009F7DDD /* AppStorage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppStorage.swift; sourceTree = "<group>"; };
-		B101B4A82F9C2F32009F7DDD /* StoreManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StoreManager.swift; sourceTree = "<group>"; };
 		E8ED4CBC394E4A3881D17C23 /* AppStoreUpdate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppStoreUpdate.swift; sourceTree = "<group>"; };
 		B101B4AC2F9C2F32009F7DDD /* CalendarView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CalendarView.swift; sourceTree = "<group>"; };
 		B101B4AE2F9C2F32009F7DDD /* ChallengesView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChallengesView.swift; sourceTree = "<group>"; };
@@ -471,7 +469,6 @@
 		B164CFE82FA2CA5B00AA682B /* WatchConnectivity.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = WatchConnectivity.framework; path = System/Library/Frameworks/WatchConnectivity.framework; sourceTree = SDKROOT; };
 		B18BC02E2FB69C1D00CEFB3C /* AppleSignInCoordinator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppleSignInCoordinator.swift; sourceTree = "<group>"; };
 		B1AE99072F9F37E7001DD5F8 /* StoreKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = StoreKit.framework; path = System/Library/Frameworks/StoreKit.framework; sourceTree = SDKROOT; };
-		B1AE990B2F9F4EEE001DD5F8 /* Siptrack.storekit */ = {isa = PBXFileReference; lastKnownFileType = text; path = Siptrack.storekit; sourceTree = "<group>"; };
 		B1AE99112FA02308001DD5F8 /* SipTrackWidgetsExtension.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = SipTrackWidgetsExtension.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		B1AE99122FA02308001DD5F8 /* WidgetKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = WidgetKit.framework; path = System/Library/Frameworks/WidgetKit.framework; sourceTree = SDKROOT; };
 		B1AE99142FA02308001DD5F8 /* SwiftUI.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = SwiftUI.framework; path = System/Library/Frameworks/SwiftUI.framework; sourceTree = SDKROOT; };
@@ -653,7 +650,6 @@
 				B15DA9A72FABAC1600345F64 /* GoogleService-Info.plist */,
 				B15DA93B2FA9390900345F64 /* Assets.xcassets */,
 				B15DA9392FA938B200345F64 /* PrivacyInfo.xcprivacy */,
-				B1AE990B2F9F4EEE001DD5F8 /* Siptrack.storekit */,
 				B101B4CC2F9C2F32009F7DDD /* tracksip_ios */,
 				934E4FA90AF14AEF8D1D0054 /* siptrackTests */,
 				B1AE99162FA02308001DD5F8 /* SipTrackWidgets */,
@@ -777,7 +773,6 @@
 		B101B4A92F9C2F32009F7DDD /* Store */ = {
 			isa = PBXGroup;
 			children = (
-				B101B4A82F9C2F32009F7DDD /* StoreManager.swift */,
 				E8ED4CBC394E4A3881D17C23 /* AppStoreUpdate.swift */,
 			);
 			path = Store;
@@ -1417,7 +1412,6 @@
 				B101B4E92F9CD648009F7DDD /* Route.swift in Sources */,
 				B101B4EA2F9CD648009F7DDD /* AppState.swift in Sources */,
 				B101B4EB2F9CD648009F7DDD /* AppStorage.swift in Sources */,
-				B101B4EC2F9CD648009F7DDD /* StoreManager.swift in Sources */,
 				E8ED4CBC394E4A3881D17C22 /* AppStoreUpdate.swift in Sources */,
 				5A7C1E3D9B2F4A60C8D1E701 /* SharedNight.swift in Sources */,
 				5F1D0001000000000000B001 /* FriendLink.swift in Sources */,

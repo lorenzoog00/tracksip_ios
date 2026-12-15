@@ -265,9 +265,6 @@ struct SummaryView: View {
         .onAppear {
             notes = event.notes ?? ""
             refreshStoryPreview(for: event)
-            if appState.justEndedEventId == eventId {
-                appState.justEndedEventId = nil
-            }
         }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { refreshStoryPreview(for: event) }

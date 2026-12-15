@@ -28,8 +28,7 @@ struct MorningCheckInSheet: View {
 }
 
 /// "How are you feeling?": six tiles (more than one can be picked), then
-/// "Get my plan". Building shows the EKG loading line; a ready plan (or the
-/// locked sample for a free user out of plans) is pushed.
+/// "Get my plan". Building shows the EKG loading line; a ready plan is pushed.
 struct MorningCheckInView: View {
     let eventId: String
     @EnvironmentObject var appState: AppState
@@ -83,9 +82,7 @@ struct MorningCheckInView: View {
                 .accessibilityLabel("Close")
             }
         }
-        // Pushed when the plan (or the locked sample) arrives. The plan view
-        // hides its back button, so this only goes back when the lock lifts
-        // after a Pro purchase, to the answers already picked.
+        // Pushed when the plan arrives. The plan view hides its back button.
         .navigationDestination(isPresented: Binding(get: { hasResult }, set: { _ in })) {
             RecoveryPlanView(eventId: eventId, onDone: { close() })
         }
@@ -259,8 +256,8 @@ struct MorningCheckInView: View {
         .premiumCard(radius: 16)
     }
 
-    /// The server had nothing in its library for this check-in. Not an error
-    /// and not the paywall: a plain note, and a way to answer again.
+    /// The server had nothing in its library for this check-in. Not an error:
+    /// a plain note, and a way to answer again.
     private var unavailableState: some View {
         VStack(spacing: 12) {
             Image(systemName: "fork.knife")

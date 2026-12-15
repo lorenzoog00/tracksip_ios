@@ -163,7 +163,6 @@ struct ActiveEventView: View {
                     NoticeAction("End the night", kind: .destructive) {
                         // This screen turns into the summary as the night ends (`body`), under
                         // "Night over" (`NightOverHost`).
-                        appState.justEndedEventId = eventId
                         appState.endEvent(eventId)
                     },
                     NoticeAction("Keep going", kind: .quiet)

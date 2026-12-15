@@ -1,6 +1,5 @@
 import Foundation
 import SwiftUI
-import StoreKit
 import Combine
 import UserNotifications
 import SipTrackActivityKit
@@ -77,9 +76,6 @@ final class AppState: ObservableObject {
     @Published var buildingMorningPlanFor: String? = nil
     /// Nights whose plan request failed (a retry is allowed).
     @Published var morningPlanFailed: Set<String> = []
-    /// Nights a free user checked in for with no plans left this month: the
-    /// check-in shows the blurred sample and the upgrade button.
-    @Published var morningPlanLocked: Set<String> = []
     /// Nights the server had no plan for (nothing in the photo library fits
     /// that check-in): a friendly "no plan for this one", not an error.
     @Published var morningPlanUnavailable: Set<String> = []
@@ -87,16 +83,10 @@ final class AppState: ObservableObject {
     /// "Check in"): RootView presents the check-in for this night, with this
     /// tile pre-selected (nil for a plain tap). Setting it back to nil closes it.
     @Published var pendingCheckIn: PendingCheckIn? = nil
-    /// `[UTC month: free plans left]`, read through `freeMorningPlansLeft`.
-    @Published private var morningAllowance: [String: Int] = [:]
 
     /// Fires every 10 s while an event is active. All views that show live BAC
     /// read `_ = appState.bacTick` so they recompute in sync.
     @Published var bacTick: Date = Date()
-
-    /// The night just ended with End on its screen, which turns into its summary: that
-    /// summary skips the browsing ad, since ending already showed one. Cleared by the summary.
-    @Published var justEndedEventId: String? = nil
 
     /// The night that just ended, until its "Night over" screen is closed (`NightOverHost`).
     @Published private(set) var nightEnding: NightEnding? = NightEnding.unseen()
@@ -116,8 +106,6 @@ final class AppState: ObservableObject {
     /// An update announcement was tapped: `AppStoreTapHost` opens the App Store and clears this.
     @Published var pendingAppStore = false
 
-    let store: StoreManager
-
     private var undoTask: Task<Void, Never>?
     private var undoWaterTask: Task<Void, Never>?
     private var refreshTask: Task<Void, Never>?
@@ -129,47 +117,14 @@ final class AppState: ObservableObject {
     // MARK: - Computed
 
     var allDrinkTypes: [DrinkType] { DrinkType.mergedWith(custom: customDrinkTypes) }
-    var isPro: Bool { store.isPro }
-
-    static let freeMonthlyReportLimit = 5
-
-    private func currentMonthKey() -> String {
-        let cal = Calendar.current
-        let y = cal.component(.year, from: Date())
-        let m = cal.component(.month, from: Date())
-        return String(format: "%04d-%02d", y, m)
-    }
-
-    var freeAiReportsUsedThisMonth: Int {
-        guard !isPro else { return 0 }
-        let key = currentMonthKey()
-        return userProfile.aiReportMonthKey == key ? userProfile.aiReportsUsedThisMonth : 0
-    }
-
-    var canGenerateNightReport: Bool {
-        isPro || freeAiReportsUsedThisMonth < Self.freeMonthlyReportLimit
-    }
-
-    /// Free morning plans left this month (of `MorningCheckIn.freeMonthlyPlans`).
-    /// A local count for the UI; the server is the authority, and its
-    /// `remaining` overwrites this whenever it sends one.
-    var freeMorningPlansLeft: Int {
-        MorningCheckIn.freePlansLeft(allowance: morningAllowance, now: Date())
-    }
-
-    /// Whether a recovery brief may be requested from the model.
-    ///
-    /// Unlike the night report, this one has no free allowance: `NightAnalysisCard`
-    /// blurs the brief and shows the paywall to anyone who is not Pro, so a brief
-    /// generated on the free tier is a model call billed for text the user is never
-    /// shown — and the 8am notification then invites them to go and read it.
+    /// Whether a recovery brief may be requested from the model: the AI switch is on,
+    /// the account is signed in, and this night has not been asked for yet.
     nonisolated static func canRequestRecoveryBrief(
-        isPro: Bool,
         aiReportsEnabled: Bool,
         signedIn: Bool,
         alreadyRequested: Bool
     ) -> Bool {
-        isPro && aiReportsEnabled && signedIn && !alreadyRequested
+        aiReportsEnabled && signedIn && !alreadyRequested
     }
 
     /// The BAC the user has asked to stay under tonight: their own ceiling, else the
@@ -200,15 +155,12 @@ final class AppState: ObservableObject {
         let finished = events
             .filter { $0.endTime != nil && $0.userId == uid }
             .sorted { $0.startTime > $1.startTime }
-        if isPro { return finished }
-        let cutoff = Calendar.current.date(byAdding: .day, value: -30, to: Date()) ?? Date(timeIntervalSinceNow: -(30 * 24 * 3600))
-        return finished.filter { $0.startTime >= cutoff }
+        return finished
     }
 
     // MARK: - Init
 
-    init(store: StoreManager) {
-        self.store = store
+    init() {
         currentUserId = FirebaseManager.shared.currentUserId()
         if Self.protectedDataAvailable {
             loadAll()
@@ -302,9 +254,9 @@ final class AppState: ObservableObject {
         DataStore.shared.clearAllData()
         events = []; entries = []; waterEntries = []; foodEntries = []
         customDrinkTypes = []; challenges = []; coachReports = []; nightRecoveries = []
-        morningPlans = [:]; morningAllowance = [:]; pendingCheckIn = nil
+        morningPlans = [:]; pendingCheckIn = nil
         setNightEnding(nil)
-        morningPlanFailed = []; morningPlanLocked = []; morningPlanUnavailable = []
+        morningPlanFailed = []; morningPlanUnavailable = []
         userProfile = UserProfile()
         // Bypasses updateUserProfile, so hand Haptics the reset value directly.
         Haptics.shared.setEnabled(userProfile.hapticsEnabled)
@@ -323,7 +275,6 @@ final class AppState: ObservableObject {
         coachReports     = ds.loadCoachReports()
         nightRecoveries  = ds.loadNightRecoveries()
         morningPlans     = ds.loadMorningPlans()
-        morningAllowance = ds.loadMorningAllowance()
         // First-launch locale seed — only runs once, before user sets a country.
         if userProfile.countryCode == nil, let detected = LegalBACLimits.detectFromLocale() {
             userProfile.countryCode = detected.countryCode
@@ -1015,22 +966,9 @@ final class AppState: ObservableObject {
 
     // MARK: - AI Report
 
-    private func incrementAiReportUsage() {
-        guard !isPro else { return }
-        var profile = userProfile
-        let key = currentMonthKey()
-        if profile.aiReportMonthKey != key {
-            profile.aiReportMonthKey = key
-            profile.aiReportsUsedThisMonth = 1
-        } else {
-            profile.aiReportsUsedThisMonth += 1
-        }
-        updateUserProfile(profile)
-    }
-
     func generateAiReport(for eventId: String) {
         guard userProfile.aiReportsEnabled == true else { return }
-        guard canGenerateNightReport, generatingReportForEventId == nil else { return }
+        guard generatingReportForEventId == nil else { return }
         guard let event = events.first(where: { $0.id == eventId }),
               let endTime = event.endTime else { return }
         if event.aiReport?.hasPrefix(ReportAlcoholDose.reportHeading) == true { return }
@@ -1130,7 +1068,6 @@ final class AppState: ObservableObject {
                     events[idx].aiReport = report
                     DataStore.shared.updateEvent(events[idx])
                 }
-                incrementAiReportUsage()
                 scheduleReportReadyNotification(eventName: eventDisplayName)
             } catch {
                 reportErrorMessage = friendlyAuthError(error)
@@ -1211,7 +1148,6 @@ final class AppState: ObservableObject {
 
     func generateRecoveryBrief(for eventId: String) {
         guard Self.canRequestRecoveryBrief(
-            isPro: isPro,
             aiReportsEnabled: userProfile.aiReportsEnabled == true,
             signedIn: currentUserId != nil,
             alreadyRequested: nightRecoveries.contains(where: { $0.id == eventId })
@@ -1362,7 +1298,6 @@ final class AppState: ObservableObject {
         )
         buildingMorningPlanFor = eventId
         morningPlanFailed.remove(eventId)
-        morningPlanLocked.remove(eventId)
         morningPlanUnavailable.remove(eventId)
         Task {
             defer { buildingMorningPlanFor = nil }
@@ -1376,27 +1311,19 @@ final class AppState: ObservableObject {
             switch MorningCheckIn.outcome(for: failure, response: response) {
             case .ready(let record):
                 storeMorningPlan(record)
-                spendFreeMorningPlan(remaining: response?.remaining)
             case .poll:
                 // Another request for this night is still being built.
                 for _ in 0..<15 {
                     try? await Task.sleep(nanoseconds: 3_000_000_000)
                     if let record = await FirebaseManager.shared.fetchMorningPlan(eventId: eventId) {
                         storeMorningPlan(record)
-                        spendFreeMorningPlan(remaining: nil)
                         return
                     }
                 }
                 morningPlanFailed.insert(eventId)
             case .locked:
-                if isPro {
-                    // Pro has no free allowance to run out of. A refusal then is
-                    // the shared monthly budget: a failure, never the paywall.
-                    morningPlanFailed.insert(eventId)
-                } else {
-                    setFreeMorningPlansLeft(0)
-                    morningPlanLocked.insert(eventId)
-                }
+                // The shared monthly budget ran out: a failure, never a paywall.
+                morningPlanFailed.insert(eventId)
             case .unavailable:
                 morningPlanUnavailable.insert(eventId)
             case .failed:
@@ -1439,24 +1366,8 @@ final class AppState: ObservableObject {
         morningPlans[record.id] = record
         DataStore.shared.saveMorningPlans(morningPlans)
         morningPlanFailed.remove(record.id)
-        morningPlanLocked.remove(record.id)
         morningPlanUnavailable.remove(record.id)
         cancelMorningNotification(eventId: record.id)
-    }
-
-    /// After a plan arrives: the server's count wins when it sends one;
-    /// otherwise a free user has one plan fewer.
-    private func spendFreeMorningPlan(remaining: Int?) {
-        if let remaining {
-            setFreeMorningPlansLeft(remaining)
-        } else if !isPro {
-            setFreeMorningPlansLeft(freeMorningPlansLeft - 1)
-        }
-    }
-
-    private func setFreeMorningPlansLeft(_ left: Int) {
-        morningAllowance = MorningCheckIn.allowance(left: left, now: Date())
-        DataStore.shared.saveMorningAllowance(morningAllowance)
     }
 
     /// Schedules the morning notification for a night that just ended, only when
@@ -1468,8 +1379,7 @@ final class AppState: ObservableObject {
         let dose = ReportAlcoholDose(entries: entries.filter { $0.eventId == eventId }, drinkTypes: allDrinkTypes)
         guard MorningCheckIn.shouldNotify(
             standardDrinks: dose.standardDrinks, missingServings: dose.missingServings,
-            signedIn: currentUserId != nil, aiEnabled: userProfile.aiReportsEnabled == true,
-            isPro: isPro, freePlansLeft: freeMorningPlansLeft
+            signedIn: currentUserId != nil, aiEnabled: userProfile.aiReportsEnabled == true
         ) else { return }
         UNUserNotificationCenter.current().add(MorningCheckIn.notificationRequest(eventId: eventId, nightEnd: end))
     }
@@ -2686,40 +2596,6 @@ final class AppState: ObservableObject {
 
     func dismissWarnings() { activeWarnings = [] }
     func dismissWaterNudge() { showWaterNudge = false }
-
-    // MARK: - Subscription sync
-
-    func syncSubscriptionFromStore() {
-        guard store.entitlementResolved else { return }
-        var profile = userProfile
-        let wasPro = profile.isPro
-        profile.subscriptionTier = store.isPro ? .pro : .free
-        profile.subscriptionPeriod = store.activePeriod
-        if !store.isPro {
-            profile.subscriptionStartedAt = nil
-            cancelPendingRecoveryNotifications()
-            // A lapsed subscriber with no free plans left can't open a plan, so
-            // a morning notification queued while Pro must not invite them to.
-            if freeMorningPlansLeft == 0 { cancelMorningNotifications() }
-        } else if !wasPro {
-            profile.subscriptionStartedAt = Date()
-        }
-        updateUserProfile(profile)
-    }
-
-    /// Clears recovery alerts already sitting in iOS's queue for a non-Pro account.
-    /// Gating the request stops new ones, but a build that shipped without the gate
-    /// leaves 8am alerts queued that would open straight onto the paywall — and a
-    /// lapsed subscriber should stop being woken for briefs they can no longer read.
-    private func cancelPendingRecoveryNotifications() {
-        let center = UNUserNotificationCenter.current()
-        center.getPendingNotificationRequests { requests in
-            let ids = requests.map(\.identifier)
-                .filter { $0.hasPrefix("siptrack.recovery-") }
-            guard !ids.isEmpty else { return }
-            center.removePendingNotificationRequests(withIdentifiers: ids)
-        }
-    }
 
     // MARK: - Push helper
 

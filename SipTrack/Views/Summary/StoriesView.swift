@@ -504,10 +504,6 @@ struct StoryMoviePreview: View {
             VideoPlayer(player: player)
             Button {
                 player?.pause()
-                // Free too: taking the photos and exporting the video were
-                // already unpaid, so charging only for the share button put the
-                // paywall at the one step that costs us nothing and left the
-                // user holding a video they could not send anywhere.
                 sharing = true
             } label: {
                 Label("Share video", systemImage: "square.and.arrow.up")

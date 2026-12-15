@@ -493,7 +493,7 @@ struct RootView: View {
         // Over everything, the wall included: the launch screen until there's content.
         // It also keeps toasts, which draw in a window over this one, off the wall.
         .modifier(LaunchCoverHost(updateRequired: updateRequired))
-        // The ad consent form and the tracking prompt wait for the tabs.
+        // The tracking prompt waits for the tabs.
         .modifier(ConsentPromptHost(screen: screen, updateRequired: updateRequired))
         .task(id: firebase.isSignedIn) { await presentWhatsNew() }
         .task(id: firebase.isSignedIn) { await presentCoachIntro() }
