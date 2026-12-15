@@ -48,10 +48,20 @@ struct ActivityPhotoView: View {
         case loading, gone, photo(PhotoFeedItem)
     }
 
-    /// The photo's doc as read: no post when it's gone or couldn't be read.
+    /// The photo's doc as read: no post when it's gone (deleted, not a post, or no longer
+    /// mine to see). A read that failed stores nothing; it is tried again.
     private struct PostRead {
         let key: NightKey
         let post: PhotoPost?
+    }
+
+    /// What one read of the photo's doc found.
+    private enum ReadOutcome {
+        case found(PhotoPost)
+        /// Deleted, not a post, or no longer mine to see: "no longer available".
+        case gone
+        /// Offline, timed out or any other error: nothing known about the photo yet.
+        case failed
     }
 
     var body: some View {
@@ -265,7 +275,9 @@ struct ActivityPhotoView: View {
 
     /// Reads the photo's doc while the feed hasn't got it: when opened, and again each time
     /// it leaves the feed (deleted, or pushed out of its night's page). Nothing is read for
-    /// a photo that's gone anyway.
+    /// a photo that's gone anyway. A read that fails (offline, a timeout) keeps the spinner
+    /// and is tried again after 2, 4 and 8 s, then every 10 s, for as long as the screen
+    /// wants the doc: a failed read never says "no longer available".
     private func syncRead() async {
         let key = target.key
         guard !inFeed else {
@@ -277,23 +289,52 @@ struct ActivityPhotoView: View {
               reportedId != photoId, !photoFeed.isHidden(photoId),
               !friends.blockedUidSet.contains(key.owner)
         else { return }
-        let post = await Self.readPost(key)
-        guard !Task.isCancelled else { return }
-        read = PostRead(key: key, post: post)
+        var failures = 0
+        while !Task.isCancelled {
+            let outcome = await Self.readPost(key)
+            // The screen left, or wants another doc: this read is dropped.
+            guard !Task.isCancelled else { return }
+            switch outcome {
+            case .found(let post):
+                read = PostRead(key: key, post: post)
+                return
+            case .gone:
+                read = PostRead(key: key, post: nil)
+                return
+            case .failed:
+                // 2, 4 and 8 s, then every 10 s. Cancelled, the wait throws and nothing more
+                // is read.
+                let seconds = failures < 3 ? 2 << failures : 10
+                failures += 1
+                do { try await Task.sleep(for: .seconds(seconds)) } catch { return }
+            }
+        }
     }
 
     /// `night_photos/{owner}/nights/{startedAt}/photos/{photoId}`, where the feed reads its
-    /// photos. Nil when it's gone, can't be read (no longer a friend's, or a block either
-    /// way) or doesn't parse.
-    private static func readPost(_ key: NightKey) async -> PhotoPost? {
-        guard let photoId = key.photoId, isDocId(key.owner), isDocId(photoId) else { return nil }
-        let snap = try? await Firestore.firestore()
-            .collection("night_photos").document(key.owner)
-            .collection("nights").document(String(key.startedAt))
-            .collection("photos").document(photoId)
-            .getDocument()
-        guard let data = snap?.data() else { return nil }
-        return PhotoPost.parse(data, id: photoId, owner: key.owner, startedAt: key.startedAt)
+    /// photos. Gone when the ids can't name a doc, the doc doesn't exist or doesn't parse,
+    /// or the read is denied (no longer a friend's photo, or a block either way). Failed on
+    /// any other error (offline, a timeout), which says nothing about the photo.
+    private static func readPost(_ key: NightKey) async -> ReadOutcome {
+        guard let photoId = key.photoId, isDocId(key.owner), isDocId(photoId) else { return .gone }
+        do {
+            let snap = try await Firestore.firestore()
+                .collection("night_photos").document(key.owner)
+                .collection("nights").document(String(key.startedAt))
+                .collection("photos").document(photoId)
+                .getDocument()
+            guard let data = snap.data(),
+                  let post = PhotoPost.parse(data, id: photoId, owner: key.owner,
+                                             startedAt: key.startedAt)
+            else { return .gone }
+            return .found(post)
+        } catch let error as NSError
+            where error.domain == FirestoreErrorDomain
+               && error.code == FirestoreErrorCode.permissionDenied.rawValue {
+            return .gone
+        } catch {
+            return .failed
+        }
     }
 
     /// One path segment: never empty and never with a "/", or the reference can't be made.
