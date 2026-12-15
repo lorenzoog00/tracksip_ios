@@ -38,13 +38,18 @@ jobs:
       - run: node --test scripts/revoke-ci-certificates.test.mjs
       - run: node --test scripts/smoke-test-functions.test.cjs
       - run: node --test scripts/announce-update.test.mjs
+      # Which iOS test runs get a second try is pinned here: a hung simulator
+      # does, a failing test never does.
+      - run: node --test scripts/run-simulator-tests.test.mjs
 
   build-and-test:
     name: Build & test (iOS Simulator)
     # Not macos-latest: that is still Xcode 26, and Apple requires the iOS 27 SDK for
     # every upload from April 2027 (ITMS-90725). testflight.yml must match.
     runs-on: xcode-27
-    timeout-minutes: 45
+    # Room for the build (about 10 min) and two test runs of at most 30 min each,
+    # since a hung simulator gets one more try inside the Test step.
+    timeout-minutes: 75
 
     steps:
       - uses: actions/checkout@v4
@@ -127,15 +132,24 @@ jobs:
 
       # siptrackUITests holds only the untouched Xcode template stubs; running them costs
       # minutes and its bundle fails to load on the runner. Drop it until it has real tests.
+      # The runner's simulator sometimes hangs instead of running the tests; the script
+      # then resets it and runs them once more (see its header). Diagnostics stay off:
+      # after a hang, collecting them stalled for their full 10 min before xcodebuild failed.
+      # Parallel testing stays off: xcodebuild then runs the tests on the picked simulator
+      # instead of cloning it first ("Clone 1 of iPhone Air"), and a passing try took
+      # 7.6 min instead of 15-16. The simulator can still hang without the clone
+      # (2026-12-14, "unable to connect to com.apple.instruments.deviceservice.lockdown");
+      # the script catches that and tries once more.
       - name: Test
         run: |
-          set -o pipefail
-          xcodebuild test-without-building \
+          bash scripts/run-simulator-tests.sh xcodebuild test-without-building \
             -project siptrack.xcodeproj \
             -scheme siptrack \
             -destination "id=${{ steps.sim.outputs.udid }}" \
             -derivedDataPath build \
             -skip-testing:siptrackUITests \
+            -parallel-testing-enabled NO \
+            -collect-test-diagnostics never \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO
 
