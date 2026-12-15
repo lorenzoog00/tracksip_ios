@@ -229,6 +229,16 @@ test("no comment row for the author, a blocked person or someone who no " +
   assert.equal(rowOf(db, "A", `c_${id}`).kind, "comment");
 });
 
+test("no reply row for an earlier commenter who no longer sees the night",
+    async () => {
+      const db = nightDb();
+      await say(db, "B", "first", NOW, P1);
+      db.store.delete("friendships/A/friends/B");
+      const {id} = await say(db, "C", "second", NOW + MIN, P1);
+      assert.equal(rowOf(db, "B", `c_${id}`), undefined);
+      assert.equal(rowOf(db, "A", `c_${id}`).kind, "comment");
+    });
+
 test("the owner commenting gives earlier commenters a reply from the " +
     "owner", async () => {
   const db = nightDb();
@@ -278,6 +288,10 @@ test("a repeated reaction changes nothing and the owner's own writes no " +
       {...rowOf(db, "A", id), opened: true});
   await reactTo(db, "B", P1, "beer", NOW + MIN);
   assert.equal(rowOf(db, "A", id).opened, true);
+  // The owner changing their own reaction leaves B's row as it was.
+  await reactTo(db, "A", P1, "water", NOW + 2 * MIN);
+  assert.equal(rowOf(db, "A", id).opened, true);
+  assert.equal(rowOf(db, "A", id).at, NOW);
 });
 
 test("taking reactions back renames the row, and the last one removes it",
