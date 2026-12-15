@@ -137,6 +137,60 @@ final class FirebaseManager: ObservableObject {
         return false
     }
 
+    /// What "Use a different email" does with the account the verification screen waits on.
+    nonisolated enum ChangeEmailCleanup: Equatable, Sendable {
+        /// A password account whose address was never verified: it goes.
+        case delete
+        /// A real account: only its session on this phone ends.
+        case signOut
+        /// Nobody is signed in.
+        case nothing
+    }
+
+    /// "Use a different email" on the verification screen. The address may be
+    /// mistyped, and an account left on it tells whoever owns it that it is taken.
+    /// One that only has a password and was never verified has nothing to lose: it
+    /// never reaches `isSignedIn`, which every sync, the profile and the username
+    /// wait for. So it goes. A verified account, one with Apple, Google or a phone
+    /// on it, or one whose state is unknown (nil), is never deleted.
+    /// `providerIDs` nil: nobody is signed in.
+    nonisolated static func changeEmailCleanup(providerIDs: [String]?,
+                                               isEmailVerified: Bool?) -> ChangeEmailCleanup {
+        guard let providerIDs else { return .nothing }
+        let passwordOnly = !providerIDs.isEmpty && providerIDs.allSatisfy { $0 == "password" }
+        return passwordOnly && isEmailVerified == false ? .delete : .signOut
+    }
+
+    /// "Use a different email": deletes the account the screen waits on when
+    /// `changeEmailCleanup` says so. Nobody stays signed in between the screen's
+    /// checks, so this signs in with its address and password as they do, which is
+    /// also the recent sign-in `delete()` needs. Silent and best effort: when the
+    /// account can't go, its session still ends. Waits at most `timeout`, then the
+    /// form opens anyway and this finishes on its own.
+    func dropUnverifiedAccount(email: String, password: String,
+                               timeout: Duration = .seconds(10)) async {
+        let drop = Task { @MainActor in
+            await self.dropUnverifiedAccountNow(email: email, password: password)
+        }
+        await Self.waitAtMost(timeout) { await drop.value }
+    }
+
+    private func dropUnverifiedAccountNow(email: String, password: String) async {
+        // Fails offline, or when the account is gone already: nobody signed in, then.
+        let user = try? await auth.signIn(withEmail: email, password: password).user
+        // Asked fresh: a link tapped a moment ago makes it a real account.
+        var verified: Bool?
+        if let user, (try? await user.reload()) != nil { verified = user.isEmailVerified }
+        let cleanup = Self.changeEmailCleanup(providerIDs: user?.providerData.map(\.providerID),
+                                              isEmailVerified: verified)
+        guard let user, cleanup != .nothing else { return }
+        // Refused all the same (requires-recent-login), or offline: the account
+        // stays, and only its session ends, below.
+        if cleanup == .delete, (try? await user.delete()) != nil { return }
+        // Its own session only: past the timeout the user may be on another by now.
+        if auth.currentUser?.uid == user.uid { try? auth.signOut() }
+    }
+
     /// `unregisterPush` is false after account deletion, which already removed the token.
     func signOut(unregisterPush: Bool = true) async {
         // While still signed in: the callable needs this account's ID token.
@@ -1422,9 +1476,11 @@ extension FirebaseManager {
 
     /// What this app can do with a push beyond friend requests. "threads": it opens
     /// night reaction/comment pushes and has the switches for them. "nights": it has
-    /// the switch for pushes about friends starting a night. The server sends each
-    /// kind only to tokens that registered it, so older builds get none.
-    static let pushFeatures = ["threads", "nights", "photos"]
+    /// the switch for pushes about friends starting a night. "activity": it sets the
+    /// app badge itself (0 at sign-out), so its pushes may carry `badge`, and it opens
+    /// the activity row a push names. The server sends each kind only to tokens that
+    /// registered it, so older builds get none.
+    static let pushFeatures = ["threads", "nights", "photos", "activity"]
 
     /// This phone's APNs token, once iOS has handed it over this launch. Sent with
     /// `unregisterPushToken` so sign-out removes only this phone's token.

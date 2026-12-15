@@ -4,7 +4,8 @@ import SwiftUI
 /// verified yet: says where the link went and goes on by itself once it's tapped. It
 /// checks each time the app comes back to the front (the usual way back from Mail), and
 /// now and then while it stays open (a link tapped on a computer). "Open Mail", Resend
-/// and "Use a different email" are always at hand, so it is never a dead end.
+/// and "Use a different email" are always at hand, so it is never a dead end. Changing
+/// the email deletes the unverified account first, so its address is free again.
 struct EmailVerificationView: View {
     @EnvironmentObject var firebase: FirebaseManager
     @Environment(\.scenePhase) private var scenePhase
@@ -22,6 +23,8 @@ struct EmailVerificationView: View {
     /// A Firebase call is out. One at a time: checking and Resend both sign in and out.
     @State private var busy = false
     @State private var verified = false
+    /// "Use a different email" was tapped: the account goes, then the form opens.
+    @State private var leaving = false
     @State private var status: Status = .waiting
     @State private var resendReadyAt: Date
     /// Left for another app (Mail, Safari): check as soon as it's back.
@@ -160,7 +163,7 @@ struct EmailVerificationView: View {
                     .background(AppColors.surface, in: RoundedRectangle(cornerRadius: 14))
             }
             .buttonStyle(.plain)
-            .disabled(busy)
+            .disabled(busy || leaving)
 
             TimelineView(.periodic(from: .now, by: 1)) { context in
                 let wait = Self.resendWait(until: resendReadyAt, now: context.date)
@@ -176,16 +179,22 @@ struct EmailVerificationView: View {
                     .frame(maxWidth: .infinity, minHeight: 44)
                 }
                 .buttonStyle(.plain)
-                .disabled(wait > 0 || busy)
+                .disabled(wait > 0 || busy || leaving)
             }
 
-            Button(action: onChangeEmail) {
-                Text("Use a different email")
-                    .font(.system(size: 17))
-                    .foregroundStyle(AppColors.textSecondary)
-                    .frame(maxWidth: .infinity, minHeight: 44)
+            Button {
+                Task { await changeEmail() }
+            } label: {
+                HStack(spacing: 8) {
+                    if leaving { ProgressView().tint(AppColors.textSecondary) }
+                    Text("Use a different email")
+                        .font(.system(size: 17))
+                        .foregroundStyle(AppColors.textSecondary)
+                }
+                .frame(maxWidth: .infinity, minHeight: 44)
             }
             .buttonStyle(.plain)
+            .disabled(leaving)
         }
     }
 
@@ -214,7 +223,7 @@ struct EmailVerificationView: View {
         }
         for _ in 0..<Self.pollCount {
             try? await Task.sleep(for: Self.pollInterval)
-            if Task.isCancelled || verified { return }
+            if Task.isCancelled || verified || leaving { return }
             await check(shown: false)
         }
     }
@@ -224,7 +233,7 @@ struct EmailVerificationView: View {
     /// (`checkEmailVerified`). `shown`: the user is waiting on it, so it says so, and
     /// says what came back; the quiet checks only act on a yes.
     private func check(shown: Bool) async {
-        guard !busy, !verified else { return }
+        guard !busy, !verified, !leaving else { return }
         busy = true
         if shown { isChecking = true }
         defer {
@@ -244,7 +253,7 @@ struct EmailVerificationView: View {
     }
 
     private func resend() async {
-        guard !busy else { return }
+        guard !busy, !leaving else { return }
         busy = true
         isResending = true
         defer {
@@ -258,6 +267,22 @@ struct EmailVerificationView: View {
         } catch {
             status = .failed(friendlyAuthError(error))
         }
+    }
+
+    /// The address may be mistyped, and an account left on it would tell whoever owns
+    /// it that it's taken: it goes first (`dropUnverifiedAccount`), then the form opens.
+    private func changeEmail() async {
+        guard !leaving, !verified else { return }
+        leaving = true
+        // A check or Resend still out signs in and out too: let it land first.
+        for _ in 0..<50 where busy {
+            try? await Task.sleep(for: .milliseconds(200))
+        }
+        // That check found the link tapped: the app is opening instead.
+        if verified { return }
+        busy = true
+        await firebase.dropUnverifiedAccount(email: email, password: password)
+        onChangeEmail()
     }
 
     private func openMail() {

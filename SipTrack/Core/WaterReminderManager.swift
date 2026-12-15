@@ -58,7 +58,8 @@ final class WaterReminderManager: NSObject, UNUserNotificationCenterDelegate {
         case .authorized, .provisional: return true
         case .denied: return false
         default:
-            let granted = try? await center.requestAuthorization(options: [.alert, .sound])
+            // .badge too: the activity count shows on the app icon (iOS asks only once).
+            let granted = try? await center.requestAuthorization(options: [.alert, .sound, .badge])
             return granted ?? false
         }
     }

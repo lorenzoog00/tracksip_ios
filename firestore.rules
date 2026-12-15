@@ -380,5 +380,22 @@ service cloud.firestore {
         && request.resource.data.get('app_news', false) is bool;
       allow delete: if owner(uid);
     }
+
+    // The activity bell. activity/{uid} keeps when its owner last opened the
+    // bell (seen_at, only ever the server's time); its items are rows only
+    // the Cloud Functions create and delete. The owner reads them and may
+    // only mark one opened. Nobody else reads or writes any of it.
+    match /activity/{uid} {
+      allow get: if owner(uid);
+      allow create, update: if owner(uid)
+          && request.resource.data.keys().hasOnly(['seen_at'])
+          && request.resource.data.seen_at == request.time;
+      match /items/{itemId} {
+        allow read: if owner(uid);
+        allow update: if owner(uid)
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['opened'])
+            && request.resource.data.opened == true;
+      }
+    }
   }
 }

@@ -19,6 +19,10 @@
 		8B4E1C2D3F5A6079E1D2C303 /* PhotoPostCenter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8B4E1C2D3F5A6079E1D2C304 /* PhotoPostCenter.swift */; };
 		B1C5E7A02FB0A00100D1E601 /* PostTrace.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1C5E7A02FB0A00100D1E600 /* PostTrace.swift */; };
 		8B4E1C2D3F5A6079E1D2C501 /* PhotoFeedStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8B4E1C2D3F5A6079E1D2C502 /* PhotoFeedStore.swift */; };
+		AC71B0E1C2D3A4F5E6070802 /* Activity.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC71B0E1C2D3A4F5E6070801 /* Activity.swift */; };
+		AC71B0E1C2D3A4F5E6070804 /* ActivityStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC71B0E1C2D3A4F5E6070803 /* ActivityStore.swift */; };
+		AC71B0E1C2D3A4F5E6070806 /* ActivityView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC71B0E1C2D3A4F5E6070805 /* ActivityView.swift */; };
+		AC71B0E1C2D3A4F5E6070808 /* ActivityPhotoView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC71B0E1C2D3A4F5E6070807 /* ActivityPhotoView.swift */; };
 		8B4E1C2D3F5A6079E1D2C401 /* DualCamera.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8B4E1C2D3F5A6079E1D2C402 /* DualCamera.swift */; };
 		8B4E1C2D3F5A6079E1D2C403 /* NightCameraView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8B4E1C2D3F5A6079E1D2C404 /* NightCameraView.swift */; };
 		B1C5E7A02FB0A00100D1E5F1 /* PostPreviewScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1C5E7A02FB0A00100D1E5F0 /* PostPreviewScreen.swift */; };
@@ -310,6 +314,10 @@
 		8B4E1C2D3F5A6079E1D2C304 /* PhotoPostCenter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhotoPostCenter.swift; sourceTree = "<group>"; };
 		B1C5E7A02FB0A00100D1E600 /* PostTrace.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PostTrace.swift; sourceTree = "<group>"; };
 		8B4E1C2D3F5A6079E1D2C502 /* PhotoFeedStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhotoFeedStore.swift; sourceTree = "<group>"; };
+		AC71B0E1C2D3A4F5E6070801 /* Activity.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Activity.swift; sourceTree = "<group>"; };
+		AC71B0E1C2D3A4F5E6070803 /* ActivityStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ActivityStore.swift; sourceTree = "<group>"; };
+		AC71B0E1C2D3A4F5E6070805 /* ActivityView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ActivityView.swift; sourceTree = "<group>"; };
+		AC71B0E1C2D3A4F5E6070807 /* ActivityPhotoView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ActivityPhotoView.swift; sourceTree = "<group>"; };
 		8B4E1C2D3F5A6079E1D2C402 /* DualCamera.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DualCamera.swift; sourceTree = "<group>"; };
 		8B4E1C2D3F5A6079E1D2C404 /* NightCameraView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NightCameraView.swift; sourceTree = "<group>"; };
 		B1C5E7A02FB0A00100D1E5F0 /* PostPreviewScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PostPreviewScreen.swift; sourceTree = "<group>"; };
@@ -642,6 +650,8 @@
 				8B4E1C2D3F5A6079E1D2C304 /* PhotoPostCenter.swift */,
 				B1C5E7A02FB0A00100D1E600 /* PostTrace.swift */,
 				8B4E1C2D3F5A6079E1D2C502 /* PhotoFeedStore.swift */,
+				AC71B0E1C2D3A4F5E6070801 /* Activity.swift */,
+				AC71B0E1C2D3A4F5E6070803 /* ActivityStore.swift */,
 				5A7C1E3D9B2F4A60C8D1E704 /* FeedOrdering.swift */,
 				2C30CB933200000000000001 /* PhoneNumbers.swift */,
 				2C30CB933200000000000003 /* ContactPhones.swift */,
@@ -928,6 +938,8 @@
 				5E1A0007000000000000A007 /* FriendNightView.swift */,
 				5E1A000B000000000000A00B /* FriendProfileView.swift */,
 				5E1A0006000000000000A006 /* FeedView.swift */,
+				AC71B0E1C2D3A4F5E6070805 /* ActivityView.swift */,
+				AC71B0E1C2D3A4F5E6070807 /* ActivityPhotoView.swift */,
 				6A2F0000000000000000A001 /* FeedPostCard.swift */,
 				8B4D1A2C3E5F60718293A401 /* HubNightCard.swift */,
 				8B4D1A2C3E5F60718293A407 /* PhotoPostCard.swift */,
@@ -1455,6 +1467,10 @@
 				8B4E1C2D3F5A6079E1D2C303 /* PhotoPostCenter.swift in Sources */,
 				B1C5E7A02FB0A00100D1E601 /* PostTrace.swift in Sources */,
 				8B4E1C2D3F5A6079E1D2C501 /* PhotoFeedStore.swift in Sources */,
+				AC71B0E1C2D3A4F5E6070802 /* Activity.swift in Sources */,
+				AC71B0E1C2D3A4F5E6070804 /* ActivityStore.swift in Sources */,
+				AC71B0E1C2D3A4F5E6070806 /* ActivityView.swift in Sources */,
+				AC71B0E1C2D3A4F5E6070808 /* ActivityPhotoView.swift in Sources */,
 				8B4E1C2D3F5A6079E1D2C401 /* DualCamera.swift in Sources */,
 				8B4E1C2D3F5A6079E1D2C403 /* NightCameraView.swift in Sources */,
 				B1C5E7A02FB0A00100D1E5F1 /* PostPreviewScreen.swift in Sources */,
@@ -1823,7 +1839,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 1.0.26;
+				MARKETING_VERSION = 1.0.27;
 				PRODUCT_BUNDLE_IDENTIFIER = com.lorenzoog.siptrack;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				STRING_CATALOG_GENERATE_SYMBOLS = YES;
@@ -1864,7 +1880,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 1.0.26;
+				MARKETING_VERSION = 1.0.27;
 				PRODUCT_BUNDLE_IDENTIFIER = com.lorenzoog.siptrack;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				STRING_CATALOG_GENERATE_SYMBOLS = YES;
@@ -1887,7 +1903,7 @@
 				DEVELOPMENT_TEAM = 6T5DB8M42N;
 				GENERATE_INFOPLIST_FILE = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
-				MARKETING_VERSION = 1.0.26;
+				MARKETING_VERSION = 1.0.27;
 				PRODUCT_BUNDLE_IDENTIFIER = com.lorenzoog.siptrackTests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				STRING_CATALOG_GENERATE_SYMBOLS = NO;
@@ -1909,7 +1925,7 @@
 				DEVELOPMENT_TEAM = 6T5DB8M42N;
 				GENERATE_INFOPLIST_FILE = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
-				MARKETING_VERSION = 1.0.26;
+				MARKETING_VERSION = 1.0.27;
 				PRODUCT_BUNDLE_IDENTIFIER = com.lorenzoog.siptrackTests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				STRING_CATALOG_GENERATE_SYMBOLS = NO;
@@ -1929,7 +1945,7 @@
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = 6T5DB8M42N;
 				GENERATE_INFOPLIST_FILE = YES;
-				MARKETING_VERSION = 1.0.26;
+				MARKETING_VERSION = 1.0.27;
 				PRODUCT_BUNDLE_IDENTIFIER = com.lorenzoog.siptrackUITests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				STRING_CATALOG_GENERATE_SYMBOLS = NO;
@@ -1949,7 +1965,7 @@
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = 6T5DB8M42N;
 				GENERATE_INFOPLIST_FILE = YES;
-				MARKETING_VERSION = 1.0.26;
+				MARKETING_VERSION = 1.0.27;
 				PRODUCT_BUNDLE_IDENTIFIER = com.lorenzoog.siptrackUITests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				STRING_CATALOG_GENERATE_SYMBOLS = NO;
@@ -1982,7 +1998,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 1.0.26;
+				MARKETING_VERSION = 1.0.27;
 				PRODUCT_BUNDLE_IDENTIFIER = com.lorenzoog.siptrack.watchkitapp;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = watchos;
@@ -2018,7 +2034,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 1.0.26;
+				MARKETING_VERSION = 1.0.27;
 				PRODUCT_BUNDLE_IDENTIFIER = com.lorenzoog.siptrack.watchkitapp;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = watchos;
@@ -2042,7 +2058,7 @@
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = 6T5DB8M42N;
 				GENERATE_INFOPLIST_FILE = YES;
-				MARKETING_VERSION = 1.0.26;
+				MARKETING_VERSION = 1.0.27;
 				PRODUCT_BUNDLE_IDENTIFIER = "com.lorenzoog.SipTrack-Watch-Watch-AppTests";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = watchos;
@@ -2065,7 +2081,7 @@
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = 6T5DB8M42N;
 				GENERATE_INFOPLIST_FILE = YES;
-				MARKETING_VERSION = 1.0.26;
+				MARKETING_VERSION = 1.0.27;
 				PRODUCT_BUNDLE_IDENTIFIER = "com.lorenzoog.SipTrack-Watch-Watch-AppTests";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = watchos;
@@ -2087,7 +2103,7 @@
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = 6T5DB8M42N;
 				GENERATE_INFOPLIST_FILE = YES;
-				MARKETING_VERSION = 1.0.26;
+				MARKETING_VERSION = 1.0.27;
 				PRODUCT_BUNDLE_IDENTIFIER = "com.lorenzoog.SipTrack-Watch-Watch-AppUITests";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = watchos;
@@ -2109,7 +2125,7 @@
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = 6T5DB8M42N;
 				GENERATE_INFOPLIST_FILE = YES;
-				MARKETING_VERSION = 1.0.26;
+				MARKETING_VERSION = 1.0.27;
 				PRODUCT_BUNDLE_IDENTIFIER = "com.lorenzoog.SipTrack-Watch-Watch-AppUITests";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = watchos;
@@ -2142,7 +2158,7 @@
 					"@executable_path/Frameworks",
 					"@executable_path/../../Frameworks",
 				);
-				MARKETING_VERSION = 1.0.26;
+				MARKETING_VERSION = 1.0.27;
 				PRODUCT_BUNDLE_IDENTIFIER = com.lorenzoog.siptrack.SipTrackWidgets;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SKIP_INSTALL = YES;
@@ -2173,7 +2189,7 @@
 					"@executable_path/Frameworks",
 					"@executable_path/../../Frameworks",
 				);
-				MARKETING_VERSION = 1.0.26;
+				MARKETING_VERSION = 1.0.27;
 				PRODUCT_BUNDLE_IDENTIFIER = com.lorenzoog.siptrack.SipTrackWidgets;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SKIP_INSTALL = YES;

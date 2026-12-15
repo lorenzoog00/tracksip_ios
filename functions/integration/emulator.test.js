@@ -20,6 +20,7 @@ const {
   orderBy,
   limit,
   getDocs,
+  serverTimestamp,
 } = require("firebase/firestore");
 const {initializeApp, deleteApp} = require("firebase-admin/app");
 const {getFirestore} = require("firebase-admin/firestore");
@@ -410,6 +411,29 @@ test("deleting an account removes every social trace of it", async () => {
     "night_threads/B_1/reactions/A": {uid: "A", emoji: "fire"},
     "night_threads/B_1/reactions/D": {uid: "D", emoji: "heart"},
     "night_threads/B_1/limits/A": {count: 2, last_at: 3},
+    // The activity bell: A's own goes whole. In B's, the rows A caused and
+    // the rows about A's photo go; the others stay.
+    "activity/A": {seen_at: AdminTimestamp.fromMillis(1)},
+    "activity/A/items/a_B": {kind: "accepted", from: "B"},
+    "activity/A/items/c_1": {kind: "comment", from: "B", thread: "A_1_P1"},
+    "activity/B/items/a_A": {kind: "accepted", from: "A"},
+    "activity/B/items/c_2": {kind: "comment", from: "A", thread: "B_1_P2"},
+    "activity/B/items/c_3": {kind: "reply", from: "D", thread: "A_1_P1"},
+    "activity/B/items/c_4": {kind: "comment", from: "D", thread: "B_1_P2"},
+    // A reacted to B's photo P2, so B's row of reactions on it names A.
+    "night_threads/B_1_P2": {owner: "B", started_at: 1, photo_id: "P2"},
+    "night_threads/B_1_P2/reactions/A":
+      {uid: "A", username: "alpha", emoji: "beer", at: 2},
+    "night_threads/B_1_P2/reactions/D":
+      {uid: "D", username: "dina", emoji: "water", at: 1},
+    "activity/B/items/r_B_1_P2": {
+      kind: "reaction", at: 5, opened: true, thread: "B_1_P2", owner: "B",
+      reactors: [
+        {uid: "A", username: "alpha", emoji: "beer"},
+        {uid: "D", username: "dina", emoji: "water"},
+      ],
+      count: 2, emojis: {beer: 1, water: 1},
+    },
   };
   for (const [path, data] of Object.entries(writes)) {
     await db.doc(path).set(data);
@@ -434,6 +458,9 @@ test("deleting an account removes every social trace of it", async () => {
     "night_threads/A_1_P1",
     "night_threads/B_1/comments/c2", "night_threads/B_1/comments/c4",
     "night_threads/B_1/reactions/A", "night_threads/B_1/limits/A",
+    "activity/A", "activity/A/items/a_B", "activity/A/items/c_1",
+    "activity/B/items/a_A", "activity/B/items/c_2", "activity/B/items/c_3",
+    "night_threads/B_1_P2/reactions/A",
   ]) {
     assert.equal(await exists(gone), false, gone);
   }
@@ -454,6 +481,12 @@ test("deleting an account removes every social trace of it", async () => {
   for (const trace of ["\"A\"", "alpha", "mine", "again"]) {
     assert.ok(!flat.includes(trace), trace);
   }
+  // B's row of reactions on P2 names only D now, and is not reopened.
+  assert.deepEqual((await db.doc("activity/B/items/r_B_1_P2").get()).data(), {
+    kind: "reaction", at: 5, opened: true, thread: "B_1_P2", owner: "B",
+    reactors: [{uid: "D", username: "dina", emoji: "water"}],
+    count: 1, emojis: {water: 1},
+  });
   for (const kept of [
     "public_profiles/B", "usernames/b", "friendships/B/friends/D",
     "friend_requests/C_E", "blocks/B/blocked/G", "push_tokens/B",
@@ -461,6 +494,8 @@ test("deleting an account removes every social trace of it", async () => {
     "night_threads/B_1/comments/c3", "night_threads/B_1/reactions/D",
     "shared_nights/B/ended/1", "profile_stats/B",
     "night_photos/B/nights/1", "night_photos/B/nights/1/photos/P2",
+    "activity/B/items/c_4", "activity/B/items/r_B_1_P2",
+    "night_threads/B_1_P2", "night_threads/B_1_P2/reactions/D",
   ]) {
     assert.equal(await exists(kept), true, kept);
   }
@@ -1077,7 +1112,7 @@ test("social: request then accept creates both friendships and notifies", async 
   assert.equal(await exists("friend_requests/A_B"), false);
   assert.equal(typeof (await db.doc("friendships/A/friends/B").get()).data().since, "number");
   assert.equal(typeof (await db.doc("friendships/B/friends/A").get()).data().since, "number");
-  assert.deepEqual(calls, [["B", "request", "alice"], ["A", "accepted", "bobby"]]);
+  assert.deepEqual(calls, [["B", "request", "alice"], ["A", "accepted", "bobby", "B"]]);
 });
 
 test("social: mutual pending requests become friends with no requests left", async () => {
@@ -1091,7 +1126,7 @@ test("social: mutual pending requests become friends with no requests left", asy
   assert.equal(await countDocs("friend_requests"), 0);
   assert.equal(await exists("friendships/A/friends/B"), true);
   assert.equal(await exists("friendships/B/friends/A"), true);
-  assert.deepEqual(calls, [["B", "request", "alice"], ["A", "accepted", "bobby"]]);
+  assert.deepEqual(calls, [["B", "request", "alice"], ["A", "accepted", "bobby", "B"]]);
 });
 
 test("social: declining deletes the request without a friendship", async () => {
@@ -4255,4 +4290,250 @@ test("endIdleNights ends an idle night everywhere the app would, and " +
   // A second run finds nothing more to do.
   assert.deepEqual(await nightEnd.endIdleNights({db, now: now + HOUR}),
       {checked: 2, ended: 0});
+});
+
+// --- The activity bell: activity/{uid} and its rows -------------------------
+// The callables that store each event write the rows. Here they run on the
+// emulator's Firestore: its real merges, transactions, collection-group
+// queries, count() and rules.
+const {activityBadge} = require("../activity");
+// The ids of the rows in someone's bell, sorted.
+const bellRows = async (uid) =>
+  (await db.collection(`activity/${uid}/items`).get()).docs
+      .map((row) => row.id).sort();
+const commentOnPhoto = (uid, text, now, photoId = P1) =>
+  interactions.addComment({db, uid,
+    data: {owner: "A", startedAt: T, photoId, text},
+    notify: makeNotify().notify, now});
+
+test("activity rules: only the owner reads, seen_at is the server's time, rows only get opened", async () => {
+  await env.withSecurityRulesDisabled(async (ctx) => {
+    const fs = ctx.firestore();
+    await setDoc(doc(fs, "activity/alice"), {seen_at: Timestamp.fromMillis(1)});
+    await setDoc(doc(fs, "activity/alice/items/c_1"),
+        {kind: "comment", opened: false, at: 1});
+  });
+  const bell = "activity/alice";
+  const row = `${bell}/items/c_1`;
+  // ActivityStore's listener: order(by: "at", descending: true), limit 100.
+  const appQuery = (fs) => query(collection(fs, `${bell}/items`),
+      orderBy("at", "desc"), limit(100));
+  const alice = env.authenticatedContext("alice").firestore();
+  const bob = env.authenticatedContext("bob").firestore();
+  await assertSucceeds(getDoc(doc(alice, bell)));
+  const listed = await assertSucceeds(getDocs(appQuery(alice)));
+  assert.deepEqual(listed.docs.map((d) => d.id), ["c_1"]);
+  for (const fs of [bob, env.unauthenticatedContext().firestore()]) {
+    await assertFails(getDoc(doc(fs, bell)));
+    await assertFails(getDocs(appQuery(fs)));
+    await assertFails(getDoc(doc(fs, row)));
+  }
+  // A bell is got by its id, never listed.
+  await assertFails(getDocs(collection(alice, "activity")));
+
+  // seen_at is the only key, and only ever the server's time.
+  await assertSucceeds(setDoc(doc(alice, bell), {seen_at: serverTimestamp()}));
+  await assertFails(setDoc(doc(alice, bell),
+      {seen_at: Timestamp.fromMillis(1)}));
+  await assertFails(setDoc(doc(alice, bell),
+      {seen_at: serverTimestamp(), extra: 1}));
+  await assertFails(setDoc(doc(bob, bell), {seen_at: serverTimestamp()}));
+  // The first time someone opens the bell, the write creates the doc.
+  const carol = env.authenticatedContext("carol").firestore();
+  await assertSucceeds(setDoc(doc(carol, "activity/carol"),
+      {seen_at: serverTimestamp()}));
+
+  // A row only ever gets opened, and only by its owner.
+  await assertFails(updateDoc(doc(bob, row), {opened: true}));
+  await assertFails(updateDoc(doc(alice, row), {opened: true, text: "x"}));
+  await assertSucceeds(updateDoc(doc(alice, row), {opened: true}));
+  await assertFails(updateDoc(doc(alice, row), {opened: false}));
+
+  // Only the server creates or deletes a row; no client deletes a bell.
+  await assertFails(setDoc(doc(alice, `${bell}/items/c_2`),
+      {kind: "comment", opened: true, at: 2}));
+  await assertFails(deleteDoc(doc(alice, row)));
+  await assertFails(deleteDoc(doc(alice, bell)));
+
+  // Nothing at all once the account's deletion has started.
+  await env.withSecurityRulesDisabled(async (ctx) => {
+    await setDoc(doc(ctx.firestore(), "account_deletions/alice"), {a: 1});
+  });
+  await assertFails(getDoc(doc(alice, bell)));
+  await assertFails(setDoc(doc(alice, bell), {seen_at: serverTimestamp()}));
+  await assertFails(updateDoc(doc(alice, row), {opened: true}));
+});
+
+test("activity: comments and reactions on a photo fill the owner's bell, and deleting them empties it", async () => {
+  await commentsSetup();
+  await seedPostedPhoto(P1, "A");
+  const night = (await db.doc("shared_nights/A").get()).data();
+  const photoThread = `A_${T}_${P1}`;
+  const photo = {
+    thread: photoThread, owner: "A", owner_name: "alice", started_at: T,
+    photo_id: P1, thumb_url: null, preview: null,
+  };
+  // A stored row, with its TTL checked apart: the thread's own.
+  const stored = async (path) => {
+    const {expires_at: expiresAt, ...row} = (await db.doc(path).get()).data();
+    assert.equal(expiresAt.toMillis(), graceAfter(night));
+    return row;
+  };
+
+  const said = await commentOnPhoto("C", "nice one", 1000000);
+  const commentRow = `activity/A/items/c_${said.id}`;
+  assert.deepEqual(await stored(commentRow), {
+    kind: "comment", at: 1000000, opened: false, from: "C",
+    from_name: "carla", comment_id: said.id, text: "nice one", ...photo,
+  });
+  await reactOnPhoto("B", "beer", P1, {now: 2000000});
+  const reactionRow = `activity/A/items/r_${photoThread}`;
+  assert.deepEqual(await stored(reactionRow), {
+    kind: "reaction", at: 2000000, opened: false, ...photo,
+    reactors: [{uid: "B", username: "bobby", emoji: "beer"}],
+    count: 1, emojis: {beer: 1},
+  });
+  // Neither the author nor the reactor gets a row.
+  assert.deepEqual(await bellRows("B"), []);
+  assert.deepEqual(await bellRows("C"), []);
+
+  // The badge's two count() queries: unopened rows and friend requests,
+  // each newer than seen_at. With no bell doc yet, all of them count.
+  await db.doc("friend_requests/D_A")
+      .set({from: "D", to: "A", created_at: 1500000});
+  const badge = () => activityBadge({db, uid: "A"});
+  const seenAt = (ms) =>
+    db.doc("activity/A").set({seen_at: AdminTimestamp.fromMillis(ms)});
+  assert.equal(await badge(), 3);
+  // A row at exactly seen_at counts as seen.
+  await seenAt(1000000);
+  assert.equal(await badge(), 2);
+  await seenAt(1500000);
+  assert.equal(await badge(), 1);
+  await db.doc(reactionRow).update({opened: true});
+  assert.equal(await badge(), 0);
+
+  // Deleting the comment and taking the reaction back empty every bell.
+  await interactions.deleteComment({db, uid: "C",
+    data: {owner: "A", startedAt: T, photoId: P1, commentId: said.id}});
+  assert.equal(await exists(commentRow), false);
+  await reactOnPhoto("B", null, P1, {now: 3000000});
+  assert.equal(await exists(reactionRow), false);
+  assert.equal((await db.collectionGroup("items").get()).size, 0);
+});
+
+test("activity: taking back the only water leaves the row with no water key", async () => {
+  await commentsSetup();
+  await seedPostedPhoto(P1, "A");
+  const row = db.doc(`activity/A/items/r_A_${T}_${P1}`);
+  await reactOnPhoto("B", "beer", P1, {now: 1000000});
+  await reactOnPhoto("C", "water", P1, {now: 2000000});
+  assert.deepEqual((await row.get()).data().emojis, {beer: 1, water: 1});
+  // A opens it. Taking a reaction back renames the row without reopening
+  // it, and replaces emojis whole: a merge would keep the water key.
+  await row.update({opened: true});
+  await reactOnPhoto("C", null, P1, {now: 3000000});
+  const after = (await row.get()).data();
+  assert.deepEqual(after.emojis, {beer: 1});
+  assert.deepEqual(after.reactors,
+      [{uid: "B", username: "bobby", emoji: "beer"}]);
+  assert.equal(after.count, 1);
+  assert.equal(after.opened, true);
+  assert.equal(after.at, 2000000);
+});
+
+test("activity: accepting writes an accepted row; unfriending removes it", async () => {
+  await twoUsers();
+  await claim("C", "carla");
+  const {calls, notify} = makeNotify();
+  await call("sendFriendRequest", "A", {toUid: "B"}, notify);
+  await call("respondToFriendRequest", "B", {fromUid: "A", accept: true}, notify);
+  // B accepted A's request: the row is in A's bell, for seven days.
+  const {at, expires_at: expiresAt, ...accepted} =
+    (await db.doc("activity/A/items/a_B").get()).data();
+  assert.deepEqual(accepted,
+      {kind: "accepted", opened: false, from: "B", from_name: "bobby"});
+  assert.equal(typeof at, "number");
+  assert.equal(expiresAt.toMillis(), at + 7 * 24 * 3600 * 1000);
+  // Sending a request to someone who already sent one accepts it too.
+  await call("sendFriendRequest", "C", {toUid: "A"}, notify);
+  await call("sendFriendRequest", "A", {toUid: "C"}, notify);
+  assert.equal((await db.doc("activity/C/items/a_A").get()).data().from_name,
+      "alice");
+  assert.deepEqual(await bellRows("A"), ["a_B"]);
+  assert.deepEqual(await bellRows("B"), []);
+  assert.deepEqual(calls, [
+    ["B", "request", "alice"], ["A", "accepted", "bobby", "B"],
+    ["A", "request", "carla"], ["C", "accepted", "alice", "A"],
+  ]);
+
+  // Unfriending takes the rows between those two, and only theirs.
+  await call("removeFriend", "A", {friendUid: "B"}, notify);
+  assert.deepEqual(await bellRows("A"), []);
+  assert.deepEqual(await bellRows("C"), ["a_A"]);
+  await call("removeFriend", "C", {friendUid: "A"}, notify);
+  assert.deepEqual(await bellRows("C"), []);
+});
+
+test("activity: blocking removes rows both ways", async () => {
+  await commentsSetup();
+  await seedPostedPhoto(P1, "A");
+  const fromB = await commentOnPhoto("B", "from bobby", 1000000);
+  const fromC = await commentOnPhoto("C", "from carla", 1005000);
+  const fromA = await commentOnPhoto("A", "from alice", 1010000);
+  await reactOnPhoto("B", "beer", P1, {now: 1015000});
+  await reactOnPhoto("C", "water", P1, {now: 1020000});
+  const reactions = `r_A_${T}_${P1}`;
+  // A has B's and C's comments and the reactions; B has replies from C and
+  // A; C has A's reply.
+  assert.deepEqual(await bellRows("A"),
+      [`c_${fromB.id}`, `c_${fromC.id}`, reactions].sort());
+  assert.deepEqual(await bellRows("B"),
+      [`c_${fromA.id}`, `c_${fromC.id}`].sort());
+  assert.deepEqual(await bellRows("C"), [`c_${fromA.id}`]);
+
+  await call("blockUser", "A", {targetUid: "B"}, makeNotify().notify);
+  // A keeps nothing from B, and the reactions row no longer names B.
+  assert.deepEqual(await bellRows("A"), [`c_${fromC.id}`, reactions].sort());
+  const row = (await db.doc(`activity/A/items/${reactions}`).get()).data();
+  assert.deepEqual(row.reactors,
+      [{uid: "C", username: "carla", emoji: "water"}]);
+  assert.equal(row.count, 1);
+  assert.deepEqual(row.emojis, {water: 1});
+  // B keeps nothing from A, nor anything about A's photo.
+  assert.deepEqual(await bellRows("B"), []);
+  // Nobody else's bell changes.
+  assert.deepEqual(await bellRows("C"), [`c_${fromA.id}`]);
+});
+
+test("activity: an owner deleting a post takes its rows from every inbox", async () => {
+  await commentsSetup();
+  const P2 = "photoTwo2";
+  await seedPostedPhoto(P1, "A");
+  await seedPostedPhoto(P2, "A");
+  const one = await commentOnPhoto("B", "on one", 1000000);
+  const also = await commentOnPhoto("C", "also on one", 1005000);
+  const thanks = await commentOnPhoto("A", "thanks", 1010000);
+  await reactOnPhoto("B", "beer", P1, {now: 1015000});
+  const two = await commentOnPhoto("B", "on two", 1020000, P2);
+  await reactOnPhoto("C", "water", P2, {now: 1025000});
+  const rowsOf = async (photoId) => (await db.collectionGroup("items")
+      .where("thread", "==", `A_${T}_${photoId}`).get())
+      .docs.map((row) => row.ref.path).sort();
+  assert.deepEqual(await rowsOf(P1), [
+    `activity/A/items/c_${one.id}`, `activity/A/items/c_${also.id}`,
+    `activity/A/items/r_A_${T}_${P1}`,
+    `activity/B/items/c_${also.id}`, `activity/B/items/c_${thanks.id}`,
+    `activity/C/items/c_${thanks.id}`,
+  ].sort());
+  const otherPhoto = [
+    `activity/A/items/c_${two.id}`, `activity/A/items/r_A_${T}_${P2}`,
+  ].sort();
+  assert.deepEqual(await rowsOf(P2), otherPhoto);
+
+  await nightPhotos.deleteNightPhoto({db, uid: "A",
+    bucket: {file: () => ({delete: async () => {}})},
+    data: {startedAt: T, photoId: P1}});
+  assert.deepEqual(await rowsOf(P1), []);
+  assert.deepEqual(await rowsOf(P2), otherPhoto);
 });

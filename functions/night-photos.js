@@ -6,6 +6,7 @@ const {isValidId} = require("./social");
 const {
   goneNightOfMainDoc, goneNightOfEndedCopy, loadNight, visibleNight,
 } = require("./interactions");
+const {deleteItemsOfThread} = require("./activity");
 const feedPhotosModule = require("./feed-photos");
 
 const MAIN_MAX_BYTES = 1500000;
@@ -580,7 +581,11 @@ async function removePost({db, bucket, uid, startedAt, photoId}) {
   for (const kind of POST_FILES) {
     await bucket.file(`${base}_${kind}.jpg`).delete({ignoreNotFound: true});
   }
-  await db.recursiveDelete(db.doc(`night_threads/${uid}_${startedAt}_${photoId}`));
+  // The rows go first, so none opens a photo that is gone. A failure
+  // propagates and the caller retries.
+  const thread = `${uid}_${startedAt}_${photoId}`;
+  await deleteItemsOfThread({db, thread});
+  await db.recursiveDelete(db.doc(`night_threads/${thread}`));
 }
 
 /**
@@ -656,6 +661,7 @@ async function deletePhotosOfNight({db, bucket, uid, startedAt}) {
       .get();
   for (const thread of threads.docs) {
     if (thread.data().photo_id === undefined) continue;
+    await deleteItemsOfThread({db, thread: thread.id});
     await db.recursiveDelete(thread.ref);
   }
 }

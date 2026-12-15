@@ -357,7 +357,7 @@ struct RootView: View {
         guard !Task.isCancelled, showsTabs, firebase.isSignedIn,
               NoticeCenter.shared.current == nil, appState.activeEvent == nil, appState.nightEnding == nil,
               appState.pendingCheckIn == nil, appState.pendingFriendLink == nil,
-              appState.pendingThread == nil, pendingCamera == nil else { return }
+              appState.pendingActivity == nil, pendingCamera == nil else { return }
         NoticeCenter.shared.show(Notice(
             icon: "sparkles",
             title: WhatsNew.title,
@@ -389,7 +389,7 @@ struct RootView: View {
             if profile.aiReportsEnabled == true || CoachIntro.isAnswered(uid: uid) { return }
             let quiet = showsTabs && NoticeCenter.shared.current == nil && appState.nightEnding == nil
                 && appState.pendingCheckIn == nil && appState.pendingFriendLink == nil
-                && appState.pendingThread == nil && pendingCamera == nil
+                && appState.pendingActivity == nil && pendingCamera == nil
             if quiet, CoachIntro.shouldAsk(coachOn: false, onboardingComplete: profile.onboardingComplete,
                                            cloudMerged: appState.hasAppliedCloudData, answered: false) {
                 NoticeCenter.shared.show(Notice(
@@ -429,14 +429,14 @@ struct RootView: View {
         appState.selectedTab = .social
     }
 
-    /// A tapped reaction/comment push. Same rules as a friend link: wait for a
-    /// cold-launch session restore, drop it when the tabs are not showing, otherwise
-    /// switch to Social, whose feed opens the sheet and clears this.
-    private func handlePendingThread() {
-        guard appState.pendingThread != nil else { return }
+    /// A tapped activity push (a photo, a friend request or an acceptance). Same rules as a
+    /// friend link: wait for a cold-launch session restore, drop it when the tabs are not
+    /// showing, otherwise switch to Social, whose feed opens it and clears this.
+    private func handlePendingActivity() {
+        guard appState.pendingActivity != nil else { return }
         if !firebase.isSignedIn && appState.currentUserId != nil { return }
         guard showsTabs, firebase.isSignedIn else {
-            appState.pendingThread = nil
+            appState.pendingActivity = nil
             return
         }
         appState.selectedTab = .social
@@ -509,18 +509,18 @@ struct RootView: View {
         .onAppear {
             handleCameraRequest()
             handleFriendLink()
-            handlePendingThread()
+            handlePendingActivity()
             // A warning or nudge raised before this view existed (a watch or lock-screen
             // drink during launch) would otherwise wait for the next drink.
             presentDrinkWarnings(count: appState.activeWarnings.count)
             representWaterNudgeIfNeeded()
         }
         .onChange(of: appState.pendingFriendLink) { _, _ in handleFriendLink() }
-        .onChange(of: appState.pendingThread) { _, _ in handlePendingThread() }
+        .onChange(of: appState.pendingActivity) { _, _ in handlePendingActivity() }
         .onChange(of: showsTabs) { _, showing in
             if !showing {
                 appState.pendingFriendLink = nil
-                appState.pendingThread = nil
+                appState.pendingActivity = nil
             }
         }
         .onChange(of: appState.reportErrorMessage) { _, message in
@@ -547,12 +547,12 @@ struct RootView: View {
             path = NavigationPath()
             if signedIn {
                 handleFriendLink()
-                handlePendingThread()
+                handlePendingActivity()
             }
             if !signedIn {
                 appState.selectedTab = .launch
                 appState.pendingFriendLink = nil
-                appState.pendingThread = nil
+                appState.pendingActivity = nil
                 // A "Posted" toast's Undo belongs to the account that posted.
                 ToastCenter.shared.dismissAll()
             }

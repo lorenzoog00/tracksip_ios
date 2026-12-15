@@ -175,8 +175,8 @@ nonisolated enum SearchTabStage: Equatable {
 }
 
 /// The centre's New Night sheet or camera, from presenting until fully gone, so screens
-/// elsewhere can wait for it (Social's pushed thread, friend link and phone prompt), and a
-/// way to close them when something arrives that must show (`closeAll`).
+/// elsewhere can wait for it (Social's tapped activity push, friend link and phone prompt),
+/// and a way to close them when something arrives that must show (`closeAll`).
 @MainActor
 final class AppTabBarCovers: ObservableObject {
     static let shared = AppTabBarCovers()
@@ -219,12 +219,11 @@ nonisolated enum AppTabBarText {
         }
     }
 
-    /// The name, and what its badge or dot says.
-    static func label(_ tab: AppTab, pendingRequests: Int, friendsOut: Bool, nightRunning: Bool) -> String {
+    /// The name, and what its badge or dot says. Social's count is the activity bell's.
+    static func label(_ tab: AppTab, unseenActivity: Int, friendsOut: Bool, nightRunning: Bool) -> String {
         switch tab {
         case .social:
-            if pendingRequests == 1 { return "Social, 1 friend request" }
-            if pendingRequests > 1 { return "Social, \(pendingRequests) friend requests" }
+            if unseenActivity > 0 { return "Social, \(unseenActivity) new" }
             if friendsOut { return "Social, friends out now" }
             return "Social"
         case .home:
@@ -584,7 +583,8 @@ struct AppTabBar: View {
     let nightRunning: Bool
     /// My avatar for Settings; a person glyph before a profile exists.
     let profile: FriendProfile?
-    let pendingRequests: Int
+    /// What came in since the activity bell was last opened (`ActivityStore.unseenCount`).
+    let unseenActivity: Int
     let friendsOut: Bool
     /// The post-drink ring round the camera (`PhotoNudge`).
     let nudgesPhoto: Bool
@@ -777,7 +777,7 @@ struct AppTabBar: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         // A button to VoiceOver and Voice Control; a finger goes through the bar's own touch.
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(AppTabBarText.label(tab, pendingRequests: pendingRequests,
+        .accessibilityLabel(AppTabBarText.label(tab, unseenActivity: unseenActivity,
                                                 friendsOut: friendsOut, nightRunning: nightRunning))
         .accessibilityAddTraits(traits)
         .accessibilityAction { onTap(tab) }
@@ -803,18 +803,13 @@ struct AppTabBar: View {
         }
     }
 
-    /// Social: the friend-request count, or a green dot while a friend is out. Nothing drawn
-    /// on the other tabs; Nights' VoiceOver label still says a night is running
-    /// (`AppTabBarText.label`).
+    /// Social: the activity bell's count, or a green dot while a friend is out and nothing is
+    /// new. Nothing drawn on the other tabs; Nights' VoiceOver label still says a night is
+    /// running (`AppTabBarText.label`).
     @ViewBuilder
     private func indicator(_ tab: AppTab) -> some View {
-        if tab == .social, pendingRequests > 0 {
-            Text("\(pendingRequests)")
-                .font(.system(size: 11, weight: .bold))
-                .foregroundStyle(Color.white)
-                .padding(.horizontal, 4)
-                .frame(minWidth: 17, minHeight: 17)
-                .background(AppColors.danger, in: Capsule())
+        if tab == .social, unseenActivity > 0 {
+            ActivityBadge(count: unseenActivity)
                 .offset(x: 12, y: -6)
         // Only Social's "friends out". A running night of mine shows in the centre (the
         // camera), the pill and Nights' live card: a second green dot on Nights read the same
@@ -931,7 +926,7 @@ struct AppTabBarLens: ViewModifier {
 }
 
 /// The bar's capsule: Liquid Glass on iOS 26, the system bar material before it. The live
-/// night pill wears it too.
+/// night pill and the activity bell wear it too.
 struct AppTabBarMaterial: ViewModifier {
     @ViewBuilder
     func body(content: Content) -> some View {
@@ -1075,12 +1070,48 @@ struct LiveNightPillPlacement: ViewModifier {
     }
 }
 
-/// The pill while a night runs; nothing, and no room taken, otherwise.
+/// The pill while a night runs; nothing, and no room taken, otherwise. With `bellAction`
+/// (Social's root) the row is always there, the activity bell at its right and the pill, if
+/// a night runs, centred clear of it.
 struct LiveNightPillSlot: View {
+    /// What tapping the bell does; nil leaves the pill alone, as on the other roots.
+    let bellAction: (() -> Void)?
+
     @EnvironmentObject var appState: AppState
 
+    /// The bell's circle from the edge of the screen, as the feed's margins.
+    private static let bellEdge: CGFloat = 16
+    /// The pill from each side of the bell's row: clear of the bell, and still centred.
+    private static let pillInset: CGFloat = 68
+
+    /// The bell's touch area from the edge: it reaches past the circle all round.
+    private static var bellPadding: CGFloat {
+        bellEdge - (ActivityBellButton.touchSize - ActivityBellButton.diameter) / 2
+    }
+
+    init(bellAction: (() -> Void)? = nil) {
+        self.bellAction = bellAction
+    }
+
     var body: some View {
-        if let night = appState.activeEvent {
+        if let bellAction {
+            // As tall as the bell's touch area (or the pill), with the pill's own room over
+            // and under it.
+            ZStack {
+                if let night = appState.activeEvent {
+                    LiveNightPill(night: night, bac: currentBAC(night))
+                        .padding(.horizontal, Self.pillInset)
+                }
+            }
+            .frame(maxWidth: .infinity, minHeight: ActivityBellButton.touchSize)
+            .overlay(alignment: .trailing) {
+                ActivityBellButton(action: bellAction)
+                    .padding(.trailing, Self.bellPadding)
+            }
+            .dynamicTypeSize(...DynamicTypeSize.accessibility2)
+            .padding(.top, 4)
+            .padding(.bottom, 8)
+        } else if let night = appState.activeEvent {
             LiveNightPill(night: night, bac: currentBAC(night))
                 .modifier(LiveNightPillPlacement())
         }
@@ -1094,10 +1125,11 @@ struct LiveNightPillSlot: View {
 
 extension View {
     /// The live night pill along the top of a tab's root, above its content, while a night
-    /// runs.
-    func liveNightPill() -> some View {
+    /// runs. With `bellAction` (Social's feed) the row stays without a night, for the activity
+    /// bell at its right.
+    func liveNightPill(bellAction: (() -> Void)? = nil) -> some View {
         safeAreaInset(edge: .top, spacing: 0) {
-            LiveNightPillSlot()
+            LiveNightPillSlot(bellAction: bellAction)
         }
     }
 }
