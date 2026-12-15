@@ -2,6 +2,11 @@ const {HttpsError} = require("firebase-functions/v2/https");
 const {Timestamp} = require("firebase-admin/firestore");
 const {assertNotDeleting, isValidId} = require("./social");
 const {tokenIsDead} = require("./live-activity");
+const {
+  reactionItemId, commentItemId, photoFields, writeCommentItem,
+  rebuildReactionItem, deleteItemsOfThread, deleteItemsOfComment,
+  activityBadge,
+} = require("./activity");
 
 // ---------------------------------------------------------------------------
 // Night reactions and comments
@@ -108,14 +113,16 @@ function photoIdOf(data) {
  * @param {string} params.owner the night owner's uid
  * @param {number} params.startedAt the night's start in ms
  * @param {?string} params.photoId the photo's id; nothing is checked if null
+ * @return {Promise<?object>} the photo post's data, or null for no photo
  */
 async function requirePhoto({db, owner, startedAt, photoId}) {
-  if (photoId === null) return;
+  if (photoId === null) return null;
   const photo = await db
       .doc(`night_photos/${owner}/nights/${startedAt}/photos/${photoId}`).get();
   if (!photo.exists) {
     throw new HttpsError("not-found", "This photo is no longer available.");
   }
+  return photo.data();
 }
 
 /**
@@ -265,7 +272,7 @@ async function reactToNight({db, uid, data, notify, now = Date.now()}) {
   const photoId = photoIdOf(data);
   const {night, ownerName, viewerName} =
       await loadNight({db, owner, startedAt, uid, now});
-  await requirePhoto({db, owner, startedAt, photoId});
+  const post = await requirePhoto({db, owner, startedAt, photoId});
 
   const threadRef =
       db.doc(`night_threads/${threadKey(owner, startedAt, photoId)}`);
@@ -288,7 +295,7 @@ async function reactToNight({db, uid, data, notify, now = Date.now()}) {
     const previous = existing.exists ? existing.data().emoji : null;
     const next = emoji == null ? null : emoji;
     if (next === previous) {
-      return {emoji: next, others: null};
+      return {emoji: next, others: null, changed: false};
     }
     const summary = thread.exists ? thread.data() : {};
     const counts = {...(summary.reactions || {})};
@@ -344,9 +351,19 @@ async function reactToNight({db, uid, data, notify, now = Date.now()}) {
     } else {
       tx.delete(reactionRef);
     }
-    return {emoji: next, others};
+    return {emoji: next, others, changed: true};
   });
 
+  const thread = threadKey(owner, startedAt, photoId);
+  if (outcome.changed && photoId !== null && uid !== owner) {
+    try {
+      await rebuildReactionItem({db, thread, now,
+        bump: outcome.emoji === null ? null :
+          {ownerName, post, expiresAt: threadExpiry(night)}});
+    } catch (error) {
+      console.error("reaction row failed", error);
+    }
+  }
   if (outcome.others !== null) {
     await notifySafely(notify, "reaction", owner, {
       from: viewerName,
@@ -356,6 +373,7 @@ async function reactToNight({db, uid, data, notify, now = Date.now()}) {
       ...(photoId === null ? {} : {photoId}),
       emoji: REACTIONS[outcome.emoji],
       others: outcome.others,
+      ...(photoId === null ? {} : {item: reactionItemId(thread)}),
     });
   }
   return {emoji: outcome.emoji};
@@ -491,7 +509,7 @@ async function addComment({db, uid, data, notify, now = Date.now()}) {
   const text = cleanCommentText(data.text);
   const {night, ownerName, viewerName} =
       await loadNight({db, owner, startedAt, uid, now});
-  await requirePhoto({db, owner, startedAt, photoId});
+  const post = await requirePhoto({db, owner, startedAt, photoId});
   const mentions = await resolveMentions({db, text, owner, author: uid});
 
   const threadRef =
@@ -552,7 +570,7 @@ async function addComment({db, uid, data, notify, now = Date.now()}) {
 
   await pushComment({
     db, notify, owner, ownerName, startedAt, photoId, uid, viewerName, text,
-    mentions, earlier,
+    mentions, earlier, commentId: commentRef.id, post, night, now,
   });
   return {id: commentRef.id, text, mentions, at: now};
 }
@@ -575,9 +593,13 @@ async function addComment({db, uid, data, notify, now = Date.now()}) {
  * @param {string} params.text the comment text
  * @param {Array<{uid: string}>} params.mentions the resolved mentions
  * @param {string[]} params.earlier uids of earlier commenters, oldest first
+ * @param {string} params.commentId the new comment's id
+ * @param {?object} params.post the photo post's data, null for a night thread
+ * @param {object} params.night the shared night data
+ * @param {number} params.now current time in ms
  */
 async function pushComment({db, notify, owner, ownerName, startedAt, photoId,
-  uid, viewerName, text, mentions, earlier}) {
+  uid, viewerName, text, mentions, earlier, commentId, post, night, now}) {
   const kinds = new Map();
   if (uid !== owner) kinds.set(owner, "comment");
   for (const id of earlier) if (!kinds.has(id)) kinds.set(id, "reply");
@@ -586,9 +608,12 @@ async function pushComment({db, notify, owner, ownerName, startedAt, photoId,
   }
   kinds.delete(uid);
 
-  const payload = {
+  const thread = threadKey(owner, startedAt, photoId);
+  const itemPayload = {
     from: viewerName, owner, ownerName, startedAt, text,
-    ...(photoId === null ? {} : {photoId}),
+    ...(photoId === null ? {} : {
+      photoId, commentId, item: commentItemId(commentId),
+    }),
   };
   await Promise.all([...kinds].map(async ([toUid, kind]) => {
     try {
@@ -601,7 +626,19 @@ async function pushComment({db, notify, owner, ownerName, startedAt, photoId,
       console.error("comment push check failed", error);
       return;
     }
-    await notifySafely(notify, kind, toUid, payload);
+    // The row goes in before the push, so the push's badge counts it.
+    if (photoId !== null) {
+      try {
+        await writeCommentItem({
+          db, to: toUid, kind, from: uid, fromName: viewerName, commentId,
+          text, now, expiresAt: threadExpiry(night),
+          photo: photoFields({thread, ownerName, post}),
+        });
+      } catch (error) {
+        console.error("comment row failed", error);
+      }
+    }
+    await notifySafely(notify, kind, toUid, itemPayload);
   }));
 }
 
@@ -651,6 +688,13 @@ async function deleteComment({db, uid, data, now = Date.now()}) {
           (doc) => doc.id !== commentId),
     }, {merge: true});
   });
+  if (photoId !== null) {
+    try {
+      await deleteItemsOfComment({db, commentId});
+    } catch (error) {
+      console.error("comment rows cleanup failed", error);
+    }
+  }
   return {status: "deleted"};
 }
 
@@ -856,6 +900,9 @@ function notifyThread({db, send}) {
     // off, never registered the feature and gets none of them.
     const needed = isPhoto ? "photos" : "threads";
     if (!Array.isArray(features) || !features.includes(needed)) return;
+    // Only phones that know the activity bell get its badge and row ids.
+    const activity = features.includes("activity") && payload.item != null;
+    const badge = activity ? await activityBadge({db, uid: toUid}) : null;
     const result = await send(environment, token, {
       aps: {
         "alert": {body: copy(payload)},
@@ -863,11 +910,15 @@ function notifyThread({db, send}) {
         // Notification Center groups each thread's pushes together.
         "thread-id": threadKey(payload.owner, payload.startedAt,
             payload.photoId),
+        ...(badge === null ? {} : {badge}),
       },
       route: "thread",
       owner: payload.owner,
       started_at: payload.startedAt,
       ...(isPhoto ? {photo_id: payload.photoId} : {}),
+      ...(activity ? {item: payload.item} : {}),
+      ...(activity && payload.commentId ?
+        {comment_id: payload.commentId} : {}),
     });
     if (tokenIsDead(result)) await ref.delete();
   };
@@ -890,9 +941,12 @@ async function deleteThreadsFor({db, uid}) {
   // its own key, which may have no thread doc for the query to find.
   const nights = new Set();
   for (const thread of threads.docs) {
-    await db.recursiveDelete(thread.ref);
     const night = nightOfPhotoThread(thread.ref.path);
-    if (night !== null) nights.add(night);
+    if (night !== null) {
+      await deleteItemsOfThread({db, thread: thread.id});
+      nights.add(night);
+    }
+    await db.recursiveDelete(thread.ref);
   }
   for (const night of nights) await db.recursiveDelete(db.doc(night));
 }

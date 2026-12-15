@@ -390,11 +390,11 @@ struct AppTabBarHost: ViewModifier {
             .onChange(of: coverUp, initial: true) { _, up in
                 covers.report(up: up)
             }
-            // Social asks, for a tapped reaction or comment push (`openPendingThread`).
+            // Social asks, for a tapped activity push (`openPendingActivity`).
             .onReceive(covers.$closeRequests.dropFirst()) { _ in closeCovers() }
             // A friend link shows on Social, which waits for these to go
             // (`friendLinkBinding`). Nothing clears the link in the same update, so this
-            // sees it, unlike a pushed thread, which Social takes at once.
+            // sees it, unlike an activity push, which Social takes at once.
             .onChange(of: appState.pendingFriendLink) { _, link in
                 if link != nil { closeCovers() }
             }
@@ -483,6 +483,7 @@ private nonisolated enum AppTabBarCover: Hashable {
 private struct AppTabBarSlot: View {
     @EnvironmentObject var appState: AppState
     @EnvironmentObject var friends: FriendsStore
+    @EnvironmentObject var activity: ActivityStore
     @EnvironmentObject var firebase: FirebaseManager
     let shown: Bool
     let margin: CGFloat
@@ -497,7 +498,7 @@ private struct AppTabBarSlot: View {
                     selected: appState.selectedTab,
                     nightRunning: appState.activeEvent != nil,
                     profile: friends.myProfile,
-                    pendingRequests: friends.pendingCount,
+                    unseenActivity: activity.unseenCount,
                     friendsOut: friends.liveCount > 0,
                     nudgesPhoto: nudgesPhoto,
                     centerHint: centerHint,

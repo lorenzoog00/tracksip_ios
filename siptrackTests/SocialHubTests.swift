@@ -697,4 +697,492 @@ struct SocialHubTests {
         #expect(!RouteHost.replacesNightsStack(with: .summary("n1"), fromAnotherTab: true))
         #expect(!RouteHost.replacesNightsStack(with: .stories("n1"), fromAnotherTab: false))
     }
+
+    // MARK: - The activity bell
+
+    /// `offset` seconds after 1_800_000_000 (2027-01-15 08:00 UTC).
+    private func activityTime(_ offset: TimeInterval) -> Date {
+        Date(timeIntervalSince1970: 1_800_000_000 + offset)
+    }
+
+    /// The photo the activity rows are about, on `owner`'s night that started at `startedAt`.
+    private func activityPhoto(owner: String = "me-uid", ownerName: String = "me",
+                               startedAt: Int64 = 1_800_000_000_000) -> ActivityPhoto {
+        ActivityPhoto(owner: owner, ownerName: ownerName, startedAt: startedAt,
+                      photoId: "AbCdEfGhIjKlMnOpQrSt", thumbURL: nil, preview: nil)
+    }
+
+    private func activityProfile(_ username: String) -> FriendProfile {
+        FriendProfile(uid: "\(username)-uid", username: username, photoURL: nil, avatarColor: "")
+    }
+
+    /// A row as `functions/activity.js` writes it: about beto's photo, and by sofi unless
+    /// it is a reaction row. `changes` replaces fields.
+    private func serverActivityRow(_ kind: String, _ changes: [String: Any] = [:]) -> [String: Any] {
+        var row: [String: Any] = [
+            "kind": kind,
+            "at": 1_800_000_060_000,
+            "opened": false,
+            "thread": "beto-uid_1800000000000_AbCdEfGhIjKlMnOpQrSt",
+            "owner": "beto-uid",
+            "owner_name": "beto",
+            "started_at": 1_800_000_000_000,
+            "photo_id": "AbCdEfGhIjKlMnOpQrSt",
+            "thumb_url": "https://example.com/feed.jpg",
+            "preview": NSNull()
+        ]
+        if kind != "reaction" {
+            row["from"] = "sofi-uid"
+            row["from_name"] = "sofi"
+            row["comment_id"] = "k1"
+            row["text"] = "nice pic"
+        }
+        for (key, value) in changes { row[key] = value }
+        return row
+    }
+
+    @Test func activityItemParsesEachKind() throws {
+        let reaction = try #require(ActivityItem.parse(serverActivityRow("reaction", [
+            "reactors": [
+                ["uid": "lu-uid", "username": "lu", "emoji": "water"],
+                ["uid": "ana-uid", "username": "ana", "emoji": "beer"],
+                ["uid": "old-uid", "username": "old", "emoji": "fire"]
+            ],
+            "count": 4,
+            "emojis": ["water": 1, "beer": 2, "fire": 1],
+            "preview": "AAEC"
+        ]), id: "r_beto-uid_1800000000000_AbCdEfGhIjKlMnOpQrSt"))
+        #expect(reaction.id == "r_beto-uid_1800000000000_AbCdEfGhIjKlMnOpQrSt")
+        #expect(reaction.kind == .reaction)
+        #expect(reaction.at == activityTime(60))
+        #expect(!reaction.opened)
+        #expect(reaction.from == nil)
+        #expect(reaction.fromName == nil)
+        #expect(reaction.reactors == [
+            ActivityReactor(uid: "lu-uid", username: "lu", reaction: .water),
+            ActivityReactor(uid: "ana-uid", username: "ana", reaction: .beer),
+            ActivityReactor(uid: "old-uid", username: "old", reaction: nil)
+        ])
+        #expect(reaction.count == 4)
+        // Beer before water, whatever order the map came in; a key from the old emoji set is ignored.
+        #expect(reaction.reactions == [.beer, .water])
+        #expect(reaction.photo == ActivityPhoto(
+            owner: "beto-uid", ownerName: "beto", startedAt: 1_800_000_000_000, photoId: "AbCdEfGhIjKlMnOpQrSt",
+            thumbURL: URL(string: "https://example.com/feed.jpg"), preview: Data([0, 1, 2])))
+        #expect(reaction.photo?.key == NightKey(owner: "beto-uid", startedAt: 1_800_000_000_000,
+                                                photoId: "AbCdEfGhIjKlMnOpQrSt"))
+        // Its night's `FeedItem.id`, which decides whether the row still shows.
+        #expect(reaction.photo?.nightId == "beto-uid_1800000000000")
+
+        let comment = try #require(ActivityItem.parse(serverActivityRow("comment", ["opened": true]), id: "c_k1"))
+        #expect(comment.kind == .comment)
+        #expect(comment.opened)
+        #expect(comment.from == "sofi-uid")
+        #expect(comment.fromName == "sofi")
+        #expect(comment.commentId == "k1")
+        #expect(comment.text == "nice pic")
+        #expect(comment.photo?.ownerName == "beto")
+        #expect(comment.photo?.preview == nil)
+        #expect(comment.reactors.isEmpty)
+        #expect(comment.count == 0)
+        #expect(comment.reactions.isEmpty)
+
+        // Whatever kind of number Firestore hands back.
+        let reply = try #require(ActivityItem.parse(serverActivityRow("reply", ["at": Double(1_800_000_120_000)]),
+                                                    id: "c_k2"))
+        #expect(reply.kind == .reply)
+        #expect(reply.at == activityTime(120))
+        #expect(ActivityItem.parse(serverActivityRow("mention"), id: "c_k3")?.kind == .mention)
+
+        // A thumbnail only over https; the row still shows without one.
+        let http = try #require(ActivityItem.parse(serverActivityRow("comment", ["thumb_url": "http://example.com/feed.jpg"]),
+                                                   id: "c_k4"))
+        #expect(http.photo != nil)
+        #expect(http.photo?.thumbURL == nil)
+
+        let accepted = try #require(ActivityItem.parse([
+            "kind": "accepted", "at": 1_800_000_060_000, "opened": false,
+            "from": "ana-uid", "from_name": "ana"
+        ], id: "a_ana-uid"))
+        #expect(accepted.kind == .accepted)
+        #expect(accepted.from == "ana-uid")
+        #expect(accepted.fromName == "ana")
+        #expect(accepted.photo == nil)
+    }
+
+    @Test func activityItemWithoutPhotoOrSenderIsDropped() {
+        func parsed(_ row: [String: Any]) -> ActivityItem? { ActivityItem.parse(row, id: "x") }
+        func dropping(_ key: String, from kind: String) -> [String: Any] {
+            var row = serverActivityRow(kind)
+            row[key] = nil
+            return row
+        }
+        // A kind this version doesn't know, or none.
+        #expect(parsed(serverActivityRow("started")) == nil)
+        #expect(parsed(dropping("kind", from: "comment")) == nil)
+        // No time to place it by.
+        #expect(parsed(dropping("at", from: "comment")) == nil)
+        // A photo row needs its owner, its night's start and a photo id of letters and digits.
+        for kind in ["reaction", "comment", "reply", "mention"] {
+            #expect(parsed(serverActivityRow(kind)) != nil)
+            #expect(parsed(dropping("owner", from: kind)) == nil)
+            #expect(parsed(dropping("started_at", from: kind)) == nil)
+            #expect(parsed(dropping("photo_id", from: kind)) == nil)
+            #expect(parsed(serverActivityRow(kind, ["owner": "a/b"])) == nil)
+            #expect(parsed(serverActivityRow(kind, ["started_at": "1800000000000"])) == nil)
+            #expect(parsed(serverActivityRow(kind, ["photo_id": "Ab_Cd"])) == nil)
+            #expect(parsed(serverActivityRow(kind, ["photo_id": ""])) == nil)
+        }
+        // Every row but a reaction says who did it; a comment, reply or mention says what.
+        for kind in ["comment", "reply", "mention"] {
+            #expect(parsed(dropping("from", from: kind)) == nil)
+            #expect(parsed(dropping("from_name", from: kind)) == nil)
+            #expect(parsed(dropping("text", from: kind)) == nil)
+        }
+        let accepted: [String: Any] = ["kind": "accepted", "at": 1_800_000_060_000,
+                                       "from": "ana-uid", "from_name": "ana"]
+        #expect(parsed(accepted) != nil)
+        var nameless = accepted
+        nameless["from_name"] = nil
+        #expect(parsed(nameless) == nil)
+        var nobody = accepted
+        nobody["from"] = nil
+        #expect(parsed(nobody) == nil)
+    }
+
+    @Test func activityRowsAreNewestFirstWithRequestsMixedIn() {
+        let comment = ActivityItem(id: "c_k1", kind: .comment, at: activityTime(300), opened: false,
+                                   from: "caro-uid", fromName: "caro", photo: activityPhoto(),
+                                   commentId: "k1", text: "nice pic")
+        let accepted = ActivityItem(id: "a_ana-uid", kind: .accepted, at: activityTime(300), opened: true,
+                                    from: "ana-uid", fromName: "ana")
+        let reaction = ActivityItem(id: "r_me-uid_1800000000000_AbCdEfGhIjKlMnOpQrSt", kind: .reaction,
+                                    at: activityTime(100), opened: false, photo: activityPhoto(),
+                                    reactors: [ActivityReactor(uid: "lu-uid", username: "lu", reaction: .beer)],
+                                    count: 1, reactions: [.beer])
+        let mike = PendingRequest(profile: activityProfile("mike"), createdAt: activityTime(200))
+        // Accepted on the open list: no longer pending, it stays until the list closes.
+        let lu = PendingRequest(profile: activityProfile("lu"), createdAt: activityTime(50))
+        let rows = ActivityFeed.rows(items: [reaction, comment, accepted], requests: [mike], kept: [mike, lu],
+                                     visibleNights: nil, blocked: [])
+        // Newest first, a request by when it was sent; a tie goes by id.
+        #expect(rows == [
+            .item(accepted),
+            .item(comment),
+            .request(mike, accepted: false),
+            .item(reaction),
+            .request(lu, accepted: true)
+        ])
+        #expect(rows.map(\.id) == ["a_ana-uid", "c_k1", "q_mike-uid",
+                                   "r_me-uid_1800000000000_AbCdEfGhIjKlMnOpQrSt", "q_lu-uid"])
+        #expect(rows.map(\.at) == [activityTime(300), activityTime(300), activityTime(200),
+                                   activityTime(100), activityTime(50)])
+    }
+
+    @Test func activityRowsHideNightsNoLongerShownAndBlockedPeople() {
+        func comment(_ id: String, by uid: String, on photo: ActivityPhoto, at offset: TimeInterval) -> ActivityItem {
+            ActivityItem(id: id, kind: .comment, at: activityTime(offset), opened: false, from: uid,
+                         fromName: "someone", photo: photo, commentId: id, text: "hi")
+        }
+        let mine = activityPhoto()
+        let anas = activityPhoto(owner: "ana-uid", ownerName: "ana")
+        let ended = activityPhoto(startedAt: 1_700_000_000_000)
+        let zeds = activityPhoto(owner: "zed-uid", ownerName: "zed")
+        let items = [
+            comment("c_1", by: "caro-uid", on: mine, at: 60),
+            comment("c_2", by: "sofi-uid", on: anas, at: 50),
+            // A night the feed no longer shows: its rows go with it.
+            comment("c_3", by: "caro-uid", on: ended, at: 40),
+            // Someone I blocked, as the author or as the photo's owner.
+            comment("c_4", by: "zed-uid", on: mine, at: 30),
+            comment("c_5", by: "sofi-uid", on: zeds, at: 20),
+            ActivityItem(id: "a_zed-uid", kind: .accepted, at: activityTime(10), opened: false,
+                         from: "zed-uid", fromName: "zed"),
+            ActivityItem(id: "a_ana-uid", kind: .accepted, at: activityTime(5), opened: false,
+                         from: "ana-uid", fromName: "ana")
+        ]
+        let zedAsks = PendingRequest(profile: activityProfile("zed"), createdAt: activityTime(1))
+        let nights: Set<String> = ["me-uid_1800000000000", "ana-uid_1800000000000", "zed-uid_1800000000000"]
+        let shown = ActivityFeed.rows(items: items, requests: [zedAsks], kept: [],
+                                      visibleNights: nights, blocked: ["zed-uid"])
+        #expect(shown.map(\.id) == ["c_1", "c_2", "a_ana-uid"])
+        // Until the nights are known nothing is hidden for its night; blocks still hide.
+        let early = ActivityFeed.rows(items: items, requests: [], kept: [zedAsks],
+                                      visibleNights: nil, blocked: ["zed-uid"])
+        #expect(early.map(\.id) == ["c_1", "c_2", "c_3", "a_ana-uid"])
+    }
+
+    @Test func blockedReactorLeavesTheGroupedRow() {
+        let beto = ActivityReactor(uid: "beto-uid", username: "beto", reaction: .beer)
+        let lu = ActivityReactor(uid: "lu-uid", username: "lu", reaction: .water)
+        func reactionRow(_ reactors: [ActivityReactor], count: Int,
+                         reactions: [Reaction] = [.beer, .water]) -> ActivityItem {
+            ActivityItem(id: "r_me-uid_1800000000000_AbCdEfGhIjKlMnOpQrSt", kind: .reaction,
+                         at: activityTime(60), opened: false, photo: activityPhoto(),
+                         reactors: reactors, count: count, reactions: reactions)
+        }
+        func shown(_ item: ActivityItem, blocked: Set<String>) -> [ActivityRow] {
+            ActivityFeed.rows(items: [item], requests: [], kept: [], visibleNights: nil, blocked: blocked)
+        }
+        // Five people reacted, beto and lu the newest two. I just blocked beto and the
+        // server hasn't redone the row yet: he leaves the names and the count.
+        let five = reactionRow([beto, lu], count: 5)
+        let withoutBeto = shown(five, blocked: ["beto-uid"])
+        #expect(withoutBeto == [.item(reactionRow([lu], count: 4))])
+        #expect(withoutBeto.map { ActivityText.plain($0) } == ["lu and 3 others reacted 🍻💧 to your photo."])
+        // Nobody left to name: no row.
+        #expect(shown(five, blocked: ["beto-uid", "lu-uid"]).isEmpty)
+        #expect(shown(reactionRow([ActivityReactor(uid: "x-uid", username: "", reaction: .beer)], count: 1),
+                      blocked: []).isEmpty)
+        // When the row named everyone, the blocked person's emoji goes too.
+        #expect(shown(reactionRow([beto, lu], count: 2), blocked: ["beto-uid"])
+                == [.item(reactionRow([lu], count: 1, reactions: [.water]))])
+        // Nobody blocked: the row as the server wrote it.
+        #expect(shown(five, blocked: []) == [.item(five)])
+    }
+
+    @Test func unseenNeedsUnopenedAndNewerThanSeenAt() {
+        let seenAt = activityTime(0)
+        func item(_ id: String, at offset: TimeInterval, opened: Bool = false) -> ActivityRow {
+            .item(ActivityItem(id: id, kind: .accepted, at: activityTime(offset), opened: opened,
+                               from: "\(id)-uid", fromName: id))
+        }
+        func request(_ name: String, at offset: TimeInterval, accepted: Bool = false) -> ActivityRow {
+            .request(PendingRequest(profile: activityProfile(name), createdAt: activityTime(offset)),
+                     accepted: accepted)
+        }
+        let newer = item("a1", at: 1)
+        let atSeenAt = item("a2", at: 0)
+        let openedNewer = item("a3", at: 10, opened: true)
+        let older = item("a4", at: -100)
+        let newRequest = request("mike", at: 5)
+        let oldRequest = request("lu", at: -5)
+        let acceptedHere = request("ana", at: 5, accepted: true)
+
+        // Unopened and newer than seen_at; exactly at seen_at is seen.
+        #expect(ActivityFeed.isUnseen(newer, seenAt: seenAt))
+        #expect(!ActivityFeed.isUnseen(atSeenAt, seenAt: seenAt))
+        #expect(!ActivityFeed.isUnseen(openedNewer, seenAt: seenAt))
+        #expect(!ActivityFeed.isUnseen(older, seenAt: seenAt))
+        #expect(ActivityFeed.isUnseen(newRequest, seenAt: seenAt))
+        #expect(!ActivityFeed.isUnseen(request("sol", at: 0), seenAt: seenAt))
+        #expect(!ActivityFeed.isUnseen(oldRequest, seenAt: seenAt))
+        #expect(!ActivityFeed.isUnseen(acceptedHere, seenAt: seenAt))
+        // Never opened the bell: every unopened row and every pending request.
+        #expect(ActivityFeed.isUnseen(older, seenAt: nil))
+        #expect(ActivityFeed.isUnseen(oldRequest, seenAt: nil))
+        #expect(!ActivityFeed.isUnseen(openedNewer, seenAt: nil))
+        #expect(!ActivityFeed.isUnseen(acceptedHere, seenAt: nil))
+
+        let rows = [newer, atSeenAt, openedNewer, older, newRequest, oldRequest, acceptedHere]
+        #expect(ActivityFeed.unseenCount(rows, seenAt: seenAt, loaded: true, viewing: false) == 2)
+        #expect(ActivityFeed.unseenCount(rows, seenAt: nil, loaded: true, viewing: false) == 5)
+        // 0 before both listeners have answered, never an inflated number; 0 while the list is open.
+        #expect(ActivityFeed.unseenCount(rows, seenAt: nil, loaded: false, viewing: false) == 0)
+        #expect(ActivityFeed.unseenCount(rows, seenAt: nil, loaded: true, viewing: true) == 0)
+    }
+
+    @Test func newSectionKeepsWhatWasUnseenOnOpening() {
+        let since = activityTime(0)
+        func comment(_ id: String, at offset: TimeInterval, opened: Bool = false) -> ActivityItem {
+            ActivityItem(id: id, kind: .comment, at: activityTime(offset), opened: opened, from: "caro-uid",
+                         fromName: "caro", photo: activityPhoto(), commentId: id, text: "hi")
+        }
+        let mike = PendingRequest(profile: activityProfile("mike"), createdAt: activityTime(5))
+        func rows(_ items: [ActivityItem]) -> [ActivityRow] {
+            ActivityFeed.rows(items: items, requests: [mike], kept: [], visibleNights: nil, blocked: [])
+        }
+        let atOpening = [comment("c_new", at: 10), comment("c_old", at: -10), comment("c_read", at: 20, opened: true)]
+        // Opening the bell: what came since the last time and wasn't opened is new.
+        let opening = ActivityFeed.newIds(rows(atOpening), since: since, previous: [])
+        #expect(opening == ["c_new", "q_mike-uid"])
+        // Opening that row from the list keeps it in New; one arriving meanwhile joins it.
+        let later = [comment("c_new", at: 10, opened: true), comment("c_old", at: -10),
+                     comment("c_read", at: 20, opened: true), comment("c_live", at: 30)]
+        let ids = ActivityFeed.newIds(rows(later), since: since, previous: opening)
+        #expect(ids == ["c_new", "q_mike-uid", "c_live"])
+        let sections = ActivityFeed.split(rows(later), newIds: ids)
+        #expect(sections.new.map(\.id) == ["c_live", "c_new", "q_mike-uid"])
+        #expect(sections.earlier.map(\.id) == ["c_read", "c_old"])
+        // Never opened the bell before: everything unopened is new.
+        #expect(ActivityFeed.newIds(rows(atOpening), since: nil, previous: []) == ["c_new", "c_old", "q_mike-uid"])
+    }
+
+    @Test func activityBadgeTopsOutAt99Plus() {
+        #expect(ActivityFeed.badgeText(1) == "1")
+        #expect(ActivityFeed.badgeText(99) == "99")
+        #expect(ActivityFeed.badgeText(100) == "99+")
+        #expect(ActivityFeed.badgeText(250) == "99+")
+        #expect(ActivityText.bellLabel(0) == "Activity")
+        #expect(ActivityText.bellLabel(3) == "Activity, 3 new")
+    }
+
+    @Test func activityTextReadsLikeTheDesign() {
+        func reaction(_ names: [String], count: Int, _ reactions: [Reaction]) -> ActivityRow {
+            .item(ActivityItem(id: "r_1", kind: .reaction, at: activityTime(0), opened: false,
+                               photo: activityPhoto(),
+                               reactors: names.map { ActivityReactor(uid: "\($0)-uid", username: $0, reaction: .beer) },
+                               count: count, reactions: reactions))
+        }
+        func said(_ kind: ActivityKind, by name: String, onPhotoOf owner: String) -> ActivityRow {
+            .item(ActivityItem(id: "c_1", kind: kind, at: activityTime(0), opened: false,
+                               from: "\(name)-uid", fromName: name,
+                               photo: activityPhoto(owner: "\(owner)-uid", ownerName: owner),
+                               commentId: "1", text: "nice pic"))
+        }
+        let request = ActivityRow.request(PendingRequest(profile: activityProfile("mike"), createdAt: activityTime(0)),
+                                          accepted: false)
+        let accepted = ActivityRow.item(ActivityItem(id: "a_ana-uid", kind: .accepted, at: activityTime(0),
+                                                     opened: false, from: "ana-uid", fromName: "ana"))
+
+        #expect(ActivityText.plain(reaction(["beto"], count: 1, [.beer])) == "beto reacted 🍻 to your photo.")
+        #expect(ActivityText.plain(reaction(["beto", "lu"], count: 2, [.beer, .water]))
+                == "beto and lu reacted 🍻💧 to your photo.")
+        #expect(ActivityText.plain(reaction(["beto", "lu", "ana"], count: 3, [.beer]))
+                == "beto, lu and ana reacted 🍻 to your photo.")
+        #expect(ActivityText.plain(reaction(["beto", "lu", "ana"], count: 5, [.beer]))
+                == "beto, lu and 3 others reacted 🍻 to your photo.")
+        #expect(ActivityText.plain(said(.comment, by: "caro", onPhotoOf: "me")) == "caro commented: \"nice pic\"")
+        #expect(ActivityText.plain(said(.reply, by: "sofi", onPhotoOf: "beto"))
+                == "sofi also commented on beto's photo: \"nice pic\"")
+        #expect(ActivityText.plain(said(.reply, by: "beto", onPhotoOf: "beto"))
+                == "beto replied on their photo: \"nice pic\"")
+        #expect(ActivityText.plain(said(.mention, by: "diego", onPhotoOf: "ana"))
+                == "diego mentioned you on ana's photo: \"nice pic\"")
+        #expect(ActivityText.plain(said(.mention, by: "ana", onPhotoOf: "ana"))
+                == "ana mentioned you on their photo: \"nice pic\"")
+        #expect(ActivityText.plain(request) == "mike sent you a friend request.")
+        #expect(ActivityText.plain(accepted) == "ana accepted your friend request.")
+
+        // Names are parts of their own, which the row sets in bold.
+        #expect(ActivityText.parts(reaction(["beto", "lu", "ana"], count: 5, [.beer])) == [
+            .name("beto"), .text(", "), .name("lu"), .text(" and 3 others reacted 🍻 to your photo.")
+        ])
+        #expect(ActivityText.parts(said(.reply, by: "sofi", onPhotoOf: "beto")) == [
+            .name("sofi"), .text(" also commented on "), .name("beto"), .text("'s photo: \"nice pic\"")
+        ])
+        #expect(ActivityText.parts(request) == [.name("mike"), .text(" sent you a friend request.")])
+
+        // A row missing a piece still reads: no emoji counts, or no owner's name.
+        #expect(ActivityText.plain(reaction(["beto"], count: 1, [])) == "beto reacted to your photo.")
+        #expect(ActivityText.plain(said(.reply, by: "sofi", onPhotoOf: ""))
+                == "sofi also commented on a photo: \"nice pic\"")
+
+        #expect(ActivityText.photoTitle(ownerName: "ana", isMine: false) == "@ana's photo")
+        #expect(ActivityText.photoTitle(ownerName: "ana", isMine: true) == "Your photo")
+        #expect(ActivityText.photoTitle(ownerName: "", isMine: false) == "Photo")
+    }
+
+    @Test func activityQuoteFlattensLineBreaks() {
+        #expect(ActivityText.quote("a\n\nb  c") == "\"a b c\"")
+        #expect(ActivityText.quote("  hi\r\nthere\t\n") == "\"hi there\"")
+        // 200 characters are never cut here: the row's line limit does that.
+        let long = String(repeating: "ha ", count: 66) + "ha"
+        #expect(long.count == 200)
+        #expect(ActivityText.quote(long) == "\"\(long)\"")
+        let row = ActivityRow.item(ActivityItem(id: "c_1", kind: .comment, at: activityTime(0), opened: false,
+                                                from: "caro-uid", fromName: "caro", photo: activityPhoto(),
+                                                commentId: "1", text: "first line\n\nsecond line"))
+        #expect(ActivityText.plain(row) == "caro commented: \"first line second line\"")
+    }
+
+    @Test func activityTimesAreShort() {
+        #expect(ActivityText.ago(0) == "now")
+        #expect(ActivityText.ago(59) == "now")
+        // A clock a little ahead.
+        #expect(ActivityText.ago(-30) == "now")
+        #expect(ActivityText.ago(60) == "1m")
+        #expect(ActivityText.ago(150) == "2m")
+        #expect(ActivityText.ago(3599) == "59m")
+        #expect(ActivityText.ago(3600) == "1h")
+        #expect(ActivityText.ago(86_399) == "23h")
+        #expect(ActivityText.ago(3 * 86_400) == "3d")
+        #expect(ActivityText.ago(7 * 86_400 - 1) == "6d")
+        #expect(ActivityText.ago(14 * 86_400) == "2w")
+        // Bad data never traps.
+        #expect(ActivityText.ago(.nan) == "now")
+        #expect(ActivityText.ago(.infinity).hasSuffix("w"))
+        #expect(ActivityText.ago(1e300).hasSuffix("w"))
+    }
+
+    @Test func pendingRequestsKeepTheirDates() {
+        let lu = activityProfile("lu")
+        let mike = activityProfile("mike")
+        let old = activityProfile("old")
+        let requests = ActivityFeed.pendingRequests(profiles: [lu, mike, old],
+                                                    dates: ["mike-uid": activityTime(5), "lu-uid": activityTime(-5)])
+        #expect(requests == [
+            PendingRequest(profile: lu, createdAt: activityTime(-5)),
+            PendingRequest(profile: mike, createdAt: activityTime(5)),
+            // No `created_at` read: still listed, at the bottom.
+            PendingRequest(profile: old, createdAt: .distantPast)
+        ])
+        // Never counted as new, as the server's count leaves it out too.
+        #expect(!ActivityFeed.isUnseen(.request(PendingRequest(profile: old, createdAt: .distantPast), accepted: false),
+                                       seenAt: nil))
+    }
+
+    @Test func requestRowIsFoundByUsername() {
+        let mike = PendingRequest(profile: activityProfile("mike"), createdAt: activityTime(5))
+        let beto = PendingRequest(profile: activityProfile("Beto"), createdAt: activityTime(1))
+        // Accepted on the open list: still a request row, saying "Friends ✓".
+        let lu = PendingRequest(profile: activityProfile("lu"), createdAt: activityTime(3))
+        let ana = ActivityItem(id: "a_ana-uid", kind: .accepted, at: activityTime(10), opened: false,
+                               from: "ana-uid", fromName: "ana")
+        let rows = ActivityFeed.rows(items: [ana], requests: [mike, beto], kept: [lu],
+                                     visibleNights: nil, blocked: [])
+        #expect(rows.map(\.id) == ["a_ana-uid", "q_mike-uid", "q_lu-uid", "q_Beto-uid"])
+        #expect(ActivityFeed.requestRowId(in: rows, username: "mike") == "q_mike-uid")
+        // Whatever the case of either name.
+        #expect(ActivityFeed.requestRowId(in: rows, username: "MIKE") == "q_mike-uid")
+        #expect(ActivityFeed.requestRowId(in: rows, username: "beto") == "q_Beto-uid")
+        #expect(ActivityFeed.requestRowId(in: rows, username: "Lu") == "q_lu-uid")
+        // Only a request row: ana accepting mine is no request of hers.
+        #expect(ActivityFeed.requestRowId(in: rows, username: "ana") == nil)
+        #expect(ActivityFeed.requestRowId(in: rows, username: "zed") == nil)
+        #expect(ActivityFeed.requestRowId(in: rows, username: "") == nil)
+        #expect(ActivityFeed.requestRowId(in: [], username: "mike") == nil)
+    }
+
+    @Test func acceptedRequestStaysUntilTheScreenCloses() throws {
+        let mike = PendingRequest(profile: activityProfile("mike"), createdAt: activityTime(5))
+        // Accepted on the open list: no longer pending, but kept until the list closes.
+        let open = ActivityFeed.rows(items: [], requests: [], kept: [mike], visibleNights: nil, blocked: [])
+        #expect(open == [.request(mike, accepted: true)])
+        let row = try #require(open.first)
+        #expect(row.id == "q_mike-uid")
+        // It says "Friends ✓" and never counts as unseen, whenever the bell was last opened.
+        #expect(!ActivityFeed.isUnseen(row, seenAt: nil))
+        #expect(!ActivityFeed.isUnseen(row, seenAt: activityTime(0)))
+        #expect(ActivityFeed.unseenCount(open, seenAt: nil, loaded: true, viewing: false) == 0)
+        // A request push can still land on it.
+        #expect(ActivityFeed.requestRowId(in: open, username: "mike") == "q_mike-uid")
+        // The list closed, so nothing is kept: the row goes.
+        #expect(ActivityFeed.rows(items: [], requests: [], kept: [], visibleNights: nil, blocked: []).isEmpty)
+    }
+
+    @Test func activityTimesAreSpokenInWords() {
+        #expect(ActivityText.spokenAgo(0) == "just now")
+        #expect(ActivityText.spokenAgo(59) == "just now")
+        // A clock a little ahead.
+        #expect(ActivityText.spokenAgo(-30) == "just now")
+        #expect(ActivityText.spokenAgo(60) == "1 minute ago")
+        #expect(ActivityText.spokenAgo(150) == "2 minutes ago")
+        #expect(ActivityText.spokenAgo(3600) == "1 hour ago")
+        #expect(ActivityText.spokenAgo(86_399) == "23 hours ago")
+        #expect(ActivityText.spokenAgo(86_400) == "1 day ago")
+        #expect(ActivityText.spokenAgo(3 * 86_400) == "3 days ago")
+        #expect(ActivityText.spokenAgo(7 * 86_400) == "1 week ago")
+        #expect(ActivityText.spokenAgo(14 * 86_400) == "2 weeks ago")
+        // The same buckets as the short time on screen: "2h" is "2 hours ago".
+        let intervals: [TimeInterval] = [0, 90, 7200, 2 * 86_400, 21 * 86_400]
+        for interval in intervals {
+            let short = ActivityText.ago(interval)
+            let expected = short == "now" ? "just now" : String(short.dropLast()) + " "
+            #expect(ActivityText.spokenAgo(interval).hasPrefix(expected))
+        }
+        // Bad data never traps.
+        #expect(ActivityText.spokenAgo(.nan) == "just now")
+        #expect(ActivityText.spokenAgo(.infinity).hasSuffix(" weeks ago"))
+    }
 }

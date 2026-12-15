@@ -7,6 +7,10 @@ const {
   isReserved,
 } = require("./username-policy");
 const {validatePushToken, tokenIsDead} = require("./live-activity");
+const {
+  writeAcceptedItem, deleteAcceptedBetween, deleteItemsBetween,
+  activityBadge, acceptedItemId,
+} = require("./activity");
 
 // ---------------------------------------------------------------------------
 // Usernames and public profiles
@@ -246,12 +250,31 @@ function otherUid(value, caller) {
  * @param {string} toUid recipient
  * @param {string} kind "request" or "accepted"
  * @param {string} fromUsername the acting user's username
+ * @param {string=} fromUid the acting user, passed on only when given
  */
-async function notifySafely(notify, toUid, kind, fromUsername) {
+async function notifySafely(notify, toUid, kind, fromUsername, fromUid) {
   try {
-    await notify(toUid, kind, fromUsername);
+    if (fromUid === undefined) {
+      await notify(toUid, kind, fromUsername);
+    } else {
+      await notify(toUid, kind, fromUsername, fromUid);
+    }
   } catch (error) {
     console.error(`notify ${kind} failed`, error);
+  }
+}
+
+/**
+ * Writes the accepted row before the push, so the push's badge counts it. A
+ * failure is logged and goes no further: the friendship is already committed.
+ * @param {object} args the arguments of writeAcceptedItem
+ * @return {Promise<void>} resolves once written or logged
+ */
+async function writeAcceptedRow(args) {
+  try {
+    await writeAcceptedItem(args);
+  } catch (error) {
+    console.error("accepted row failed", error);
   }
 }
 
@@ -261,12 +284,13 @@ async function notifySafely(notify, toUid, kind, fromUsername) {
  * @param {object} params.db Firestore
  * @param {string} params.uid the caller
  * @param {{toUid: string}} params.data the request payload
- * @param {Function} params.notify (toUid, kind, fromUsername) => Promise
+ * @param {Function} params.notify (toUid, kind, fromUsername, fromUid) =>
+ *     Promise; fromUid comes only with "accepted"
+ * @param {number=} params.now epoch ms
  * @return {Promise<{status: string}>} "requested" or "friends"
  */
-async function sendFriendRequest({db, uid, data, notify}) {
+async function sendFriendRequest({db, uid, data, notify, now = Date.now()}) {
   const toUid = otherUid(data && data.toUid, uid);
-  const now = Date.now();
 
   const outcome = await db.runTransaction(async (tx) => {
     const [me, them, blockedThem, blockedMe, friend, reverse, mine, deleting] =
@@ -304,7 +328,13 @@ async function sendFriendRequest({db, uid, data, notify}) {
     return {status: "requested", kind: "request", fromUsername};
   });
 
-  if (outcome.kind) {
+  if (outcome.kind === "accepted") {
+    await writeAcceptedRow({
+      db, to: toUid, from: uid, fromName: outcome.fromUsername, now,
+    });
+    await notifySafely(
+        notify, toUid, "accepted", outcome.fromUsername, uid);
+  } else if (outcome.kind) {
     await notifySafely(notify, toUid, outcome.kind, outcome.fromUsername);
   }
   return {status: outcome.status};
@@ -316,16 +346,19 @@ async function sendFriendRequest({db, uid, data, notify}) {
  * @param {object} params.db Firestore
  * @param {string} params.uid the caller
  * @param {{fromUid: string, accept: boolean}} params.data the payload
- * @param {Function} params.notify (toUid, kind, fromUsername) => Promise
+ * @param {Function} params.notify (toUid, kind, fromUsername, fromUid) =>
+ *     Promise
+ * @param {number=} params.now epoch ms
  * @return {Promise<{status: string}>} "friends" or "declined"
  */
-async function respondToFriendRequest({db, uid, data, notify}) {
+async function respondToFriendRequest({
+  db, uid, data, notify, now = Date.now(),
+}) {
   const fromUid = otherUid(data && data.fromUid, uid);
   if (!data || typeof data.accept !== "boolean") {
     throw new HttpsError("invalid-argument", "Missing accept flag.");
   }
   const accept = data.accept;
-  const now = Date.now();
 
   const outcome = await db.runTransaction(async (tx) => {
     const [request, me, blockedThem, blockedMe, deleting] = await Promise.all([
@@ -356,7 +389,11 @@ async function respondToFriendRequest({db, uid, data, notify}) {
   });
 
   if (outcome.status === "friends") {
-    await notifySafely(notify, fromUid, "accepted", outcome.fromUsername);
+    await writeAcceptedRow({
+      db, to: fromUid, from: uid, fromName: outcome.fromUsername, now,
+    });
+    await notifySafely(
+        notify, fromUid, "accepted", outcome.fromUsername, uid);
   }
   return {status: outcome.status};
 }
@@ -389,6 +426,11 @@ async function removeFriend({db, uid, data}) {
   batch.delete(db.doc(`friendships/${uid}/friends/${friendUid}`));
   batch.delete(db.doc(`friendships/${friendUid}/friends/${uid}`));
   await batch.commit();
+  try {
+    await deleteAcceptedBetween({db, a: uid, b: friendUid});
+  } catch (error) {
+    console.error("accepted rows cleanup failed", error);
+  }
   return {status: "removed"};
 }
 
@@ -413,6 +455,11 @@ async function blockUser({db, uid, data}) {
   batch.delete(db.doc(`friend_requests/${uid}_${targetUid}`));
   batch.delete(db.doc(`friend_requests/${targetUid}_${uid}`));
   await batch.commit();
+  try {
+    await deleteItemsBetween({db, a: uid, b: targetUid});
+  } catch (error) {
+    console.error("activity cleanup after block failed", error);
+  }
   return {status: "blocked"};
 }
 
@@ -440,7 +487,9 @@ const ALREADY_EXISTS = 6;
 // What a push token's app can handle. "threads": it opens night reaction
 // and comment pushes and can switch them off; older apps never send it.
 // "nights": it can switch off pushes about friends starting a night.
-const PUSH_FEATURES = ["threads", "nights", "photos"];
+// "activity": it shows the activity bell and reads the kind, badge and item
+// a friend push then carries.
+const PUSH_FEATURES = ["threads", "nights", "photos", "activity"];
 const MAX_PUSH_FEATURES = 5;
 const PUSH_COPY = {
   request: (username) => `@${username} sent you a friend request`,
@@ -639,21 +688,31 @@ async function unregisterPushToken({db, uid, data}) {
  * @param {object} params.db Firestore
  * @param {Function} params.send (environment, token, payload) =>
  *     {status, reason}
- * @return {Function} (toUid, kind, fromUsername) => Promise
+ * @return {Function} (toUid, kind, fromUsername, fromUid) => Promise
  */
 function notifyFromPushTokens({db, send}) {
-  return async (toUid, kind, fromUsername) => {
+  return async (toUid, kind, fromUsername, fromUid) => {
     const copy = PUSH_COPY[kind];
     if (!copy) throw new Error(`unknown notification kind ${kind}`);
     const ref = db.doc(`push_tokens/${toUid}`);
     const snap = await ref.get();
     if (!snap.exists) return;
-    const {token, environment} = snap.data();
-    const result = await send(environment, token, {
+    const {token, environment, features} = snap.data();
+    const payload = {
       aps: {alert: {body: copy(fromUsername)}, sound: "default"},
       route: PUSH_ROUTE[kind],
       username: fromUsername,
-    });
+    };
+    const inBell = kind === "request" || kind === "accepted";
+    if (inBell && Array.isArray(features) && features.includes("activity")) {
+      payload.kind = kind;
+      const badge = await activityBadge({db, uid: toUid});
+      if (badge !== null) payload.aps.badge = badge;
+      if (kind === "accepted" && fromUid) {
+        payload.item = acceptedItemId(fromUid);
+      }
+    }
+    const result = await send(environment, token, payload);
     if (tokenIsDead(result)) await ref.delete();
   };
 }

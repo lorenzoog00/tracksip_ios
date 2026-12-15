@@ -122,6 +122,8 @@ struct FriendLinkTests {
         // Without "nights" the server sends no friend-started-a-night pushes.
         #expect(FirebaseManager.pushFeatures.contains("nights"))
         #expect(FirebaseManager.pushFeatures.contains("threads"))
+        // Without "activity" the server sends no app badge and no activity row ids.
+        #expect(FirebaseManager.pushFeatures.contains("activity"))
     }
 
     // MARK: - Suggestions

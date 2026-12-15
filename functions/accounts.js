@@ -1,6 +1,9 @@
 const {HttpsError} = require("firebase-functions/v2/https");
 const {deleteThreadsFor, removeFromThread} = require("./interactions");
 const {deleteAllPhotos} = require("./night-photos");
+const {
+  photoOfThread, rebuildReactionItem, deleteActivityOf,
+} = require("./activity");
 
 // eslint-disable-next-line require-jsdoc
 async function deleteAccount({
@@ -90,9 +93,21 @@ async function deleteSocialData({db, bucket, uid}) {
       touched.set(threadRef.path, threadRef);
     }
   }
+  // A photo owner's row of reactions names them until it is rebuilt. It is
+  // rebuilt without them first, while their reaction doc still marks the
+  // thread as touched, so a failure leaves either that evidence (the retry
+  // redoes the thread) or a row already clean. The rebuild after the removal
+  // catches a friend's reaction that re-added the name in between. Errors
+  // propagate, here and from deleteActivityOf.
   for (const threadRef of touched.values()) {
+    const isPhoto = photoOfThread(threadRef.id) !== null;
+    if (isPhoto) {
+      await rebuildReactionItem({db, thread: threadRef.id, without: uid});
+    }
     await removeFromThread({db, threadRef, uid});
+    if (isPhoto) await rebuildReactionItem({db, thread: threadRef.id});
   }
+  await deleteActivityOf({db, uid});
   await db.doc(`push_tokens/${uid}`).delete();
   await db.doc(`notification_prefs/${uid}`).delete();
   await db.doc(`night_start_pushes/${uid}`).delete();

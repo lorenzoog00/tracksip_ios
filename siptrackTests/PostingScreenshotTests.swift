@@ -40,6 +40,8 @@ struct PostingScreenshotTests {
         let directory = try Self.outputDirectory()
         let state = Self.appStateWithNight()
         let friends = FriendsStore(appState: state)
+        // The bar's Social count reads it.
+        let activity = ActivityStore(friends: friends)
         let appWindow = scene.windows.first { $0.isKeyWindow } ?? scene.windows.first
         let screen = scene.screen.bounds.size
         let simulator = Phone(name: "\(Int(screen.width))", size: screen,
@@ -59,6 +61,7 @@ struct PostingScreenshotTests {
                 .environment(\.dynamicTypeSize, size.text)
                 .environmentObject(state)
                 .environmentObject(friends)
+                .environmentObject(activity)
                 .environmentObject(FirebaseManager.shared)
                 .preferredColorScheme(.dark)
 

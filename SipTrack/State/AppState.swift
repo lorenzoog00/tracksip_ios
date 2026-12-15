@@ -103,14 +103,16 @@ final class AppState: ObservableObject {
 
     /// Set by CreateEventView so RootView pushes the new event immediately.
     @Published var pendingEventRoute: Route? = nil
-    /// A friend-request push was tapped: the tabs switch to Search, which opens My friends.
+    /// A friend push without a `kind` (`PushRoute.friends`) was tapped: the tabs switch to
+    /// Search, which opens My friends.
     @Published var pendingOpenFriends = false
     /// A friend link (universal or siptrack://u/) was opened: RootView switches to Social,
     /// which presents the add-friend sheet and clears this when it is dismissed.
     @Published var pendingFriendLink: String? = nil
-    /// A reaction/comment/mention push was tapped: RootView switches to Social, whose
-    /// feed opens that photo's comment sheet and clears this.
-    @Published var pendingThread: NightKey? = nil
+    /// An activity push was tapped (a reaction, comment, reply or mention on a photo, a
+    /// friend request or an acceptance): RootView switches to Social, which opens the photo,
+    /// the bell's list or the new friend's profile, and clears this.
+    @Published var pendingActivity: ActivityOpen? = nil
     /// An update announcement was tapped: `AppStoreTapHost` opens the App Store and clears this.
     @Published var pendingAppStore = false
 

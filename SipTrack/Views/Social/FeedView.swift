@@ -93,7 +93,8 @@ struct FeedView: View {
     /// Opens user search on Social's stack.
     let onAddFriend: () -> Void
     /// True while this feed has its own thread sheet up or a night or profile pushed, so
-    /// SocialRootView knows a pushed thread can't present over it directly.
+    /// SocialRootView resets its stack to the bare feed before a tapped activity push opens
+    /// its photo, the bell or a profile there (`openPendingActivity`).
     @Binding var isCovered: Bool
 
     /// The photo whose comment sheet is up.
@@ -260,7 +261,8 @@ struct FeedView: View {
         .onChange(of: openedNight?.id) { _, _ in reportCovered() }
         .onChange(of: peekedNight?.id) { _, _ in reportCovered() }
         .onChange(of: openedProfile?.uid) { _, _ in reportCovered() }
-        // The report and block alerts are presented too: a pushed thread can't land on them.
+        // The report and block alerts count too: a tapped activity push lands only on the
+        // bare feed, so it resets Social's stack first (`openPendingActivity`).
         .onChange(of: actions.blockTarget?.uid) { _, _ in reportCovered() }
         .onChange(of: actions.thanksTarget?.uid) { _, _ in reportCovered() }
         .onChange(of: actions.reportTarget?.uid) { _, _ in reportCovered() }

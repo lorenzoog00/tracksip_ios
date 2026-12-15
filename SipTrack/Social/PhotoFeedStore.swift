@@ -316,6 +316,12 @@ final class PhotoFeedStore: ObservableObject {
         rebuild()
     }
 
+    /// Whether this post was reported from this phone, for this account (`hide`): opening it
+    /// from the bell never brings it back.
+    func isHidden(_ postId: String) -> Bool {
+        hidden.contains(postId)
+    }
+
     private func update(uid newUid: String?, nights newNights: [FeedItem], mine newMine: [FeedItem],
                         blocked newBlocked: Set<String>) {
         if newUid != uid { reset(uid: newUid) }

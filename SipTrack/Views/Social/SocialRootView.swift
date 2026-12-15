@@ -27,23 +27,30 @@ struct SocialRootView: View {
     @EnvironmentObject var friends: FriendsStore
     @EnvironmentObject var appState: AppState
     @EnvironmentObject var firebase: FirebaseManager
+    @EnvironmentObject var activity: ActivityStore
     /// The bar's New Night sheet or camera, presented outside this stack, so resetting
-    /// `stackID` doesn't close them: counted as covering the feed, and closed for a pushed
-    /// thread (`openPendingThread`). The bar closes them itself for a friend link.
+    /// `stackID` doesn't close them: counted as covering the feed, and closed for a tapped
+    /// activity push (`openPendingActivity`). The bar closes them itself for a friend link.
     @ObservedObject private var barCovers = AppTabBarCovers.shared
     /// The one-time "Add your number" ask (see `promptForPhoneIfNeeded`).
     @State private var showPhonePrompt = false
     /// User search from the feed's "no friends yet" button; the Search tab has its own.
     @State private var showSearch = false
     @State private var showFriends = false
+    /// The bell's list (`ActivityView`) is pushed.
+    @State private var showsActivity = false
+    /// A request push's sender, for the list to bring their request into view.
+    @State private var highlightRequest: String?
     /// FeedView's own thread sheet, pushed night or pushed profile is up.
     @State private var feedCovered = false
-    /// The photo a tapped push opened, presented over the feed.
-    @State private var pushedThread: NightKey?
-    @State private var pushedThreadOwnerName = ""
-    /// Waits for the stack to reset before presenting `pushedThread`; replaced and
-    /// cancelled by every newer push, so an older one can never land last.
-    @State private var pushedThreadTask: Task<Void, Never>?
+    /// The photo a tapped push opened, pushed over the feed.
+    @State private var openedPhoto: ActivityPhotoTarget?
+    /// The new friend an "accepted" push opened, pushed over the feed.
+    @State private var openedProfile: FriendProfile?
+    /// Waits for the stack to reset, or for the new friend to be listed, before a tapped
+    /// push lands; replaced and cancelled by every newer push, so an older one can never
+    /// land last.
+    @State private var pushOpenTask: Task<Void, Never>?
     /// Holds a friend link back while the phone prompt animates away (see
     /// `holdFriendLinkWhilePromptCloses`).
     @State private var friendLinkTask: Task<Void, Never>?
@@ -83,9 +90,6 @@ struct SocialRootView: View {
                             FriendLinkSheet(username: name)
                         }
                     }
-                    .sheet(item: $pushedThread) { key in
-                        NightThreadSheet(key: key, ownerName: pushedThreadOwnerName)
-                    }
                     // Any way it closes counts as answered, a swipe down included.
                     .sheet(isPresented: $showPhonePrompt, onDismiss: { markPhonePromptAnswered() }) {
                         AddPhoneView { added in
@@ -94,10 +98,10 @@ struct SocialRootView: View {
                             if added { friends.clearContactCache() }
                         }
                     }
-                    // A tapped reaction/comment push. Only here on the feed, so someone
-                    // still choosing a username gets the sheet right after.
-                    .onAppear(perform: openPendingThread)
-                    .onChange(of: appState.pendingThread) { _, _ in openPendingThread() }
+                    // A tapped activity push. Only here on the feed, so someone still
+                    // choosing a username gets it right after.
+                    .onAppear(perform: openPendingActivity)
+                    .onChange(of: appState.pendingActivity) { _, _ in openPendingActivity() }
                     // A friend link while the phone prompt is up: close the prompt (that
                     // counts as answered) and present the link once it has gone, so the
                     // two sheets never collide. The hold starts here too, in the same
@@ -124,11 +128,33 @@ struct SocialRootView: View {
             }
             }
             .navigationBarTitleDisplayMode(.inline)
-            // On every Social root state, above the feed's Live now row.
-            .liveNightPill()
+            // On every Social root state, above the feed's Live now row; on the feed, with
+            // the bell beside it. Only the root has the row: pushed screens never show it.
+            .liveNightPill(bellAction: stage == .feed ? { showsActivity = true } : nil)
             .endsAboveAppTabBar()
         }
         .id(stackID)
+        // The list has closed, however it went: a stack reset under a photo or profile
+        // pushed from it included, where its own onDisappear doesn't run again.
+        .onChange(of: showsActivity) { _, shown in
+            if !shown {
+                activity.endViewing()
+                highlightRequest = nil
+            }
+        }
+        // The tabs stay alive side by side, so the list never disappears on a tab switch:
+        // away from Social its counts run again, and back on it what came in meanwhile is new.
+        .onChange(of: appState.selectedTab) { old, new in
+            guard showsActivity, (old == .social) != (new == .social) else { return }
+            if new == .social {
+                // Not for a tapped push on its way here: its stack reset closes the list at
+                // once, and the begin and end would mark seen what nobody saw.
+                guard appState.pendingActivity == nil else { return }
+                activity.beginViewing()
+            } else {
+                activity.endViewing()
+            }
+        }
         // The delete removes the profile before it returns; without this the stage flips
         // to "Choose a username" mid-delete.
         .onChange(of: firebase.isDeletingAccount) { _, deleting in
@@ -278,43 +304,48 @@ struct SocialRootView: View {
         )
     }
 
-    /// Opens a pushed photo's comments directly over the feed. When anything covers the feed (a
-    /// pushed screen, the friend-link sheet, the feed's own thread sheet or pushed
-    /// night, an earlier pushed thread, or the bar's sheet or camera) the stack is reset
-    /// to the bare feed first, the bar's covers close, and the sheet follows once that
-    /// has settled.
-    private func openPendingThread() {
-        guard let key = appState.pendingThread else { return }
-        appState.pendingThread = nil
+    /// Something covers the bare feed: a screen pushed over it (Search, My friends, the
+    /// bell's list, a pushed photo or profile, or the feed's own), a sheet or alert over it,
+    /// or the bar's sheet or camera.
+    private var feedIsCovered: Bool {
+        showSearch || showFriends || showsActivity || openedPhoto != nil || openedProfile != nil
+            || feedCovered || appState.pendingFriendLink != nil || showPhonePrompt || barCovers.up
+    }
+
+    /// Opens a tapped activity push over the bare feed (`land`). When anything covers the
+    /// feed, or an earlier push or friend link is still on its way, the stack is reset to the
+    /// bare feed first, the bar's covers close, and the push lands once that has settled.
+    private func openPendingActivity() {
+        guard let pending = appState.pendingActivity else { return }
+        appState.pendingActivity = nil
         // Also here: if this runs before RootView's handler, that one sees nil.
         appState.selectedTab = .social
-        let name = ownerName(for: key.owner)
         // An earlier open still waiting means the reset it started may still be
         // animating; a friend link still waiting means the phone prompt is.
-        let wasWaiting = pushedThreadTask != nil || friendLinkTask != nil
-        pushedThreadTask?.cancel()
-        pushedThreadTask = nil
+        let wasWaiting = pushOpenTask != nil || friendLinkTask != nil
+        pushOpenTask?.cancel()
+        pushOpenTask = nil
         friendLinkTask?.cancel()
         friendLinkTask = nil
 
-        let covered = wasWaiting || showSearch || showFriends || feedCovered
-            || appState.pendingFriendLink != nil || pushedThread != nil || showPhonePrompt
-            || barCovers.up
-        guard covered else {
-            pushedThreadOwnerName = name
-            pushedThread = key
+        guard wasWaiting || feedIsCovered else {
+            land(pending)
             return
         }
         showSearch = false
         showFriends = false
+        // These three live outside the stack: left set, they would push again into the
+        // rebuilt one. The list closing ends its viewing and its highlight (onChange).
+        showsActivity = false
+        openedPhoto = nil
+        openedProfile = nil
         feedCovered = false
-        pushedThread = nil
         showPhonePrompt = false
         appState.pendingFriendLink = nil
         stackID = UUID()
         barCovers.closeAll()
-        pushedThreadTask = Task {
-            // Let the dismissals finish, or the new sheet is dropped.
+        pushOpenTask = Task {
+            // Let the dismissals finish, or the new screen is dropped.
             try? await Task.sleep(for: .milliseconds(650))
             // The bar's camera can take longer to go: wait for its onDismiss, within reason.
             var waits = 0
@@ -322,24 +353,68 @@ struct SocialRootView: View {
                 try? await Task.sleep(for: .milliseconds(100))
                 waits += 1
             }
-            guard !Task.isCancelled, appState.selectedTab == .social,
-                  friends.myProfile != nil else { return }
-            pushedThreadOwnerName = name
-            pushedThread = key
-            pushedThreadTask = nil
+            // A newer push owns `pushOpenTask` now; otherwise this one is done with it.
+            guard !Task.isCancelled else { return }
+            pushOpenTask = nil
+            guard appState.selectedTab == .social, friends.myProfile != nil else { return }
+            land(pending)
         }
+    }
+
+    /// A tapped push, over the bare feed: the photo with the comment marked, the bell's list
+    /// on the sender's request, or the new friend's profile. Its row counts as opened.
+    private func land(_ pending: ActivityOpen) {
+        switch pending {
+        case .photo(let target):
+            activity.markOpened(target.itemId)
+            openedPhoto = target
+        case .requests(let username):
+            highlightRequest = username
+            showsActivity = true
+        case .profile(let username, let itemId):
+            activity.markOpened(itemId)
+            if let profile = friend(named: username) {
+                openedProfile = profile
+                return
+            }
+            // Just accepted, they may not be listed yet: up to 2 s.
+            pushOpenTask = Task {
+                var waits = 0
+                while friend(named: username) == nil, waits < 20, !Task.isCancelled {
+                    try? await Task.sleep(for: .milliseconds(100))
+                    waits += 1
+                }
+                guard !Task.isCancelled else { return }
+                pushOpenTask = nil
+                // Anything opened meanwhile was the user's own choice: it stays on top.
+                guard appState.selectedTab == .social, friends.myProfile != nil, !feedIsCovered else { return }
+                if let profile = friend(named: username) {
+                    openedProfile = profile
+                } else {
+                    // No longer a friend (unfriended, or a block either way): the list instead.
+                    showsActivity = true
+                }
+            }
+        }
+    }
+
+    /// A friend by username, whatever its case; never someone I blocked.
+    private func friend(named username: String) -> FriendProfile? {
+        let wanted = username.lowercased()
+        let blocked = friends.blockedUidSet
+        return friends.friends.first { $0.username.lowercased() == wanted && !blocked.contains($0.uid) }
     }
 
     /// Asks people who had a username before phone numbers existed, once per account
     /// on this phone. Checked when the feed appears, never polled, and skipped while
-    /// a pushed thread or a friend link is showing or on its way, so it never stacks
-    /// on them. Also skipped while Social is hidden behind Home: the feed can first
+    /// a tapped push's screen or a friend link is showing or on its way, so it never
+    /// stacks on them. Also skipped while Social is hidden behind Home: the feed can first
     /// appear there when the profile finishes loading after a tab switch.
     private func promptForPhoneIfNeeded() {
         guard appState.selectedTab == .social, !showPhonePrompt,
-              appState.pendingThread == nil, pushedThread == nil, pushedThreadTask == nil,
+              appState.pendingActivity == nil, openedPhoto == nil, openedProfile == nil, pushOpenTask == nil,
               appState.pendingFriendLink == nil,
-              !showSearch, !showFriends, !feedCovered, !barCovers.up,
+              !showSearch, !showFriends, !showsActivity, !feedCovered, !barCovers.up,
               let uid = firebase.currentUserId() else { return }
         if PhonePrompt.shouldPrompt(hasPhone: firebase.phoneNumber != nil,
                                     hasUsername: friends.myProfile != nil,
@@ -365,10 +440,8 @@ struct SocialRootView: View {
         PhonePrompt.markDismissed(uid: uid)
     }
 
-    /// "" when the owner is neither me nor a loaded friend; the sheet copes.
-    private func ownerName(for uid: String) -> String {
-        if let me = friends.myProfile, me.uid == uid { return me.username }
-        return friends.friends.first { $0.uid == uid }?.username ?? ""
+    private var openedProfileBinding: Binding<Bool> {
+        Binding(get: { openedProfile != nil }, set: { if !$0 { openedProfile = nil } })
     }
 
     private var feed: some View {
@@ -399,14 +472,29 @@ struct SocialRootView: View {
                 FeedView(photoFeed: photoFeed, isCovered: $feedCovered, onAddFriend: { showSearch = true })
             }
         }
-        // State-driven rather than value-less NavigationLinks, so a pushed thread can
+        // State-driven rather than value-less NavigationLinks, so a tapped push can
         // pop every one of them (and whatever they pushed) by clearing these.
         .navigationDestination(isPresented: $showSearch) { UserSearchView().endsAboveAppTabBar() }
         .navigationDestination(isPresented: $showFriends) { MyFriendsView().endsAboveAppTabBar() }
+        // The bell's list keeps clear of the tab bar itself.
+        .navigationDestination(isPresented: $showsActivity) {
+            ActivityView(highlightRequestFrom: highlightRequest, photoFeed: photoFeed)
+        }
+        // A tapped push's photo, which keeps clear of the tab bar itself, or new friend.
+        .navigationDestination(item: $openedPhoto) { ActivityPhotoView(target: $0, photoFeed: photoFeed) }
+        .navigationDestination(isPresented: openedProfileBinding) {
+            if let openedProfile {
+                FriendProfileView(profile: openedProfile)
+                    .endsAboveAppTabBar()
+            }
+        }
         // Social tapped again in the bar: these pop too, as the feed goes back to its top.
         .onChange(of: appState.socialReselect) { _, _ in
             showSearch = false
             showFriends = false
+            showsActivity = false
+            openedPhoto = nil
+            openedProfile = nil
         }
         // The back button's title on pushed screens. The bar itself is hidden here, so the
         // Live now row is the first thing on screen.
