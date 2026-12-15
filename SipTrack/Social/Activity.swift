@@ -280,6 +280,17 @@ nonisolated enum ActivityFeed {
         (new: rows.filter { newIds.contains($0.id) }, earlier: rows.filter { !newIds.contains($0.id) })
     }
 
+    /// The row of `username`'s friend request, pending or accepted on the open list, whatever
+    /// the case of either name: where a request push lands. nil while there is none.
+    static func requestRowId(in rows: [ActivityRow], username: String) -> String? {
+        let wanted = username.lowercased()
+        guard !wanted.isEmpty else { return nil }
+        return rows.first { row in
+            guard case .request(let request, _) = row else { return false }
+            return request.profile.username.lowercased() == wanted
+        }?.id
+    }
+
     /// The red badge's number.
     static func badgeText(_ count: Int) -> String {
         count > 99 ? "99+" : "\(count)"
@@ -332,6 +343,24 @@ nonisolated enum ActivityText {
         let days = hours / 24
         if days < 7 { return "\(days)d" }
         return "\(days / 7)w"
+    }
+
+    /// `ago` for VoiceOver, which reads "4m" letter by letter: "just now", "4 minutes ago",
+    /// "1 hour ago", "3 days ago", "2 weeks ago".
+    static func spokenAgo(_ interval: TimeInterval) -> String {
+        guard interval >= 60 else { return "just now" }
+        let minutes = Int(min(interval, 1e12) / 60)
+        if minutes < 60 { return counted(minutes, "minute") }
+        let hours = minutes / 60
+        if hours < 24 { return counted(hours, "hour") }
+        let days = hours / 24
+        if days < 7 { return counted(days, "day") }
+        return counted(days / 7, "week")
+    }
+
+    /// "1 minute ago", "3 minutes ago".
+    private static func counted(_ count: Int, _ unit: String) -> String {
+        count == 1 ? "1 \(unit) ago" : "\(count) \(unit)s ago"
     }
 
     /// The bell's VoiceOver label.

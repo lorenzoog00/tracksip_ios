@@ -1121,4 +1121,68 @@ struct SocialHubTests {
         #expect(!ActivityFeed.isUnseen(.request(PendingRequest(profile: old, createdAt: .distantPast), accepted: false),
                                        seenAt: nil))
     }
+
+    @Test func requestRowIsFoundByUsername() {
+        let mike = PendingRequest(profile: activityProfile("mike"), createdAt: activityTime(5))
+        let beto = PendingRequest(profile: activityProfile("Beto"), createdAt: activityTime(1))
+        // Accepted on the open list: still a request row, saying "Friends ✓".
+        let lu = PendingRequest(profile: activityProfile("lu"), createdAt: activityTime(3))
+        let ana = ActivityItem(id: "a_ana-uid", kind: .accepted, at: activityTime(10), opened: false,
+                               from: "ana-uid", fromName: "ana")
+        let rows = ActivityFeed.rows(items: [ana], requests: [mike, beto], kept: [lu],
+                                     visibleNights: nil, blocked: [])
+        #expect(rows.map(\.id) == ["a_ana-uid", "q_mike-uid", "q_lu-uid", "q_Beto-uid"])
+        #expect(ActivityFeed.requestRowId(in: rows, username: "mike") == "q_mike-uid")
+        // Whatever the case of either name.
+        #expect(ActivityFeed.requestRowId(in: rows, username: "MIKE") == "q_mike-uid")
+        #expect(ActivityFeed.requestRowId(in: rows, username: "beto") == "q_Beto-uid")
+        #expect(ActivityFeed.requestRowId(in: rows, username: "Lu") == "q_lu-uid")
+        // Only a request row: ana accepting mine is no request of hers.
+        #expect(ActivityFeed.requestRowId(in: rows, username: "ana") == nil)
+        #expect(ActivityFeed.requestRowId(in: rows, username: "zed") == nil)
+        #expect(ActivityFeed.requestRowId(in: rows, username: "") == nil)
+        #expect(ActivityFeed.requestRowId(in: [], username: "mike") == nil)
+    }
+
+    @Test func acceptedRequestStaysUntilTheScreenCloses() throws {
+        let mike = PendingRequest(profile: activityProfile("mike"), createdAt: activityTime(5))
+        // Accepted on the open list: no longer pending, but kept until the list closes.
+        let open = ActivityFeed.rows(items: [], requests: [], kept: [mike], visibleNights: nil, blocked: [])
+        #expect(open == [.request(mike, accepted: true)])
+        let row = try #require(open.first)
+        #expect(row.id == "q_mike-uid")
+        // It says "Friends ✓" and never counts as unseen, whenever the bell was last opened.
+        #expect(!ActivityFeed.isUnseen(row, seenAt: nil))
+        #expect(!ActivityFeed.isUnseen(row, seenAt: activityTime(0)))
+        #expect(ActivityFeed.unseenCount(open, seenAt: nil, loaded: true, viewing: false) == 0)
+        // A request push can still land on it.
+        #expect(ActivityFeed.requestRowId(in: open, username: "mike") == "q_mike-uid")
+        // The list closed, so nothing is kept: the row goes.
+        #expect(ActivityFeed.rows(items: [], requests: [], kept: [], visibleNights: nil, blocked: []).isEmpty)
+    }
+
+    @Test func activityTimesAreSpokenInWords() {
+        #expect(ActivityText.spokenAgo(0) == "just now")
+        #expect(ActivityText.spokenAgo(59) == "just now")
+        // A clock a little ahead.
+        #expect(ActivityText.spokenAgo(-30) == "just now")
+        #expect(ActivityText.spokenAgo(60) == "1 minute ago")
+        #expect(ActivityText.spokenAgo(150) == "2 minutes ago")
+        #expect(ActivityText.spokenAgo(3600) == "1 hour ago")
+        #expect(ActivityText.spokenAgo(86_399) == "23 hours ago")
+        #expect(ActivityText.spokenAgo(86_400) == "1 day ago")
+        #expect(ActivityText.spokenAgo(3 * 86_400) == "3 days ago")
+        #expect(ActivityText.spokenAgo(7 * 86_400) == "1 week ago")
+        #expect(ActivityText.spokenAgo(14 * 86_400) == "2 weeks ago")
+        // The same buckets as the short time on screen: "2h" is "2 hours ago".
+        let intervals: [TimeInterval] = [0, 90, 7200, 2 * 86_400, 21 * 86_400]
+        for interval in intervals {
+            let short = ActivityText.ago(interval)
+            let expected = short == "now" ? "just now" : String(short.dropLast()) + " "
+            #expect(ActivityText.spokenAgo(interval).hasPrefix(expected))
+        }
+        // Bad data never traps.
+        #expect(ActivityText.spokenAgo(.nan) == "just now")
+        #expect(ActivityText.spokenAgo(.infinity).hasSuffix(" weeks ago"))
+    }
 }
