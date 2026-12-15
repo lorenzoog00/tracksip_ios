@@ -47,8 +47,9 @@ final class TrackingPermission {
         asked = true
         let status = await ATTrackingManager.requestTrackingAuthorization()
         // The system drops the prompt silently when it comes too early. Still undecided
-        // means it never showed: the next foreground asks again.
-        asked = status != .notDetermined
+        // means it never showed: the next foreground asks again. Read from the system,
+        // not from the answer above, which is not to be trusted for a dropped prompt.
+        asked = ATTrackingManager.trackingAuthorizationStatus != .notDetermined
         log.info("ATT status=\(status.rawValue, privacy: .public)")
     }
 }
