@@ -175,8 +175,8 @@ nonisolated enum SearchTabStage: Equatable {
 }
 
 /// The centre's New Night sheet or camera, from presenting until fully gone, so screens
-/// elsewhere can wait for it (Social's pushed thread, friend link and phone prompt), and a
-/// way to close them when something arrives that must show (`closeAll`).
+/// elsewhere can wait for it (Social's tapped activity push, friend link and phone prompt),
+/// and a way to close them when something arrives that must show (`closeAll`).
 @MainActor
 final class AppTabBarCovers: ObservableObject {
     static let shared = AppTabBarCovers()
