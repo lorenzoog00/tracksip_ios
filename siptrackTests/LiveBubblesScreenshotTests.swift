@@ -11,7 +11,7 @@ import UIKit
 
 /// Draws the friends' bubbles (live with their BAC, ended with "ended 2h") and the half
 /// sheet a tap opens, for a look without a device. The PNGs land in
-/// `build/paywall-shots/bubbles/`, uploaded with the `paywall-shots` artifact. Only a
+/// `build/screenshots/bubbles/`, uploaded with the `screenshots` artifact. Only a
 /// missing image fails; how they look is for a person.
 @Suite(.serialized)
 @MainActor
@@ -123,7 +123,7 @@ struct LiveBubblesScreenshotTests {
             .deletingLastPathComponent()
             .deletingLastPathComponent()
             .appendingPathComponent("build", isDirectory: true)
-            .appendingPathComponent("paywall-shots", isDirectory: true)
+            .appendingPathComponent("screenshots", isDirectory: true)
             .appendingPathComponent("bubbles", isDirectory: true)
         #else
         let directory = FileManager.default.temporaryDirectory

@@ -13,8 +13,8 @@ import UIKit
 /// without a device: the bar over Social and over Nights, with a night running (the white
 /// camera) and with none (the gold Start a night disc), at the default and a large
 /// accessibility text size; and the pill with a night running, and with none, where nothing
-/// draws. The PNGs land in `build/paywall-shots/tabbar/`, which CI uploads with the
-/// `paywall-shots` artifact. Only a missing image fails; how they look is for a person.
+/// draws. The PNGs land in `build/screenshots/tabbar/`, which CI uploads with the
+/// `screenshots` artifact. Only a missing image fails; how they look is for a person.
 @Suite(.serialized)
 @MainActor
 struct TabBarScreenshotTests {
@@ -382,7 +382,7 @@ struct TabBarScreenshotTests {
             .deletingLastPathComponent()
             .deletingLastPathComponent()
             .appendingPathComponent("build", isDirectory: true)
-            .appendingPathComponent("paywall-shots", isDirectory: true)
+            .appendingPathComponent("screenshots", isDirectory: true)
             .appendingPathComponent("tabbar", isDirectory: true)
         #else
         let directory = FileManager.default.temporaryDirectory

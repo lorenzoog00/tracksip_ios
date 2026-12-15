@@ -232,11 +232,6 @@ struct SocialHubTests {
         #expect(SettingsCopy.accountDetail(isSignedIn: false, hasPhone: false) == "Sign in")
     }
 
-    @Test func proRowSaysUpgradeUntilMember() {
-        #expect(SettingsCopy.proDetail(isPro: false) == "Upgrade")
-        #expect(SettingsCopy.proDetail(isPro: true) == "Member")
-    }
-
     @Test func aiRowIsOffUntilTurnedOn() {
         #expect(SettingsCopy.aiDetail(enabled: nil) == "Off")
         #expect(SettingsCopy.aiDetail(enabled: false) == "Off")

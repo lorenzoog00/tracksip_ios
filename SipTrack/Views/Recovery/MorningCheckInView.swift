@@ -47,9 +47,9 @@ struct MorningCheckInView: View {
     private var isFailed: Bool { appState.morningPlanFailed.contains(eventId) }
     private var isUnavailable: Bool { appState.morningPlanUnavailable.contains(eventId) }
     private var aiEnabled: Bool { appState.userProfile.aiReportsEnabled == true }
-    /// The plan, or the locked sample, is what comes next.
+    /// The plan is what comes next.
     private var hasResult: Bool {
-        appState.morningPlans[eventId] != nil || appState.morningPlanLocked.contains(eventId)
+        appState.morningPlans[eventId] != nil
     }
 
     private func close() {

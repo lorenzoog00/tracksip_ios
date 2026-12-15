@@ -220,8 +220,8 @@ struct SummaryView: View {
                         Label("Share Night Card", systemImage: "square.and.arrow.up")
                     }
 
-                    // Export PDF (Pro + report required)
-                    if appState.isPro, let report = event.aiReport {
+                    // Export PDF (report required)
+                    if let report = event.aiReport {
                         Button {
                             let reportData = NightReportData(
                                 event: event,
