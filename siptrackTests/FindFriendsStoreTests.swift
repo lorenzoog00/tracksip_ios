@@ -201,9 +201,10 @@ struct FindFriendsStoreTests {
         social.matchResult = matched
     }
 
-    private func save(_ result: ContactMatchResult, at date: Date? = nil, phone: String = FindFriendsStoreTests.phone) {
+    /// A check saved on this phone, made now with the account's number unless told otherwise.
+    private func save(_ result: ContactMatchResult, at date: Date? = nil, phone: String? = nil) {
         local.checks["me"] = FakeFriendsLocalStore.SavedCheck(
-            result: result, uid: "me", phone: phone, at: date ?? world.now)
+            result: result, uid: "me", phone: phone ?? Self.phone, at: date ?? world.now)
     }
 
     @Test func withoutAPhoneTheRowAsksForTheNumber() async {
