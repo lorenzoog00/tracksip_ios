@@ -84,7 +84,7 @@ extension DeepLink {
 }
 
 /// What a link's outcome depends on, read from the app when the link arrives.
-struct DeepLinkContext: Equatable {
+nonisolated struct DeepLinkContext: Equatable {
     /// The running night of the account on this phone.
     var activeEventId: String? = nil
     /// The nights whose morning plan already exists.
