@@ -37,6 +37,7 @@ struct PersonRow: View {
             handlers.open(profile, reason)
         } label: {
             DSListRow(FriendsLayout.rowTitle(profile), subtitle: subtitle, titleWeight: .semibold,
+                      subtitleLineLimit: detail == nil ? 1 : 2,
                       accessory: action == .open ? .chevron : .none) {
                 DSAvatar(name: profile.name ?? profile.username, colorHex: profile.avatarColor,
                          photoURL: profile.photoURL)
