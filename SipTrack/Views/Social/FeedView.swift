@@ -88,6 +88,7 @@ struct LiveDot: View {
 struct FeedView: View {
     @EnvironmentObject var friends: FriendsStore
     @EnvironmentObject var appState: AppState
+    @Environment(Router.self) private var router
     /// The photos, owned by SocialRootView.
     @ObservedObject var photoFeed: PhotoFeedStore
     /// Opens user search on Social's stack.
@@ -146,6 +147,10 @@ struct FeedView: View {
     }
 
     var body: some View {
+        // Social tapped again in the bar. The feed watches for it inside the timeline's
+        // closure, which runs outside `body`, and the Router redraws a view only for what its
+        // `body` read.
+        let _ = router.socialReselect
         TimelineView(.periodic(from: .now, by: 30)) { context in
             let now = context.date
             let liveRow = PhotoFeedOrdering.liveRow(nights: friends.feed, now: now)
@@ -214,7 +219,7 @@ struct FeedView: View {
                     if phase.isScrolling { ReactionPickerFocus.dismiss(reduceMotion: reduceMotion) }
                 }
                 // Social tapped again in the tab bar.
-                .onChange(of: appState.socialReselect) { _, _ in returnToTop(proxy) }
+                .onChange(of: router.socialReselect) { _, _ in returnToTop(proxy) }
                 // Pull to refresh: dead photo listeners attach again and waiting posts go.
                 .refreshable {
                     await photoFeed.refresh()
@@ -285,7 +290,7 @@ struct FeedView: View {
     /// The newest posts' photos start loading, only while the feed is in front: Social stays
     /// alive under the other tabs once opened.
     private func loadNewestPhotos() {
-        guard scenePhase == .active, appState.selectedTab == .social else { return }
+        guard scenePhase == .active, router.selectedTab == .social else { return }
         loadPhotos(of: FeedPhotoPrefetch.first(shownPosts(now: Date())))
     }
 

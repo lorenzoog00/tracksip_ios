@@ -86,6 +86,7 @@ struct GettingStartedCard: View {
 
 struct GettingStartedView: View {
     @EnvironmentObject private var appState: AppState
+    @Environment(Router.self) private var router
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dismiss) private var dismiss
     @AppStorage private var progress: Int
@@ -243,7 +244,7 @@ struct GettingStartedView: View {
             // The night screen from another tab: switch to Nights and open it there, as
             // the live night pill does.
             Button {
-                appState.pendingEventRoute = route
+                router.pendingEventRoute = route
             } label: {
                 Label(title, systemImage: "arrow.up.right")
             }

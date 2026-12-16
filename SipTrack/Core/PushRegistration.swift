@@ -180,7 +180,7 @@ nonisolated enum CoachIntro {
 /// appears once there is a reason for it (the user sent a request or received one),
 /// never at launch.
 enum PushRegistration {
-    /// Called when a remote push is tapped. Set by `SipTrackApp`.
+    /// Called when a remote push is tapped. Set by `AppContainer`.
     static var onOpen: ((PushRoute) -> Void)?
 
     /// Ask only while undecided, and only once a request exists in either direction.
@@ -248,7 +248,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         // Usually already done by SwiftUI building the state objects; kept so push
         // taps and lock-screen intents always find Firebase and the stores.
         FirebaseSetup.configureIfNeeded()
-        _ = AppServices.shared
+        _ = AppContainer.shared
         // The notification delegate must be in place before launch finishes or a
         // cold-start tap on a push is never delivered.
         _ = WaterReminderManager.shared

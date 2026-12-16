@@ -4,16 +4,6 @@ import Combine
 import UserNotifications
 import SipTrackActivityKit
 
-/// The check-in RootView presents: a night, and the tile a notification's quick
-/// answer pre-selects (nil for a plain tap). One sheet per night, so the night
-/// is the identity.
-struct PendingCheckIn: Identifiable, Equatable {
-    let eventId: String
-    let preselected: Symptom?
-
-    var id: String { eventId }
-}
-
 @MainActor
 final class AppState: ObservableObject {
 
@@ -48,19 +38,9 @@ final class AppState: ObservableObject {
     private static var protectedDataAvailable: Bool { UIApplication.shared.isProtectedDataAvailable }
     @Published var syncFailed: Bool          = false
     @Published var generatingReportForEventId: String? = nil
-    /// Set by the lock-screen camera button; RootView consumes it at once.
-    @Published var cameraRequest: CameraRequest? = nil
     /// Bumped when a photo is saved from outside the night screen (the lock-screen
     /// camera), so an open night screen recounts its photos.
     @Published var nightPhotoRevision = 0
-    /// The tab on screen, switched by the bottom bar (`AppTabBar`).
-    @Published var selectedTab: AppTab = .launch
-    /// Bumped each time Social is tapped in the bar while it is already showing; the hub
-    /// feed answers by popping what it pushed and going back to its top.
-    @Published var socialReselect = 0
-    /// Bumped each time Nights is tapped in the bar while its root is already showing; the
-    /// Nights screen answers by going back to its top.
-    @Published var nightsReselect = 0
     @Published var failedReportEventIds: Set<String> = []
     @Published var coachReports: [CoachReport] = []
     @Published var generatingCoachReportId: String? = nil
@@ -79,10 +59,6 @@ final class AppState: ObservableObject {
     /// Nights the server had no plan for (nothing in the photo library fits
     /// that check-in): a friendly "no plan for this one", not an error.
     @Published var morningPlanUnavailable: Set<String> = []
-    /// A morning notification was tapped (or the Home card, or the summary's
-    /// "Check in"): RootView presents the check-in for this night, with this
-    /// tile pre-selected (nil for a plain tap). Setting it back to nil closes it.
-    @Published var pendingCheckIn: PendingCheckIn? = nil
 
     /// Fires every 10 s while an event is active. All views that show live BAC
     /// read `_ = appState.bacTick` so they recompute in sync.
@@ -91,20 +67,9 @@ final class AppState: ObservableObject {
     /// The night that just ended, until its "Night over" screen is closed (`NightOverHost`).
     @Published private(set) var nightEnding: NightEnding? = NightEnding.unseen()
 
-    /// Set by CreateEventView so RootView pushes the new event immediately.
-    @Published var pendingEventRoute: Route? = nil
-    /// A friend push without a `kind` (`PushRoute.friends`) was tapped: the tabs switch to
-    /// Search, which opens My friends.
-    @Published var pendingOpenFriends = false
-    /// A friend link (universal or siptrack://u/) was opened: RootView switches to Social,
-    /// which presents the add-friend sheet and clears this when it is dismissed.
-    @Published var pendingFriendLink: String? = nil
-    /// An activity push was tapped (a reaction, comment, reply or mention on a photo, a
-    /// friend request or an acceptance): RootView switches to Social, which opens the photo,
-    /// the bell's list or the new friend's profile, and clears this.
-    @Published var pendingActivity: ActivityOpen? = nil
-    /// An update announcement was tapped: `AppStoreTapHost` opens the App Store and clears this.
-    @Published var pendingAppStore = false
+    /// Called when a sign-out wipes this account's data, so a screen that pointed at it
+    /// (the morning check-in) closes too. Connected by `AppContainer`.
+    var onReset: () -> Void = {}
 
     private var undoTask: Task<Void, Never>?
     private var undoWaterTask: Task<Void, Never>?
@@ -173,13 +138,6 @@ final class AppState: ObservableObject {
                 .publisher(for: UIApplication.protectedDataDidBecomeAvailableNotification)
                 .receive(on: RunLoop.main)
                 .sink { [weak self] _ in self?.loadAfterUnlock() }
-        }
-        // A tapped morning notification (WaterReminderManager) opens the check-in.
-        MorningCheckIn.onOpen = { [weak self] eventId, preselected in
-            self?.openMorningCheckIn(eventId: eventId, preselected: preselected)
-        }
-        IdleNight.onAnswer = { [weak self] eventId, answer in
-            self?.answerIdleNight(eventId: eventId, answer: answer)
         }
         // Signing in pulls the account's data down. Clearing it is driven by the
         // explicit sign-out event below, never inferred from a signed-in →
@@ -254,7 +212,8 @@ final class AppState: ObservableObject {
         DataStore.shared.clearAllData()
         events = []; entries = []; waterEntries = []; foodEntries = []
         customDrinkTypes = []; challenges = []; coachReports = []; nightRecoveries = []
-        morningPlans = [:]; pendingCheckIn = nil
+        morningPlans = [:]
+        onReset()
         setNightEnding(nil)
         morningPlanFailed = []; morningPlanUnavailable = []
         userProfile = UserProfile()
@@ -1276,17 +1235,6 @@ final class AppState: ObservableObject {
         )
     }
 
-    /// A morning notification was tapped or answered: opens that night's check-in
-    /// with the tile pre-selected. Only for the night the Home card is for, or a
-    /// night whose plan already exists (the check-in then shows the plan). An old
-    /// notification for any other night (a newer night started, or more than 48 h
-    /// went by) just opens the app.
-    func openMorningCheckIn(eventId: String, preselected: Symptom?) {
-        let hasPlan = morningPlans[eventId] != nil
-        guard hasPlan || morningCheckInEventId() == eventId else { return }
-        pendingCheckIn = PendingCheckIn(eventId: eventId, preselected: hasPlan ? nil : preselected)
-    }
-
     /// Builds a night's morning plan from the check-in. A plan is final once it
     /// exists, and one request runs at a time.
     func requestMorningPlan(eventId: String, symptoms: Set<Symptom>) {
@@ -2299,16 +2247,12 @@ final class AppState: ObservableObject {
         endEvent(event.id, at: IdleNight.endTime(lastActivity: last), how: .quiet)
     }
 
-    private func answerIdleNight(eventId: String, answer: IdleNight.Answer) {
+    /// "I'm still out", or a tap on "Still out?": the running night's quiet clock starts
+    /// again. Which screen that tap opens is the Router's business (`DeepLinkPlan`).
+    func stillOut(eventId: String) {
         guard activeEvent?.id == eventId else { return }
-        switch answer {
-        case .end:
-            endEvent(eventId)
-        case .stillOut, .open:
-            IdleNight.recordAnswer(eventId: eventId, at: Date())
-            refreshIdleReminder()
-            if answer == .open { pendingEventRoute = .event(eventId) }
-        }
+        IdleNight.recordAnswer(eventId: eventId, at: Date())
+        refreshIdleReminder()
     }
 
     func addWater(eventId: String, volumeMl: Double = 250) {

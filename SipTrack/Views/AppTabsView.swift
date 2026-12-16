@@ -7,6 +7,7 @@ import SwiftUI
 /// who never open it.
 struct AppTabsView: View {
     @EnvironmentObject var appState: AppState
+    @Environment(Router.self) private var router
     @EnvironmentObject var countryDetector: LocationCountryDetector
     /// Nights' stack. RootView holds it: it resets it when sign-in changes and puts the
     /// lock-screen camera's night on it.
@@ -22,33 +23,33 @@ struct AppTabsView: View {
     var body: some View {
         ZStack {
             nights
-                .tabLayer(.home, selected: appState.selectedTab)
+                .tabLayer(.home, selected: router.selectedTab)
             if built(.social) {
                 SocialRootView()
-                    .tabLayer(.social, selected: appState.selectedTab)
+                    .tabLayer(.social, selected: router.selectedTab)
             }
             if built(.search) {
                 search
-                    .tabLayer(.search, selected: appState.selectedTab)
+                    .tabLayer(.search, selected: router.selectedTab)
             }
             if built(.settings) {
                 settings
-                    .tabLayer(.settings, selected: appState.selectedTab)
+                    .tabLayer(.settings, selected: router.selectedTab)
             }
         }
         .appTabBar(onReselect: reselect, onCreateAccount: openCreateAccount)
-        .onChange(of: appState.selectedTab, initial: true) { _, tab in
+        .onChange(of: router.selectedTab, initial: true) { _, tab in
             _ = visited.insert(tab)
         }
         // A tapped friend-request push: Search, which opens My friends (`SearchTabRoot`).
         // Also on the way in, for a tap that came before the tabs were on screen.
-        .onChange(of: appState.pendingOpenFriends, initial: true) { _, open in
-            if open { appState.selectedTab = .search }
+        .onChange(of: router.pendingOpenFriends, initial: true) { _, open in
+            if open { router.selectedTab = .search }
         }
     }
 
     private func built(_ tab: AppTab) -> Bool {
-        visited.contains(tab) || appState.selectedTab == tab
+        visited.contains(tab) || router.selectedTab == tab
     }
 
     private var nights: some View {
@@ -64,11 +65,11 @@ struct AppTabsView: View {
                     RouteDestinationView(route: route)
                 }
         }
-        .onChange(of: appState.pendingEventRoute) { _, route in
+        .onChange(of: router.pendingEventRoute) { _, route in
             guard let route else { return }
             // Read before switching: whether the link came from another tab.
-            let fromAnotherTab = appState.selectedTab != .home
-            appState.selectedTab = .home
+            let fromAnotherTab = router.selectedTab != .home
+            router.selectedTab = .home
             if RouteHost.replacesNightsStack(with: route, fromAnotherTab: fromAnotherTab) {
                 var nightOnly = NavigationPath()
                 nightOnly.append(route)
@@ -76,7 +77,7 @@ struct AppTabsView: View {
             } else {
                 path.append(route)
             }
-            appState.pendingEventRoute = nil
+            router.pendingEventRoute = nil
         }
     }
 
@@ -113,26 +114,26 @@ struct AppTabsView: View {
         }
         switch AppTabReselect.action(for: tab, atRoot: atRoot) {
         case .feedToTop:
-            appState.socialReselect &+= 1
+            router.socialReselect &+= 1
         case .popToRoot:
             popToRoot(tab)
         case .scrollToTop:
             // Search's and Settings' roots stay where they are.
-            if tab == .home { appState.nightsReselect &+= 1 }
+            if tab == .home { router.nightsReselect &+= 1 }
         }
     }
 
     /// Signed out, the centre leads here: Create Account on Nights, whose signed-out root
     /// offers the same. Left alone when sign-up or sign-in is already up there.
     private func openCreateAccount() {
-        appState.selectedTab = .home
+        router.selectedTab = .home
         if let next = AppTabBarAccountRoute.path(from: path) { path = next }
     }
 
     private func popToRoot(_ tab: AppTab) {
         switch tab {
         case .home: path = NavigationPath()
-        case .social: appState.socialReselect &+= 1
+        case .social: router.socialReselect &+= 1
         case .search: searchStackID = UUID()
         case .settings: settingsStackID = UUID()
         }
@@ -154,6 +155,7 @@ private extension View {
 /// over the user search.
 private struct SearchTabRoot: View {
     @EnvironmentObject var appState: AppState
+    @Environment(Router.self) private var router
     @EnvironmentObject var friends: FriendsStore
     @EnvironmentObject var firebase: FirebaseManager
     @State private var showFriends = false
@@ -185,7 +187,7 @@ private struct SearchTabRoot: View {
         .navigationDestination(isPresented: $showFriends) { MyFriendsView().endsAboveAppTabBar() }
         .modifier(RouteDestinations(isEnabled: true))
         .onAppear(perform: openFriendsIfRequested)
-        .onChange(of: appState.pendingOpenFriends) { _, _ in openFriendsIfRequested() }
+        .onChange(of: router.pendingOpenFriends) { _, _ in openFriendsIfRequested() }
     }
 
     private var friendsRow: some View {
@@ -233,8 +235,8 @@ private struct SearchTabRoot: View {
     }
 
     private func openFriendsIfRequested() {
-        guard appState.pendingOpenFriends else { return }
-        appState.pendingOpenFriends = false
+        guard router.pendingOpenFriends else { return }
+        router.pendingOpenFriends = false
         showFriends = true
     }
 }
@@ -317,6 +319,7 @@ struct AppTabBarHost: ViewModifier {
     let onCreateAccount: () -> Void
 
     @EnvironmentObject private var appState: AppState
+    @Environment(Router.self) private var router
     @EnvironmentObject private var firebase: FirebaseManager
     @ObservedObject private var visibility = AppTabBarVisibility.shared
     @ObservedObject private var keyboard = KeyboardPresence.shared
@@ -395,7 +398,7 @@ struct AppTabBarHost: ViewModifier {
             // A friend link shows on Social, which waits for these to go
             // (`friendLinkBinding`). Nothing clears the link in the same update, so this
             // sees it, unlike an activity push, which Social takes at once.
-            .onChange(of: appState.pendingFriendLink) { _, link in
+            .onChange(of: router.pendingFriendLink) { _, link in
                 if link != nil { closeCovers() }
             }
     }
@@ -435,10 +438,10 @@ struct AppTabBarHost: ViewModifier {
     }
 
     private func tap(_ tab: AppTab) {
-        switch AppTabTap.action(tapped: tab, selected: appState.selectedTab) {
+        switch AppTabTap.action(tapped: tab, selected: router.selectedTab) {
         case .select:
             Haptics.shared.play(.selection)
-            appState.selectedTab = tab
+            router.selectedTab = tab
         case .reselect:
             Haptics.shared.play(.light)
             onReselect(tab)
@@ -482,6 +485,7 @@ private nonisolated enum AppTabBarCover: Hashable {
 /// The bar fed from the app's state, or nothing while hidden.
 private struct AppTabBarSlot: View {
     @EnvironmentObject var appState: AppState
+    @Environment(Router.self) private var router
     @EnvironmentObject var friends: FriendsStore
     @EnvironmentObject var activity: ActivityStore
     @EnvironmentObject var firebase: FirebaseManager
@@ -495,7 +499,7 @@ private struct AppTabBarSlot: View {
         VStack(spacing: 0) {
             if shown {
                 AppTabBar(
-                    selected: appState.selectedTab,
+                    selected: router.selectedTab,
                     nightRunning: appState.activeEvent != nil,
                     profile: friends.myProfile,
                     unseenActivity: activity.unseenCount,

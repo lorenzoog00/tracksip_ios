@@ -80,7 +80,7 @@ nonisolated enum AppTabBarPick: Equatable {
 nonisolated enum AppTabReselect: Equatable {
     case popToRoot
     case scrollToTop
-    /// Social's feed does both itself (`AppState.socialReselect`).
+    /// Social's feed does both itself (`Router.socialReselect`).
     case feedToTop
 
     static func action(for tab: AppTab, atRoot: Bool) -> AppTabReselect {
@@ -988,14 +988,14 @@ struct LiveNightPill: View {
     let night: NightEvent
     let bac: Double
 
-    @EnvironmentObject var appState: AppState
+    @Environment(Router.self) private var router
 
     var body: some View {
         // Each update lands a second past the minute, so the whole minutes counted from it
         // never come up one short by a rounding error.
         TimelineView(.periodic(from: night.startTime.addingTimeInterval(1), by: 60)) { context in
             Button {
-                appState.pendingEventRoute = .event(night.id)
+                router.pendingEventRoute = .event(night.id)
             } label: {
                 pill(now: context.date)
             }

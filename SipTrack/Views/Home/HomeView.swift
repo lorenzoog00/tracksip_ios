@@ -25,6 +25,7 @@ private struct HomeHeaderAvatar: View {
 
 struct HomeView: View {
     @EnvironmentObject var appState: AppState
+    @Environment(Router.self) private var router
     @EnvironmentObject var firebase: FirebaseManager
     @Environment(\.scenePhase) private var scenePhase
     @AppStorage("appStoreUpdate.dismissedVersion") private var dismissedUpdateVersion = ""
@@ -41,6 +42,10 @@ struct HomeView: View {
     }
 
     var body: some View {
+        // The night tiles stop their photo reels while Nights is behind another tab. They are
+        // built lazily, outside `body`, and the Router redraws a view only for what its
+        // `body` read.
+        let _ = router.selectedTab
         ZStack(alignment: .bottom) {
             // Background with top ambient glow
             AppColors.background.ignoresSafeArea()
@@ -81,7 +86,7 @@ struct HomeView: View {
         // No navigation bar on this root: the date header is its title, and the tab bar
         // switches tabs.
         .toolbar(.hidden, for: .navigationBar)
-        .onChange(of: appState.nightsReselect) { _, _ in
+        .onChange(of: router.nightsReselect) { _, _ in
             withAnimation(.easeInOut(duration: 0.35)) { scrollPosition.scrollTo(edge: .top) }
         }
         .task(id: scenePhase) {
@@ -285,7 +290,7 @@ struct HomeView: View {
                 LazyHStack(spacing: 12) {
                     ForEach(pastNights) { event in
                         NightTile(event: event, mode: cardMode.wrappedValue,
-                                  isOnScreen: appState.selectedTab == .home)
+                                  isOnScreen: router.selectedTab == .home)
                             .contextMenu {
                                 Button(role: .destructive) {
                                     deletingEventId = event.id
