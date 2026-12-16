@@ -168,7 +168,7 @@ struct EditProfileSettingsView: View {
                 SettingsRowLabel(title: "Username", detail: "@\(me.username)")
             }
             ShareLink(
-                item: "Add me on TrackSip: @\(me.username) \(FriendLink.shareURL(for: me.username).absoluteString)"
+                item: "Add me on Tracksip: @\(me.username) \(FriendLink.shareURL(for: me.username).absoluteString)"
             ) {
                 Label("Share profile", systemImage: "square.and.arrow.up")
                     .foregroundStyle(AppColors.accent)
