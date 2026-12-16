@@ -370,7 +370,7 @@ struct PhotoPostsTests {
         #expect(harness.center.lastRejection == nil)
     }
 
-    @Test func aPostDroppedWithoutAWordClosesThePreview() async throws {
+    @Test(.timeLimit(.minutes(1))) func aPostDroppedWithoutAWordClosesThePreview() async throws {
         let harness = PostHarness()
         harness.uploader.holdPosts = true
         let progress = PostProgress(center: harness.center)
@@ -383,8 +383,13 @@ struct PhotoPostsTests {
         harness.event.incognito = true
         harness.uploader.releasePosts()
         await harness.center.waitUntilIdle()
-        await Task.yield()
-        await Task.yield()
+        // The preview settles from a task of its own, a turn after the post leaves the
+        // queue, and that turn isn't ordered against this test's: on a slow CI simulator
+        // two yields went by with the button still on "Posting…". So wait until it settles;
+        // only a real hang runs into the time limit.
+        while progress.phase == .posting || progress.phase == .slow, !Task.isCancelled {
+            try? await Task.sleep(for: .milliseconds(5))
+        }
         #expect(progress.phase == .done)
     }
 
@@ -2184,8 +2189,6 @@ extension PhotoPostsTests {
         #expect(!ToastLayering.draws(noticeUp: true, walled: false))
         #expect(!ToastLayering.draws(noticeUp: false, walled: true))
         #expect(!ToastLayering.draws(noticeUp: true, walled: true))
-        // Nothing of the app's may cover a full-screen ad.
-        #expect(!ToastLayering.draws(noticeUp: false, walled: false, adUp: true))
     }
 
     @Test func onlyTheToastsCardTakesTouches() {

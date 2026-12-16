@@ -17,8 +17,8 @@ enum Invite {
     nonisolated static func message(username: String, spanish: Bool) -> String {
         let link = FriendLink.shareURL(for: username).absoluteString
         return spanish
-            ? "¡Únete a TrackSip! Agrégame: @\(username) \(link)"
-            : "Join me on TrackSip! Add me: @\(username) \(link)"
+            ? "¡Únete a Tracksip! Agrégame: @\(username) \(link)"
+            : "Join me on Tracksip! Add me: @\(username) \(link)"
     }
 
     /// `https://wa.me/<digits>?text=<message>`: WhatsApp's chat link for the

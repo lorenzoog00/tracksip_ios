@@ -20,10 +20,6 @@ struct SettingsView: View {
     var body: some View {
         List {
             SettingsHeaderSection()
-            // Nothing to buy while the whole app is free.
-            if !StoreManager.everyoneHasPro {
-                SettingsProSection()
-            }
             SettingsYouSection()
             SettingsAppSection()
             SettingsHelpSection()
@@ -90,7 +86,7 @@ struct RouteDestinations: ViewModifier {
 /// Nights; this is the backstop): hands it to Nights, which switches tabs, then pops
 /// itself once the push has finished and that tab is out of sight.
 private struct OpenOnNights: View {
-    @EnvironmentObject private var appState: AppState
+    @Environment(Router.self) private var router
     @Environment(\.dismiss) private var dismiss
     let route: Route
 
@@ -98,7 +94,7 @@ private struct OpenOnNights: View {
         AppColors.background
             .ignoresSafeArea()
             .task {
-                appState.pendingEventRoute = route
+                router.pendingEventRoute = route
                 // A pop during the push animation can be dropped.
                 try? await Task.sleep(for: .milliseconds(600))
                 guard !Task.isCancelled else { return }
@@ -116,6 +112,7 @@ private struct OpenOnNights: View {
 /// "no username" yet.
 private struct SettingsHeaderSection: View {
     @EnvironmentObject var appState: AppState
+    @Environment(Router.self) private var router
     @EnvironmentObject var friends: FriendsStore
     @EnvironmentObject var firebase: FirebaseManager
 
@@ -140,7 +137,7 @@ private struct SettingsHeaderSection: View {
                 SettingsPlaceholderHeader(title: "Your profile", subtitle: "Connecting…", showsChevron: false)
             } else {
                 Button {
-                    appState.selectedTab = .social
+                    router.selectedTab = .social
                 } label: {
                     SettingsPlaceholderHeader(title: "Choose a username", subtitle: "So friends can find you")
                 }
@@ -204,36 +201,6 @@ private struct SettingsPlaceholderHeader: View {
     }
 }
 
-private struct SettingsProSection: View {
-    @EnvironmentObject var appState: AppState
-
-    var body: some View {
-        Section {
-            NavigationLink {
-                ProView(presentation: .pushed)
-                    .endsAboveAppTabBar()
-            } label: {
-                HStack(spacing: 12) {
-                    Image(systemName: "sparkle")
-                        .font(.system(size: 16, weight: .semibold))
-                        .foregroundStyle(AppColors.background)
-                        .frame(width: 32, height: 32)
-                        .background(AppColors.accent, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
-                        .accessibilityHidden(true)
-                    Text("Tracksip Pro")
-                        .font(.body.weight(.semibold))
-                        .foregroundStyle(AppColors.text)
-                    Spacer(minLength: 8)
-                    Text(SettingsCopy.proDetail(isPro: appState.isPro))
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(AppColors.accent)
-                }
-            }
-            .listRowBackground(SettingsStyle.proBackground)
-        }
-    }
-}
-
 private struct SettingsYouSection: View {
     @EnvironmentObject var appState: AppState
     @EnvironmentObject var friends: FriendsStore
@@ -247,7 +214,7 @@ private struct SettingsYouSection: View {
         Section {
             if friends.myProfile != nil {
                 NavigationLink {
-                    MyFriendsView()
+                    FriendsListScreen()
                         .endsAboveAppTabBar()
                 } label: {
                     SettingsRowLabel(icon: "person.2.fill", title: "Friends", detail: "\(friends.friends.count)")
@@ -398,9 +365,8 @@ enum SettingsStyle {
     static let separator = Color(hex: "#22222E")
     static let tile = Color(hex: "#22222E")
     static let goldTile = Color(hex: "#2A2312")
-    static let proBackground = Color(hex: "#1A160D")
     static let chevron = Color(hex: "#5C5C68")
-    /// Switches are the system green; gold is kept for Pro and AI.
+    /// Switches are the system green; gold is kept for AI.
     static let switchTint = Color.green
 }
 
@@ -412,10 +378,6 @@ enum SettingsLinks {
 
 /// The words on Settings rows, kept out of the views so the tests can reach them.
 enum SettingsCopy {
-    static func proDetail(isPro: Bool) -> String {
-        isPro ? "Member" : "Upgrade"
-    }
-
     static func accountDetail(isSignedIn: Bool, hasPhone: Bool) -> String {
         guard isSignedIn else { return "Sign in" }
         return hasPhone ? "Phone added" : "Add phone"

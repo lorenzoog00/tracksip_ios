@@ -33,6 +33,11 @@ jobs:
       - run: npm run lint && npm test && npm run test:emulator
         working-directory: functions
       - run: python3 scripts/check-production.py
+      # The architecture lock: the counts of what the refactor removes (hand-written
+      # font sizes, colours, radii and paddings, singletons and sleeps in views, the
+      # size of AppState) may only go down, and the new folders start at zero.
+      - run: python3 scripts/architecture-lock.test.py
+      - run: python3 scripts/architecture-lock.py
       # Revoking a certificate cannot be undone, so the rule deciding which
       # ones the release workflow may remove is pinned here.
       - run: node --test scripts/revoke-ci-certificates.test.mjs
@@ -48,8 +53,9 @@ jobs:
     # every upload from April 2027 (ITMS-90725). testflight.yml must match.
     runs-on: xcode-27
     # Room for the build (about 10 min) and two test runs of at most 30 min each,
-    # since a hung simulator gets one more try inside the Test step.
-    timeout-minutes: 75
+    # since a hung simulator gets one more try inside the Test step, plus the
+    # device archive (at most 30 min) on a pull request that changes the Xcode project.
+    timeout-minutes: 105
 
     steps:
       - uses: actions/checkout@v4
@@ -68,6 +74,40 @@ jobs:
             ~/Library/Developer/Xcode/DerivedData/**/SourcePackages
           key: spm-${{ runner.os }}-${{ hashFiles('**/Package.resolved') }}
           restore-keys: spm-${{ runner.os }}-
+
+      # The TikTok App Secret reaches the app from an uncommitted Secrets.xcconfig
+      # that Config/Build.xcconfig includes when present. A release Mac depends on
+      # this, and a broken include fails silently (TikTok just stays off), so prove
+      # both places the file may live are read and that neither is required.
+      - name: Secrets.xcconfig reaches the build settings
+        run: |
+          SHARED=/Users/Shared/SipTrack
+          trap 'rm -f Config/Secrets.xcconfig "$SHARED/Secrets.xcconfig"' EXIT
+
+          setting() {
+            xcodebuild -project siptrack.xcodeproj -target siptrack -configuration Release \
+              -showBuildSettings 2>/dev/null \
+              | awk -F' = ' '$1 ~ /^ *TIKTOK_APP_SECRET$/ { print $2 }'
+          }
+          expect() {
+            local got
+            got=$(setting)
+            if [ "$got" != "$2" ]; then
+              echo "::error::$1: expected TIKTOK_APP_SECRET='$2', got '$got'"
+              exit 1
+            fi
+            echo "$1: ok"
+          }
+
+          expect "no secrets file" ""
+
+          echo 'TIKTOK_APP_SECRET = from-repo-copy' > Config/Secrets.xcconfig
+          expect "Config/Secrets.xcconfig" "from-repo-copy"
+          rm Config/Secrets.xcconfig
+
+          mkdir -p "$SHARED"
+          echo 'TIKTOK_APP_SECRET = from-shared-copy' > "$SHARED/Secrets.xcconfig"
+          expect "$SHARED/Secrets.xcconfig" "from-shared-copy"
 
       # Simulator model names churn between runner images, so resolve one at runtime
       # instead of pinning a name that silently disappears. The image also carries
@@ -153,12 +193,12 @@ jobs:
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO
 
-      - name: Upload paywall screenshots
+      - name: Upload screenshots
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v4
         with:
-          name: paywall-shots
-          path: build/paywall-shots
+          name: screenshots
+          path: build/screenshots
           if-no-files-found: ignore
           retention-days: 7
 
@@ -169,3 +209,55 @@ jobs:
           name: test-results
           path: build/Logs/Test/*.xcresult
           retention-days: 7
+
+      # The steps above build for the simulator only. Which files each target gets is
+      # decided by the Xcode project (the app, Firebase and test folders are synchronized
+      # groups with hand-written exceptions), and a mistake there can pass on the simulator
+      # and still break the device archive that TestFlight makes after the merge to main.
+      # So a pull request that touches the project is also archived for a device, unsigned.
+      # A release (push to main) skips this: its upload job makes the real, signed archive.
+      - name: Did the Xcode project change?
+        id: project
+        if: ${{ !cancelled() }}
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          changed=false
+          if [ "$EVENT" = "workflow_dispatch" ]; then
+            changed=true
+          elif [ "$EVENT" = "pull_request" ]; then
+            git fetch --no-tags --depth=1 origin "$BASE"
+            if ! git diff --quiet "$BASE" HEAD -- siptrack.xcodeproj; then
+              changed=true
+            fi
+          fi
+          echo "changed=$changed" >> "$GITHUB_OUTPUT"
+          echo "Xcode project changed: $changed"
+
+      - name: Archive for a device (unsigned)
+        if: ${{ !cancelled() && steps.project.outputs.changed == 'true' }}
+        timeout-minutes: 30
+        run: |
+          set -o pipefail
+          xcodebuild archive \
+            -project siptrack.xcodeproj \
+            -scheme siptrack \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build \
+            -archivePath "$RUNNER_TEMP/unsigned.xcarchive" \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            -quiet
+
+          APP=$(find "$RUNNER_TEMP/unsigned.xcarchive/Products/Applications" -maxdepth 1 -name '*.app' | head -1)
+          [ -n "$APP" ] || { echo "::error::The archive holds no app."; exit 1; }
+          ls "$APP"
+          # These sit in the synchronized SipTrack folder without belonging to the app
+          # target; the project lists them as exceptions so they stay out of the bundle.
+          STRAY=$(find "$APP" -maxdepth 1 \( -name 'final_logo.png' -o -name 'SipTrack.entitlements' -o -name 'siptrack-Bridging-Header.h' \) -print)
+          if [ -n "$STRAY" ]; then
+            echo "::error::Files that belong to no target were bundled: $STRAY"
+            exit 1
+          fi

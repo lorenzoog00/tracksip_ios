@@ -271,35 +271,4 @@ struct MorningPlanFlowTests {
     @Test func plansAreRestoredForThirtyDays() {
         #expect(MorningCheckIn.restoreWindowDays == 30)
     }
-
-    // MARK: - Free plans
-
-    @Test func freeUsersGetThreePlansAMonth() {
-        #expect(MorningCheckIn.freeMonthlyPlans == 3)
-        #expect(MorningCheckIn.freePlansLeft(allowance: [:], now: nov(20, 12)) == 3)
-        // Last month's count doesn't carry over.
-        #expect(MorningCheckIn.freePlansLeft(allowance: ["2026-10": 0], now: nov(20, 12)) == 3)
-    }
-
-    @Test func theStoredCountIsReadForTheCurrentMonth() {
-        #expect(MorningCheckIn.freePlansLeft(allowance: ["2026-11": 1], now: nov(20, 12)) == 1)
-        #expect(MorningCheckIn.freePlansLeft(allowance: ["2026-11": -2], now: nov(20, 12)) == 0)
-    }
-
-    @Test func storingACountKeepsOnlyThisMonth() throws {
-        #expect(MorningCheckIn.allowance(left: 2, now: nov(20, 12)) == ["2026-11": 2])
-        #expect(MorningCheckIn.allowance(left: -1, now: nov(20, 12)) == ["2026-11": 0])
-        // Locked: none left until the month turns.
-        let locked = MorningCheckIn.allowance(left: 0, now: nov(20, 12))
-        #expect(MorningCheckIn.freePlansLeft(allowance: locked, now: nov(30, 23)) == 0)
-        let december = try #require(Self.utc.date(from: DateComponents(year: 2026, month: 12, day: 1, hour: 0)))
-        #expect(MorningCheckIn.freePlansLeft(allowance: locked, now: december) == 3)
-    }
-
-    @Test func theQuotaMonthIsUTCLikeTheServer() {
-        // 23:30 on 30 November in Mexico City (UTC-6) is already December in UTC.
-        let lateInMexico = nov(30, 23, 30).addingTimeInterval(6 * 3600)
-        #expect(MorningCheckIn.monthKey(for: lateInMexico) == "2026-12")
-        #expect(MorningCheckIn.monthKey(for: nov(30, 23, 59)) == "2026-11")
-    }
 }

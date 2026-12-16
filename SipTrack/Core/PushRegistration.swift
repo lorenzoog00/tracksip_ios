@@ -5,7 +5,7 @@ import FirebaseAuth
 /// Where a tapped remote push leads. The server sends `route` (and `username`)
 /// beside `aps`; pushes from before that field existed are friend requests.
 nonisolated enum PushRoute: Equatable, Sendable {
-    /// My friends, as in 1.0.26: a friend push without a `kind` (a phone without the
+    /// The friends list, as in 1.0.26: a friend push without a `kind` (a phone without the
     /// bell gets none), with one this version doesn't know, or without a valid username.
     case friends
     /// A friend request: the bell's list, on that request.
@@ -56,7 +56,7 @@ nonisolated enum PushRoute: Equatable, Sendable {
     }
 
     /// A friend push. A request or an acceptance (`kind`, sent only to phones with the bell)
-    /// names who with a valid username; anything else opens My friends, as in 1.0.26.
+    /// names who with a valid username; anything else opens the friends list, as in 1.0.26.
     private static func friendPush(_ userInfo: [AnyHashable: Any]) -> PushRoute {
         guard let name = (userInfo["username"] as? String)?.lowercased(), FriendLink.isValid(name) else {
             return .friends
@@ -180,7 +180,7 @@ nonisolated enum CoachIntro {
 /// appears once there is a reason for it (the user sent a request or received one),
 /// never at launch.
 enum PushRegistration {
-    /// Called when a remote push is tapped. Set by `SipTrackApp`.
+    /// Called when a remote push is tapped. Set by `AppContainer`.
     static var onOpen: ((PushRoute) -> Void)?
 
     /// Ask only while undecided, and only once a request exists in either direction.
@@ -248,7 +248,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         // Usually already done by SwiftUI building the state objects; kept so push
         // taps and lock-screen intents always find Firebase and the stores.
         FirebaseSetup.configureIfNeeded()
-        _ = AppServices.shared
+        _ = AppContainer.shared
         // The notification delegate must be in place before launch finishes or a
         // cold-start tap on a push is never delivered.
         _ = WaterReminderManager.shared

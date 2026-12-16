@@ -220,8 +220,8 @@ struct SummaryView: View {
                         Label("Share Night Card", systemImage: "square.and.arrow.up")
                     }
 
-                    // Export PDF (Pro + report required)
-                    if appState.isPro, let report = event.aiReport {
+                    // Export PDF (report required)
+                    if let report = event.aiReport {
                         Button {
                             let reportData = NightReportData(
                                 event: event,
@@ -265,13 +265,6 @@ struct SummaryView: View {
         .onAppear {
             notes = event.notes ?? ""
             refreshStoryPreview(for: event)
-            // Show interstitial when browsing past summaries (not triggered by endEvent which already fires one).
-            // Uses the alternating method so it only fires every other visit.
-            if appState.justEndedEventId == eventId {
-                appState.justEndedEventId = nil
-            } else {
-                AdManager.shared.showInterstitialForBrowse(isPro: appState.isPro)
-            }
         }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { refreshStoryPreview(for: event) }

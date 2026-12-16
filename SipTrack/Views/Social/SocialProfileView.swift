@@ -168,7 +168,7 @@ struct EditProfileSettingsView: View {
                 SettingsRowLabel(title: "Username", detail: "@\(me.username)")
             }
             ShareLink(
-                item: "Add me on TrackSip: @\(me.username) \(FriendLink.shareURL(for: me.username).absoluteString)"
+                item: "Add me on Tracksip: @\(me.username) \(FriendLink.shareURL(for: me.username).absoluteString)"
             ) {
                 Label("Share profile", systemImage: "square.and.arrow.up")
                     .foregroundStyle(AppColors.accent)
@@ -504,10 +504,9 @@ struct AccountSettingsView: View {
 
 // MARK: - Privacy
 
-/// What friends see, and the ad consent choices where the law asks for them.
+/// What friends see.
 struct PrivacySettingsView: View {
     @EnvironmentObject var appState: AppState
-    @ObservedObject private var consent = ConsentManager.shared
 
     /// Off deletes the stats doc friends read; on publishes it. Synced with the account.
     private var shareStatsBinding: Binding<Bool> {
@@ -539,24 +538,6 @@ struct PrivacySettingsView: View {
                 Text("Friends")
             }
             .settingsRows()
-
-            if consent.requiresPrivacyOptions {
-                Section {
-                    Button {
-                        Task { await consent.presentPrivacyOptions() }
-                    } label: {
-                        SettingsExternalRow(title: "Ad privacy choices")
-                    }
-                } header: {
-                    Text("Ads")
-                } footer: {
-                    if let error = consent.privacyError {
-                        Text(error)
-                            .foregroundStyle(AppColors.danger)
-                    }
-                }
-                .settingsRows()
-            }
         }
         .settingsList()
         .navigationTitle("Privacy")

@@ -108,17 +108,16 @@ nonisolated enum RootScreen: Equatable {
     }
 }
 
-/// When the ad consent form and the tracking prompt may show: over the tabs only, once
-/// the launch logo has gone. Never over the welcome, sign-up or the update wall, so a
-/// new account meets them when sign-up finishes, and a "Not now" when the tabs first
-/// show. Pure, so it is tested.
+/// When the tracking prompt may show: over the tabs only, once the launch logo has gone.
+/// Never over the welcome, sign-up or the update wall, so a new account meets it when
+/// sign-up finishes. Pure, so it is tested.
 nonisolated enum ConsentTiming {
     static func mayPrompt(screen: RootScreen, updateRequired: Bool, covered: Bool) -> Bool {
         screen == .tabs && !updateRequired && !covered
     }
 }
 
-/// Opens `ConsentManager`'s prompts when `ConsentTiming` allows, and closes them again
+/// Opens `TrackingPermission`'s prompt when `ConsentTiming` allows, and closes it again
 /// when the tabs go (a sign-out). A modifier of its own so RootView isn't rebuilt
 /// whenever the launch feed state changes.
 private struct ConsentPromptHost: ViewModifier {
@@ -131,7 +130,7 @@ private struct ConsentPromptHost: ViewModifier {
         content.onChange(of: ConsentTiming.mayPrompt(screen: screen, updateRequired: updateRequired,
                                                      covered: launch.isCovered),
                          initial: true) { _, may in
-            Task { await ConsentManager.shared.setPromptsAllowed(may) }
+            Task { await TrackingPermission.shared.setPromptsAllowed(may) }
         }
     }
 }
@@ -176,13 +175,13 @@ struct UpdateRequiredView: View {
 /// the tap can arrive before a cold launch or an unlock finishes, when opening a link
 /// may do nothing.
 private struct AppStoreTapHost: ViewModifier {
-    @EnvironmentObject private var appState: AppState
+    @Environment(Router.self) private var router
     @Environment(\.scenePhase) private var scenePhase
 
     func body(content: Content) -> some View {
-        content.onChange(of: appState.pendingAppStore && scenePhase == .active, initial: true) { _, ready in
+        content.onChange(of: router.pendingAppStore && scenePhase == .active, initial: true) { _, ready in
             guard ready else { return }
-            appState.pendingAppStore = false
+            router.pendingAppStore = false
             UIApplication.shared.open(AppStoreUpdate.productURL)
         }
     }
@@ -190,6 +189,7 @@ private struct AppStoreTapHost: ViewModifier {
 
 struct RootView: View {
     @EnvironmentObject var appState: AppState
+    @Environment(Router.self) private var router
     @EnvironmentObject var firebase: FirebaseManager
     @EnvironmentObject var countryDetector: LocationCountryDetector
     @EnvironmentObject var friends: FriendsStore
@@ -224,8 +224,8 @@ struct RootView: View {
     /// fresh night screen that opened its own camera, and when that night screen was
     /// already on top SwiftUI kept the existing one, so the camera never opened.
     private func handleCameraRequest() {
-        guard let request = appState.cameraRequest else { return }
-        appState.cameraRequest = nil
+        guard let request = router.cameraRequest else { return }
+        router.cameraRequest = nil
         pendingCamera = request
     }
 
@@ -274,7 +274,7 @@ struct RootView: View {
         if LockScreenCamera.isShowing { return }
 
         // The night screen underneath, so closing the camera lands there.
-        appState.selectedTab = .home
+        router.selectedTab = .home
         var nightOnly = NavigationPath()
         nightOnly.append(Route.event(night.id))
         if path != nightOnly { path = nightOnly }
@@ -356,8 +356,8 @@ struct RootView: View {
         try? await Task.sleep(for: .seconds(2))
         guard !Task.isCancelled, showsTabs, firebase.isSignedIn,
               NoticeCenter.shared.current == nil, appState.activeEvent == nil, appState.nightEnding == nil,
-              appState.pendingCheckIn == nil, appState.pendingFriendLink == nil,
-              appState.pendingActivity == nil, pendingCamera == nil else { return }
+              router.pendingCheckIn == nil, router.pendingFriendLink == nil,
+              router.pendingActivity == nil, pendingCamera == nil else { return }
         NoticeCenter.shared.show(Notice(
             icon: "sparkles",
             title: WhatsNew.title,
@@ -388,8 +388,8 @@ struct RootView: View {
             let profile = appState.userProfile
             if profile.aiReportsEnabled == true || CoachIntro.isAnswered(uid: uid) { return }
             let quiet = showsTabs && NoticeCenter.shared.current == nil && appState.nightEnding == nil
-                && appState.pendingCheckIn == nil && appState.pendingFriendLink == nil
-                && appState.pendingActivity == nil && pendingCamera == nil
+                && router.pendingCheckIn == nil && router.pendingFriendLink == nil
+                && router.pendingActivity == nil && pendingCamera == nil
             if quiet, CoachIntro.shouldAsk(coachOn: false, onboardingComplete: profile.onboardingComplete,
                                            cloudMerged: appState.hasAppliedCloudData, answered: false) {
                 NoticeCenter.shared.show(Notice(
@@ -417,32 +417,40 @@ struct RootView: View {
     /// A friend link. Dropped when the tabs are not showing (signed out, onboarding), like
     /// the camera request; otherwise left set for SocialRootView to present and clear.
     private func handleFriendLink() {
-        guard appState.pendingFriendLink != nil else { return }
-        // On a cold launch (a tapped push or link) the stored session is restored a
-        // moment after the first frame. Wait for it rather than drop the link; the
-        // sign-in change below calls this again.
-        if !firebase.isSignedIn && appState.currentUserId != nil { return }
-        guard showsTabs, firebase.isSignedIn else {
-            appState.pendingFriendLink = nil
-            return
+        guard router.pendingFriendLink != nil else { return }
+        switch pendingLinkGate {
+        case .wait: return
+        case .drop: router.pendingFriendLink = nil
+        case .showSocial: router.selectedTab = .social
         }
-        appState.selectedTab = .social
+    }
+
+    /// On a cold launch (a tapped push or link) the stored session is restored a moment
+    /// after the first frame: the link waits for it rather than being dropped, and the
+    /// sign-in change below asks again.
+    private var pendingLinkGate: PendingLinkGate {
+        PendingLinkGate.decide(signedIn: firebase.isSignedIn,
+                               sessionStored: appState.currentUserId != nil,
+                               tabsShowing: showsTabs)
     }
 
     /// A tapped activity push (a photo, a friend request or an acceptance). Same rules as a
     /// friend link: wait for a cold-launch session restore, drop it when the tabs are not
     /// showing, otherwise switch to Social, whose feed opens it and clears this.
     private func handlePendingActivity() {
-        guard appState.pendingActivity != nil else { return }
-        if !firebase.isSignedIn && appState.currentUserId != nil { return }
-        guard showsTabs, firebase.isSignedIn else {
-            appState.pendingActivity = nil
-            return
+        guard router.pendingActivity != nil else { return }
+        switch pendingLinkGate {
+        case .wait: return
+        case .drop: router.pendingActivity = nil
+        case .showSocial: router.selectedTab = .social
         }
-        appState.selectedTab = .social
     }
 
     var body: some View {
+        // The check-in sheet's binding reads this in its getter, which runs outside `body`,
+        // and the Router redraws a view only for what its `body` read. Read here, a
+        // check-in that arrives redraws this view and the sheet opens.
+        let _ = router.pendingCheckIn
         Group {
             switch screen {
             case .loadingLocalData, .restoringProfile:
@@ -464,9 +472,9 @@ struct RootView: View {
                 .sheet(item: Binding<PendingCheckIn?>(
                     get: {
                         guard firebase.isSignedIn, !updateRequired else { return nil }
-                        return appState.pendingCheckIn
+                        return router.pendingCheckIn
                     },
-                    set: { appState.pendingCheckIn = $0 }
+                    set: { router.pendingCheckIn = $0 }
                 )) { pending in
                     MorningCheckInSheet(pending: pending,
                                         opensOnPlan: appState.morningPlans[pending.eventId] != nil)
@@ -494,7 +502,7 @@ struct RootView: View {
         // Over everything, the wall included: the launch screen until there's content.
         // It also keeps toasts, which draw in a window over this one, off the wall.
         .modifier(LaunchCoverHost(updateRequired: updateRequired))
-        // The ad consent form and the tracking prompt wait for the tabs.
+        // The tracking prompt waits for the tabs.
         .modifier(ConsentPromptHost(screen: screen, updateRequired: updateRequired))
         .task(id: firebase.isSignedIn) { await presentWhatsNew() }
         .task(id: firebase.isSignedIn) { await presentCoachIntro() }
@@ -504,7 +512,7 @@ struct RootView: View {
             guard !Task.isCancelled else { return }
             updateRequired = required
         }
-        .onChange(of: appState.cameraRequest) { _, _ in handleCameraRequest() }
+        .onChange(of: router.cameraRequest) { _, _ in handleCameraRequest() }
         .task(id: pendingCamera?.id) { await presentPendingCamera() }
         .onAppear {
             handleCameraRequest()
@@ -515,12 +523,12 @@ struct RootView: View {
             presentDrinkWarnings(count: appState.activeWarnings.count)
             representWaterNudgeIfNeeded()
         }
-        .onChange(of: appState.pendingFriendLink) { _, _ in handleFriendLink() }
-        .onChange(of: appState.pendingActivity) { _, _ in handlePendingActivity() }
+        .onChange(of: router.pendingFriendLink) { _, _ in handleFriendLink() }
+        .onChange(of: router.pendingActivity) { _, _ in handlePendingActivity() }
         .onChange(of: showsTabs) { _, showing in
             if !showing {
-                appState.pendingFriendLink = nil
-                appState.pendingActivity = nil
+                router.pendingFriendLink = nil
+                router.pendingActivity = nil
             }
         }
         .onChange(of: appState.reportErrorMessage) { _, message in
@@ -550,9 +558,9 @@ struct RootView: View {
                 handlePendingActivity()
             }
             if !signedIn {
-                appState.selectedTab = .launch
-                appState.pendingFriendLink = nil
-                appState.pendingActivity = nil
+                router.selectedTab = .launch
+                router.pendingFriendLink = nil
+                router.pendingActivity = nil
                 // A "Posted" toast's Undo belongs to the account that posted.
                 ToastCenter.shared.dismissAll()
             }

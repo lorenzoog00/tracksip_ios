@@ -100,8 +100,6 @@ struct UserProfile: Codable {
     /// The one-time "night photos now post to your friends" notice was dismissed.
     var photoPostsNoticeSeen: Bool             = false
 
-    var isPro: Bool { subscriptionTier == .pro }
-
     var age: Int? {
         guard let year = birthYear else { return nil }
         return Calendar.current.component(.year, from: Date()) - year

@@ -79,6 +79,7 @@ struct LaunchCoverHost: ViewModifier {
     let updateRequired: Bool
 
     @EnvironmentObject private var appState: AppState
+    @Environment(Router.self) private var router
     @EnvironmentObject private var firebase: FirebaseManager
     @EnvironmentObject private var friends: FriendsStore
     @ObservedObject private var feed = LaunchFeedState.shared
@@ -91,7 +92,7 @@ struct LaunchCoverHost: ViewModifier {
             signedIn: firebase.isSignedIn,
             onboardingComplete: appState.userProfile.onboardingComplete,
             restoringProfile: appState.isRestoringCloudProfile,
-            socialShowing: appState.selectedTab == .social,
+            socialShowing: router.selectedTab == .social,
             profileLoaded: friends.profileLoaded,
             profileFailed: friends.profileFailed,
             hasUsername: friends.myProfile != nil,
