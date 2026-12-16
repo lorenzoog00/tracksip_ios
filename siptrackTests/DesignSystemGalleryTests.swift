@@ -243,17 +243,36 @@ private struct GalleryColors: View {
                             RoundedRectangle(cornerRadius: DSRadius.inner, style: .continuous)
                                 .strokeBorder(DSColor.textTertiary, lineWidth: DSSize.hairline)
                         }
-                    Text(swatches[index].name)
-                        .dsText(.body)
-                        .foregroundStyle(DSColor.textPrimary)
-                    Spacer(minLength: DSSpacing.xs)
-                    Text(swatches[index].value)
-                        .dsText(.footnote)
-                        .monospacedDigit()
-                        .foregroundStyle(DSColor.textSecondary)
+                    // Side by side while both fit on a line; the value under the name when
+                    // large text leaves no room.
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: DSSpacing.xs) {
+                            name(swatches[index].name)
+                            Spacer(minLength: DSSpacing.xs)
+                            value(swatches[index].value)
+                        }
+                        VStack(alignment: .leading, spacing: 0) {
+                            name(swatches[index].name)
+                            value(swatches[index].value)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    }
                 }
             }
         }
+    }
+
+    private func name(_ text: String) -> some View {
+        Text(text)
+            .dsText(.body)
+            .foregroundStyle(DSColor.textPrimary)
+    }
+
+    private func value(_ text: String) -> some View {
+        Text(text)
+            .dsText(.footnote)
+            .monospacedDigit()
+            .foregroundStyle(DSColor.textSecondary)
     }
 }
 
@@ -301,6 +320,8 @@ private struct GallerySpacingAndRadius: View {
                     HStack(spacing: DSSpacing.s) {
                         DSColor.accent
                             .frame(width: steps[index].value, height: DSSpacing.m)
+                            // One column for the bars, so the names line up.
+                            .frame(width: DSSpacing.xl, alignment: .leading)
                         GalleryNote(steps[index].name)
                     }
                 }
