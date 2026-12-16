@@ -75,6 +75,40 @@ jobs:
           key: spm-${{ runner.os }}-${{ hashFiles('**/Package.resolved') }}
           restore-keys: spm-${{ runner.os }}-
 
+      # The TikTok App Secret reaches the app from an uncommitted Secrets.xcconfig
+      # that Config/Build.xcconfig includes when present. A release Mac depends on
+      # this, and a broken include fails silently (TikTok just stays off), so prove
+      # both places the file may live are read and that neither is required.
+      - name: Secrets.xcconfig reaches the build settings
+        run: |
+          SHARED=/Users/Shared/SipTrack
+          trap 'rm -f Config/Secrets.xcconfig "$SHARED/Secrets.xcconfig"' EXIT
+
+          setting() {
+            xcodebuild -project siptrack.xcodeproj -target siptrack -configuration Release \
+              -showBuildSettings 2>/dev/null \
+              | awk -F' = ' '$1 ~ /^ *TIKTOK_APP_SECRET$/ { print $2 }'
+          }
+          expect() {
+            local got
+            got=$(setting)
+            if [ "$got" != "$2" ]; then
+              echo "::error::$1: expected TIKTOK_APP_SECRET='$2', got '$got'"
+              exit 1
+            fi
+            echo "$1: ok"
+          }
+
+          expect "no secrets file" ""
+
+          echo 'TIKTOK_APP_SECRET = from-repo-copy' > Config/Secrets.xcconfig
+          expect "Config/Secrets.xcconfig" "from-repo-copy"
+          rm Config/Secrets.xcconfig
+
+          mkdir -p "$SHARED"
+          echo 'TIKTOK_APP_SECRET = from-shared-copy' > "$SHARED/Secrets.xcconfig"
+          expect "$SHARED/Secrets.xcconfig" "from-shared-copy"
+
       # Simulator model names churn between runner images, so resolve one at runtime
       # instead of pinning a name that silently disappears. The image also carries
       # runtimes for newer Xcodes than the selected one, which cannot run on them, so
