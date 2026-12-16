@@ -180,7 +180,7 @@ nonisolated enum CoachIntro {
 /// appears once there is a reason for it (the user sent a request or received one),
 /// never at launch.
 enum PushRegistration {
-    /// Called when a remote push is tapped. Set by `SipTrackApp`.
+    /// Called when a remote push is tapped. Set by `AppContainer`.
     static var onOpen: ((PushRoute) -> Void)?
 
     /// Ask only while undecided, and only once a request exists in either direction.

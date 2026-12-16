@@ -343,6 +343,7 @@ struct AnalysisEKGLine: View {
 struct NightAnalysisCard: View {
     let eventId: String
     @EnvironmentObject var appState: AppState
+    @Environment(Router.self) private var router
 
     private var event: NightEvent? {
         appState.events.first { $0.id == eventId }
@@ -431,7 +432,7 @@ struct NightAnalysisCard: View {
                     .premiumCard(radius: 14)
             } else {
                 Button {
-                    appState.openMorningCheckIn(eventId: eventId, preselected: nil)
+                    router.open(.morningCheckIn(eventId: eventId, preselected: nil))
                 } label: {
                     morningRowShell(icon: "sunrise.fill", tone: AppColors.accent) {
                         VStack(alignment: .leading, spacing: 3) {

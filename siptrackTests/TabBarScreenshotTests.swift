@@ -286,7 +286,15 @@ struct TabBarScreenshotTests {
         }
         .environment(\.dynamicTypeSize, text)
         .environmentObject(state)
+        .environment(routerOnSocial())
         .preferredColorScheme(.dark)
+    }
+
+    /// The pill is Social's: the Router the app would have there.
+    private static func routerOnSocial() -> Router {
+        let router = Router()
+        router.selectedTab = .social
+        return router
     }
 
     private static func night(driving: Bool) -> NightEvent {
@@ -303,7 +311,6 @@ struct TabBarScreenshotTests {
         state.waterEntries = []
         state.foodEntries = []
         state.events = night.map { [$0] } ?? []
-        state.selectedTab = .social
         state.bacTick = now
         return state
     }

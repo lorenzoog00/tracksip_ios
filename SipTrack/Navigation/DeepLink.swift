@@ -83,6 +83,14 @@ extension DeepLink {
     }
 }
 
+/// `siptrack://drink` and `siptrack://water` (widgets, Live Activity) log only into
+/// the active night.
+enum LogDeepLink {
+    nonisolated static func accepts(eventId: String, activeEventId: String?) -> Bool {
+        !eventId.isEmpty && eventId == activeEventId
+    }
+}
+
 /// What a link's outcome depends on, read from the app when the link arrives.
 nonisolated struct DeepLinkContext: Equatable {
     /// The running night of the account on this phone.

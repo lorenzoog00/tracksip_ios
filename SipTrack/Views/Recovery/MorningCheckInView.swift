@@ -1,12 +1,12 @@
 import SwiftUI
 
-/// The sheet RootView presents for `AppState.pendingCheckIn`. A night that
+/// The sheet RootView presents for `Router.pendingCheckIn`. A night that
 /// already had its plan when the sheet opened (an old notification) opens
 /// straight on the plan; otherwise on the check-in, which pushes the plan when
 /// it arrives. Closing sets `pendingCheckIn` back to nil.
 struct MorningCheckInSheet: View {
     let pending: PendingCheckIn
-    @EnvironmentObject var appState: AppState
+    @Environment(Router.self) private var router
     /// Decided once, when the sheet opens: a plan that arrives while the
     /// check-in is on screen is pushed, not swapped in.
     @State private var opensOnPlan: Bool
@@ -19,7 +19,7 @@ struct MorningCheckInSheet: View {
     var body: some View {
         NavigationStack {
             if opensOnPlan {
-                RecoveryPlanView(eventId: pending.eventId, onDone: { appState.pendingCheckIn = nil })
+                RecoveryPlanView(eventId: pending.eventId, onDone: { router.pendingCheckIn = nil })
             } else {
                 MorningCheckInView(eventId: pending.eventId, preselected: pending.preselected)
             }
@@ -32,6 +32,7 @@ struct MorningCheckInSheet: View {
 struct MorningCheckInView: View {
     let eventId: String
     @EnvironmentObject var appState: AppState
+    @Environment(Router.self) private var router
     @State private var selected: Set<Symptom>
 
     init(eventId: String, preselected: Symptom?) {
@@ -52,7 +53,7 @@ struct MorningCheckInView: View {
     }
 
     private func close() {
-        appState.pendingCheckIn = nil
+        router.pendingCheckIn = nil
     }
 
     var body: some View {
@@ -286,7 +287,7 @@ struct MorningCheckInView: View {
     private var aiOffState: some View {
         Button {
             close()
-            appState.pendingEventRoute = .enableAIReports
+            router.pendingEventRoute = .enableAIReports
         } label: {
             Text(MorningPlanDisplay.enableAILine)
                 .font(.footnote)

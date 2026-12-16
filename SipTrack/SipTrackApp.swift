@@ -16,6 +16,10 @@ struct SipTrackApp: App {
     @StateObject private var activity: ActivityStore
     @StateObject private var firebase  = FirebaseManager.shared
     @StateObject private var countryDetector = LocationCountryDetector()
+    /// Owned by `AppContainer`, like the stores above. Read, never stored: `init` runs
+    /// before there is an application, and building the container there would build the
+    /// stores too early (see `FirebaseSetup`).
+    private var router: Router { AppContainer.shared.router }
 
     /// The autoclosures run when SwiftUI first builds the state objects, which
     /// configures Firebase and builds `AppContainer` (see `FirebaseSetup`).
@@ -37,6 +41,7 @@ struct SipTrackApp: App {
                 .environmentObject(activity)
                 .environmentObject(firebase)
                 .environmentObject(countryDetector)
+                .environment(router)
                 .preferredColorScheme(.dark)
                 .task {
                     PostTrace.log("launch", "build=\(AppVersion.current)")
@@ -86,31 +91,8 @@ struct SipTrackApp: App {
                     // Phone auth's reCAPTCHA fallback returns through a URL.
                     if firebase.handlesAuthURL(url) { return }
                     if GIDSignIn.sharedInstance.handle(url) { return }
-                    if let username = FriendLink.username(from: url) {
-                        appState.pendingFriendLink = username
-                        return
-                    }
-                    guard url.scheme == "siptrack",
-                          let components = URLComponents(url: url, resolvingAgainstBaseURL: false),
-                          let eventId = components.queryItems?.first(where: { $0.name == "event" })?.value
-                    else { return }
-
-                    // Logging links only count for the night that is running: any app
-                    // can open a siptrack:// URL, and an old or guessed id must not log.
-                    let mayLog = LogDeepLink.accepts(eventId: eventId, activeEventId: appState.activeEvent?.id)
-                    switch url.host {
-                    case "drink":
-                        if mayLog, let typeId = components.queryItems?.first(where: { $0.name == "type" })?.value {
-                            appState.addDrink(eventId: eventId, drinkTypeId: typeId)
-                        }
-                    case "water":
-                        if mayLog { appState.addWater(eventId: eventId) }
-                    case "camera":
-                        // RootView checks the night is still running.
-                        appState.cameraRequest = CameraRequest(eventId: eventId)
-                    default:
-                        break
-                    }
+                    // A friend link, or a widget's or the Live Activity's link.
+                    if let link = DeepLink(url: url) { router.open(link) }
                 }
         }
         // iOS suspends the app when the phone locks, so the 10 s tick stops and the
@@ -125,14 +107,6 @@ struct SipTrackApp: App {
                 LiveActivityRefresh.schedule(active: appState.activeEvent != nil || !appState.localDataReady)
             }
         }
-    }
-}
-
-/// `siptrack://drink` and `siptrack://water` (widgets, Live Activity) log only into
-/// the active night.
-enum LogDeepLink {
-    nonisolated static func accepts(eventId: String, activeEventId: String?) -> Bool {
-        !eventId.isEmpty && eventId == activeEventId
     }
 }
 
