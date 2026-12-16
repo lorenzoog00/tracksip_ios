@@ -313,6 +313,12 @@ final class AppWalkthroughUITests: XCTestCase {
     @MainActor
     private func openTab(_ label: String, in app: XCUIApplication) {
         tapBarButton(label, in: app)
+        // On a slow simulator a tap can go missing (CI, 2026-12-16). A second one is what
+        // a person would do, and steps.txt says it was needed.
+        if !tabIsOpen(label, in: app) {
+            note("\(label) did not open at the first tap; tapping again")
+            tapBarButton(label, in: app)
+        }
         check(tabIsOpen(label, in: app), "the bottom bar shows \(label) as the open tab")
     }
 
