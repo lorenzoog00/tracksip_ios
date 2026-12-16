@@ -54,9 +54,20 @@ final class FakeSocialService: SocialService {
     private(set) var matchCalls: [[String]] = []
     var matchResult = ContactMatchResult(profiles: [], onTrackSip: [])
     var matchError: Error?
+    /// Keeps each contacts check out until `releaseMatches()`.
+    var holdsMatches = false
+    private var heldMatches: [CheckedContinuation<Void, Never>] = []
 
     /// Searches waiting to be released.
     var heldSearchCount: Int { held.count }
+    /// Contacts checks waiting to be released.
+    var heldMatchCount: Int { heldMatches.count }
+
+    func releaseMatches() {
+        let waiting = heldMatches
+        heldMatches = []
+        waiting.forEach { $0.resume() }
+    }
 
     func releaseSearches() {
         let waiting = held
@@ -84,6 +95,11 @@ final class FakeSocialService: SocialService {
 
     func matchContacts(phones: [String]) async throws -> ContactMatchResult {
         matchCalls.append(phones)
+        if holdsMatches {
+            await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+                heldMatches.append(continuation)
+            }
+        }
         if let matchError { throw matchError }
         return matchResult
     }
