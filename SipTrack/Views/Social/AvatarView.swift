@@ -67,9 +67,11 @@ struct ProfileNameLabel: View {
             .lineLimit(1)
             .accessibilityElement(children: .combine)
         } else {
+            // One line like the name above: a wrapped username pushed its row's buttons.
             Text("@\(profile.username)")
                 .font(.system(size: size, weight: usernameWeight))
                 .foregroundStyle(AppColors.text)
+                .lineLimit(1)
         }
     }
 }

@@ -9,7 +9,6 @@ import AuthenticationServices
 import GoogleSignIn
 import FirebaseCore
 import FirebaseAppCheck
-import StoreKit
 
 @MainActor
 final class FirebaseManager: ObservableObject {
@@ -136,6 +135,60 @@ final class FirebaseManager: ObservableObject {
         }
         try? auth.signOut()
         return false
+    }
+
+    /// What "Use a different email" does with the account the verification screen waits on.
+    nonisolated enum ChangeEmailCleanup: Equatable, Sendable {
+        /// A password account whose address was never verified: it goes.
+        case delete
+        /// A real account: only its session on this phone ends.
+        case signOut
+        /// Nobody is signed in.
+        case nothing
+    }
+
+    /// "Use a different email" on the verification screen. The address may be
+    /// mistyped, and an account left on it tells whoever owns it that it is taken.
+    /// One that only has a password and was never verified has nothing to lose: it
+    /// never reaches `isSignedIn`, which every sync, the profile and the username
+    /// wait for. So it goes. A verified account, one with Apple, Google or a phone
+    /// on it, or one whose state is unknown (nil), is never deleted.
+    /// `providerIDs` nil: nobody is signed in.
+    nonisolated static func changeEmailCleanup(providerIDs: [String]?,
+                                               isEmailVerified: Bool?) -> ChangeEmailCleanup {
+        guard let providerIDs else { return .nothing }
+        let passwordOnly = !providerIDs.isEmpty && providerIDs.allSatisfy { $0 == "password" }
+        return passwordOnly && isEmailVerified == false ? .delete : .signOut
+    }
+
+    /// "Use a different email": deletes the account the screen waits on when
+    /// `changeEmailCleanup` says so. Nobody stays signed in between the screen's
+    /// checks, so this signs in with its address and password as they do, which is
+    /// also the recent sign-in `delete()` needs. Silent and best effort: when the
+    /// account can't go, its session still ends. Waits at most `timeout`, then the
+    /// form opens anyway and this finishes on its own.
+    func dropUnverifiedAccount(email: String, password: String,
+                               timeout: Duration = .seconds(10)) async {
+        let drop = Task { @MainActor in
+            await self.dropUnverifiedAccountNow(email: email, password: password)
+        }
+        await Self.waitAtMost(timeout) { await drop.value }
+    }
+
+    private func dropUnverifiedAccountNow(email: String, password: String) async {
+        // Fails offline, or when the account is gone already: nobody signed in, then.
+        let user = try? await auth.signIn(withEmail: email, password: password).user
+        // Asked fresh: a link tapped a moment ago makes it a real account.
+        var verified: Bool?
+        if let user, (try? await user.reload()) != nil { verified = user.isEmailVerified }
+        let cleanup = Self.changeEmailCleanup(providerIDs: user?.providerData.map(\.providerID),
+                                              isEmailVerified: verified)
+        guard let user, cleanup != .nothing else { return }
+        // Refused all the same (requires-recent-login), or offline: the account
+        // stays, and only its session ends, below.
+        if cleanup == .delete, (try? await user.delete()) != nil { return }
+        // Its own session only: past the timeout the user may be on another by now.
+        if auth.currentUser?.uid == user.uid { try? auth.signOut() }
     }
 
     /// `unregisterPush` is false after account deletion, which already removed the token.
@@ -475,11 +528,26 @@ final class FirebaseManager: ObservableObject {
         try await col.document(event.id).setData(data, merge: true)
     }
 
+    /// The running night's last activity (`AppState.idleSince`), which the server's
+    /// `endIdleNights` reads to end a night after 7 quiet hours when this phone never
+    /// opens the app again. `updateData`: it never creates a night document by itself.
+    /// Callers ignore its errors: it is its own write, so a server whose rules don't
+    /// know `active_at` yet refuses only this.
+    func touchNight(_ eventId: String, lastActivity: Date) async throws {
+        guard let col = col("night_events") else { return }
+        try await col.document(eventId).updateData(["active_at": lastActivity.timeIntervalSince1970 * 1000])
+    }
+
+    /// The nights the server ended for being idle (`ended_by: "idle"`).
+    nonisolated static func idleEndedIds(_ docs: [(id: String, data: [String: Any])]) -> Set<String> {
+        Set(docs.compactMap { $0.data["ended_by"] as? String == "idle" ? $0.id : nil })
+    }
+
     /// Full replace (no merge) so removed keys such as a stale `ended_at` cannot linger.
     /// An ended night is also copied, in the same batch, to
     /// `shared_nights/{uid}/ended/{startedAtMs}`: the main doc is overwritten when the
-    /// next night starts, and the copy keeps the ended night (and its reactions and
-    /// comments) on friends' feeds for its full 24 h.
+    /// next night starts, and the copy keeps the ended night (and its photos) on
+    /// friends' feeds for its full 24 h.
     func writeSharedNight(_ night: SharedNight) async throws {
         guard let uid = currentUserId() else { return }
         let main = db.collection("shared_nights").document(uid)
@@ -701,6 +769,11 @@ final class FirebaseManager: ObservableObject {
         /// not served from the offline cache). A failed or cached read says nothing
         /// reliable about what another device did to incognito.
         var succeeded: Bool = false
+        /// True only when the server itself says the account has no profile document:
+        /// not when the read failed, and not from the offline cache.
+        var profileMissing: Bool = false
+        /// Nights the server ended after 7 quiet hours (`idleEndedIds`).
+        var idleEndedIds: Set<String> = []
     }
 
     func pullUserData() async -> PulledData {
@@ -833,7 +906,9 @@ final class FirebaseManager: ObservableObject {
 
         return PulledData(events: events, entries: entries, drinkTypes: drinkTypes,
                           challenges: challenges, profile: profile, coachReports: coachReports,
-                          succeeded: eDocs.map { !$0.metadata.isFromCache } ?? false)
+                          succeeded: eDocs.map { !$0.metadata.isFromCache } ?? false,
+                          profileMissing: pDoc.map { !$0.exists && !$0.metadata.isFromCache } ?? false,
+                          idleEndedIds: Self.idleEndedIds(eDocs?.documents.map { (id: $0.documentID, data: $0.data()) } ?? []))
     }
 
     // MARK: - AI Coach Report (Firestore trigger)
@@ -989,9 +1064,6 @@ final class FirebaseManager: ObservableObject {
         }
         var data: [String: Any] = ["kind": kind, "id": id, "payload": payload]
         data["metadata"] = metadata.filter { ["period_start", "period_end", "event_a_id", "event_b_id"].contains($0.key) }
-        if let signed = await signedProTransaction() {
-            data["signedTransaction"] = signed
-        }
         Telemetry.log(.reportRequested(kind: kind))
         return try await callFunction("requestReport", data: data)
     }
@@ -1006,10 +1078,7 @@ final class FirebaseManager: ObservableObject {
             throw NSError(domain: "FirebaseManager", code: 403,
                           userInfo: [NSLocalizedDescriptionKey: "Enable AI features in Settings before sharing data with Anthropic."])
         }
-        var data: [String: Any] = ["query": try DrinkLookup.normalizedQuery(query)]
-        if let signed = await signedProTransaction() {
-            data["signedTransaction"] = signed
-        }
+        let data: [String: Any] = ["query": try DrinkLookup.normalizedQuery(query)]
         let payload = try await callFunction("lookupDrink", data: data)
         return try DrinkLookup.parse(payload)
     }
@@ -1032,21 +1101,6 @@ final class FirebaseManager: ObservableObject {
         let result = try await callFunction("reviewPhoto", data: ["itemId": id, "action": action.rawValue])
         guard action == .regenerate else { return nil }
         return PhotoRegeneration(result: result)
-    }
-
-    /// The JWS for an active Pro entitlement, which the server re-verifies
-    /// against Apple. Nothing here is trusted on the client's say-so.
-    private func signedProTransaction() async -> String? {
-        for await result in StoreKit.Transaction.currentEntitlements {
-            if case .verified(let transaction) = result,
-               StoreManager.grantsPro(productID: transaction.productID,
-                                      expirationDate: transaction.expirationDate,
-                                      revocationDate: transaction.revocationDate,
-                                      isUpgraded: transaction.isUpgraded) {
-                return result.jwsRepresentation
-            }
-        }
-        return nil
     }
 
     /// `idToken` lets a caller supply one it obtained earlier.
@@ -1314,7 +1368,7 @@ final class FirebaseManager: ObservableObject {
     // MARK: - Presentation
 
     /// Kept as a name the sign-in paths read well with. The logic itself lives
-    /// in `PresentationAnchor`, which the ads and share paths share — they all
+    /// in `PresentationAnchor`, which the share paths use too — they all
     /// had their own broken copy of this lookup.
     static func presentationAnchor() async throws -> UIViewController {
         try await PresentationAnchor.waitingForDismissal()
@@ -1464,9 +1518,11 @@ extension FirebaseManager {
 
     /// What this app can do with a push beyond friend requests. "threads": it opens
     /// night reaction/comment pushes and has the switches for them. "nights": it has
-    /// the switch for pushes about friends starting a night. The server sends each
-    /// kind only to tokens that registered it, so older builds get none.
-    static let pushFeatures = ["threads", "nights", "photos"]
+    /// the switch for pushes about friends starting a night. "activity": it sets the
+    /// app badge itself (0 at sign-out), so its pushes may carry `badge`, and it opens
+    /// the activity row a push names. The server sends each kind only to tokens that
+    /// registered it, so older builds get none.
+    static let pushFeatures = ["threads", "nights", "photos", "activity"]
 
     /// This phone's APNs token, once iOS has handed it over this launch. Sent with
     /// `unregisterPushToken` so sign-out removes only this phone's token.

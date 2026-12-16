@@ -57,14 +57,12 @@ extension Route {
 }
 
 /// Which tab's stack a `Route` is pushed on. Nights takes every route. Social takes the
-/// ones Settings brings with it, but never a night screen: the night screen raises
-/// toasts above its bar and ends itself only on Nights, so on Social "Posted · Undo"
-/// would sit over Water / Food / End Night.
+/// ones Settings brings with it, but never a night screen: it ends itself only on Nights.
 enum RouteHost: Hashable {
     case nights, social
 
     /// A night (live, guided, its summary or stories) and the calendar that lists them.
-    /// From the other tabs they go through `AppState.pendingEventRoute`, which switches to
+    /// From the other tabs they go through `Router.pendingEventRoute`, which switches to
     /// Nights and pushes them there, as the live night pill does. Coach, the dashboard,
     /// challenges and drinks open no night, so they push wherever they are.
     static func opensOnNights(_ route: Route) -> Bool {

@@ -65,7 +65,10 @@ struct DrinkPickerList: View {
     private var filteredDrinks: [DrinkType] {
         let base = drinkTypes.filter { filter.matches($0, isFav: appState.isFavorite($0.id)) }
         guard !searchQuery.isEmpty else { return base }
-        return base.filter { $0.name.localizedCaseInsensitiveContains(searchQuery) }
+        // Every word has to appear, in any order, ignoring case and accents:
+        // "gin tonic" finds "Gin & Tonic" and "jager" finds "Jägermeister".
+        let words = searchQuery.split(whereSeparator: \.isWhitespace)
+        return base.filter { drink in words.allSatisfy { drink.name.localizedStandardContains($0) } }
     }
 
     private var catalogDrinks: [DrinkType] {
@@ -262,6 +265,11 @@ struct DrinkPickerList: View {
     }
 
     private func showCustomVolume(for drink: DrinkType) {
+        Self.askCustomVolume(for: drink) { onPickSized(drink, $0) }
+    }
+
+    /// "How many milliliters?", for a pour that isn't one of the sizes.
+    static func askCustomVolume(for drink: DrinkType, log: @escaping (ServingSizeOption) -> Void) {
         NoticeCenter.shared.show(Notice(
             icon: "drop.fill",
             title: "How many milliliters?",
@@ -272,7 +280,7 @@ struct DrinkPickerList: View {
             actions: [
                 NoticeAction("Log Drink") { input in
                     guard let volume = Self.customVolume(from: input) else { return }
-                    onPickSized(drink, ServingSizeOption(label: "Custom", volumeMl: volume))
+                    log(ServingSizeOption(label: "Custom", volumeMl: volume))
                 },
                 NoticeAction("Cancel", kind: .quiet)
             ]
@@ -375,7 +383,7 @@ private struct DrinkTile: View {
 /// Press feedback that does not block scrolling: the scale and the pour buzz
 /// both follow `isPressed`. It is driven by the button itself, so SwiftUI drops
 /// it the moment the grid starts to scroll.
-private struct PressableTile: ButtonStyle {
+struct PressableTile: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .scaleEffect(configuration.isPressed ? 0.93 : 1.0)

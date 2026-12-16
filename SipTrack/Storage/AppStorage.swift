@@ -13,21 +13,37 @@ struct NightStoryState: Codable {
     }
 }
 
-// Stores all data as JSON files in an App Group container so the Watch extension
-// can read/write the same files via the shared group.
+// Stores all data as JSON files in the app's Documents folder.
 final class DataStore {
 
     static let shared = DataStore()
     private let encoder = JSONEncoder()
     private let decoder = JSONDecoder()
+    /// nil: the app's Documents folder. A test's own folder otherwise.
+    private let directory: URL?
+
+    /// Set while the app was started before the phone's first unlock after a restart
+    /// and its files are still unread (`AppState.loadAfterUnlock`). Until then every
+    /// load comes back empty, so what the app holds in memory is defaults: saving it
+    /// would replace the real files (the profile, and the water and food logs that
+    /// exist only on this phone) with them. Saves are skipped while it is set.
+    var holdsWrites = false
 
     private init() {
+        directory = nil
+        encoder.dateEncodingStrategy = .iso8601
+        decoder.dateDecodingStrategy = .iso8601
+    }
+
+    /// A store over `directory`, never the app's own files. For tests.
+    init(directory: URL) {
+        self.directory = directory
         encoder.dateEncodingStrategy = .iso8601
         decoder.dateDecodingStrategy = .iso8601
     }
 
     private var containerURL: URL {
-        FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+        directory ?? FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
     }
 
     private func url(key: String) -> URL {
@@ -40,6 +56,7 @@ final class DataStore {
     }
 
     private func save<T: Codable>(_ value: T, key: String) {
+        guard !holdsWrites else { return }
         guard let data = try? encoder.encode(value) else { return }
         try? data.write(to: url(key: key), options: .atomic)
     }
@@ -245,16 +262,6 @@ final class DataStore {
     }
     #endif
 
-    /// Free morning plans left, as `[UTC month: count]` for the current month
-    /// only (see `MorningCheckIn.freePlansLeft`).
-    func loadMorningAllowance() -> [String: Int] {
-        load([String: Int].self, key: "siptrack_morning_allowance") ?? [:]
-    }
-
-    func saveMorningAllowance(_ allowance: [String: Int]) {
-        save(allowance, key: "siptrack_morning_allowance")
-    }
-
     // MARK: - Ceiling Crossings
 
     // Ids of the nights whose ceiling-crossed haptic has already played, so it
@@ -328,6 +335,7 @@ final class DataStore {
     }
 
     private func saveNightStories(_ states: [String: NightStoryState]) {
+        guard !holdsWrites else { return }
         var file = url(key: "siptrack_night_stories")
         do {
             try encoder.encode(states).write(to: file, options: .atomic)

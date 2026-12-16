@@ -243,7 +243,7 @@ struct NightThreadTests {
         #expect(!store.hasUser)
         #expect(NightThreadStore.cache[key] == nil)
         // Nothing reaches Firestore or a callable: these all return at once.
-        store.start()
+        store.hold()
         await store.refresh()
         let sent = await store.send("hi")
         #expect(sent == false)
@@ -265,6 +265,23 @@ struct NightThreadTests {
         #expect(!FirebaseManager.isNightUnavailable(URLError(.notConnectedToInternet)))
     }
 
+    // MARK: - Before the thread has loaded
+
+    @Test func knownCommentsShowWhileTheThreadLoads() {
+        func c(_ id: String) -> ThreadComment {
+            ThreadComment(id: id, uid: "a", username: "a", text: id, mentions: [],
+                          at: Date(timeIntervalSince1970: 0), isPending: false)
+        }
+        // The one the summary brought, before (or without) the thread itself.
+        #expect(ThreadLoad.loading.comments(thread: [], latest: [c("1")]).map(\.id) == ["1"])
+        #expect(ThreadLoad.failed.comments(thread: [], latest: [c("1")]).map(\.id) == ["1"])
+        // Mine on its way goes last, and nothing shows twice.
+        #expect(ThreadLoad.loading.comments(thread: [c("mine")], latest: [c("1")]).map(\.id) == ["1", "mine"])
+        #expect(ThreadLoad.loading.comments(thread: [c("1")], latest: [c("1")]).map(\.id) == ["1"])
+        // Loaded, the thread is all there is: a deleted comment doesn't come back.
+        #expect(ThreadLoad.loaded.comments(thread: [], latest: [c("1")]).isEmpty)
+    }
+
     // MARK: - Card comment count
 
     @Test func cardCommentCountLeavesOutBlockedPeopleOrShowsNone() {
@@ -283,5 +300,112 @@ struct NightThreadTests {
         summary.commentCount = 7
         #expect(summary.visibleCommentCount(blocked: ["b"]) == nil)
         #expect(summary.visibleCommentCount(blocked: []) == 7)
+    }
+
+    // MARK: - A photo opened from the bell
+
+    private let bellStart = Date(timeIntervalSince1970: 1_800_000_000)
+
+    /// `uid`'s night, not over yet: started at `bellStart` unless `start` says otherwise.
+    private func bellNight(_ uid: String, _ username: String, start: Date? = nil) -> FeedItem {
+        let started = start ?? bellStart
+        let night = SharedNight(
+            startedAt: started, endedAt: nil, lastDrinkAt: started,
+            expiresAt: started.addingTimeInterval(SharedNight.lifetime), samples: [0], drinks: []
+        )
+        return FeedItem(profile: FriendProfile(uid: uid, username: username, photoURL: nil, avatarColor: "#fff"),
+                        night: night)
+    }
+
+    /// Photo `id` as its doc reads, posted to `owner`'s night of `bellStart`.
+    private func bellPost(_ id: String, owner: String, drinkNumber: Int = 1) -> PhotoPost {
+        PhotoPost(
+            id: id, owner: owner, startedAt: SharedNight.ms(bellStart),
+            takenAt: bellStart.addingTimeInterval(600),
+            mainURL: URL(string: "https://example.com/\(id).jpg")!, insetURL: nil,
+            drinkName: nil, drinkIcon: nil, drinkNumber: drinkNumber, bac: nil
+        )
+    }
+
+    /// A photo row or push: the row's id is its comment's (`c_{commentId}`).
+    private func bellTarget(owner: String, photo: String, name: String = "",
+                            comment: String? = nil) -> ActivityPhotoTarget {
+        ActivityPhotoTarget(key: NightKey(owner: owner, startedAt: SharedNight.ms(bellStart), photoId: photo),
+                            ownerName: name, commentId: comment, itemId: comment.map { "c_\($0)" })
+    }
+
+    @Test func activityPhotoComesFromTheFeedOrItsNight() throws {
+        let ana = bellNight("A", "ana")
+        let me = bellNight("me", "sam")
+        let target = bellTarget(owner: "A", photo: "p1", name: "ana", comment: "c1")
+        let read = bellPost("p1", owner: "A")
+
+        // The feed's own item wins over the post read from its doc.
+        let loaded = PhotoFeedItem(profile: ana.profile, night: ana.night,
+                                   post: bellPost("p1", owner: "A", drinkNumber: 3), isMine: false)
+        let fromFeed = try #require(ActivityPhotoResolve.item(target: target, feedItems: [loaded],
+                                                              nights: [ana], post: read, myUid: "me"))
+        #expect(fromFeed == loaded)
+
+        // Not in the feed (another photo is): the post read, on its night as listed.
+        let other = PhotoFeedItem(profile: ana.profile, night: ana.night,
+                                  post: bellPost("p2", owner: "A"), isMine: false)
+        let fromDoc = try #require(ActivityPhotoResolve.item(target: target, feedItems: [other],
+                                                             nights: [me, ana], post: read, myUid: "me"))
+        #expect(fromDoc == PhotoFeedItem(profile: ana.profile, night: ana.night, post: read, isMine: false))
+
+        // On my own night, it's mine.
+        let mine = try #require(ActivityPhotoResolve.item(
+            target: bellTarget(owner: "me", photo: "p3"), feedItems: [],
+            nights: [ana, me], post: bellPost("p3", owner: "me"), myUid: "me"))
+        #expect(mine.isMine)
+        #expect(mine.profile.username == "sam")
+        #expect(mine.night == me.night)
+
+        // Its night isn't listed (over, or no longer a friend's; another night of theirs
+        // doesn't count): gone.
+        let anaLater = bellNight("A", "ana", start: bellStart.addingTimeInterval(3_600))
+        #expect(ActivityPhotoResolve.item(target: target, feedItems: [], nights: [me, anaLater],
+                                          post: read, myUid: "me") == nil)
+        // Nothing read (gone, or not ours to read), or another photo's post: gone.
+        #expect(ActivityPhotoResolve.item(target: target, feedItems: [], nights: [ana],
+                                          post: nil, myUid: "me") == nil)
+        #expect(ActivityPhotoResolve.item(target: target, feedItems: [], nights: [ana],
+                                          post: bellPost("p2", owner: "A"), myUid: "me") == nil)
+
+        // Marked and not marked, the same photo's sheet is two different items.
+        #expect(target.id == "A_1800000000000_p1c1")
+        #expect(bellTarget(owner: "A", photo: "p1").id == "A_1800000000000_p1")
+    }
+
+    @Test func highlightTargetsOnlyAShownComment() {
+        let shown = ["c1", "c2", "c3"]
+        #expect(ActivityPhotoResolve.highlight(commentIds: shown, wanted: "c2") == "c2")
+        // Deleted, or written by someone blocked: nothing is marked and the sheet opens as usual.
+        #expect(ActivityPhotoResolve.highlight(commentIds: shown, wanted: "c9") == nil)
+        #expect(ActivityPhotoResolve.highlight(commentIds: [], wanted: "c1") == nil)
+        // A reaction row has no comment to mark.
+        #expect(ActivityPhotoResolve.highlight(commentIds: shown, wanted: nil) == nil)
+        #expect(ActivityPhotoResolve.highlight(commentIds: shown + [""], wanted: "") == nil)
+    }
+
+    @Test func activityPhotoTitles() {
+        let ana = bellNight("A", "ana")
+        let me = bellNight("me", "sam")
+        func title(owner: String, name: String, nights: [FeedItem]) -> String {
+            ActivityPhotoResolve.title(target: bellTarget(owner: owner, photo: "p1", name: name),
+                                       nights: nights, myUid: "me")
+        }
+        // From a row: the name it carries.
+        #expect(title(owner: "A", name: "ana", nights: []) == "@ana's photo")
+        // From a push, which names nobody: the name its night gives.
+        #expect(title(owner: "A", name: "", nights: [me, ana]) == "@ana's photo")
+        #expect(ActivityPhotoResolve.ownerName(target: bellTarget(owner: "A", photo: "p1"), nights: [ana]) == "ana")
+        // Mine, named or not.
+        #expect(title(owner: "me", name: "", nights: []) == "Your photo")
+        #expect(title(owner: "me", name: "sam", nights: [me]) == "Your photo")
+        // No name, and its night isn't listed: still a title.
+        #expect(title(owner: "A", name: "", nights: [me]) == "Photo")
+        #expect(ActivityPhotoResolve.ownerName(target: bellTarget(owner: "A", photo: "p1"), nights: [me]) == "")
     }
 }

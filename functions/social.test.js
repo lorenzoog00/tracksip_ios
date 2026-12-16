@@ -164,3 +164,267 @@ test("validateDisplayName catches folded, reserved and non-string names", () => 
   }
   assert.equal(validateDisplayName(null), null);
 });
+
+const {
+  notifyFromPushTokens, sendFriendRequest, respondToFriendRequest,
+  removeFriend, blockUser,
+} = require("./social");
+const {memoryDb} = require("./testing/memory-db");
+
+const TOKEN = "ab".repeat(32);
+const PROFILES = {
+  "public_profiles/A": {username: "alice"},
+  "public_profiles/B": {username: "bobby"},
+};
+
+/**
+ * A notifier that records its calls and what the store held at each.
+ * @param {object} db the fake Firestore
+ * @return {object} {calls, rows, notify}: each call's arguments, the inbox
+ *     row ids at that moment, and the notifier
+ */
+function recordingNotify(db) {
+  const calls = [];
+  const rows = [];
+  return {
+    calls,
+    rows,
+    notify: async (...args) => {
+      calls.push(args);
+      rows.push([...db.store.keys()].filter((k) => k.startsWith("activity/")));
+    },
+  };
+}
+
+/**
+ * Wraps a fake Firestore so every write into the activity inbox fails.
+ * @param {object} db the fake Firestore
+ * @return {object} the wrapped Firestore
+ */
+function failingActivity(db) {
+  return {
+    ...db,
+    collection: (name) => {
+      if (name === "activity") throw new Error("inbox down");
+      return db.collection(name);
+    },
+  };
+}
+
+test("friend pushes add kind, badge and the accepted row only for activity phones", async () => {
+  const db = memoryDb({
+    "push_tokens/B": {
+      token: TOKEN, environment: "production", features: ["activity"],
+    },
+    "push_tokens/C": {token: TOKEN, environment: "production"},
+    "friend_requests/A_B": {from: "A", to: "B", created_at: 5},
+    "activity/B/items/a_A": {
+      kind: "accepted", at: 6, opened: false, from: "A", from_name: "alice",
+    },
+  });
+  const sent = [];
+  const notify = notifyFromPushTokens({
+    db, send: async (environment, token, payload) => {
+      sent.push(payload);
+      return {status: 200, reason: ""};
+    },
+  });
+  const body = (text) => ({alert: {body: text}, sound: "default"});
+  await notify("B", "request", "alice");
+  await notify("B", "accepted", "alice", "A");
+  await notify("C", "request", "alice");
+  await notify("C", "accepted", "alice", "A");
+  assert.deepEqual(sent, [
+    {
+      aps: {...body("@alice sent you a friend request"), badge: 2},
+      route: "friends", username: "alice", kind: "request",
+    },
+    {
+      aps: {...body("@alice accepted your friend request"), badge: 2},
+      route: "friends", username: "alice", kind: "accepted", item: "a_A",
+    },
+    {
+      aps: body("@alice sent you a friend request"),
+      route: "friends", username: "alice",
+    },
+    {
+      aps: body("@alice accepted your friend request"),
+      route: "friends", username: "alice",
+    },
+  ]);
+});
+
+test("a request push to an activity phone counts the new request", async () => {
+  const db = memoryDb({
+    "push_tokens/B": {
+      token: TOKEN, environment: "production", features: ["activity"],
+    },
+    "friend_requests/A_B": {from: "A", to: "B", created_at: 5},
+  });
+  const sent = [];
+  await notifyFromPushTokens({
+    db, send: async (environment, token, payload) => {
+      sent.push(payload);
+      return {status: 200, reason: ""};
+    },
+  })("B", "request", "alice");
+  assert.deepEqual(sent, [{
+    aps: {
+      alert: {body: "@alice sent you a friend request"},
+      sound: "default",
+      badge: 1,
+    },
+    route: "friends", username: "alice", kind: "request",
+  }]);
+});
+
+test("a push goes out without a badge when counting fails", async (t) => {
+  t.mock.method(console, "error", () => {});
+  const db = memoryDb({
+    "push_tokens/B": {
+      token: TOKEN, environment: "production", features: ["activity"],
+    },
+  });
+  const broken = {
+    ...db,
+    collection: (name) => {
+      if (name === "activity") throw new Error("down");
+      return db.collection(name);
+    },
+  };
+  const sent = [];
+  await notifyFromPushTokens({
+    db: broken, send: async (environment, token, payload) => {
+      sent.push(payload);
+      return {status: 200, reason: ""};
+    },
+  })("B", "request", "alice");
+  assert.deepEqual(sent, [{
+    aps: {
+      alert: {body: "@alice sent you a friend request"}, sound: "default",
+    },
+    route: "friends", username: "alice", kind: "request",
+  }]);
+});
+
+test("a mutual request writes the accepted row before the push", async () => {
+  const db = memoryDb({
+    ...PROFILES,
+    "friend_requests/B_A": {from: "B", to: "A", created_at: 1},
+  });
+  const {calls, rows, notify} = recordingNotify(db);
+  const result = await sendFriendRequest({
+    db, uid: "A", data: {toUid: "B"}, notify, now: 1000,
+  });
+  assert.deepEqual(result, {status: "friends"});
+  assert.deepEqual(calls, [["B", "accepted", "alice", "A"]]);
+  assert.deepEqual(rows, [["activity/B/items/a_A"]]);
+  const row = db.store.get("activity/B/items/a_A");
+  assert.equal(row.kind, "accepted");
+  assert.equal(row.from_name, "alice");
+  assert.equal(row.at, 1000);
+});
+
+test("a fresh request writes no row and keeps the 3-argument push", async () => {
+  const db = memoryDb({...PROFILES});
+  const {calls, notify} = recordingNotify(db);
+  await sendFriendRequest({db, uid: "A", data: {toUid: "B"}, notify});
+  assert.deepEqual(calls, [["B", "request", "alice"]]);
+  assert.deepEqual([...db.store.keys()].filter((k) =>
+    k.startsWith("activity/")), []);
+});
+
+test("accepting a request writes the accepted row before the push", async () => {
+  const db = memoryDb({
+    ...PROFILES,
+    "friend_requests/A_B": {from: "A", to: "B", created_at: 1},
+  });
+  const {calls, rows, notify} = recordingNotify(db);
+  const result = await respondToFriendRequest({
+    db, uid: "B", data: {fromUid: "A", accept: true}, notify, now: 2000,
+  });
+  assert.deepEqual(result, {status: "friends"});
+  assert.deepEqual(calls, [["A", "accepted", "bobby", "B"]]);
+  assert.deepEqual(rows, [["activity/A/items/a_B"]]);
+  assert.equal(db.store.get("activity/A/items/a_B").from_name, "bobby");
+});
+
+test("a failing inbox write never stops the friendship or its push", async (t) => {
+  const errors = t.mock.method(console, "error", () => {});
+  const mutual = memoryDb({
+    ...PROFILES,
+    "friend_requests/B_A": {from: "B", to: "A", created_at: 1},
+  });
+  const first = recordingNotify(mutual);
+  await sendFriendRequest({
+    db: failingActivity(mutual), uid: "A", data: {toUid: "B"},
+    notify: first.notify,
+  });
+  assert.deepEqual(first.calls, [["B", "accepted", "alice", "A"]]);
+  assert.equal(mutual.store.has("friendships/A/friends/B"), true);
+
+  const accepted = memoryDb({
+    ...PROFILES,
+    "friend_requests/A_B": {from: "A", to: "B", created_at: 1},
+  });
+  const second = recordingNotify(accepted);
+  await respondToFriendRequest({
+    db: failingActivity(accepted), uid: "B",
+    data: {fromUid: "A", accept: true}, notify: second.notify,
+  });
+  assert.deepEqual(second.calls, [["A", "accepted", "bobby", "B"]]);
+  assert.equal(accepted.store.has("friendships/B/friends/A"), true);
+  assert.equal(errors.mock.callCount(), 2);
+});
+
+test("unfriending removes the accepted rows both ways", async () => {
+  const db = memoryDb({
+    "friendships/A/friends/B": {since: 1},
+    "friendships/B/friends/A": {since: 1},
+    "activity/A/items/a_B": {kind: "accepted", from: "B"},
+    "activity/B/items/a_A": {kind: "accepted", from: "A"},
+    "activity/B/items/a_C": {kind: "accepted", from: "C"},
+  });
+  await removeFriend({db, uid: "A", data: {friendUid: "B"}});
+  assert.deepEqual([...db.store.keys()], ["activity/B/items/a_C"]);
+});
+
+test("a failing row delete never undoes an unfriend", async (t) => {
+  const errors = t.mock.method(console, "error", () => {});
+  const db = memoryDb({
+    "friendships/A/friends/B": {since: 1},
+    "friendships/B/friends/A": {since: 1},
+  });
+  const result = await removeFriend({
+    db: failingActivity(db), uid: "A", data: {friendUid: "B"},
+  });
+  assert.deepEqual(result, {status: "removed"});
+  assert.equal(db.store.size, 0);
+  assert.equal(errors.mock.callCount(), 1);
+});
+
+test("a block clears what each side holds from the other", async () => {
+  const db = memoryDb({
+    "activity/A/items/a_B": {kind: "accepted", from: "B"},
+    "activity/A/items/c_1": {kind: "comment", from: "B"},
+    "activity/B/items/p_1": {kind: "reaction", owner: "A", thread: "A_1_p"},
+    "activity/B/items/a_C": {kind: "accepted", from: "C"},
+  });
+  const result = await blockUser({db, uid: "A", data: {targetUid: "B"}});
+  assert.deepEqual(result, {status: "blocked"});
+  const rows = [...db.store.keys()].filter((k) => k.startsWith("activity/"));
+  assert.deepEqual(rows, ["activity/B/items/a_C"]);
+  assert.equal(db.store.get("blocks/A/blocked/B").uid, "B");
+});
+
+test("a failing row cleanup never undoes a block", async (t) => {
+  const errors = t.mock.method(console, "error", () => {});
+  const db = memoryDb({"friendships/A/friends/B": {since: 1}});
+  const result = await blockUser({
+    db: failingActivity(db), uid: "A", data: {targetUid: "B"},
+  });
+  assert.deepEqual(result, {status: "blocked"});
+  assert.equal(db.store.has("friendships/A/friends/B"), false);
+  assert.equal(db.store.has("blocks/A/blocked/B"), true);
+  assert.equal(errors.mock.callCount(), 1);
+});

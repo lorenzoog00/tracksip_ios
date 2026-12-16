@@ -17,13 +17,14 @@ nonisolated enum Reaction: String, CaseIterable, Identifiable {
     }
 }
 
-/// One shared night: `{owner}_{startedAtMs}`, the id of its `night_threads` doc.
+/// One shared night, `{owner}_{startedAtMs}`, or one of its photos, `{owner}_{startedAtMs}_{photoId}`.
+/// Only a photo takes reactions and comments: its id is its `night_threads` doc's.
 /// Identifiable so the comment sheet can be presented with `.sheet(item:)`.
 nonisolated struct NightKey: Hashable, Identifiable {
     let owner: String
     /// The shared night's start in ms.
     let startedAt: Int64
-    /// Set when the thread is one photo's, not the night's.
+    /// Set when this is one photo, not the night.
     let photoId: String?
 
     var id: String {
@@ -89,6 +90,19 @@ nonisolated struct ThreadComment: Identifiable, Equatable {
             mentions: mentions,
             at: ThreadValue.date(row["at"]) ?? Date()
         )
+    }
+}
+
+/// How far a thread's comments have got.
+nonisolated enum ThreadLoad: Equatable {
+    case loading, loaded, failed
+
+    /// The comments to show: the thread's own once it has loaded. Until then, the newest ones,
+    /// which the summary already brought, then whatever of mine is on its way.
+    func comments(thread: [ThreadComment], latest: [ThreadComment]) -> [ThreadComment] {
+        guard self != .loaded else { return thread }
+        let known = Set(thread.map(\.id))
+        return latest.filter { !known.contains($0.id) } + thread
     }
 }
 

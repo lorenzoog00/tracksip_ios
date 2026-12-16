@@ -62,28 +62,24 @@ struct CompareView: View {
     }
 
     var body: some View {
-        if !appState.isPro {
-            CompareLockedView()
-        } else {
-            ScrollView {
-                VStack(spacing: 16) {
-                    HStack(spacing: 10) {
-                        PeriodPickerButton(slotLabel: "A", color: AppColors.accent, selected: $periodA)
-                        PeriodPickerButton(slotLabel: "B", color: AppColors.water, selected: $periodB)
-                    }
-                    .padding(.horizontal)
-
-                    CompareHeroCard(a: statsA, b: statsB)
-                    CompareStatsCard(a: statsA, b: statsB)
-
-                    if statsA.totalEvents > 0 || statsB.totalEvents > 0 {
-                        DayOfWeekCompareCard(a: statsA, b: statsB)
-                    }
-
-                    Color.clear.frame(height: 32)
+        ScrollView {
+            VStack(spacing: 16) {
+                HStack(spacing: 10) {
+                    PeriodPickerButton(slotLabel: "A", color: AppColors.accent, selected: $periodA)
+                    PeriodPickerButton(slotLabel: "B", color: AppColors.water, selected: $periodB)
                 }
-                .padding(.top)
+                .padding(.horizontal)
+
+                CompareHeroCard(a: statsA, b: statsB)
+                CompareStatsCard(a: statsA, b: statsB)
+
+                if statsA.totalEvents > 0 || statsB.totalEvents > 0 {
+                    DayOfWeekCompareCard(a: statsA, b: statsB)
+                }
+
+                Color.clear.frame(height: 32)
             }
+            .padding(.top)
         }
     }
 }
@@ -284,6 +280,7 @@ private struct CompareHeroCard: View {
 // MARK: - Stats comparison table
 
 private struct CompareStatsCard: View {
+    @EnvironmentObject var appState: AppState
     let a: PeriodStats
     let b: PeriodStats
 
@@ -341,12 +338,14 @@ private struct CompareStatsCard: View {
             )
             Rectangle().fill(AppColors.border.opacity(0.25)).frame(height: 1).padding(.leading, 48)
 
-            CompareRow(
-                icon: "flame.fill", label: "Calories",
-                aVal: "\(Int(a.totalCalories))", bVal: "\(Int(b.totalCalories))",
-                delta: b.totalCalories - a.totalCalories, lessIsBetter: true
-            )
-            Rectangle().fill(AppColors.border.opacity(0.25)).frame(height: 1).padding(.leading, 48)
+            if appState.showsCalories {
+                CompareRow(
+                    icon: "flame.fill", label: "Calories",
+                    aVal: "\(Int(a.totalCalories))", bVal: "\(Int(b.totalCalories))",
+                    delta: b.totalCalories - a.totalCalories, lessIsBetter: true
+                )
+                Rectangle().fill(AppColors.border.opacity(0.25)).frame(height: 1).padding(.leading, 48)
+            }
 
             CompareRow(
                 icon: "flask.fill", label: "Alcohol",
@@ -510,94 +509,5 @@ private struct DayOfWeekCompareCard: View {
         .cornerRadius(16)
         .overlay(RoundedRectangle(cornerRadius: 16).stroke(AppColors.border, lineWidth: 1))
         .padding(.horizontal)
-    }
-}
-
-// MARK: - Locked / paywall state
-
-private struct CompareLockedView: View {
-    @EnvironmentObject var appState: AppState
-    @State private var showPaywall = false
-
-    var body: some View {
-        VStack(spacing: 0) {
-            Spacer()
-            VStack(spacing: 24) {
-                ZStack {
-                    Circle()
-                        .fill(AppColors.accent.opacity(0.08))
-                        .frame(width: 100, height: 100)
-                        .blur(radius: 12)
-                    Circle()
-                        .fill(AppColors.accent.opacity(0.07))
-                        .frame(width: 76, height: 76)
-                    Image(systemName: "arrow.left.arrow.right.circle.fill")
-                        .font(.system(size: 36))
-                        .foregroundStyle(AppColors.accent)
-                }
-
-                VStack(spacing: 10) {
-                    Text("Compare Periods")
-                        .font(.system(size: 24, weight: .bold))
-                        .foregroundStyle(AppColors.text)
-                    Text("Track your progress over time.\nCompare drinks, calories and alcohol\nbetween any two periods.")
-                        .font(.system(size: 17))
-                        .foregroundStyle(AppColors.textSecondary)
-                        .multilineTextAlignment(.center)
-                        .lineSpacing(4)
-                }
-
-                HStack(spacing: 8) {
-                    FeaturePill(icon: "moon.fill",        text: "Nights")
-                    FeaturePill(icon: "wineglass.fill",   text: "Drinks")
-                    FeaturePill(icon: "flame.fill",       text: "Calories")
-                }
-
-                Button {
-                    showPaywall = true
-                } label: {
-                    HStack(spacing: 8) {
-                        Image(systemName: "crown.fill").font(.system(size: 17))
-                        Text("Unlock with Premium")
-                            .font(.system(size: 18, weight: .semibold))
-                    }
-                    .foregroundStyle(.black)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 16)
-                    .background(AppColors.accent)
-                    .cornerRadius(14)
-                }
-                .padding(.horizontal, 8)
-            }
-            .padding(28)
-            .background(AppColors.surface)
-            .cornerRadius(24)
-            .overlay(RoundedRectangle(cornerRadius: 24).stroke(AppColors.border, lineWidth: 1))
-            .padding(.horizontal, 24)
-            Spacer()
-        }
-        .sheet(isPresented: $showPaywall) {
-            ProView(presentation: .modal)
-        }
-    }
-}
-
-private struct FeaturePill: View {
-    let icon: String
-    let text: String
-
-    var body: some View {
-        HStack(spacing: 5) {
-            Image(systemName: icon)
-                .font(.system(size: 14))
-                .foregroundStyle(AppColors.accent)
-            Text(text)
-                .font(.system(size: 15, weight: .medium))
-                .foregroundStyle(AppColors.textSecondary)
-        }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 7)
-        .background(AppColors.accentDim)
-        .cornerRadius(20)
     }
 }

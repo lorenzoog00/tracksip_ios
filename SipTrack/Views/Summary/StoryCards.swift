@@ -64,6 +64,25 @@ struct StoryCardView: View {
             ZStack {
                 if moment.id == "end" {
                     StoryEndCardView(story: story, caption: caption, reservesControls: showsSpine)
+                        .background {
+                            ZStack {
+                                LinearGradient(colors: [AppColors.surfaceTop, AppColors.background],
+                                               startPoint: .topLeading, endPoint: .bottomTrailing)
+                                if let image {
+                                    GeometryReader { proxy in
+                                        Image(uiImage: image)
+                                            .resizable()
+                                            .scaledToFill()
+                                            .frame(width: proxy.size.width, height: proxy.size.height)
+                                            .blur(radius: 14, opaque: true)
+                                            .overlay(Color.black.opacity(0.62))
+                                            .clipped()
+                                    }
+                                }
+                            }
+                            .ignoresSafeArea()
+                            .accessibilityHidden(true)
+                        }
                         .transition(reduceMotion ? .identity : .opacity)
                 } else {
                     photoCard(size: geometry.size)
@@ -253,7 +272,9 @@ private struct StoryEndCardView: View {
                 stat("Waters logged", value: "\(review.waters.count)")
             }
 
-            recapBlock(icon: "figure.run", title: "Estimated exercise equivalents", text: energyText)
+            if review.showsCalories {
+                recapBlock(icon: "figure.run", title: "Estimated exercise equivalents", text: energyText)
+            }
             recapBlock(icon: "waveform.path.ecg", title: "BAC context", text: limitText)
             if let note = caption ?? reportLine ?? story.suggestions["end"] ?? review.highlights.first?.detail, !note.isEmpty {
                 Text(note).font(.caption).lineLimit(3).foregroundStyle(AppColors.textSecondary)
@@ -266,7 +287,6 @@ private struct StoryEndCardView: View {
         .padding(.horizontal, 24)
         .padding(.bottom, reservesControls ? 60 : 44)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-        .background(LinearGradient(colors: [AppColors.surfaceTop, AppColors.background], startPoint: .topLeading, endPoint: .bottomTrailing))
     }
 
     private var energyText: String {
@@ -299,7 +319,9 @@ private struct StoryEndCardView: View {
     }
 
     private var reportLine: String? {
-        guard let report = review.event.aiReport, let body = NightReportParser.parse(report).first?.body else { return nil }
+        guard let full = review.event.aiReport else { return nil }
+        let report = review.showsCalories ? full : CalorieText.removed(from: full)
+        guard let body = NightReportParser.parse(report).first?.body else { return nil }
         var first: String?
         body.enumerateSubstrings(in: body.startIndex..<body.endIndex, options: .bySentences) { sentence, _, _, stop in
             first = sentence

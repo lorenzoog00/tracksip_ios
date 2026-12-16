@@ -1,19 +1,8 @@
 import Foundation
 import SwiftUI
-import StoreKit
 import Combine
 import UserNotifications
 import SipTrackActivityKit
-
-/// The check-in RootView presents: a night, and the tile a notification's quick
-/// answer pre-selects (nil for a plain tap). One sheet per night, so the night
-/// is the identity.
-struct PendingCheckIn: Identifiable, Equatable {
-    let eventId: String
-    let preselected: Symptom?
-
-    var id: String { eventId }
-}
 
 @MainActor
 final class AppState: ObservableObject {
@@ -33,25 +22,25 @@ final class AppState: ObservableObject {
     @Published var undoWaterEntry: WaterEntry? = nil
     @Published var showWaterNudge: Bool      = false
     @Published var currentUserId: String?    = nil
-    @Published var shouldShowAuth: Bool      = false
+    /// The welcome is wanted while signed out: at every cold start and after a sign-out.
+    /// "Not now" on it sets this false for the rest of the run (`RootScreen.welcome`).
+    @Published var shouldShowAuth: Bool      = true
     /// True between signing in and the cloud profile arriving, while it is not
     /// yet known whether this is a returning user or a new one.
     @Published var isRestoringCloudProfile: Bool = false
+    /// False while this phone's files are unread: the app was started before the
+    /// first unlock after a restart, when iOS keeps them encrypted. A Live Activity
+    /// on the Lock Screen when the battery died makes iOS do exactly that. Every
+    /// load then came back empty, and the gate took a long-standing account for a
+    /// new one and asked for the weight again (`loadAfterUnlock`).
+    @Published private(set) var localDataReady = false
+    /// Whether iOS lets the app read its files now.
+    private static var protectedDataAvailable: Bool { UIApplication.shared.isProtectedDataAvailable }
     @Published var syncFailed: Bool          = false
     @Published var generatingReportForEventId: String? = nil
-    /// Set by the lock-screen camera button; RootView consumes it at once.
-    @Published var cameraRequest: CameraRequest? = nil
     /// Bumped when a photo is saved from outside the night screen (the lock-screen
     /// camera), so an open night screen recounts its photos.
     @Published var nightPhotoRevision = 0
-    /// The tab on screen, switched by the bottom bar (`AppTabBar`).
-    @Published var selectedTab: AppTab = .launch
-    /// Bumped each time Social is tapped in the bar while it is already showing; the hub
-    /// feed answers by popping what it pushed and going back to its top.
-    @Published var socialReselect = 0
-    /// Bumped each time Nights is tapped in the bar while its root is already showing; the
-    /// Nights screen answers by going back to its top.
-    @Published var nightsReselect = 0
     @Published var failedReportEventIds: Set<String> = []
     @Published var coachReports: [CoachReport] = []
     @Published var generatingCoachReportId: String? = nil
@@ -67,39 +56,20 @@ final class AppState: ObservableObject {
     @Published var buildingMorningPlanFor: String? = nil
     /// Nights whose plan request failed (a retry is allowed).
     @Published var morningPlanFailed: Set<String> = []
-    /// Nights a free user checked in for with no plans left this month: the
-    /// check-in shows the blurred sample and the upgrade button.
-    @Published var morningPlanLocked: Set<String> = []
     /// Nights the server had no plan for (nothing in the photo library fits
     /// that check-in): a friendly "no plan for this one", not an error.
     @Published var morningPlanUnavailable: Set<String> = []
-    /// A morning notification was tapped (or the Home card, or the summary's
-    /// "Check in"): RootView presents the check-in for this night, with this
-    /// tile pre-selected (nil for a plain tap). Setting it back to nil closes it.
-    @Published var pendingCheckIn: PendingCheckIn? = nil
-    /// `[UTC month: free plans left]`, read through `freeMorningPlansLeft`.
-    @Published private var morningAllowance: [String: Int] = [:]
 
     /// Fires every 10 s while an event is active. All views that show live BAC
     /// read `_ = appState.bacTick` so they recompute in sync.
     @Published var bacTick: Date = Date()
 
-    /// Set by ActiveEventView right after End Night so RootView can pop the
-    /// active event and push SummaryView cleanly.
-    @Published var pendingSummaryEventId: String? = nil
+    /// The night that just ended, until its "Night over" screen is closed (`NightOverHost`).
+    @Published private(set) var nightEnding: NightEnding? = NightEnding.unseen()
 
-    /// Set by CreateEventView so RootView pushes the new event immediately.
-    @Published var pendingEventRoute: Route? = nil
-    /// A friend-request push was tapped: the tabs switch to Search, which opens My friends.
-    @Published var pendingOpenFriends = false
-    /// A friend link (universal or siptrack://u/) was opened: RootView switches to Social,
-    /// which presents the add-friend sheet and clears this when it is dismissed.
-    @Published var pendingFriendLink: String? = nil
-    /// A reaction/comment/mention push was tapped: RootView switches to Social, whose
-    /// feed opens that night's comment sheet and clears this.
-    @Published var pendingThread: NightKey? = nil
-
-    let store: StoreManager
+    /// Called when a sign-out wipes this account's data, so a screen that pointed at it
+    /// (the morning check-in) closes too. Connected by `AppContainer`.
+    var onReset: () -> Void = {}
 
     private var undoTask: Task<Void, Never>?
     private var undoWaterTask: Task<Void, Never>?
@@ -112,47 +82,14 @@ final class AppState: ObservableObject {
     // MARK: - Computed
 
     var allDrinkTypes: [DrinkType] { DrinkType.mergedWith(custom: customDrinkTypes) }
-    var isPro: Bool { store.isPro }
-
-    static let freeMonthlyReportLimit = 5
-
-    private func currentMonthKey() -> String {
-        let cal = Calendar.current
-        let y = cal.component(.year, from: Date())
-        let m = cal.component(.month, from: Date())
-        return String(format: "%04d-%02d", y, m)
-    }
-
-    var freeAiReportsUsedThisMonth: Int {
-        guard !isPro else { return 0 }
-        let key = currentMonthKey()
-        return userProfile.aiReportMonthKey == key ? userProfile.aiReportsUsedThisMonth : 0
-    }
-
-    var canGenerateNightReport: Bool {
-        isPro || freeAiReportsUsedThisMonth < Self.freeMonthlyReportLimit
-    }
-
-    /// Free morning plans left this month (of `MorningCheckIn.freeMonthlyPlans`).
-    /// A local count for the UI; the server is the authority, and its
-    /// `remaining` overwrites this whenever it sends one.
-    var freeMorningPlansLeft: Int {
-        MorningCheckIn.freePlansLeft(allowance: morningAllowance, now: Date())
-    }
-
-    /// Whether a recovery brief may be requested from the model.
-    ///
-    /// Unlike the night report, this one has no free allowance: `NightAnalysisCard`
-    /// blurs the brief and shows the paywall to anyone who is not Pro, so a brief
-    /// generated on the free tier is a model call billed for text the user is never
-    /// shown — and the 8am notification then invites them to go and read it.
+    /// Whether a recovery brief may be requested from the model: the AI switch is on,
+    /// the account is signed in, and this night has not been asked for yet.
     nonisolated static func canRequestRecoveryBrief(
-        isPro: Bool,
         aiReportsEnabled: Bool,
         signedIn: Bool,
         alreadyRequested: Bool
     ) -> Bool {
-        isPro && aiReportsEnabled && signedIn && !alreadyRequested
+        aiReportsEnabled && signedIn && !alreadyRequested
     }
 
     /// The BAC the user has asked to stay under tonight: their own ceiling, else the
@@ -183,27 +120,24 @@ final class AppState: ObservableObject {
         let finished = events
             .filter { $0.endTime != nil && $0.userId == uid }
             .sorted { $0.startTime > $1.startTime }
-        if isPro { return finished }
-        let cutoff = Calendar.current.date(byAdding: .day, value: -30, to: Date()) ?? Date(timeIntervalSinceNow: -(30 * 24 * 3600))
-        return finished.filter { $0.startTime >= cutoff }
+        return finished
     }
 
     // MARK: - Init
 
-    init(store: StoreManager) {
-        self.store = store
+    init() {
         currentUserId = FirebaseManager.shared.currentUserId()
-        loadAll()
-        // A tapped morning notification (WaterReminderManager) opens the check-in.
-        MorningCheckIn.onOpen = { [weak self] eventId, preselected in
-            self?.openMorningCheckIn(eventId: eventId, preselected: preselected)
-        }
-        IdleNight.onAnswer = { [weak self] eventId, answer in
-            self?.answerIdleNight(eventId: eventId, answer: answer)
-        }
-        refreshWaterReminder()
-        if let active = activeEvent {
-            startBACRefreshTimer(for: active.id)
+        if Self.protectedDataAvailable {
+            loadAll()
+            localDataReady = true
+        } else {
+            // Nothing is read, written or scheduled from the empty values a locked
+            // phone hands back; the files are read once iOS allows it.
+            DataStore.shared.holdsWrites = true
+            unlockCancellable = NotificationCenter.default
+                .publisher(for: UIApplication.protectedDataDidBecomeAvailableNotification)
+                .receive(on: RunLoop.main)
+                .sink { [weak self] _ in self?.loadAfterUnlock() }
         }
         // Signing in pulls the account's data down. Clearing it is driven by the
         // explicit sign-out event below, never inferred from a signed-in →
@@ -230,9 +164,10 @@ final class AppState: ObservableObject {
                 // Photos waiting to post belong to the account that took them: never
                 // send them under the next one.
                 PhotoPostCenter.shared.signOut()
-                // Friends' night photos (and avatars) cached on disk by AsyncImage: none
-                // of them stays on this phone for the next account.
+                // Friends' night photos (and avatars) cached on disk, and the feed's photos
+                // kept decoded in memory: none of them stays on this phone for the next account.
                 URLCache.shared.removeAllCachedResponses()
+                FeedPhotoLoader.shared.removeAll()
                 self?.currentUserId = nil
                 self?.hasSocialProfile = false
                 self?.lastSentSharedNight = nil
@@ -241,10 +176,34 @@ final class AppState: ObservableObject {
                 self?.resetProfileStatsSession()
                 self?.resetProfile()
             }
+        if localDataReady { startUp() }
+    }
+
+    private var unlockCancellable: AnyCancellable?
+
+    /// The launch work that reads or changes the night's data: reminders, the BAC
+    /// tick, the cloud pull and reports. Runs once the phone's files are read.
+    private func startUp() {
+        refreshWaterReminder()
+        if let active = activeEvent {
+            startBACRefreshTimer(for: active.id)
+        }
         refreshFromFirebase()
         checkAndGenerateAutoReports()
         syncPendingRecoveries()
         scheduleCoachReportReminders()
+    }
+
+    /// Reads the phone's files once iOS allows it, then does the launch work held
+    /// back for it. Called by iOS's "protected data is available" notification and,
+    /// in case that one comes after the app is already in front, by every foreground.
+    func loadAfterUnlock() {
+        guard !localDataReady, Self.protectedDataAvailable else { return }
+        unlockCancellable = nil
+        loadAll()
+        DataStore.shared.holdsWrites = false
+        localDataReady = true
+        startUp()
     }
 
     private func resetProfile() {
@@ -253,8 +212,10 @@ final class AppState: ObservableObject {
         DataStore.shared.clearAllData()
         events = []; entries = []; waterEntries = []; foodEntries = []
         customDrinkTypes = []; challenges = []; coachReports = []; nightRecoveries = []
-        morningPlans = [:]; morningAllowance = [:]; pendingCheckIn = nil
-        morningPlanFailed = []; morningPlanLocked = []; morningPlanUnavailable = []
+        morningPlans = [:]
+        onReset()
+        setNightEnding(nil)
+        morningPlanFailed = []; morningPlanUnavailable = []
         userProfile = UserProfile()
         // Bypasses updateUserProfile, so hand Haptics the reset value directly.
         Haptics.shared.setEnabled(userProfile.hapticsEnabled)
@@ -273,7 +234,6 @@ final class AppState: ObservableObject {
         coachReports     = ds.loadCoachReports()
         nightRecoveries  = ds.loadNightRecoveries()
         morningPlans     = ds.loadMorningPlans()
-        morningAllowance = ds.loadMorningAllowance()
         // First-launch locale seed — only runs once, before user sets a country.
         if userProfile.countryCode == nil, let detected = LegalBACLimits.detectFromLocale() {
             userProfile.countryCode = detected.countryCode
@@ -313,6 +273,9 @@ final class AppState: ObservableObject {
     private var cloudPullQueued = false
 
     func refreshFromFirebase() {
+        // Merging the cloud into files not read yet would write over them; the pull
+        // runs from `loadAfterUnlock` instead.
+        guard localDataReady else { return }
         guard let uid = currentUserId else {
             endCloudRestore()
             return
@@ -330,6 +293,12 @@ final class AppState: ObservableObject {
     /// turned on elsewhere, so shared-night writes are held again until a fresh pull
     /// succeeds (deletes still go out).
     func refreshOnForeground() {
+        // In front before the unlock notification reached the app: read the files
+        // now. That load runs the full launch pull itself.
+        if !localDataReady {
+            loadAfterUnlock()
+            return
+        }
         guard let uid = currentUserId else { return }
         hasAppliedCloudData = false
         // The 90-day window moves with the clock: stats a day old are recomputed once
@@ -392,6 +361,7 @@ final class AppState: ObservableObject {
         ensureEndedCopy(of: sharedNightEvent())
         // A new night ends the previous night's check-in, notification included.
         cancelMorningNotifications()
+        setNightEnding(nil)
         var event = DataStore.shared.createEvent(name: name, drivingMode: drivingMode, bacLimit: bacLimit, userId: currentUserId, startTime: startTime)
         event.incognito = Self.resolveIncognito(incognito, profileDefault: userProfile.incognitoByDefault)
         event.stomachState = stomachState
@@ -400,7 +370,7 @@ final class AppState: ObservableObject {
         DataStore.shared.updateEvent(event)
         events.append(event)
         Telemetry.log(.nightStarted)
-        PostTrace.log("night","event=\(PostTrace.short(event.id)) start=\(SharedNight.startMs(ofLocalNight: event.startTime))")
+        PostTrace.log("night", "event=\(PostTrace.short(event.id)) start=\(SharedNight.startMs(ofLocalNight: event.startTime))")
         Haptics.shared.play(.light)
         push { try await FirebaseManager.shared.pushEvent(event) }
         WatchBridge.shared.pushState()
@@ -589,7 +559,8 @@ final class AppState: ObservableObject {
         guard let entry = entries.filter({ $0.eventId == eventId }).max(by: { $0.timestamp < $1.timestamp }),
               let type = allDrinkTypes.first(where: { $0.id == entry.drinkTypeId })
         else { return nil }
-        return (type.name, type.sfSymbol, entry.timestamp, max(1, type.effectiveDrinkingMinutes))
+        let minutes = type.drinkingMinutes(volumeMl: entry.volumeOverrideMl, quantity: entry.quantity)
+        return (type.name, type.sfSymbol, entry.timestamp, max(1, Int(minutes.rounded())))
     }
 
     /// What the night's curve depends on. The curve is rebuilt and re-sent to the
@@ -671,7 +642,7 @@ final class AppState: ObservableObject {
     /// last foreground. Until then a local night can still say "not incognito" when
     /// another device already turned incognito on, so shared-night writes wait (deletes
     /// may go ahead).
-    private var hasAppliedCloudData = false
+    private(set) var hasAppliedCloudData = false
 
     /// Incognito is sticky across devices: a night incognito in the cloud stays
     /// incognito locally, whatever this device last knew.
@@ -884,6 +855,7 @@ final class AppState: ObservableObject {
     /// so without this the screen showed the time it was left at until the next
     /// tick, and the lock screen kept the last value from before it was locked.
     func refreshLiveState() {
+        guard localDataReady else { return }
         bacTick = Date()
         if let active = activeEvent {
             if bacTimerTask == nil { startBACRefreshTimer(for: active.id) }
@@ -891,10 +863,11 @@ final class AppState: ObservableObject {
         }
     }
 
-    func endEvent(_ id: String, at end: Date = Date()) {
+    func endEvent(_ id: String, at end: Date = Date(), how: NightEnding.How = .you) {
         bacTimerTask?.cancel()
         bacTimerTask = nil
         updateEvent(id: id) { $0.endTime = end }
+        setNightEnding(NightEnding(eventId: id, how: how))
         Haptics.shared.play(.success)
         if #available(iOS 16.2, *) { LiveActivityManager.shared.end() }
         refreshWaterReminder()
@@ -904,6 +877,26 @@ final class AppState: ObservableObject {
         scheduleMorningNotification(for: id)
         syncSharedNight()
         publishProfileStats()
+    }
+
+    private func setNightEnding(_ ending: NightEnding?) {
+        nightEnding = ending
+        NightEnding.saveUnseen(ending)
+    }
+
+    /// Its screen is on: the next launch doesn't play it again.
+    func nightEndingPlayed() {
+        NightEnding.saveUnseen(nil)
+    }
+
+    func nightEndingClosed() {
+        setNightEnding(nil)
+    }
+
+    /// How a night that came back from the cloud already ended is announced: the server's
+    /// idle end reads like this phone's own ("Nothing logged for 7 hours…").
+    nonisolated static func cloudEndHow(endedIdle: Bool) -> NightEnding.How {
+        endedIdle ? .quiet : .elsewhere
     }
 
     /// nil means the caller didn't choose (Watch, intents): use the profile default.
@@ -933,22 +926,9 @@ final class AppState: ObservableObject {
 
     // MARK: - AI Report
 
-    private func incrementAiReportUsage() {
-        guard !isPro else { return }
-        var profile = userProfile
-        let key = currentMonthKey()
-        if profile.aiReportMonthKey != key {
-            profile.aiReportMonthKey = key
-            profile.aiReportsUsedThisMonth = 1
-        } else {
-            profile.aiReportsUsedThisMonth += 1
-        }
-        updateUserProfile(profile)
-    }
-
     func generateAiReport(for eventId: String) {
         guard userProfile.aiReportsEnabled == true else { return }
-        guard canGenerateNightReport, generatingReportForEventId == nil else { return }
+        guard generatingReportForEventId == nil else { return }
         guard let event = events.first(where: { $0.id == eventId }),
               let endTime = event.endTime else { return }
         if event.aiReport?.hasPrefix(ReportAlcoholDose.reportHeading) == true { return }
@@ -996,13 +976,13 @@ final class AppState: ObservableObject {
             "peakBac": peakBAC,
             "peakBacTime": peakBacTime,
             "waterMl": eventWater.reduce(0) { $0 + $1.volumeMl },
-            "totalCalories": cals,
             "userSex": userProfile.sex.rawValue,
             "userWeightKg": userProfile.weightKg,
             "dayOfWeek": dayOfWeek,
             "stomachState": (event.stomachState ?? .empty).rawValue,
             "foodEntryCount": eventFoodEntries.count,
         ]
+        if showsCalories { params["totalCalories"] = cals }
         if let name = event.name { params["eventName"] = name }
         if let birthYear = userProfile.birthYear { params["userAge"] = currentYear - birthYear }
         params["nightOutcome"] = nightOutcome
@@ -1048,7 +1028,6 @@ final class AppState: ObservableObject {
                     events[idx].aiReport = report
                     DataStore.shared.updateEvent(events[idx])
                 }
-                incrementAiReportUsage()
                 scheduleReportReadyNotification(eventName: eventDisplayName)
             } catch {
                 reportErrorMessage = friendlyAuthError(error)
@@ -1129,7 +1108,6 @@ final class AppState: ObservableObject {
 
     func generateRecoveryBrief(for eventId: String) {
         guard Self.canRequestRecoveryBrief(
-            isPro: isPro,
             aiReportsEnabled: userProfile.aiReportsEnabled == true,
             signedIn: currentUserId != nil,
             alreadyRequested: nightRecoveries.contains(where: { $0.id == eventId })
@@ -1161,8 +1139,8 @@ final class AppState: ObservableObject {
             "userWeightKg": userProfile.weightKg,
             "peakBac": peakBAC,
             "waterMl": evWater.reduce(0) { $0 + $1.volumeMl },
-            "totalCalories": totalCalories(for: eventId),
         ]
+        if showsCalories { requestData["totalCalories"] = totalCalories(for: eventId) }
         requestData.merge(dose.fields(start: event.startTime, end: endTime)) { _, new in new }
         if let birthYear = userProfile.birthYear { requestData["userAge"] = currentYear - birthYear }
 
@@ -1258,19 +1236,6 @@ final class AppState: ObservableObject {
         )
     }
 
-    /// A morning notification was tapped or answered: opens that night's check-in
-    /// with the tile pre-selected. Only for the night the Home card is for, or a
-    /// night whose plan already exists (the check-in then shows the plan). An old
-    /// notification for any other night (a newer night started, or more than 48 h
-    /// went by) just opens the app.
-    func openMorningCheckIn(eventId: String, preselected: Symptom?) {
-        let hasPlan = morningPlans[eventId] != nil
-        guard hasPlan || morningCheckInEventId() == eventId else { return }
-        // The app-open ad would present on the same root and knock the check-in out.
-        AdManager.shared.suppressAppOpenAd(for: 30)
-        pendingCheckIn = PendingCheckIn(eventId: eventId, preselected: hasPlan ? nil : preselected)
-    }
-
     /// Builds a night's morning plan from the check-in. A plan is final once it
     /// exists, and one request runs at a time.
     func requestMorningPlan(eventId: String, symptoms: Set<Symptom>) {
@@ -1282,7 +1247,6 @@ final class AppState: ObservableObject {
         )
         buildingMorningPlanFor = eventId
         morningPlanFailed.remove(eventId)
-        morningPlanLocked.remove(eventId)
         morningPlanUnavailable.remove(eventId)
         Task {
             defer { buildingMorningPlanFor = nil }
@@ -1296,27 +1260,19 @@ final class AppState: ObservableObject {
             switch MorningCheckIn.outcome(for: failure, response: response) {
             case .ready(let record):
                 storeMorningPlan(record)
-                spendFreeMorningPlan(remaining: response?.remaining)
             case .poll:
                 // Another request for this night is still being built.
                 for _ in 0..<15 {
                     try? await Task.sleep(nanoseconds: 3_000_000_000)
                     if let record = await FirebaseManager.shared.fetchMorningPlan(eventId: eventId) {
                         storeMorningPlan(record)
-                        spendFreeMorningPlan(remaining: nil)
                         return
                     }
                 }
                 morningPlanFailed.insert(eventId)
             case .locked:
-                if isPro {
-                    // Pro has no free allowance to run out of. A refusal then is
-                    // the shared monthly budget: a failure, never the paywall.
-                    morningPlanFailed.insert(eventId)
-                } else {
-                    setFreeMorningPlansLeft(0)
-                    morningPlanLocked.insert(eventId)
-                }
+                // The shared monthly budget ran out: a failure, never a paywall.
+                morningPlanFailed.insert(eventId)
             case .unavailable:
                 morningPlanUnavailable.insert(eventId)
             case .failed:
@@ -1359,24 +1315,8 @@ final class AppState: ObservableObject {
         morningPlans[record.id] = record
         DataStore.shared.saveMorningPlans(morningPlans)
         morningPlanFailed.remove(record.id)
-        morningPlanLocked.remove(record.id)
         morningPlanUnavailable.remove(record.id)
         cancelMorningNotification(eventId: record.id)
-    }
-
-    /// After a plan arrives: the server's count wins when it sends one;
-    /// otherwise a free user has one plan fewer.
-    private func spendFreeMorningPlan(remaining: Int?) {
-        if let remaining {
-            setFreeMorningPlansLeft(remaining)
-        } else if !isPro {
-            setFreeMorningPlansLeft(freeMorningPlansLeft - 1)
-        }
-    }
-
-    private func setFreeMorningPlansLeft(_ left: Int) {
-        morningAllowance = MorningCheckIn.allowance(left: left, now: Date())
-        DataStore.shared.saveMorningAllowance(morningAllowance)
     }
 
     /// Schedules the morning notification for a night that just ended, only when
@@ -1388,8 +1328,7 @@ final class AppState: ObservableObject {
         let dose = ReportAlcoholDose(entries: entries.filter { $0.eventId == eventId }, drinkTypes: allDrinkTypes)
         guard MorningCheckIn.shouldNotify(
             standardDrinks: dose.standardDrinks, missingServings: dose.missingServings,
-            signedIn: currentUserId != nil, aiEnabled: userProfile.aiReportsEnabled == true,
-            isPro: isPro, freePlansLeft: freeMorningPlansLeft
+            signedIn: currentUserId != nil, aiEnabled: userProfile.aiReportsEnabled == true
         ) else { return }
         UNUserNotificationCenter.current().add(MorningCheckIn.notificationRequest(eventId: eventId, nightEnd: end))
     }
@@ -1772,7 +1711,6 @@ final class AppState: ObservableObject {
             "weekStart": dateFmt.string(from: weekStart),
             "weekEnd":   dateFmt.string(from: cal.date(byAdding: .day, value: -1, to: weekEnd) ?? weekEnd),
             "nightCount": weekNights.count,
-            "totalCalories": totalCals,
             "peakBac": peakBac,
             "peakBacNight": peakBacNight,
             "avgBacPerNight": avgBac,
@@ -1784,6 +1722,7 @@ final class AppState: ObservableObject {
             "drivingNights": drivingNights,
             "drivingExceededBACLimit": drivingExceeded,
         ]
+        if showsCalories { d["totalCalories"] = totalCals }
         d.merge(dose.fields()) { _, new in new }
         if let birthYear = userProfile.birthYear { d["userAge"] = currentYear - birthYear }
         if let h = userProfile.heightCm {
@@ -1918,7 +1857,6 @@ final class AppState: ObservableObject {
             "monthName": monthFmt.string(from: monthStart),
             "year": yearFmt.string(from: monthStart),
             "nightCount": monthNights.count,
-            "totalCalories": totalCals,
             "peakBac": peakBac,
             "peakBacNight": peakBacNight,
             "avgBacPerNight": avgBac,
@@ -1931,6 +1869,7 @@ final class AppState: ObservableObject {
             "drivingNights": drivingNights,
             "drivingExceededBACLimit": drivingExceeded,
         ]
+        if showsCalories { d["totalCalories"] = totalCals }
         d.merge(dose.fields()) { _, new in new }
         if let birthYear = userProfile.birthYear { d["userAge"] = currentYear - birthYear }
         if let h = userProfile.heightCm {
@@ -1967,8 +1906,8 @@ final class AppState: ObservableObject {
             "peakBac": peakBAC,
             "peakBacTime": peakBacTime,
             "waterMl": evWater.reduce(0) { $0 + $1.volumeMl },
-            "totalCalories": cals,
         ]
+        if showsCalories { result["totalCalories"] = cals }
         result.merge(dose.fields(start: event.startTime, end: endTime)) { _, new in new }
         if event.drivingMode {
             result["drivingMode"] = true
@@ -2121,6 +2060,28 @@ final class AppState: ObservableObject {
             entries[idx] = entry
         }
         push { try await FirebaseManager.shared.pushEntry(entry) }
+        entriesChanged(on: entry.eventId)
+    }
+
+    /// Puts a removed drink back as it was: no new-drink buzz, toast or warnings.
+    func restoreEntry(_ entry: DrinkEntry) {
+        guard events.contains(where: { $0.id == entry.eventId }),
+              !entries.contains(where: { $0.id == entry.id }) else { return }
+        DataStore.shared.addEntry(entry)
+        entries.append(entry)
+        push { try await FirebaseManager.shared.pushEntry(entry) }
+        entriesChanged(on: entry.eventId)
+    }
+
+    /// A drink already in the night changed: the lock screen, watch and friends follow.
+    private func entriesChanged(on eventId: String) {
+        if activeEvent?.id == eventId {
+            // Warnings on screen were worked out with the old drink.
+            activeWarnings = []
+            bacTick = Date()
+            updateLiveActivity(for: eventId)
+        }
+        WatchBridge.shared.pushState()
         syncSharedNight()
         refreshIdleReminder()
     }
@@ -2214,6 +2175,9 @@ final class AppState: ObservableObject {
     // MARK: - Water
 
     func refreshWaterReminder() {
+        // With the files unread there is no running night in memory, and this would
+        // cancel the real night's reminders.
+        guard localDataReady else { return }
         // Every change that moves the water reminder can move the idle question too.
         refreshIdleReminder()
         guard let event = activeEvent else {
@@ -2239,6 +2203,22 @@ final class AppState: ObservableObject {
                                       answered: IdleNight.answered(eventId: event.id))
     }
 
+    /// What the server last heard of the running night's activity, so a refresh with
+    /// nothing new sends nothing.
+    private var reportedActivity: (eventId: String, at: Date)?
+
+    /// Tells the server when the running night was last active (`touchNight`), so it can
+    /// end the night after 7 quiet hours even when this phone never opens the app again.
+    /// Every drink, glass of water, food and "I'm still out" passes through here.
+    private func reportNightActivity(_ event: NightEvent) {
+        guard currentUserId != nil else { return }
+        let last = idleSince(event)
+        if let reported = reportedActivity, reported.eventId == event.id, reported.at == last { return }
+        let eventId = event.id
+        reportedActivity = (eventId, last)
+        Task { try? await FirebaseManager.shared.touchNight(eventId, lastActivity: last) }
+    }
+
     /// Queues "Still out?" for 2 hours after the last activity of the running night.
     private func refreshIdleReminder() {
         let center = UNUserNotificationCenter.current()
@@ -2247,6 +2227,7 @@ final class AppState: ObservableObject {
             center.removeDeliveredNotifications(withIdentifiers: [IdleNight.notificationId])
             return
         }
+        reportNightActivity(event)
         // Past its time the question has been asked; leave it where it is.
         guard let delay = IdleNight.askDelay(lastActivity: idleSince(event), now: Date()) else { return }
         center.removeDeliveredNotifications(withIdentifiers: [IdleNight.notificationId])
@@ -2255,27 +2236,25 @@ final class AppState: ObservableObject {
 
     /// Ends the running night once it has gone unanswered. Only after a cloud pull, so a
     /// drink logged or an end made on another device is seen first.
-    private func endIdleNight(cloudEvents: [NightEvent]) {
+    private func endIdleNight(cloudEvents: [NightEvent], idleEnded: Set<String> = []) {
         guard let event = activeEvent else { return }
         if let end = cloudEvents.first(where: { $0.id == event.id })?.endTime {
-            endEvent(event.id, at: end)
+            // The server ends a night after 7 quiet hours (`endIdleNights`): say so the
+            // way this phone's own idle end does, not "ended on another device".
+            endEvent(event.id, at: end, how: Self.cloudEndHow(endedIdle: idleEnded.contains(event.id)))
             return
         }
         let last = idleSince(event)
         guard IdleNight.isOver(lastActivity: last, now: Date()) else { return }
-        endEvent(event.id, at: IdleNight.endTime(lastActivity: last))
+        endEvent(event.id, at: IdleNight.endTime(lastActivity: last), how: .quiet)
     }
 
-    private func answerIdleNight(eventId: String, answer: IdleNight.Answer) {
+    /// "I'm still out", or a tap on "Still out?": the running night's quiet clock starts
+    /// again. Which screen that tap opens is the Router's business (`DeepLinkPlan`).
+    func stillOut(eventId: String) {
         guard activeEvent?.id == eventId else { return }
-        switch answer {
-        case .end:
-            endEvent(eventId)
-        case .stillOut, .open:
-            IdleNight.recordAnswer(eventId: eventId, at: Date())
-            refreshIdleReminder()
-            if answer == .open { pendingEventRoute = .event(eventId) }
-        }
+        IdleNight.recordAnswer(eventId: eventId, at: Date())
+        refreshIdleReminder()
     }
 
     func addWater(eventId: String, volumeMl: Double = 250) {
@@ -2312,8 +2291,23 @@ final class AppState: ObservableObject {
     func deleteWaterEntry(_ id: String) {
         DataStore.shared.deleteWaterEntry(id)
         waterEntries.removeAll { $0.id == id }
+        // Its "added" toast goes with it.
+        if undoWaterEntry?.id == id {
+            undoWaterTask?.cancel()
+            undoWaterTask = nil
+            undoWaterEntry = nil
+        }
         refreshWaterReminder()
         if let active = activeEvent { updateLiveActivity(for: active.id) }
+    }
+
+    func restoreWaterEntry(_ entry: WaterEntry) {
+        guard events.contains(where: { $0.id == entry.eventId }),
+              !waterEntries.contains(where: { $0.id == entry.id }) else { return }
+        DataStore.shared.addWaterEntry(entry)
+        waterEntries.append(entry)
+        refreshWaterReminder()
+        if activeEvent?.id == entry.eventId { updateLiveActivity(for: entry.eventId) }
     }
 
     // MARK: - Food
@@ -2330,6 +2324,15 @@ final class AppState: ObservableObject {
         DataStore.shared.deleteFoodEntry(id)
         foodEntries.removeAll { $0.id == id }
         syncSharedNight()
+    }
+
+    func restoreFoodEntry(_ entry: FoodEntry) {
+        guard events.contains(where: { $0.id == entry.eventId }),
+              !foodEntries.contains(where: { $0.id == entry.id }) else { return }
+        DataStore.shared.addFoodEntry(entry)
+        foodEntries.append(entry)
+        syncSharedNight()
+        refreshIdleReminder()
     }
 
     func foodList(for eventId: String) -> [FoodEntry] {
@@ -2372,15 +2375,23 @@ final class AppState: ObservableObject {
         refreshWaterReminder()
     }
 
-    /// The night's quick picks: the picker's QUICK PICKS row and the lock-screen
-    /// buttons both come from here. See `QuickPicks.ids`.
+    /// Where each quick pick last showed, for one night (`QuickPicks.steady`). Not published:
+    /// only the order of the next answer depends on it.
+    private var quickPickPlaces: (eventId: String, ids: [String]) = ("", [])
+
+    /// The night's quick picks: the night screen's buttons, the picker's QUICK PICKS row and
+    /// the lock-screen buttons all come from here. Which drinks: `QuickPicks.ids`, the latest
+    /// logged first. Where: each keeps its place while it stays (`QuickPicks.steady`).
     func quickPicks(for eventId: String, among drinkTypes: [DrinkType]) -> [DrinkType] {
-        let ids = QuickPicks.ids(
+        let picks = QuickPicks.ids(
             logged: entries.filter { $0.eventId == eventId }.map { (drinkTypeId: $0.drinkTypeId, timestamp: $0.timestamp) },
             favoriteIds: userProfile.favoriteDrinkIds,
             lockScreenIds: userProfile.liveActivityDrinkIds,
             catalogIds: drinkTypes.map(\.id)
         )
+        let previous = quickPickPlaces.eventId == eventId ? quickPickPlaces.ids : []
+        let ids = QuickPicks.steady(previous: previous, picks: picks)
+        quickPickPlaces = (eventId, ids)
         let byId = Dictionary(drinkTypes.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         return ids.compactMap { byId[$0] }
     }
@@ -2509,6 +2520,7 @@ final class AppState: ObservableObject {
             bacLimit: event.bacLimit ?? userProfile.resolvedBACLimit,
             drinksLastHour: BACCalculator.drinksInLastHour(entries: eventEntries),
             totalCalories: calories,
+            showsCalories: showsCalories,
             previousStage: IntoxicationStage.stage(for: prevBAC),
             currentStage: IntoxicationStage.stage(for: bac),
             prefs: userProfile.notifications,
@@ -2530,40 +2542,6 @@ final class AppState: ObservableObject {
 
     func dismissWarnings() { activeWarnings = [] }
     func dismissWaterNudge() { showWaterNudge = false }
-
-    // MARK: - Subscription sync
-
-    func syncSubscriptionFromStore() {
-        guard store.entitlementResolved else { return }
-        var profile = userProfile
-        let wasPro = profile.isPro
-        profile.subscriptionTier = store.isPro ? .pro : .free
-        profile.subscriptionPeriod = store.activePeriod
-        if !store.isPro {
-            profile.subscriptionStartedAt = nil
-            cancelPendingRecoveryNotifications()
-            // A lapsed subscriber with no free plans left can't open a plan, so
-            // a morning notification queued while Pro must not invite them to.
-            if freeMorningPlansLeft == 0 { cancelMorningNotifications() }
-        } else if !wasPro {
-            profile.subscriptionStartedAt = Date()
-        }
-        updateUserProfile(profile)
-    }
-
-    /// Clears recovery alerts already sitting in iOS's queue for a non-Pro account.
-    /// Gating the request stops new ones, but a build that shipped without the gate
-    /// leaves 8am alerts queued that would open straight onto the paywall — and a
-    /// lapsed subscriber should stop being woken for briefs they can no longer read.
-    private func cancelPendingRecoveryNotifications() {
-        let center = UNUserNotificationCenter.current()
-        center.getPendingNotificationRequests { requests in
-            let ids = requests.map(\.identifier)
-                .filter { $0.hasPrefix("siptrack.recovery-") }
-            guard !ids.isEmpty else { return }
-            center.removePendingNotificationRequests(withIdentifiers: ids)
-        }
-    }
 
     // MARK: - Push helper
 
@@ -2597,6 +2575,7 @@ final class AppState: ObservableObject {
 
     // Called after sign-in: merges cloud data into local storage without wiping local records.
     func applyCloudData(_ data: FirebaseManager.PulledData) {
+        guard localDataReady else { return }
         let localEventIds = Set(events.map { $0.id })
         let newEvents = data.events.filter { !localEventIds.contains($0.id) }
         // Events already here keep the local copy, except incognito: if another
@@ -2657,8 +2636,13 @@ final class AppState: ObservableObject {
             if userProfile.onboardingComplete { merged.onboardingComplete = true }
             if userProfile.photoPostsNoticeSeen { merged.photoPostsNoticeSeen = true }
             merged.hapticsEnabled = userProfile.hapticsEnabled
+            // The same: kept on this phone only.
+            merged.showCalories = userProfile.showCalories
             updateUserProfile(merged)
-        } else {
+        } else if data.profileMissing {
+            // Only when the server says the account has no profile yet. A read that
+            // failed (offline right after a restart, say) proves nothing, and pushing
+            // then would merge this phone's values over the account's real ones.
             push { try await FirebaseManager.shared.pushProfile(self.userProfile) }
         }
         // The switch changed on another phone: the doc follows it here too, once the
@@ -2685,7 +2669,7 @@ final class AppState: ObservableObject {
         // held (deletes still go out); refreshOnForeground/retrySync try again.
         if data.succeeded { hasAppliedCloudData = true }
         syncSharedNight()
-        if data.succeeded { endIdleNight(cloudEvents: data.events) }
+        if data.succeeded { endIdleNight(cloudEvents: data.events, idleEnded: data.idleEndedIds) }
         // A night another phone just made incognito comes out of the stats too.
         if incognitoChanged { profileStatsHeld = true }
         // A stats publish held for this merge (sign-in, launch, a stale foreground, or a
@@ -2771,6 +2755,27 @@ final class AppState: ObservableObject {
 
     func totalDrinks(for eventId: String) -> Int {
         entries.filter { $0.eventId == eventId }.reduce(0) { $0 + $1.quantity }
+    }
+
+    /// The night's estimated peak BAC, worked out as the calendar does.
+    func peakBAC(for event: NightEvent) -> Double {
+        BACCalculator.estimatePeakBAC(
+            entries: entries.filter { $0.eventId == event.id },
+            drinkTypes: allDrinkTypes,
+            weightKg: userProfile.weightKg,
+            sex: userProfile.sex,
+            eventStart: event.startTime,
+            r: BACCalculator.profileR(profile: userProfile),
+            beta: BACCalculator.eliminationRate(profile: userProfile)
+        )
+    }
+
+    /// Off hides everything about calories (Settings).
+    var showsCalories: Bool { userProfile.showCalories }
+
+    /// A report's text as it is shown: without its calories once they are turned off.
+    func shownReport(_ text: String) -> String {
+        showsCalories ? text : CalorieText.removed(from: text)
     }
 
     func totalCalories(for eventId: String) -> Double {

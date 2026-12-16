@@ -38,7 +38,8 @@ jobs:
     needs: checks
     if: github.ref == 'refs/heads/main'
     name: Archive & upload
-    runs-on: macos-latest
+    # Xcode 27, for the iOS 27 SDK Apple requires from April 2027; same as ci.yml.
+    runs-on: xcode-27
     timeout-minutes: 60
 
     env:

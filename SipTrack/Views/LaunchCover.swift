@@ -16,6 +16,9 @@ nonisolated enum LaunchCover {
 
 /// When the launch logo may step aside.
 nonisolated struct LaunchReadiness: Equatable {
+    /// The phone's files are read (`AppState.localDataReady`). False only when iOS
+    /// started the app before the first unlock after a restart.
+    var localDataReady: Bool = true
     /// Firebase has said whether someone is signed in.
     var sessionKnown: Bool
     var signedIn: Bool
@@ -27,30 +30,42 @@ nonisolated struct LaunchReadiness: Equatable {
     var socialShowing: Bool
     /// My social profile's first snapshot has come in.
     var profileLoaded: Bool
+    /// The profile listener failed, or no answer came in time: Social says "Couldn't
+    /// connect" with Try again, which is real content.
+    var profileFailed: Bool = false
     var hasUsername: Bool
     /// The feed has friends' photos to show, or knows there are none.
     var feedAnswered: Bool
 
     var isReady: Bool {
+        // Nothing on screen is right until the profile and nights are read.
+        guard localDataReady else { return false }
         guard sessionKnown else { return false }
-        // Sign-in shows at once.
+        // The welcome shows at once.
         guard signedIn else { return true }
         // Onboarding, once it's known this isn't a returning user.
         guard onboardingComplete else { return !restoringProfile }
         // Nights reads what's on the phone.
         guard socialShowing else { return true }
-        guard profileLoaded else { return false }
+        guard profileLoaded else { return profileFailed }
         // Without a username, Social's first screen is the username form.
         return !hasUsername || feedAnswered
     }
 }
 
 /// Social's feed reports its first answer here for the launch logo: the feed belongs to
-/// Social, out of RootView's sight.
+/// Social, out of RootView's sight. The logo in turn reports when it has gone, for what
+/// plays over the app (`NightOverHost`).
 final class LaunchFeedState: ObservableObject {
     static let shared = LaunchFeedState()
 
     @Published private(set) var friendPhotosLoaded = false
+    /// The launch logo or the update wall covers the app.
+    @Published private(set) var isCovered = true
+
+    func report(isCovered covered: Bool) {
+        if isCovered != covered { isCovered = covered }
+    }
 
     func report(friendPhotosLoaded loaded: Bool) {
         if friendPhotosLoaded != loaded { friendPhotosLoaded = loaded }
@@ -64,6 +79,7 @@ struct LaunchCoverHost: ViewModifier {
     let updateRequired: Bool
 
     @EnvironmentObject private var appState: AppState
+    @Environment(Router.self) private var router
     @EnvironmentObject private var firebase: FirebaseManager
     @EnvironmentObject private var friends: FriendsStore
     @ObservedObject private var feed = LaunchFeedState.shared
@@ -71,12 +87,14 @@ struct LaunchCoverHost: ViewModifier {
 
     private var readiness: LaunchReadiness {
         LaunchReadiness(
+            localDataReady: appState.localDataReady,
             sessionKnown: firebase.sessionKnown,
             signedIn: firebase.isSignedIn,
             onboardingComplete: appState.userProfile.onboardingComplete,
             restoringProfile: appState.isRestoringCloudProfile,
-            socialShowing: appState.selectedTab == .social,
+            socialShowing: router.selectedTab == .social,
             profileLoaded: friends.profileLoaded,
+            profileFailed: friends.profileFailed,
             hasUsername: friends.myProfile != nil,
             feedAnswered: feed.friendPhotosLoaded
         )
@@ -96,6 +114,7 @@ struct LaunchCoverHost: ViewModifier {
             }
             .onChange(of: updateRequired || shown, initial: true) { _, walled in
                 ToastCenter.shared.setWalled(walled)
+                LaunchFeedState.shared.report(isCovered: walled)
             }
     }
 

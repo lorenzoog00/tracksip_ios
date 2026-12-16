@@ -25,8 +25,7 @@ enum PresentationAnchor {
 
     /// The controller a sheet can be presented from right now.
     ///
-    /// Use for anything that presents immediately: consent forms, ads, share
-    /// sheets, sign-in flows.
+    /// Use for anything that presents immediately: share sheets, sign-in flows.
     static func topMost() -> UIViewController? {
         guard let root = rootOfKeyWindow() else { return nil }
         return topMost(from: root)
@@ -34,10 +33,8 @@ enum PresentationAnchor {
 
     /// The stable bottom of the stack.
     ///
-    /// Use when the controller is **stored** rather than presented on — a
-    /// banner ad keeps this reference for the whole time it is on screen, and
-    /// handing it whatever happened to be on top at creation time leaves it
-    /// pointing at a sheet that may be long gone by the time the ad is tapped.
+    /// Use when the controller is **stored** rather than presented on: whatever
+    /// happened to be on top when it was read may be a sheet that is long gone.
     static func root() -> UIViewController? {
         rootOfKeyWindow()
     }

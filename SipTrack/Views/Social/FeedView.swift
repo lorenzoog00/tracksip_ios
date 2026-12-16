@@ -88,12 +88,14 @@ struct LiveDot: View {
 struct FeedView: View {
     @EnvironmentObject var friends: FriendsStore
     @EnvironmentObject var appState: AppState
+    @Environment(Router.self) private var router
     /// The photos, owned by SocialRootView.
     @ObservedObject var photoFeed: PhotoFeedStore
     /// Opens user search on Social's stack.
     let onAddFriend: () -> Void
     /// True while this feed has its own thread sheet up or a night or profile pushed, so
-    /// SocialRootView knows a pushed thread can't present over it directly.
+    /// SocialRootView resets its stack to the bare feed before a tapped activity push opens
+    /// its photo, the bell or a profile there (`openPendingActivity`).
     @Binding var isCovered: Bool
 
     /// The photo whose comment sheet is up.
@@ -119,6 +121,11 @@ struct FeedView: View {
     /// For "Waiting for network" on my posts on their way.
     @ObservedObject private var postCenter = PhotoPostCenter.shared
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.displayScale) private var displayScale
+    /// A post's photo's width, the feed's inside its margins: photos loaded ahead of their
+    /// rows are loaded at the size their cards will ask for (`FeedPhotoLoader.pixels`).
+    @State private var photoWidth: CGFloat = 0
 
     /// The top of the feed's scroll id.
     private static let topID = "hubTop"
@@ -140,11 +147,14 @@ struct FeedView: View {
     }
 
     var body: some View {
+        // Social tapped again in the bar. The feed watches for it inside the timeline's
+        // closure, which runs outside `body`, and the Router redraws a view only for what its
+        // `body` read.
+        let _ = router.socialReselect
         TimelineView(.periodic(from: .now, by: 30)) { context in
             let now = context.date
             let liveRow = PhotoFeedOrdering.liveRow(nights: friends.feed, now: now)
-            // A photo shows exactly as long as its night does.
-            let posts = photoFeed.items.filter { $0.night.expiresAt > now && !deleting.contains($0.id) }
+            let posts = shownPosts(now: now)
             ScrollViewReader { proxy in
                 ScrollView {
                     // No spacing of its own: each part keeps its own room under it (Rhythm).
@@ -165,6 +175,11 @@ struct FeedView: View {
                                 .padding(.bottom, Rhythm.betweenPosts)
                                 // A pinched photo draws over the posts around it.
                                 .zIndex(zoom.postId == item.id ? 1 : 0)
+                                // The next posts' photos start loading before they scroll
+                                // in, so they are there when they do.
+                                .onAppear {
+                                    loadPhotos(of: FeedPhotoPrefetch.posts(after: item.id, in: posts))
+                                }
                         }
                         // Only once friends are known, so it never flashes up at a cold
                         // start before the friends list has loaded.
@@ -179,6 +194,10 @@ struct FeedView: View {
                                 loadingPlaceholders
                             }
                         }
+                    }
+                    // A post's photo is as wide as the feed inside its margins.
+                    .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width in
+                        photoWidth = width
                     }
                     .padding(.horizontal, 16)
                     // The tab bar's own inset keeps the last post clear of it.
@@ -200,7 +219,7 @@ struct FeedView: View {
                     if phase.isScrolling { ReactionPickerFocus.dismiss(reduceMotion: reduceMotion) }
                 }
                 // Social tapped again in the tab bar.
-                .onChange(of: appState.socialReselect) { _, _ in returnToTop(proxy) }
+                .onChange(of: router.socialReselect) { _, _ in returnToTop(proxy) }
                 // Pull to refresh: dead photo listeners attach again and waiting posts go.
                 .refreshable {
                     await photoFeed.refresh()
@@ -210,11 +229,13 @@ struct FeedView: View {
         .navigationDestination(isPresented: openedNightBinding) {
             if let openedNight {
                 FriendNightView(item: openedNight)
+                    .endsAboveAppTabBar()
             }
         }
         .navigationDestination(isPresented: openedProfileBinding) {
             if let openedProfile {
                 FriendProfileView(profile: openedProfile)
+                    .endsAboveAppTabBar()
             }
         }
         .sheet(item: $thread) { key in
@@ -245,11 +266,39 @@ struct FeedView: View {
         .onChange(of: openedNight?.id) { _, _ in reportCovered() }
         .onChange(of: peekedNight?.id) { _, _ in reportCovered() }
         .onChange(of: openedProfile?.uid) { _, _ in reportCovered() }
-        // The report and block alerts are presented too: a pushed thread can't land on them.
+        // The report and block alerts count too: a tapped activity push lands only on the
+        // bare feed, so it resets Social's stack first (`openPendingActivity`).
         .onChange(of: actions.blockTarget?.uid) { _, _ in reportCovered() }
         .onChange(of: actions.thanksTarget?.uid) { _, _ in reportCovered() }
         .onChange(of: actions.reportTarget?.uid) { _, _ in reportCovered() }
         .onChange(of: actions.removeTarget?.uid) { _, _ in reportCovered() }
+        // Back to the app: the newest photos start loading at once, before their cards ask.
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { loadNewestPhotos() }
+        }
+        // New posts at the top (the feed's first answer, a friend posting while I'm scrolled
+        // down), or the photos' size known at last.
+        .onChange(of: photoFeed.items.prefix(FeedPhotoPrefetch.top).map(\.id)) { _, _ in loadNewestPhotos() }
+        .onChange(of: photoWidth) { _, _ in loadNewestPhotos() }
+    }
+
+    /// The posts the feed shows at `now`: a photo shows exactly as long as its night does.
+    private func shownPosts(now: Date) -> [PhotoFeedItem] {
+        photoFeed.items.filter { $0.night.expiresAt > now && !deleting.contains($0.id) }
+    }
+
+    /// The newest posts' photos start loading, only while the feed is in front: Social stays
+    /// alive under the other tabs once opened.
+    private func loadNewestPhotos() {
+        guard scenePhase == .active, router.selectedTab == .social else { return }
+        loadPhotos(of: FeedPhotoPrefetch.first(shownPosts(now: Date())))
+    }
+
+    /// `posts`' photos start loading at the size their cards will ask for (none until the
+    /// feed's width is known).
+    private func loadPhotos(of posts: [PhotoPost]) {
+        guard !posts.isEmpty else { return }
+        FeedPhotoLoader.shared.prefetch(posts, pixels: FeedPhotoLoader.pixels(forWidth: photoWidth, scale: displayScale))
     }
 
     /// Social tapped again: a night or profile pushed from here pops, an open reaction

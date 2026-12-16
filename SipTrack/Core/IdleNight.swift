@@ -85,7 +85,7 @@ nonisolated enum IdleNight {
 
     // MARK: - Answers
 
-    /// Set by AppState; the notification delegate calls it.
+    /// Set by `AppContainer`; the notification delegate calls it.
     @MainActor static var onAnswer: ((String, Answer) -> Void)?
 
     private static func answeredKey(_ eventId: String) -> String {

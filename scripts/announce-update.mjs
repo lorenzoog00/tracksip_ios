@@ -33,6 +33,11 @@ export function parseArgs(argv) {
   return {title, body, send: argv.includes("--send")};
 }
 
+// The route makes a tap open the App Store (PushRoute in the app).
+export function pushPayload({title, body}) {
+  return {aps: {alert: {title, body}, sound: "default"}, route: "update"};
+}
+
 const gcloud = (args) => {
   const local = `${process.env.LOCALAPPDATA}\\Google\\Cloud SDK\\` +
     "google-cloud-sdk\\bin\\gcloud.cmd";
@@ -99,7 +104,7 @@ async function main() {
     topic: TOPIC,
     pushType: "alert",
   });
-  const payload = {aps: {alert: {title, body}, sound: "default"}};
+  const payload = pushPayload({title, body});
   const results = {};
   try {
     for (const t of to) {

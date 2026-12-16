@@ -13,8 +13,8 @@ import UIKit
 /// without a device: the bar over Social and over Nights, with a night running (the white
 /// camera) and with none (the gold Start a night disc), at the default and a large
 /// accessibility text size; and the pill with a night running, and with none, where nothing
-/// draws. The PNGs land in `build/paywall-shots/tabbar/`, which CI uploads with the
-/// `paywall-shots` artifact. Only a missing image fails; how they look is for a person.
+/// draws. The PNGs land in `build/screenshots/tabbar/`, which CI uploads with the
+/// `screenshots` artifact. Only a missing image fails; how they look is for a person.
 @Suite(.serialized)
 @MainActor
 struct TabBarScreenshotTests {
@@ -27,6 +27,55 @@ struct TabBarScreenshotTests {
     private final class PhoneWindow: UIWindow {
         var phoneSafeArea = UIEdgeInsets.zero
         override var safeAreaInsets: UIEdgeInsets { phoneSafeArea }
+    }
+
+    /// Where a view was drawn.
+    private final class FrameProbe {
+        var frame = CGRect.null
+    }
+
+    /// A long page that scrolls itself to its end.
+    private struct LongPage: View {
+        let end: FrameProbe
+        @State private var position = ScrollPosition(edge: .top)
+
+        var body: some View {
+            ScrollView {
+                VStack(spacing: 0) {
+                    Color.black.frame(height: 2000)
+                    Color.red.frame(height: 40)
+                        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { end.frame = $0 }
+                }
+            }
+            .scrollPosition($position)
+            .task {
+                // Again as the safe area settles.
+                for _ in 0..<8 {
+                    position.scrollTo(edge: .bottom)
+                    try? await Task.sleep(for: .milliseconds(80))
+                }
+            }
+        }
+    }
+
+    /// A page in a navigation stack over a bar, the way `AppTabBarHost` puts them.
+    private struct PageOverBar<Page: View>: View {
+        let bar: FrameProbe
+        let page: Page
+        @State private var barTop: CGFloat?
+
+        var body: some View {
+            NavigationStack { page }
+                .environment(\.appTabBarTop, barTop)
+                .safeAreaInset(edge: .bottom, spacing: 0) {
+                    Color.clear
+                        .frame(height: 96)
+                        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: {
+                            bar.frame = $0
+                            barTop = $0.minY
+                        }
+                }
+        }
     }
 
     private static let sizes: [(name: String, text: DynamicTypeSize)] = [
@@ -57,15 +106,99 @@ struct TabBarScreenshotTests {
             }
         }
 
-        // The post-drink ring round the camera, and Social's friend-request count.
+        // The post-drink ring round the camera, and Social's activity count.
         let nudged = Self.bar(selected: .home, nightRunning: true, nudgesPhoto: true)
         let nudgedImage = try await Self.render(Self.overBackdrop(nudged, margin: margin, text: .large),
                                                 phone: phone, in: scene)
         try Self.save(nudgedImage, as: "bar-nights-night-nudge-default.png", in: directory)
-        let requests = Self.bar(selected: .social, nightRunning: false, pendingRequests: 3)
+        let requests = Self.bar(selected: .social, nightRunning: false, unseenActivity: 3)
         let requestsImage = try await Self.render(Self.overBackdrop(requests, margin: margin, text: .large),
                                                   phone: phone, in: scene)
         try Self.save(requestsImage, as: "bar-social-requests-default.png", in: directory)
+    }
+
+    /// The lens is on screen where the finger is, all along the bar: in 1.0.22 it stayed on
+    /// Social wherever the finger went. Also draws it over Search, in its real glass.
+    @Test func theLensFollowsTheFinger() async throws {
+        let connected = await Self.windowScene()
+        let scene = try #require(connected, "Tests must run hosted in the app")
+        let directory = try Self.outputDirectory()
+        let screen = scene.screen.bounds.size
+        let phone = Phone(name: "lens", size: CGSize(width: screen.width, height: 240), safeArea: .zero)
+        let inset = AppTabBarLayout.sideInset
+        let barWidth = screen.width - 2 * inset
+
+        for share in [0.1, 0.5, 0.9] {
+            let fingerX = barWidth * share
+            let probe = FrameProbe()
+            let view = ZStack(alignment: .topLeading) {
+                Color.black
+                Color.clear
+                    .frame(width: barWidth, height: AppTabBarLayout.height)
+                    .overlay(alignment: .leading) {
+                        AppTabBarLensPlace(isUp: true, fingerX: fingerX, barWidth: barWidth) {
+                            Color.red.onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: {
+                                probe.frame = $0
+                            }
+                        }
+                    }
+                    .padding(.leading, inset)
+            }
+            _ = try await Self.render(view, phone: phone, in: scene)
+            let expected = inset + AppTabBarLayout.lensX(at: fingerX, barWidth: barWidth)
+            #expect(abs(probe.frame.minX - expected) < 1, "The lens is at \(probe.frame) for a finger at \(fingerX)")
+        }
+
+        let strip = Self.bottomStrip(in: scene)
+        let margin = AppTabBarLayout.bottomMargin(overHomeIndicator: strip.safeArea.bottom > 0)
+        let bar = Self.bar(selected: .home, nightRunning: false)
+            .overlay(alignment: .leading) {
+                AppTabBarLensPlace(isUp: true, fingerX: barWidth * 0.7, barWidth: barWidth) {
+                    Color.clear.modifier(AppTabBarLens())
+                }
+                .padding(.leading, inset)
+            }
+        let image = try await Self.render(Self.overBackdrop(bar, margin: margin, text: .large), phone: strip, in: scene)
+        try Self.save(image, as: "bar-lens-search.png", in: directory)
+    }
+
+    /// Scrolled to its end, a page inside a navigation stack ends where the bar starts: the
+    /// shortcuts at the end of Nights used to stay under it.
+    @Test func aPageEndsAboveTheBar() async throws {
+        let connected = await Self.windowScene()
+        let scene = try #require(connected, "Tests must run hosted in the app")
+        let screen = scene.screen.bounds.size
+        let safeArea = Self.appWindow(in: scene)?.safeAreaInsets ?? .zero
+        let phone = Phone(name: "page", size: screen, safeArea: safeArea)
+        let bar = FrameProbe()
+        let end = FrameProbe()
+        let page = LongPage(end: end).endsAboveAppTabBar()
+        _ = try await Self.render(PageOverBar(bar: bar, page: page), phone: phone, in: scene)
+        #expect(abs(end.frame.maxY - bar.frame.minY) < 1,
+                "The page ends at \(end.frame.maxY), the bar starts at \(bar.frame.minY)")
+    }
+
+    /// The night screen's bar for the drink under way, from just logged to its time up.
+    @Test func rendersTheDrinkBar() async throws {
+        let connected = await Self.windowScene()
+        let scene = try #require(connected, "Tests must run hosted in the app")
+        let directory = try Self.outputDirectory()
+        let phone = Phone(name: "drink-bar", size: CGSize(width: scene.screen.bounds.width, height: 520),
+                          safeArea: .zero)
+        for size in Self.sizes {
+            let bars = VStack(spacing: 24) {
+                ForEach([0.0, 10, 17, 30], id: \.self) { minutes in
+                    DrinkTimeBar(title: "Your beer",
+                                 time: DrinkTime(startedAt: Date().addingTimeInterval(-minutes * 60), minutes: 20),
+                                 isOnScreen: true)
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(AppColors.background)
+            .dynamicTypeSize(size.text)
+            let image = try await Self.render(bars, phone: phone, in: scene)
+            try Self.save(image, as: "drink-bar-\(size.name).png", in: directory)
+        }
     }
 
     /// The pill at the top of Social with a night running, a driving night too, and with no
@@ -107,12 +240,12 @@ struct TabBarScreenshotTests {
     private static let now = Date()
 
     private static func bar(selected: AppTab, nightRunning: Bool, nudgesPhoto: Bool = false,
-                            pendingRequests: Int = 0) -> AppTabBar {
+                            unseenActivity: Int = 0) -> AppTabBar {
         AppTabBar(
             selected: selected,
             nightRunning: nightRunning,
             profile: me,
-            pendingRequests: pendingRequests,
+            unseenActivity: unseenActivity,
             friendsOut: true,
             nudgesPhoto: nudgesPhoto,
             centerHint: "",
@@ -123,7 +256,7 @@ struct TabBarScreenshotTests {
 
     /// The dark app background with a photo in it, so the glass shows over a picture as well
     /// as over the dark.
-    private static func overBackdrop(_ bar: AppTabBar, margin: CGFloat, text: DynamicTypeSize) -> some View {
+    private static func overBackdrop(_ bar: some View, margin: CGFloat, text: DynamicTypeSize) -> some View {
         ZStack(alignment: .bottom) {
             ZStack(alignment: .top) {
                 AppColors.background
@@ -153,7 +286,15 @@ struct TabBarScreenshotTests {
         }
         .environment(\.dynamicTypeSize, text)
         .environmentObject(state)
+        .environment(routerOnSocial())
         .preferredColorScheme(.dark)
+    }
+
+    /// The pill is Social's: the Router the app would have there.
+    private static func routerOnSocial() -> Router {
+        let router = Router()
+        router.selectedTab = .social
+        return router
     }
 
     private static func night(driving: Bool) -> NightEvent {
@@ -165,12 +306,11 @@ struct TabBarScreenshotTests {
     }
 
     private static func appState(night: NightEvent?) -> AppState {
-        let state = AppState(store: StoreManager())
+        let state = AppState()
         state.entries = []
         state.waterEntries = []
         state.foodEntries = []
         state.events = night.map { [$0] } ?? []
-        state.selectedTab = .social
         state.bacTick = now
         return state
     }
@@ -249,7 +389,7 @@ struct TabBarScreenshotTests {
             .deletingLastPathComponent()
             .deletingLastPathComponent()
             .appendingPathComponent("build", isDirectory: true)
-            .appendingPathComponent("paywall-shots", isDirectory: true)
+            .appendingPathComponent("screenshots", isDirectory: true)
             .appendingPathComponent("tabbar", isDirectory: true)
         #else
         let directory = FileManager.default.temporaryDirectory

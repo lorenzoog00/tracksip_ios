@@ -6,6 +6,8 @@ const {isValidId} = require("./social");
 const {
   goneNightOfMainDoc, goneNightOfEndedCopy, loadNight, visibleNight,
 } = require("./interactions");
+const {deleteItemsOfThread} = require("./activity");
+const feedPhotosModule = require("./feed-photos");
 
 const MAIN_MAX_BYTES = 1500000;
 const INSET_MAX_BYTES = 512 * 1024;
@@ -42,8 +44,14 @@ const SWEEP_CURSOR = "sweeps/night_photos";
 // The app makes each photo's id like a Firestore auto id; it names the post
 // doc and the files, so a retried post finds the first one.
 const PHOTO_ID_LENGTH = 20;
-const FILE_NAME = new RegExp(
-    "^night_photos/([^/]+)/([0-9]+)/([A-Za-z0-9]{20})_(main|inset)[.]jpg$");
+// Every file a post may have: its two photos and their feed copies
+// (feed-photos.js), {photoId}_{kind}.jpg next to each other.
+const POST_FILES = ["main", "inset", "main_feed", "inset_feed"];
+const FILE_NAME = new RegExp("^night_photos/([^/]+)/([0-9]+)/" +
+    "([A-Za-z0-9]{20})_(main|inset)(_feed)?[.]jpg$");
+// A file's URL carries its own token and never changes (a new photo is a new
+// file), so a phone may keep what it downloaded for good.
+const CACHE_CONTROL = "private, max-age=31536000, immutable";
 const NOT_POSTABLE = "That photo can't be posted.";
 const NIGHT_OVER = "This night is over.";
 const PHOTO_LIMIT = "That's the photo limit for this night.";
@@ -198,11 +206,63 @@ async function saveJpeg(bucket, path, buffer, now) {
   await bucket.file(path).save(buffer, {
     metadata: {
       contentType: "image/jpeg",
-      cacheControl: "private, max-age=172800",
+      cacheControl: CACHE_CONTROL,
       metadata: {firebaseStorageDownloadTokens: token},
     },
   });
   return avatarUrl({bucket: bucket.name, path, token, nowMs: now});
+}
+
+/**
+ * A post's feed copies (feed-photos.js), or null when they couldn't be made:
+ * the post then goes out with its originals only, which the app shows
+ * instead. Never rejects, so it can run while the post goes on and be dropped
+ * if the post stops.
+ * @param {object} params
+ * @param {Function} params.feedPhotos ({main, inset}) => copies
+ * @param {Buffer} params.main the checked main photo
+ * @param {?Buffer} params.inset the checked inset, or null
+ * @return {Promise<?object>} {mainFeed, insetFeed, preview}, or null
+ */
+async function feedCopies({feedPhotos, main, inset}) {
+  try {
+    return await feedPhotos({main, inset});
+  } catch (error) {
+    console.error("night photo feed copies failed; posting without", error);
+    return null;
+  }
+}
+
+/**
+ * Saves a post's feed copies next to its photos and returns the post doc's
+ * fields for them: main_feed_url, inset_feed_url and preview, each only when
+ * there. A copy that can't be saved is left out, and the app falls back to
+ * the original, rather than failing a post whose photos are stored.
+ * @param {object} params
+ * @param {object} params.bucket Cloud Storage bucket
+ * @param {string} params.base the post's path, without the file suffix
+ * @param {Promise<?object>} params.copies what feedCopies made
+ * @param {number} params.now ms
+ * @return {Promise<object>} the fields, maybe none
+ */
+async function saveFeedCopies({bucket, base, copies, now}) {
+  const made = await copies;
+  if (!made) return {};
+  const saved = await Promise.allSettled([
+    saveJpeg(bucket, `${base}_main_feed.jpg`, made.mainFeed, now),
+    made.insetFeed ?
+      saveJpeg(bucket, `${base}_inset_feed.jpg`, made.insetFeed, now) : null,
+  ]);
+  const fields = {preview: made.preview};
+  ["main_feed_url", "inset_feed_url"].forEach((field, i) => {
+    if (saved[i].status === "rejected") {
+      console.error(`night photo ${field} not saved; posting without`,
+          saved[i].reason);
+    } else if (saved[i].value) {
+      fields[field] = saved[i].value;
+    }
+  });
+  return fields;
 }
 
 /**
@@ -311,7 +371,10 @@ function postOf(id, startedAt, doc) {
     started_at: startedAt,
     taken_at: doc.taken_at,
     main_url: doc.main_url,
+    main_feed_url: doc.main_feed_url ?? null,
     inset_url: doc.inset_url ?? null,
+    inset_feed_url: doc.inset_feed_url ?? null,
+    preview: doc.preview ?? null,
     drink_name: doc.drink_name ?? null,
     drink_icon: doc.drink_icon ?? null,
     drink_number: doc.drink_number,
@@ -375,18 +438,21 @@ async function postableNight({db, read, uid, startedAt, takenAt, now}) {
  * before SafeSearch and in the slot transaction. Right after the doc is
  * written the tombstone and the night are checked once more: a delete, or
  * the incognito cleanup, that ran during the upload found no doc, so the
- * post takes itself back.
+ * post takes itself back. The feed copies are made from the checked images
+ * while the slot is taken and stored with the photos; a post whose copies
+ * couldn't be made or stored goes out without them.
  * @param {object} params
  * @param {object} params.db Firestore
  * @param {object} params.bucket Cloud Storage bucket
  * @param {string} params.uid the caller
  * @param {object} params.data the request payload
  * @param {Function} params.safeSearch (Buffer) => {adult, violence, racy}
+ * @param {Function} [params.feedPhotos] ({main, inset}) => the feed copies
  * @param {number} [params.now] ms
  * @return {Promise<object>} the post
  */
 async function postNightPhoto({db, bucket, uid, data, safeSearch,
-  now = Date.now()}) {
+  feedPhotos = feedPhotosModule.feedPhotos, now = Date.now()}) {
   const v = validateScalars(data || {}, now);
   const deletingRef = db.doc(`account_deletions/${uid}`);
   const counterRef = db.doc(`night_photos/${uid}/nights/${v.startedAt}`);
@@ -430,6 +496,9 @@ async function postNightPhoto({db, bucket, uid, data, safeSearch,
     images: [main, inset].filter(Boolean),
     onOutage: () => refundAttempt({db, counterRef, userRef, windowStart}),
   });
+  // Started now, so sharp works while the slot transaction waits on the
+  // network.
+  const copies = feedCopies({feedPhotos, main, inset});
 
   let expiresAt;
   const stored = await db.runTransaction(async (tx) => {
@@ -458,15 +527,19 @@ async function postNightPhoto({db, bucket, uid, data, safeSearch,
   if (stored) return postOf(v.photoId, v.startedAt, stored);
 
   const base = `night_photos/${uid}/${v.startedAt}/${v.photoId}`;
-  const mainUrl = await saveJpeg(bucket, `${base}_main.jpg`, main, now);
-  const insetUrl = inset ?
-    await saveJpeg(bucket, `${base}_inset.jpg`, inset, now) : null;
+  // All at once: one after another, the copies would add to the wait.
+  const [mainUrl, insetUrl, feed] = await Promise.all([
+    saveJpeg(bucket, `${base}_main.jpg`, main, now),
+    inset ? saveJpeg(bucket, `${base}_inset.jpg`, inset, now) : null,
+    saveFeedCopies({bucket, base, copies, now}),
+  ]);
 
   const doc = {
     taken_at: v.takenAt,
     main_url: mainUrl,
     drink_number: v.drinkNumber,
     expires_at: expiresAt,
+    ...feed,
   };
   if (insetUrl) doc.inset_url = insetUrl;
   if (v.drinkName !== null) doc.drink_name = v.drinkName;
@@ -491,7 +564,8 @@ async function postNightPhoto({db, bucket, uid, data, safeSearch,
 }
 
 /**
- * Removes one post: its doc, both files and its comment thread. Idempotent.
+ * Removes one post: its doc, its files (both photos and their feed copies)
+ * and its comment thread. Idempotent.
  * @param {object} params
  * @param {object} params.db Firestore
  * @param {object} params.bucket Cloud Storage bucket
@@ -504,14 +578,19 @@ async function removePost({db, bucket, uid, startedAt, photoId}) {
   await db.doc(`night_photos/${uid}/nights/${startedAt}/photos/${photoId}`)
       .delete();
   const base = `night_photos/${uid}/${startedAt}/${photoId}`;
-  await bucket.file(`${base}_main.jpg`).delete({ignoreNotFound: true});
-  await bucket.file(`${base}_inset.jpg`).delete({ignoreNotFound: true});
-  await db.recursiveDelete(db.doc(`night_threads/${uid}_${startedAt}_${photoId}`));
+  for (const kind of POST_FILES) {
+    await bucket.file(`${base}_${kind}.jpg`).delete({ignoreNotFound: true});
+  }
+  // The rows go first, so none opens a photo that is gone. A failure
+  // propagates and the caller retries.
+  const thread = `${uid}_${startedAt}_${photoId}`;
+  await deleteItemsOfThread({db, thread});
+  await db.recursiveDelete(db.doc(`night_threads/${thread}`));
 }
 
 /**
  * Deletes one of the caller's night photos: first a tombstone, so a post of
- * it still in flight does not land (see postNightPhoto), then the doc, both
+ * it still in flight does not land (see postNightPhoto), then the doc, its
  * files and the photo's comment thread. Idempotent. The post counter is not
  * decremented. The tombstone lives as long as a post of that night would
  * (night expiry + TTL_GRACE_MS), or TTL_GRACE_MS from now once the night is
@@ -562,9 +641,9 @@ async function deletePrefix(bucket, prefix) {
 }
 
 /**
- * Deletes everything one night's photos left: post docs and counter, both
- * files of each post, and the photos' comment threads (not the night's own
- * thread, which interactions deletes).
+ * Deletes everything one night's photos left: post docs and counter, every
+ * file of each post (by prefix, so feed copies too), and the photos' comment
+ * threads (not the night's own thread, which interactions deletes).
  * @param {object} params
  * @param {object} params.db Firestore
  * @param {object} params.bucket Cloud Storage bucket
@@ -582,6 +661,7 @@ async function deletePhotosOfNight({db, bucket, uid, startedAt}) {
       .get();
   for (const thread of threads.docs) {
     if (thread.data().photo_id === undefined) continue;
+    await deleteItemsOfThread({db, thread: thread.id});
     await db.recursiveDelete(thread.ref);
   }
 }
@@ -717,7 +797,7 @@ async function sweepNightPhotos({db, bucket, now = Date.now(),
     }
   }
 
-  // Lookups are cached: a night has many files, a photo two.
+  // Lookups are cached: a night has many files, a photo up to four.
   const shown = new Map();
   const exists = new Map();
   const visit = async (file) => {

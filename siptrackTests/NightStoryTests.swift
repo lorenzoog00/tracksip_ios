@@ -35,6 +35,17 @@ struct NightStoryTests {
         #expect(NightStory(review: sober, assets: [], state: NightStoryState()).moments.isEmpty)
     }
 
+    @Test func openingAndClosingPagesSitOverTheFirstAndLastPhoto() {
+        let event = night("current", hour: 0)
+        let first = StoryAsset(id: "first", timestamp: origin.addingTimeInterval(600), isVideo: false)
+        let last = StoryAsset(id: "last", timestamp: origin.addingTimeInterval(1200), isVideo: false)
+        let story = NightStory(review: review(event, entries: []), assets: [last, first], state: NightStoryState())
+        #expect(story.moments.map { story.backdrop(for: $0)?.id } == ["first", "first", "last", "last"])
+        let bare = NightStory(review: review(event, entries: [drink("beer", in: event)]),
+                              assets: [], state: NightStoryState())
+        #expect(bare.moments.allSatisfy { bare.backdrop(for: $0) == nil })
+    }
+
     @Test func cameraPhotosAreStoredPerNightWithTheirTime() throws {
         let eventId = "photo-test-\(UUID().uuidString)"
         defer { NightPhotoStore.deleteAll(eventId: eventId) }
@@ -116,6 +127,18 @@ struct NightStoryTests {
             story.moments[$0].bac < story.moments[$1].bac
         })
         #expect(frames[peak] == frames.max())
+    }
+
+    @Test func timePerDrinkRunsFromTheFirstDrinkToTheLast() {
+        let event = night("current", hour: 0, duration: 6)
+        let paced = review(event, entries: [drink("a", in: event, minute: 10), drink("b", in: event, minute: 50),
+                                            drink("c", in: event, minute: 90)])
+        #expect(paced.minutesPerDrink == 40)
+        // Two logged at once are two drinks.
+        let round = review(event, entries: [drink("a", in: event), drink("b", in: event, minute: 60, quantity: 2)])
+        #expect(round.minutesPerDrink == 30)
+        #expect(review(event, entries: [drink("a", in: event)]).minutesPerDrink == nil)
+        #expect(review(event, entries: []).minutesPerDrink == nil)
     }
 
     @Test func captionsAndExclusionsRoundTrip() throws {

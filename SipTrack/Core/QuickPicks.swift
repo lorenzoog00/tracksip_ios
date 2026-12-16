@@ -1,9 +1,9 @@
 import Foundation
 
-/// The drinks offered for one-tap logging. The drink picker's QUICK PICKS row
-/// (once titled "RECENTLY ADDED") and the lock-screen / Dynamic Island buttons
-/// show this same list in the same order, so a drink seen in one is the drink
-/// offered by the other.
+/// The drinks offered for one-tap logging. The night screen's three buttons, the drink
+/// picker's QUICK PICKS row (once titled "RECENTLY ADDED") and the lock-screen / Dynamic
+/// Island buttons show this same list in the same order (`AppState.quickPicks`), so a
+/// drink seen in one is the drink offered by the others.
 ///
 /// Works on ids only, so it is pure and testable without any drink catalogue.
 enum QuickPicks {
@@ -44,5 +44,18 @@ enum QuickPicks {
             }
         }
         return result
+    }
+
+    /// `picks` laid out where the row last had them: a drink still picked keeps its place,
+    /// and a drink new to the row takes the place of the one that left, in `picks` order.
+    /// So logging a drink already on a button moves nothing under the thumb, and only a
+    /// drink new to the row changes a button. With no row before, `picks` as they are.
+    nonisolated static func steady(previous: [String], picks: [String]) -> [String] {
+        guard previous.count == picks.count else { return picks }
+        let picked = Set(picks)
+        var incoming = picks.filter { !previous.contains($0) }[...]
+        return previous.map { id in
+            picked.contains(id) ? id : (incoming.popFirst() ?? id)
+        }
     }
 }

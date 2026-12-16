@@ -72,3 +72,49 @@ struct QuickPicksTests {
         #expect(ids(catalog: []).isEmpty)
     }
 }
+
+struct QuickPickPlacesTests {
+    @Test func loggingADrinkOnTheRowMovesNothing() {
+        // Whiskey logged: it is the latest, but its button stays where the thumb is.
+        let row = ["beer", "red-wine", "whisky"]
+        #expect(QuickPicks.steady(previous: row, picks: ["whisky", "beer", "red-wine"]) == row)
+    }
+
+    @Test func aNewDrinkTakesThePlaceOfTheOneThatLeft() {
+        // Vodka from All drinks pushes red wine, the oldest, off the row.
+        let result = QuickPicks.steady(previous: ["beer", "red-wine", "whisky"],
+                                       picks: ["vodka", "whisky", "beer"])
+        #expect(result == ["beer", "vodka", "whisky"])
+    }
+
+    @Test func twoNewDrinksFillThePlacesInPickOrder() {
+        let result = QuickPicks.steady(previous: ["beer", "red-wine", "whisky"],
+                                       picks: ["vodka", "gin-tonic", "whisky"])
+        #expect(result == ["vodka", "gin-tonic", "whisky"])
+    }
+
+    @Test func noRowBeforeTakesThePicksAsTheyAre() {
+        #expect(QuickPicks.steady(previous: [], picks: ["whisky", "beer", "red-wine"])
+                == ["whisky", "beer", "red-wine"])
+        // A shorter catalogue since: start again from the picks.
+        #expect(QuickPicks.steady(previous: ["beer", "red-wine", "whisky"], picks: ["beer"]) == ["beer"])
+    }
+}
+
+// @MainActor: see CeilingCrossingTests.
+@MainActor
+struct NightGlassFillTests {
+    @Test func everyLevelGetsTheSameHeight() {
+        let band = 1.0 / Double(IntoxicationStage.all.count)
+        for (index, level) in IntoxicationStage.all.enumerated() {
+            let middle = (level.minBAC + level.maxBAC) / 2
+            #expect(abs(IntoxicationStage.glassFill(for: middle) - (Double(index) + 0.5) * band) < 0.000_001)
+        }
+    }
+
+    @Test func emptyWhenSoberAndNeverOverFull() {
+        #expect(IntoxicationStage.glassFill(for: 0) == 0)
+        #expect(IntoxicationStage.glassFill(for: .nan) == 0)
+        #expect(IntoxicationStage.glassFill(for: 0.9) == 1)
+    }
+}

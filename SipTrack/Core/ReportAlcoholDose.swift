@@ -107,3 +107,38 @@ struct ReportAlcoholDose {
         return best
     }
 }
+
+/// An AI report without its calories, for people who have turned them off: a report written
+/// before that still talks about them.
+nonisolated enum CalorieText {
+    /// The report without any sentence about calories. A paragraph keeps its "TITLE:", and
+    /// goes whole when nothing else is left in it.
+    static func removed(from report: String) -> String {
+        report.components(separatedBy: "\n\n")
+            .compactMap { mentions($0) ? trimmed($0) : $0 }
+            .joined(separator: "\n\n")
+    }
+
+    private static func trimmed(_ paragraph: String) -> String? {
+        var title = ""
+        var body = paragraph
+        if let colon = paragraph.firstIndex(of: ":") {
+            let label = paragraph[..<colon]
+            if label == label.uppercased() {
+                if mentions(String(label)) { return nil }
+                title = "\(label): "
+                body = String(paragraph[paragraph.index(after: colon)...])
+            }
+        }
+        var kept = ""
+        body.enumerateSubstrings(in: body.startIndex..., options: .bySentences) { sentence, _, whole, _ in
+            if let sentence, !mentions(sentence) { kept += body[whole] }
+        }
+        kept = kept.trimmingCharacters(in: .whitespacesAndNewlines)
+        return kept.isEmpty ? nil : title + kept
+    }
+
+    private static func mentions(_ text: String) -> Bool {
+        text.range(of: #"calor|\bk?cals?\b"#, options: [.regularExpression, .caseInsensitive]) != nil
+    }
+}

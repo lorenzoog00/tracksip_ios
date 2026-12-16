@@ -16,6 +16,8 @@ final class FriendsStore: ObservableObject {
     @Published private(set) var myProfile: FriendProfile?
     @Published private(set) var friends: [FriendProfile] = []
     @Published private(set) var incoming: [FriendProfile] = []
+    /// `incoming` with when each request was sent (`created_at`), for the activity bell.
+    @Published private(set) var incomingRequests: [PendingRequest] = []
     @Published private(set) var outgoing: [FriendProfile] = []
     @Published private(set) var blocked: [FriendProfile] = []
     /// Friends' nights, one item per night: a friend's live night and the ended one
@@ -28,6 +30,11 @@ final class FriendsStore: ObservableObject {
     /// True once the first `public_profiles` snapshot has arrived (even for a missing doc),
     /// so `myProfile == nil` can be told apart from "not loaded yet".
     @Published private(set) var profileLoaded = false
+    /// Before that first snapshot: the listener failed, or nothing came within
+    /// `profileAnswerTimeout`. Social says "Couldn't connect" instead of "Connecting…"
+    /// for good; the listeners keep trying (`retryProfileConnection`). False again the
+    /// moment the profile answers.
+    @Published private(set) var profileFailed = false
     /// Friends' nights are known: the friends list has loaded, and every friend's profile
     /// lookup and both night listeners (the live doc and the ended copies) have answered at
     /// least once, so an empty `feed` means no nights rather than not loaded yet. Stays
@@ -60,6 +67,19 @@ final class FriendsStore: ObservableObject {
     private var session = 0
 
     private var listeners: [ListenerRegistration] = []
+    /// My `public_profiles` doc, kept apart so a failed one can be attached again alone.
+    private var profileListener: ListenerRegistration?
+    /// Sets `profileFailed` when the profile hasn't answered in time.
+    private var profileTimeout: Task<Void, Never>?
+    /// The next automatic try after a failed profile listener.
+    private var profileRetry: Task<Void, Never>?
+    /// Failed profile listeners in a row, for the back-off; kept across restarts.
+    private var profileFailures = 0
+    /// Offline at a first sign-in, the cache has no answer and Firestore sends no error:
+    /// the listener just waits. Past this, Social says so (the listener keeps waiting).
+    private static let profileAnswerTimeout: UInt64 = 10
+    private static let profileRetryDelays: [UInt64] = [3, 10, 30, 60]
+    private static let profileAutoRetries = 8
     private var nightListeners: [String: ListenerRegistration] = [:]
     private var nights: [String: SharedNight] = [:]
     private var myNightListener: ListenerRegistration?
@@ -91,6 +111,9 @@ final class FriendsStore: ObservableObject {
 
     private var friendUids: [String] = []
     private var incomingUids: [String] = []
+    /// When each incoming request was sent, by sender. A request without a readable
+    /// `created_at` has none.
+    private var incomingDates: [String: Date] = [:]
     private var outgoingUids: [String] = []
     private var blockedUids: [String] = []
 
@@ -144,7 +167,10 @@ final class FriendsStore: ObservableObject {
             }
         foregroundCancellable = NotificationCenter.default
             .publisher(for: UIApplication.willEnterForegroundNotification)
-            .sink { [weak self] _ in self?.reattachDeadNightListeners() }
+            .sink { [weak self] _ in
+                self?.reattachDeadNightListeners()
+                self?.reattachProfileOnForeground()
+            }
     }
 
     // MARK: - Lifecycle
@@ -157,27 +183,8 @@ final class FriendsStore: ObservableObject {
         // Signed in: refresh the push token (never prompts).
         Task { await PushRegistration.registerIfAuthorized() }
 
-        // includeMetadataChanges: a cache-only "missing" snapshot is skipped below, and the
-        // server confirming it changes only metadata, which is not delivered otherwise.
-        listeners.append(db.collection("public_profiles").document(uid)
-            .addSnapshotListener(includeMetadataChanges: true) { [weak self] snap, error in
-                // An error or missing snapshot says nothing about the profile; ignore it.
-                guard error == nil, let snap else { return }
-                // At an offline cold start the cache can report "missing" for a profile
-                // that exists; wait for the server before deciding there is no username.
-                if !snap.exists && snap.metadata.isFromCache { return }
-                let data = snap.data()
-                Task { @MainActor [weak self] in
-                    guard let self, self.session == s else { return }
-                    let profile = data.flatMap { Self.profile(uid: uid, data: $0) }
-                    self.applyMyProfile(profile, syncNight: true)
-                    self.profileLoaded = true
-                    self.appState?.postingIdentity = self.postingIdentity
-                    // Now it is known whether there is a username: without one, photos
-                    // still queued are dropped (kept on the phone) before they can post.
-                    PhotoPostCenter.shared.resume()
-                }
-            })
+        attachProfile(uid, session: s)
+        armProfileTimeout(session: s)
 
         listeners.append(db.collection("friendships").document(uid).collection("friends")
             .addSnapshotListener { [weak self] snap, _ in
@@ -197,9 +204,11 @@ final class FriendsStore: ObservableObject {
             .addSnapshotListener { [weak self] snap, _ in
                 guard let snap else { return }
                 let ids = snap.documents.compactMap { $0.data()["from"] as? String }
+                let dates = Self.requestDates(snap.documents.map { $0.data() })
                 Task { @MainActor [weak self] in
                     guard let self, self.session == s else { return }
                     self.incomingUids = ids
+                    self.incomingDates = dates
                     self.resolveProfiles(Set(ids), session: s)
                     self.rebuild()
                 }
@@ -233,11 +242,128 @@ final class FriendsStore: ObservableObject {
         attachMyEnded(uid, session: s)
     }
 
+    /// My `public_profiles` doc. Firestore ends a listener for good with its error, and
+    /// ignoring that left Social on "Connecting…" until the app was killed: now a failure
+    /// before the first answer says "Couldn't connect" and every listener starts over
+    /// after a back-off; one after it changes nothing on screen and only this comes back.
+    private func attachProfile(_ uid: String, session s: Int) {
+        profileListener?.remove()
+        // includeMetadataChanges: a cache-only "missing" snapshot is skipped below, and the
+        // server confirming it changes only metadata, which is not delivered otherwise.
+        profileListener = db.collection("public_profiles").document(uid)
+            .addSnapshotListener(includeMetadataChanges: true) { [weak self] snap, error in
+                if error != nil {
+                    Task { @MainActor [weak self] in
+                        guard let self, self.session == s else { return }
+                        self.profileListenerFailed(uid: uid, session: s)
+                    }
+                    return
+                }
+                guard let snap else { return }
+                // At an offline cold start the cache can report "missing" for a profile
+                // that exists; wait for the server before deciding there is no username.
+                if !snap.exists && snap.metadata.isFromCache { return }
+                let data = snap.data()
+                Task { @MainActor [weak self] in
+                    guard let self, self.session == s else { return }
+                    let profile = data.flatMap { Self.profile(uid: uid, data: $0) }
+                    self.applyMyProfile(profile, syncNight: true)
+                    self.profileLoaded = true
+                    self.profileFailed = false
+                    self.profileFailures = 0
+                    self.profileTimeout?.cancel()
+                    self.profileTimeout = nil
+                    self.profileRetry?.cancel()
+                    self.profileRetry = nil
+                    self.appState?.postingIdentity = self.postingIdentity
+                    // Now it is known whether there is a username: without one, photos
+                    // still queued are dropped (kept on the phone) before they can post.
+                    PhotoPostCenter.shared.resume()
+                }
+            }
+    }
+
+    /// No answer from the profile in `profileAnswerTimeout`: "Couldn't connect". The
+    /// listener stays attached, and its answer, whenever it comes, puts Social right.
+    private func armProfileTimeout(session s: Int) {
+        profileTimeout?.cancel()
+        profileTimeout = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: Self.profileAnswerTimeout * 1_000_000_000)
+            guard !Task.isCancelled, let self, self.session == s else { return }
+            self.profileTimeout = nil
+            if !self.profileLoaded { self.profileFailed = true }
+        }
+    }
+
+    private func profileListenerFailed(uid: String, session s: Int) {
+        profileListener?.remove()
+        profileListener = nil
+        profileFailures += 1
+        if !profileLoaded { profileFailed = true }
+        profileRetry?.cancel()
+        profileRetry = nil
+        // Past a few tries, only "Try again" and coming back to the app try again.
+        guard profileFailures <= Self.profileAutoRetries else { return }
+        let delay = Self.profileRetryDelays[min(profileFailures - 1, Self.profileRetryDelays.count - 1)]
+        profileRetry = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: delay * 1_000_000_000)
+            guard !Task.isCancelled, let self, self.session == s else { return }
+            self.profileRetry = nil
+            if self.profileLoaded {
+                self.attachProfile(uid, session: s)
+            } else {
+                // A failure this early (a sign-in still reaching Firestore, say) most
+                // likely ended the other listeners too: start them all again.
+                self.restartListeners(keepFailed: true)
+            }
+        }
+    }
+
+    /// "Try again" on Social's "Couldn't connect", and back in front with it showing: every
+    /// listener starts over now. Only before the profile has answered, so nothing that is
+    /// on screen goes.
+    func retryProfileConnection() {
+        guard uid != nil, !profileLoaded else { return }
+        restartListeners(keepFailed: false)
+    }
+
+    /// Back in front: "Couldn't connect" tries again now, and a profile listener that
+    /// ended after its first answer (out of automatic tries) comes back.
+    private func reattachProfileOnForeground() {
+        guard let uid else { return }
+        if !profileLoaded {
+            if profileFailed { retryProfileConnection() }
+        } else if profileListener == nil {
+            profileRetry?.cancel()
+            profileRetry = nil
+            attachProfile(uid, session: session)
+        }
+    }
+
+    /// stop() then start() for the same account. `keepFailed` keeps "Couldn't connect" up
+    /// through an automatic retry instead of flashing "Connecting…" each time.
+    private func restartListeners(keepFailed: Bool) {
+        guard let uid else { return }
+        let failures = profileFailures
+        stop()
+        start(uid: uid)
+        profileFailures = failures
+        if keepFailed { profileFailed = true }
+    }
+
     /// Sign-out: remove every listener and clear all state.
     func stop() {
         session &+= 1
         listeners.forEach { $0.remove() }
         listeners = []
+        profileListener?.remove()
+        profileListener = nil
+        profileTimeout?.cancel()
+        profileTimeout = nil
+        profileRetry?.cancel()
+        profileRetry = nil
+        profileFailures = 0
+        profileFailed = false
         nightListeners.values.forEach { $0.remove() }
         nightListeners = [:]
         nightRetries.values.forEach { $0.cancel() }
@@ -262,6 +388,7 @@ final class FriendsStore: ObservableObject {
         ReactionPickerFocus.shared.close()
         friendUids = []
         incomingUids = []
+        incomingDates = [:]
         outgoingUids = []
         blockedUids = []
         profiles = [:]
@@ -281,6 +408,7 @@ final class FriendsStore: ObservableObject {
         appState?.postingIdentity = .unknown
         friends = []
         incoming = []
+        incomingRequests = []
         outgoing = []
         blocked = []
         feed = []
@@ -319,6 +447,20 @@ final class FriendsStore: ObservableObject {
         FriendProfile.parse(data, uid: uid)
     }
 
+    /// When each of these `friend_requests` docs was sent, by sender: its `created_at`
+    /// (ms, or a Timestamp). A request without a readable one gets no entry.
+    private nonisolated static func requestDates(_ docs: [[String: Any]]) -> [String: Date] {
+        var dates: [String: Date] = [:]
+        for data in docs {
+            guard let from = data["from"] as? String,
+                  let sent = ThreadValue.date(data["created_at"]),
+                  sent.timeIntervalSince1970.isFinite
+            else { continue }
+            dates[from] = sent
+        }
+        return dates
+    }
+
     private func rebuild() {
         func list(_ ids: [String]) -> [FriendProfile] {
             ids.compactMap { profiles[$0] }
@@ -326,6 +468,8 @@ final class FriendsStore: ObservableObject {
         }
         friends = list(friendUids)
         incoming = list(incomingUids)
+        let requests = ActivityFeed.pendingRequests(profiles: incoming, dates: incomingDates)
+        if requests != incomingRequests { incomingRequests = requests }
         outgoing = list(outgoingUids)
         blocked = list(blockedUids)
         if !incoming.isEmpty && !askedPushForIncoming {

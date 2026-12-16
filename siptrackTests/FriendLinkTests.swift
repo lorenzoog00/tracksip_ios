@@ -79,19 +79,24 @@ struct FriendLinkTests {
         #expect(PushRoute(userInfo: ["route": "add", "username": "no spaces"]) == .social)
         #expect(PushRoute(userInfo: ["route": "add"]) == .social)
         #expect(PushRoute(userInfo: ["route": "social"]) == .social)
-        // Reactions, comments, replies and mentions open that night's comment sheet.
-        #expect(PushRoute(userInfo: ["route": "thread", "owner": "A", "started_at": 1700000000000])
-                == .thread(owner: "A", startedAt: 1700000000000))
-        #expect(PushRoute(userInfo: ["route": "thread", "owner": "A", "started_at": 1700000000000.0])
-                == .thread(owner: "A", startedAt: 1700000000000))
-        #expect(PushRoute(userInfo: ["route": "thread", "owner": "A", "started_at": Int64(1700000000000)])
-                == .thread(owner: "A", startedAt: 1700000000000))
-        #expect(PushRoute(userInfo: ["route": "thread", "owner": "A", "started_at": NSNumber(value: 1700000000000)])
-                == .thread(owner: "A", startedAt: 1700000000000))
-        #expect(PushRoute(userInfo: ["route": "thread", "started_at": 1700000000000]) == .social)
-        #expect(PushRoute(userInfo: ["route": "thread", "owner": "", "started_at": 1700000000000]) == .social)
-        #expect(PushRoute(userInfo: ["route": "thread", "owner": "A"]) == .social)
-        #expect(PushRoute(userInfo: ["route": "thread", "owner": "A", "started_at": "1700000000000"]) == .social)
+        // An update announcement (scripts/announce-update.mjs) opens the App Store.
+        #expect(PushRoute(userInfo: ["route": "update"]) == .appStore)
+        // Reactions, comments, replies and mentions open that photo's comment sheet.
+        func thread(owner: Any?, startedAt: Any?) -> PushRoute {
+            var info: [AnyHashable: Any] = ["route": "thread", "photo_id": "p1"]
+            if let owner { info["owner"] = owner }
+            if let startedAt { info["started_at"] = startedAt }
+            return PushRoute(userInfo: info)
+        }
+        let opened = PushRoute.thread(owner: "A", startedAt: 1700000000000, photoId: "p1")
+        #expect(thread(owner: "A", startedAt: 1700000000000) == opened)
+        #expect(thread(owner: "A", startedAt: 1700000000000.0) == opened)
+        #expect(thread(owner: "A", startedAt: Int64(1700000000000)) == opened)
+        #expect(thread(owner: "A", startedAt: NSNumber(value: 1700000000000)) == opened)
+        #expect(thread(owner: nil, startedAt: 1700000000000) == .social)
+        #expect(thread(owner: "", startedAt: 1700000000000) == .social)
+        #expect(thread(owner: "A", startedAt: nil) == .social)
+        #expect(thread(owner: "A", startedAt: "1700000000000") == .social)
     }
 
     // MARK: - Notification switches
@@ -117,6 +122,8 @@ struct FriendLinkTests {
         // Without "nights" the server sends no friend-started-a-night pushes.
         #expect(FirebaseManager.pushFeatures.contains("nights"))
         #expect(FirebaseManager.pushFeatures.contains("threads"))
+        // Without "activity" the server sends no app badge and no activity row ids.
+        #expect(FirebaseManager.pushFeatures.contains("activity"))
     }
 
     // MARK: - Suggestions

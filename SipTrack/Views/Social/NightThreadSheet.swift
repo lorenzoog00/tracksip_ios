@@ -106,29 +106,29 @@ nonisolated enum CommentRowKeys {
     }
 }
 
-/// The sheet's title and its "gone" line, for a night's thread or one photo's.
+/// The sheet's title and its "gone" line.
 nonisolated enum NightThreadCopy {
-    /// "Your night" / "@beto's night", or "Your photo" / "@beto's photo"; "Comments" when
-    /// a push opened it before the owner's name loaded.
-    static func title(isPhoto: Bool, isOwn: Bool, ownerName: String) -> String {
-        let noun = isPhoto ? "photo" : "night"
-        if isOwn { return "Your \(noun)" }
-        return ownerName.isEmpty ? "Comments" : "@\(ownerName)'s \(noun)"
+    /// "Your photo" / "@beto's photo"; "Comments" when a push opened it before the owner's
+    /// name loaded.
+    static func title(isOwn: Bool, ownerName: String) -> String {
+        if isOwn { return "Your photo" }
+        return ownerName.isEmpty ? "Comments" : "@\(ownerName)'s photo"
     }
 
-    static func unavailable(isPhoto: Bool) -> String {
-        isPhoto ? "This photo is no longer available" : "This night is no longer available"
-    }
+    static let unavailable = "This photo is no longer available"
 }
 
 // MARK: - Sheet
 
-/// One night's conversation: the six reactions (yours marked) and who reacted, the
+/// One photo's conversation: the reactions (yours marked) and who reacted, the
 /// comments, and a composer that suggests `@names`. Polls the full thread every 5 s
-/// while it is up.
+/// while it is up. Opened from the bell on a comment, that comment is marked in gold
+/// while the sheet is up, and brought into view once the thread has loaded.
 struct NightThreadSheet: View {
     let key: NightKey
     let ownerName: String
+    /// The comment to mark; nil marks nothing.
+    let highlightCommentId: String?
 
     @EnvironmentObject private var friends: FriendsStore
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -145,17 +145,22 @@ struct NightThreadSheet: View {
     @State private var burstID = 0
     /// This sheet holds its store (`NightThreadStore.hold()`) while it is up.
     @State private var holdsStore = false
+    /// The marked comment has been brought into view: only ever once.
+    @State private var scrolledToMark = false
+    /// The marked comment's one pulse is at its largest.
+    @State private var markPulse = false
 
     private static let bottomID = "thread-bottom"
 
-    init(key: NightKey, ownerName: String) {
+    init(key: NightKey, ownerName: String, highlightCommentId: String? = nil) {
         self.key = key
         self.ownerName = ownerName
+        self.highlightCommentId = highlightCommentId
         let myUid = FirebaseManager.shared.currentUserId() ?? ""
         _store = ObservedObject(wrappedValue: NightThreadStore.store(for: key, myUid: myUid))
     }
 
-    /// The night is gone or hidden from me (or nobody is signed in): no reactions,
+    /// The photo is gone or hidden from me (or nobody is signed in): no reactions,
     /// comments or composer, just a line saying so.
     private var isUnavailable: Bool { store.isUnavailable || !store.hasUser }
 
@@ -196,8 +201,7 @@ struct NightThreadSheet: View {
         }
         // The app's notices are hosted under the sheet; show them on it too.
         .noticeHost()
-        // Held, not started: a photo's store stops listening once neither its card nor
-        // this sheet is on screen. A night's store stays pinned by the night's own views.
+        // The photo's store stops listening once neither its card nor this sheet is on screen.
         .onAppear {
             syncUsername()
             if !holdsStore {
@@ -231,7 +235,7 @@ struct NightThreadSheet: View {
                 .font(.system(size: 28, weight: .semibold))
                 .foregroundStyle(AppColors.textTertiary)
                 .accessibilityHidden(true)
-            Text(NightThreadCopy.unavailable(isPhoto: key.photoId != nil))
+            Text(NightThreadCopy.unavailable)
                 .font(.headline)
                 .foregroundStyle(AppColors.text)
                 .multilineTextAlignment(.center)
@@ -244,15 +248,15 @@ struct NightThreadSheet: View {
 
     private var header: some View {
         VStack(spacing: 6) {
-            // ownerName is "" when a push opened a night whose owner isn't loaded.
-            Text(NightThreadCopy.title(isPhoto: key.photoId != nil, isOwn: store.isOwnNight, ownerName: ownerName))
+            // ownerName is "" when a push opened a photo whose owner isn't loaded.
+            Text(NightThreadCopy.title(isOwn: store.isOwnNight, ownerName: ownerName))
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(AppColors.text)
                 .lineLimit(1)
                 .accessibilityAddTraits(.isHeader)
 
             // The same 🍻 / 💧 pills as the card, counts included. Everyone can
-            // react, the night's owner too.
+            // react, the photo's owner too.
             ReactionBar(store: store, canReact: true)
 
             reactedLine
@@ -285,16 +289,20 @@ struct NightThreadSheet: View {
     // MARK: - Comments
 
     private func comments(_ rows: [CommentRow]) -> some View {
-        TimelineView(.periodic(from: .now, by: 30)) { context in
+        // The comment opened from the bell, while it is shown: one deleted (or by someone
+        // blocked) marks nothing, and the sheet opens as usual.
+        let marked = ActivityPhotoResolve.highlight(commentIds: rows.map(\.comment.id), wanted: highlightCommentId)
+        let markRow = markedRowId(rows, marked: marked)
+        return TimelineView(.periodic(from: .now, by: 30)) { context in
             ScrollViewReader { proxy in
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 4) {
                         if rows.isEmpty {
-                            emptyComments
+                            noRows
                                 .transition(.opacity)
                         }
                         ForEach(rows) { row in
-                            commentRow(row.comment, now: context.date)
+                            commentRow(row.comment, now: context.date, marked: row.comment.id == marked)
                                 .id(row.id)
                                 .transition(insertTransition)
                         }
@@ -314,7 +322,60 @@ struct NightThreadSheet: View {
                         proxy.scrollTo(Self.bottomID, anchor: .bottom)
                     }
                 }
+                // The marked comment, once the whole thread is here: brought to the middle
+                // once, then it pulses once (not under Reduce Motion).
+                .task(id: markRow) {
+                    guard let markRow, !scrolledToMark else { return }
+                    await Task.yield()
+                    guard !Task.isCancelled else { return }
+                    scrolledToMark = true
+                    withAnimation(reduceMotion ? nil : listAnimation) {
+                        proxy.scrollTo(markRow, anchor: .center)
+                    }
+                    guard !reduceMotion else { return }
+                    // After the scroll (and the sheet coming up) has settled, so it's seen.
+                    try? await Task.sleep(for: .milliseconds(450))
+                    guard !Task.isCancelled else { return }
+                    withAnimation(.easeInOut(duration: 0.3)) { markPulse = true }
+                    try? await Task.sleep(for: .milliseconds(300))
+                    withAnimation(.easeInOut(duration: 0.3)) { markPulse = false }
+                }
             }
+        }
+    }
+
+    /// The marked comment's row, once the thread has loaded; nil before, or with nothing marked.
+    private func markedRowId(_ rows: [CommentRow], marked: String?) -> String? {
+        guard let marked, store.load == .loaded else { return nil }
+        return rows.first { $0.comment.id == marked }?.id
+    }
+
+    /// Nothing to list: nobody has commented, or the thread isn't here yet.
+    @ViewBuilder
+    private var noRows: some View {
+        switch store.load {
+        case .loaded:
+            emptyComments
+        case .loading:
+            ProgressView()
+                .tint(AppColors.accent)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 48)
+                .accessibilityLabel("Loading comments")
+        case .failed:
+            // The sheet keeps asking every few seconds.
+            VStack(spacing: 8) {
+                Text("Couldn't load the comments")
+                    .font(.headline)
+                    .foregroundStyle(AppColors.text)
+                Text("Trying again…")
+                    .font(.subheadline)
+                    .foregroundStyle(AppColors.textSecondary)
+            }
+            .multilineTextAlignment(.center)
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 36)
+            .padding(.horizontal, 16)
         }
     }
 
@@ -338,7 +399,8 @@ struct NightThreadSheet: View {
         .padding(.horizontal, 16)
     }
 
-    private func commentRow(_ comment: ThreadComment, now: Date) -> some View {
+    /// `marked`: the comment opened from the bell, in gold while the sheet is up.
+    private func commentRow(_ comment: ThreadComment, now: Date, marked: Bool) -> some View {
         let name = displayName(comment)
         let canDelete = !comment.isPending && (comment.uid == store.myUid || store.isOwnNight)
         let canReport = !comment.isPending && comment.uid != store.myUid
@@ -375,7 +437,17 @@ struct NightThreadSheet: View {
         .padding(.horizontal, 8)
         .padding(.vertical, 8)
         .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-        .background { RoundedRectangle(cornerRadius: 14).fill(AppColors.background) }
+        .background {
+            ZStack {
+                RoundedRectangle(cornerRadius: 14).fill(AppColors.background)
+                if marked {
+                    // The comment opened from the bell: gold, with a gold edge.
+                    RoundedRectangle(cornerRadius: 14).fill(AppColors.accentDim)
+                    RoundedRectangle(cornerRadius: 14).strokeBorder(AppColors.accent, lineWidth: 1)
+                }
+            }
+        }
+        .scaleEffect(marked && markPulse ? 1.03 : 1)
         .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: 14))
         .contentShape(Rectangle())
         // Sent at 60 %, solid once the server has it.
@@ -616,7 +688,7 @@ struct NightThreadSheet: View {
     /// listener and pending data).
     private var visibleComments: [ThreadComment] {
         let blocked = blockedUids
-        return store.comments.filter { !blocked.contains($0.uid) }
+        return store.shownComments.filter { !blocked.contains($0.uid) }
     }
 
     private var commentRows: [CommentRow] {

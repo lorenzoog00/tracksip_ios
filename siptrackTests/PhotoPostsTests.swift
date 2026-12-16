@@ -22,13 +22,9 @@ struct PhotoPostsTests {
     }
 
     @Test func aPhotoThreadIsCalledAPhoto() {
-        #expect(NightThreadCopy.title(isPhoto: true, isOwn: false, ownerName: "beto") == "@beto's photo")
-        #expect(NightThreadCopy.title(isPhoto: true, isOwn: true, ownerName: "me") == "Your photo")
-        #expect(NightThreadCopy.title(isPhoto: false, isOwn: false, ownerName: "beto") == "@beto's night")
-        #expect(NightThreadCopy.title(isPhoto: false, isOwn: true, ownerName: "") == "Your night")
-        #expect(NightThreadCopy.title(isPhoto: true, isOwn: false, ownerName: "") == "Comments")
-        #expect(NightThreadCopy.unavailable(isPhoto: true) == "This photo is no longer available")
-        #expect(NightThreadCopy.unavailable(isPhoto: false) == "This night is no longer available")
+        #expect(NightThreadCopy.title(isOwn: false, ownerName: "beto") == "@beto's photo")
+        #expect(NightThreadCopy.title(isOwn: true, ownerName: "me") == "Your photo")
+        #expect(NightThreadCopy.title(isOwn: false, ownerName: "") == "Comments")
     }
 
     @Test func photoKeysAreDistinctFromTheNightKey() {
@@ -50,13 +46,15 @@ struct PhotoPostsTests {
         #expect(thread(photoId: "abc") == .thread(owner: "u", startedAt: 123, photoId: "abc"))
     }
 
-    @Test func pushRouteWithoutPhotoId() {
-        #expect(thread(photoId: nil) == .thread(owner: "u", startedAt: 123, photoId: nil))
+    /// A reaction or comment on the night itself, from an older version of the app: a night
+    /// takes neither here, so there is no sheet to open.
+    @Test func aPushAboutTheNightItselfOpensSocial() {
+        #expect(thread(photoId: nil) == .social)
     }
 
     @Test func pushRouteRejectsBadPhotoId() {
         for bad in ["a/b", "a_b", "", "a b", 7] as [Any] {
-            #expect(thread(photoId: bad) == .thread(owner: "u", startedAt: 123, photoId: nil))
+            #expect(thread(photoId: bad) == .social)
         }
     }
 
@@ -395,7 +393,7 @@ struct PhotoPostsTests {
         #expect(harness.center.lastRejection == nil)
     }
 
-    @Test func aPostDroppedWithoutAWordClosesThePreview() async throws {
+    @Test(.timeLimit(.minutes(1))) func aPostDroppedWithoutAWordClosesThePreview() async throws {
         let harness = PostHarness()
         harness.uploader.holdPosts = true
         let progress = PostProgress(center: harness.center)
@@ -408,8 +406,13 @@ struct PhotoPostsTests {
         harness.event.incognito = true
         harness.uploader.releasePosts()
         await harness.center.waitUntilIdle()
-        await Task.yield()
-        await Task.yield()
+        // The preview settles from a task of its own, a turn after the post leaves the
+        // queue, and that turn isn't ordered against this test's: on a slow CI simulator
+        // two yields went by with the button still on "Posting…". So wait until it settles;
+        // only a real hang runs into the time limit.
+        while progress.phase == .posting || progress.phase == .slow, !Task.isCancelled {
+            try? await Task.sleep(for: .milliseconds(5))
+        }
         #expect(progress.phase == .done)
     }
 
@@ -2212,8 +2215,6 @@ extension PhotoPostsTests {
         #expect(!ToastLayering.draws(noticeUp: true, walled: false))
         #expect(!ToastLayering.draws(noticeUp: false, walled: true))
         #expect(!ToastLayering.draws(noticeUp: true, walled: true))
-        // Nothing of the app's may cover a full-screen ad.
-        #expect(!ToastLayering.draws(noticeUp: false, walled: false, adUp: true))
     }
 
     @Test func onlyTheToastsCardTakesTouches() {
@@ -2418,5 +2419,181 @@ extension PhotoPostsTests {
         let scroll = PostInsetDrag(firstMove: CGSize(width: 5, height: 30), reduceMotion: false)
         #expect(!scroll.sideways)
         #expect(!scroll.springsBack)
+    }
+}
+
+// MARK: - Fast feed photos
+
+extension PhotoPostsTests {
+    /// A post with both photos as posted, and none of the light copies or the preview.
+    private var postedPhotosDoc: [String: Any] {
+        [
+            "taken_at": Int64(1_800_000_123_000),
+            "main_url": "https://storage.example.com/main.jpg",
+            "inset_url": "https://storage.example.com/inset.jpg"
+        ]
+    }
+
+    /// A friend's post `id` as the feed lists it.
+    private func lightFeedRow(_ id: String) -> PhotoFeedItem {
+        let night = feedItem("friend", feedNight(start: feedBase))
+        return PhotoFeedItem(profile: night.profile, night: night.night,
+                             post: feedPhoto(id, on: night, minutes: 1), isMine: false)
+    }
+
+    @Test func theFeedLoadsTheLightCopiesWhenTheServerMadeThem() throws {
+        var doc = postedPhotosDoc
+        doc["main_feed_url"] = "https://storage.example.com/main_feed.jpg"
+        doc["inset_feed_url"] = "https://storage.example.com/inset_feed.jpg"
+        doc["preview"] = "AQID"
+        let post = try #require(PhotoPost.parse(doc, id: "p", owner: "u", startedAt: postStart))
+        let main = try #require(URL(string: "https://storage.example.com/main.jpg"))
+        let inset = try #require(URL(string: "https://storage.example.com/inset.jpg"))
+        let mainFeed = try #require(URL(string: "https://storage.example.com/main_feed.jpg"))
+        let insetFeed = try #require(URL(string: "https://storage.example.com/inset_feed.jpg"))
+        #expect(post.feedMain == FeedPhotoSource(url: mainFeed, postedURL: main))
+        #expect(post.feedInset == FeedPhotoSource(url: insetFeed, postedURL: inset))
+        // Loaded ahead big photo first.
+        #expect(post.feedPhotos.map(\.url) == [mainFeed, insetFeed])
+        #expect(post.preview == Data([1, 2, 3]))
+        // The photos as posted stay what they were.
+        #expect(post.mainURL == main)
+        #expect(post.insetURL == inset)
+    }
+
+    @Test func anOlderPostLoadsItsPhotosAsPosted() throws {
+        let post = try #require(PhotoPost.parse(postedPhotosDoc, id: "p", owner: "u", startedAt: postStart))
+        #expect(post.mainFeedURL == nil)
+        #expect(post.insetFeedURL == nil)
+        #expect(post.preview == nil)
+        #expect(post.feedMain == FeedPhotoSource(url: post.mainURL, postedURL: post.mainURL))
+        let inset = try #require(post.insetURL)
+        #expect(post.feedInset == FeedPhotoSource(url: inset, postedURL: inset))
+    }
+
+    @Test func aBadLightCopyOnlyDropsItself() throws {
+        for bad in [NSNull(), "", "not a url", "http://storage.example.com/feed.jpg", 42] as [Any] {
+            var doc = postedPhotosDoc
+            doc["main_feed_url"] = bad
+            doc["inset_feed_url"] = bad
+            doc["preview"] = bad
+            let post = try #require(PhotoPost.parse(doc, id: "p", owner: "u", startedAt: postStart))
+            #expect(post.feedMain.url == post.mainURL)
+            #expect(post.feedInset?.url == post.insetURL)
+            #expect(post.preview == nil)
+        }
+        // A light copy of a small photo the post doesn't have is no small photo.
+        var mainOnly = postedPhotosDoc
+        mainOnly["inset_url"] = nil
+        mainOnly["inset_feed_url"] = "https://storage.example.com/inset_feed.jpg"
+        let post = try #require(PhotoPost.parse(mainOnly, id: "p", owner: "u", startedAt: postStart))
+        #expect(post.feedInset == nil)
+        #expect(post.feedPhotos == [post.feedMain])
+    }
+
+    @Test func thePreviewIsReadOnlyAsSmallBase64() {
+        #expect(PhotoPost.previewData("AQID") == Data([1, 2, 3]))
+        // A data: prefix is read too.
+        #expect(PhotoPost.previewData("data:image/jpeg;base64,AQID") == Data([1, 2, 3]))
+        for bad in [NSNull(), "", "not base64!", 42, "data:image/jpeg;base64,"] as [Any] {
+            #expect(PhotoPost.previewData(bad) == nil)
+        }
+        #expect(PhotoPost.previewData(nil) == nil)
+        // Far too big to be a preview: never decoded.
+        let huge = Data(count: PhotoPost.previewMaxCharacters).base64EncodedString()
+        #expect(PhotoPost.previewData(huge) == nil)
+    }
+
+    @Test func thePreviewIsDrawnBlurredInItsOwnShape() throws {
+        // As the server sends it: a JPEG of at most 32 px a side.
+        let jpeg = try #require(PostHarness.image(width: 24, height: 32).jpegData(compressionQuality: 0.7))
+        let preview = try #require(FeedPhotoLoader.blurredPreview(jpeg)?.cgImage)
+        #expect(preview.width == 48)
+        #expect(preview.height == FeedPhotoLoader.previewSide)
+        #expect(FeedPhotoLoader.blurredPreview(Data("not a jpeg".utf8)) == nil)
+    }
+
+    @Test func aPreviewIsDecodedOnceAndJunkIsNeverTriedAgain() throws {
+        // Its own loader, not the app's.
+        let loader = FeedPhotoLoader()
+        let url = try #require(URL(string: "https://storage.example.com/main.jpg"))
+        let jpeg = try #require(PostHarness.image(width: 24, height: 32).jpegData(compressionQuality: 0.7))
+        let first = try #require(loader.previewImage(jpeg, for: url))
+        // From memory the second time.
+        #expect(loader.previewImage(jpeg, for: url) === first)
+        let other = try #require(URL(string: "https://storage.example.com/other.jpg"))
+        #expect(loader.previewImage(Data("junk".utf8), for: other) == nil)
+        #expect(loader.previewImage(Data("junk".utf8), for: other) == nil)
+    }
+
+    @Test func theBlurAveragesEachPixelWithItsNeighbours() {
+        // One row of five opaque pixels, a red one in the middle.
+        var row: [UInt8] = []
+        for red in [0, 0, 255, 0, 0] as [UInt8] {
+            row += [red, 0, 0, 255]
+        }
+        let blurred = FeedPhotoLoader.boxBlur(row, width: 5, height: 1, radius: 1)
+        #expect(stride(from: 0, to: 20, by: 4).map { blurred[$0] } == [0, 85, 85, 85, 0])
+        // Still no green, still opaque.
+        #expect(stride(from: 1, to: 20, by: 4).allSatisfy { blurred[$0] == 0 })
+        #expect(stride(from: 3, to: 20, by: 4).allSatisfy { blurred[$0] == 255 })
+        // Flat stays flat; nothing changes without a radius or with the wrong byte count.
+        let flat = [UInt8](repeating: 77, count: 3 * 2 * 4)
+        #expect(FeedPhotoLoader.boxBlur(flat, width: 3, height: 2, radius: 2) == flat)
+        #expect(FeedPhotoLoader.boxBlur(row, width: 5, height: 1, radius: 0) == row)
+        #expect(FeedPhotoLoader.boxBlur(row, width: 4, height: 1, radius: 1) == row)
+    }
+
+    @Test func aPhotosSizeComesFromItsWidthAlone() throws {
+        #expect(FeedPhotoLoader.pixels(forWidth: 390, scale: 3) == CGSize(width: 1170, height: 1560))
+        #expect(FeedPhotoLoader.pixels(forWidth: 0, scale: 3) == .zero)
+        #expect(FeedPhotoLoader.pixels(forWidth: .nan, scale: 3) == .zero)
+        #expect(FeedPhotoLoader.pixels(forWidth: 390, scale: 0) == .zero)
+        // The same width, the same key: a card finds what the feed loaded ahead for it.
+        let url = try #require(URL(string: "https://storage.example.com/main_feed.jpg"))
+        let card = FeedPhotoLoader.pixels(forWidth: 390, scale: 3)
+        #expect(FeedPhotoLoader.key(url, pixels: card) == FeedPhotoLoader.key(url, pixels: CGSize(width: 1170, height: 1560)))
+        #expect(FeedPhotoLoader.key(url, pixels: card) != FeedPhotoLoader.key(url, pixels: CGSize(width: 1080, height: 1440)))
+    }
+
+    @Test func aPhotoIsDecodedJustBigEnoughToFillItsFrame() {
+        let frame = FeedPhotoLoader.pixels(forWidth: 361, scale: 3)
+        #expect(frame == CGSize(width: 1083, height: 1444))
+        // A photo as posted, twice the frame: decoded at the frame.
+        #expect(FeedPhotoLoader.decodedLongSide(of: CGSize(width: 2160, height: 2880), filling: frame) == 1444)
+        // A light copy smaller than the frame: never blown up.
+        #expect(FeedPhotoLoader.decodedLongSide(of: CGSize(width: 810, height: 1080), filling: frame) == 1080)
+        // A wide photo fills the tall frame by its height.
+        #expect(FeedPhotoLoader.decodedLongSide(of: CGSize(width: 4000, height: 3000), filling: frame) == 1925)
+        // Sizes that can't be read: decoded whole.
+        #expect(FeedPhotoLoader.decodedLongSide(of: nil, filling: frame) == nil)
+        #expect(FeedPhotoLoader.decodedLongSide(of: CGSize(width: 2160, height: 2880), filling: .zero) == nil)
+    }
+
+    @Test func aPhotoIsDecodedAtTheSizeItIsDrawn() throws {
+        let jpeg = try #require(PostHarness.image(width: 400, height: 300).jpegData(compressionQuality: 0.8))
+        // Filling a square, the wide photo keeps its height: about 133 x 100, not 400 x 300.
+        let small = try #require(FeedPhotoLoader.decode(jpeg, filling: CGSize(width: 100, height: 100))?.cgImage)
+        #expect(max(small.width, small.height) <= 134)
+        #expect(min(small.width, small.height) >= 99)
+        // A frame bigger than the photo: its own size.
+        let whole = try #require(FeedPhotoLoader.decode(jpeg, filling: CGSize(width: 1000, height: 1000))?.cgImage)
+        #expect(whole.width == 400)
+        #expect(whole.height == 300)
+        #expect(FeedPhotoLoader.decode(Data("not a jpeg".utf8), filling: CGSize(width: 100, height: 100)) == nil)
+    }
+
+    @Test func theFeedLoadsTheNextFivePostsAheadOfTheOneOnScreen() {
+        let rows = (0..<8).map { lightFeedRow("p\($0)") }
+        #expect(FeedPhotoPrefetch.posts(after: "p0", in: rows).map(\.id) == ["p1", "p2", "p3", "p4", "p5"])
+        // Near the end, what is left.
+        #expect(FeedPhotoPrefetch.posts(after: "p5", in: rows).map(\.id) == ["p6", "p7"])
+        #expect(FeedPhotoPrefetch.posts(after: "p7", in: rows).isEmpty)
+        // A row the feed no longer has loads nothing.
+        #expect(FeedPhotoPrefetch.posts(after: "gone", in: rows).isEmpty)
+        #expect(FeedPhotoPrefetch.posts(after: "p0", in: rows, count: 0).isEmpty)
+        // Back in the app: the newest five.
+        #expect(FeedPhotoPrefetch.first(rows).map(\.id) == ["p0", "p1", "p2", "p3", "p4"])
+        #expect(FeedPhotoPrefetch.first(Array(rows.prefix(2))).map(\.id) == ["p0", "p1"])
     }
 }

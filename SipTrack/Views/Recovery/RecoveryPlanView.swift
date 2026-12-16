@@ -1,8 +1,6 @@
 import SwiftUI
 
-/// A night's morning recovery plan: layout A, one scrolling checklist. For a
-/// free user out of plans (`morningPlanLocked`) it shows `MorningPlan.sample`
-/// blurred behind an upgrade button instead, and makes no request.
+/// A night's morning recovery plan: layout A, one scrolling checklist.
 struct RecoveryPlanView: View {
     let eventId: String
     /// Set when the plan is shown in the check-in sheet: a Done button that
@@ -10,10 +8,8 @@ struct RecoveryPlanView: View {
     var onDone: (() -> Void)? = nil
 
     @EnvironmentObject var appState: AppState
-    @State private var showPaywall = false
 
     private var record: MorningRecord? { appState.morningPlans[eventId] }
-    private var isLocked: Bool { record == nil && appState.morningPlanLocked.contains(eventId) }
 
     var body: some View {
         ScrollView {
@@ -23,8 +19,6 @@ struct RecoveryPlanView: View {
                     .padding(.horizontal, 20)
                     .padding(.top, 8)
                     .padding(.bottom, 32)
-            } else if isLocked {
-                lockedContent
             } else {
                 Text("No plan for this night yet.")
                     .font(.system(size: 16))
@@ -45,13 +39,6 @@ struct RecoveryPlanView: View {
                 }
             }
         }
-        // A Pro purchase unlocks this night: back to the check-in, whose
-        // answers are still picked, to ask for the real plan.
-        .sheet(isPresented: $showPaywall, onDismiss: {
-            if appState.isPro { _ = appState.morningPlanLocked.remove(eventId) }
-        }) {
-            ProView(presentation: .modal)
-        }
         .task(id: eventId) { await pollForPhotos() }
     }
 
@@ -66,67 +53,6 @@ struct RecoveryPlanView: View {
             if Task.isCancelled { return }
             await appState.refreshMorningPlan(eventId: eventId)
         }
-    }
-
-    // MARK: - Locked
-
-    private var lockedContent: some View {
-        RecoveryPlanContent(eventId: "sample", plan: .sample, symptoms: [.headache, .wrecked],
-                            severity: "moderate", safety: PlanSafety(dontDrive: false, medicalHelp: false))
-            .padding(.horizontal, 20)
-            .padding(.top, 8)
-            .padding(.bottom, 32)
-            .blur(radius: 9)
-            .allowsHitTesting(false)
-            .accessibilityHidden(true)
-            .overlay(alignment: .top) { proGate.padding(.top, 90) }
-            .clipped()
-    }
-
-    private var proGate: some View {
-        VStack(spacing: 14) {
-            ZStack {
-                Circle()
-                    .fill(AppColors.accent.opacity(0.12))
-                    .frame(width: 56, height: 56)
-                Image(systemName: "lock.fill")
-                    .font(.system(size: 24, weight: .semibold))
-                    .foregroundStyle(AppColors.accent)
-            }
-            VStack(spacing: 6) {
-                Text("You've used your free plans")
-                    .font(.system(size: 19, weight: .bold))
-                    .foregroundStyle(AppColors.text)
-                Text("Free accounts get \(MorningCheckIn.freeMonthlyPlans) recovery plans a month. Pro gets one every morning.")
-                    .font(.system(size: 15))
-                    .foregroundStyle(AppColors.textSecondary)
-                    .multilineTextAlignment(.center)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            Button { showPaywall = true } label: {
-                HStack(spacing: 8) {
-                    Image(systemName: "crown.fill")
-                        .font(.system(size: 15))
-                    Text("Unlock with Pro")
-                        .font(.system(size: 16, weight: .bold))
-                }
-                .foregroundStyle(.black)
-                .padding(.horizontal, 24)
-                .padding(.vertical, 12)
-                .background(
-                    LinearGradient(colors: [AppColors.accentWarm, AppColors.accent],
-                                   startPoint: .leading, endPoint: .trailing)
-                )
-                .cornerRadius(24)
-                .shadow(color: AppColors.accent.opacity(0.5), radius: 10, y: 4)
-            }
-            .buttonStyle(.plain)
-        }
-        .padding(24)
-        .frame(maxWidth: .infinity)
-        .background(AppColors.background.opacity(0.88), in: RoundedRectangle(cornerRadius: 20))
-        .overlay(RoundedRectangle(cornerRadius: 20).stroke(AppColors.border, lineWidth: 1))
-        .padding(.horizontal, 24)
     }
 }
 

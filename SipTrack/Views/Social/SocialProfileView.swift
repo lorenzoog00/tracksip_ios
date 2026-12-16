@@ -163,6 +163,7 @@ struct EditProfileSettingsView: View {
         Section {
             NavigationLink {
                 ChooseUsernameView(mode: .rename)
+                    .endsAboveAppTabBar()
             } label: {
                 SettingsRowLabel(title: "Username", detail: "@\(me.username)")
             }
@@ -412,6 +413,7 @@ struct AccountSettingsView: View {
         Section {
             NavigationLink {
                 AuthView(startOnSignUp: false)
+                    .endsAboveAppTabBar()
             } label: {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Sign in to sync")
@@ -502,10 +504,9 @@ struct AccountSettingsView: View {
 
 // MARK: - Privacy
 
-/// What friends see, and the ad consent choices where the law asks for them.
+/// What friends see.
 struct PrivacySettingsView: View {
     @EnvironmentObject var appState: AppState
-    @ObservedObject private var consent = ConsentManager.shared
 
     /// Off deletes the stats doc friends read; on publishes it. Synced with the account.
     private var shareStatsBinding: Binding<Bool> {
@@ -537,24 +538,6 @@ struct PrivacySettingsView: View {
                 Text("Friends")
             }
             .settingsRows()
-
-            if consent.requiresPrivacyOptions {
-                Section {
-                    Button {
-                        Task { await consent.presentPrivacyOptions() }
-                    } label: {
-                        SettingsExternalRow(title: "Ad privacy choices")
-                    }
-                } header: {
-                    Text("Ads")
-                } footer: {
-                    if let error = consent.privacyError {
-                        Text(error)
-                            .foregroundStyle(AppColors.danger)
-                    }
-                }
-                .settingsRows()
-            }
         }
         .settingsList()
         .navigationTitle("Privacy")

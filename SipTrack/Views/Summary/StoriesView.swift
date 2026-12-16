@@ -11,6 +11,7 @@ struct StoriesView: View {
     let eventId: String
     let openingPhoto: StoryOpeningPhoto?
     @EnvironmentObject private var appState: AppState
+    @Environment(Router.self) private var router
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
     @Environment(\.scenePhase) private var scenePhase
@@ -70,7 +71,7 @@ struct StoriesView: View {
         .toolbar(.hidden, for: .navigationBar)
         .statusBarHidden()
         // Full screen, like the night screen: no tab bar over the story.
-        .hidesAppTabBar(active: appState.selectedTab == .home)
+        .hidesAppTabBar(active: router.selectedTab == .home)
         .task(id: eventId) { await loadStory() }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active, review != nil { reloadAssets() }
@@ -139,7 +140,7 @@ struct StoriesView: View {
     private func storyPage(_ story: NightStory, position: Int) -> some View {
         let moment = story.moments[position]
         let neighbors = [position - 1, position + 1].filter { story.moments.indices.contains($0) }
-            .compactMap { story.moments[$0].asset }
+            .compactMap { story.backdrop(for: story.moments[$0]) }
         return GeometryReader { geometry in
             StoryPhotoPage(story: story, moment: moment, caption: state.captions[moment.id],
                            size: geometry.size, neighbors: neighbors, openingPhoto: openingPhoto)
@@ -338,14 +339,14 @@ private struct StoryPhotoPage: View {
     }
 
     private var image: UIImage? {
-        guard let id = moment.asset?.id else { return nil }
+        guard let id = story.backdrop(for: moment)?.id else { return nil }
         return images[id] ?? (openingPhoto?.asset.id == id ? openingPhoto?.image : nil)
     }
 
     var body: some View {
         StoryCardView(story: story, moment: moment, image: image, caption: caption)
             .task(id: moment.id) {
-                guard let asset = moment.asset else { return }
+                guard let asset = story.backdrop(for: moment) else { return }
                 for await thumbnail in NightPhotoStore.thumbnail(for: asset.id, size: targetSize) {
                     guard !Task.isCancelled else { return }
                     let current = image
@@ -358,7 +359,7 @@ private struct StoryPhotoPage: View {
                 }
             }
             .task(id: [moment.id] + neighbors.map(\.id)) {
-                let retained = Set(neighbors.map(\.id) + [moment.id])
+                let retained = Set(neighbors.map(\.id) + [story.backdrop(for: moment)?.id ?? moment.id])
                 images = images.filter { retained.contains($0.key) }
                 for asset in neighbors where images[asset.id] == nil {
                     for await thumbnail in NightPhotoStore.thumbnail(for: asset.id, size: targetSize) {
@@ -504,10 +505,6 @@ struct StoryMoviePreview: View {
             VideoPlayer(player: player)
             Button {
                 player?.pause()
-                // Free too: taking the photos and exporting the video were
-                // already unpaid, so charging only for the share button put the
-                // paywall at the one step that costs us nothing and left the
-                // user holding a video they could not send anywhere.
                 sharing = true
             } label: {
                 Label("Share video", systemImage: "square.and.arrow.up")

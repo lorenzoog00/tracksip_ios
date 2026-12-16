@@ -44,10 +44,9 @@ struct MorningCheckInTests {
 
     // MARK: - shouldNotify
 
-    private func notify(drinks: Double = 5, missing: Int = 0, signedIn: Bool = true, ai: Bool = true,
-                        pro: Bool = false, left: Int = 3) -> Bool {
+    private func notify(drinks: Double = 5, missing: Int = 0, signedIn: Bool = true, ai: Bool = true) -> Bool {
         MorningCheckIn.shouldNotify(standardDrinks: drinks, missingServings: missing, signedIn: signedIn,
-                                    aiEnabled: ai, isPro: pro, freePlansLeft: left)
+                                    aiEnabled: ai)
     }
 
     @Test func noNotificationBelowThreeStandardDrinks() {
@@ -64,30 +63,15 @@ struct MorningCheckInTests {
         #expect(notify(drinks: Double.nan, missing: 1) == true)
         // ...but still only when a plan can be built.
         #expect(notify(drinks: 0, missing: 1, ai: false) == false)
-        #expect(notify(drinks: 0, missing: 1, pro: false, left: 0) == false)
     }
 
     @Test func theDefaultMissingServingsSignatureStillWorks() {
-        #expect(MorningCheckIn.shouldNotify(standardDrinks: 4, signedIn: true, aiEnabled: true,
-                                            isPro: false, freePlansLeft: 1))
+        #expect(MorningCheckIn.shouldNotify(standardDrinks: 4, signedIn: true, aiEnabled: true))
     }
 
     @Test func noNotificationWhenAIIsOffOrSignedOut() {
         #expect(notify(ai: false) == false)
         #expect(notify(signedIn: false) == false)
-        #expect(notify(signedIn: false, pro: true) == false)
-    }
-
-    @Test func noNotificationForAFreeUserWithNoPlansLeft() {
-        #expect(notify(pro: false, left: 0) == false)
-    }
-
-    @Test func proGetsTheNotificationWithNoFreePlansLeft() {
-        #expect(notify(pro: true, left: 0) == true)
-    }
-
-    @Test func freeUserWithOnePlanLeftGetsTheNotification() {
-        #expect(notify(pro: false, left: 1) == true)
     }
 
     // MARK: - checkInEventId

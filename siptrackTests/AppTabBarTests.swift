@@ -85,6 +85,154 @@ struct AppTabBarTests {
         #expect(AppTabBarCenter.cameraHint(isIncognito: false, hasUsername: true).isEmpty)
     }
 
+    @Test func theLensPicksTheSlotUnderTheFinger() {
+        // 6 pt of padding, then five 70 pt slots.
+        let width: CGFloat = 362
+        #expect(AppTabBarLayout.slot(at: 10, barWidth: width) == 0)
+        #expect(AppTabBarLayout.slot(at: 80, barWidth: width) == 1)
+        #expect(AppTabBarLayout.slot(at: 181, barWidth: width) == 2)
+        #expect(AppTabBarLayout.slot(at: 350, barWidth: width) == 4)
+        #expect(AppTabBarLayout.slot(at: -40, barWidth: width) == 0)
+        #expect(AppTabBarLayout.slot(at: 900, barWidth: width) == 4)
+        #expect(AppTabBarLayout.slot(at: 50, barWidth: 0) == 0)
+    }
+
+    /// Five 70 pt slots after 6 pt: Social is 6 to 76, Nights 76 to 146, the centre to 216,
+    /// Search to 286 and Settings to 356.
+    @Test func aSlideToTheNextTabPicksIt() {
+        func slot(_ start: CGFloat, _ end: CGFloat, open: Int) -> Int {
+            AppTabBarLayout.slot(from: start, to: end, open: open, barWidth: 362)
+        }
+        // From the middle of one tab to the middle of the next, both ways.
+        #expect(slot(41, 111, open: 0) == 1)
+        #expect(slot(111, 41, open: 1) == 0)
+        #expect(slot(251, 321, open: 3) == 4)
+        #expect(slot(321, 251, open: 4) == 3)
+        // Let go slowly, before it is all the way over.
+        #expect(slot(41, 65, open: 0) == 1)
+        #expect(slot(321, 297, open: 4) == 3)
+        // Across the bar it is whatever is under the finger.
+        #expect(slot(41, 251, open: 0) == 3)
+        // A finger that only wobbles stays where it came down, wherever that was.
+        #expect(slot(41, 55, open: 0) == 0)
+        #expect(slot(74, 70, open: 0) == 0)
+        // Nor does moving in from a tab's edge to its middle leave it.
+        #expect(slot(140, 112, open: 1) == 1)
+        // Past either end there is no next one.
+        #expect(slot(41, 8, open: 0) == 0)
+        #expect(slot(321, 352, open: 4) == 4)
+        // The centre starts a night or opens the camera: only right on it.
+        #expect(slot(111, 135, open: 1) == 1)
+        #expect(slot(111, 181, open: 1) == 2)
+        // A tap on another tab that slips is still that tab.
+        #expect(slot(41, 65, open: 3) == 0)
+    }
+
+    @Test func aFlickGoesToTheNextTabHoweverShort() {
+        func slot(_ start: CGFloat, _ end: CGFloat, open: Int, speed: CGFloat) -> Int {
+            AppTabBarLayout.slot(from: start, to: end, speed: speed, open: open, barWidth: 362)
+        }
+        // From the middle of the open tab, or its far edge.
+        #expect(slot(41, 57, open: 0, speed: 600) == 1)
+        #expect(slot(10, 26, open: 0, speed: 600) == 1)
+        #expect(slot(321, 305, open: 4, speed: -600) == 3)
+        // One that has already reached the next tab goes no further.
+        #expect(slot(41, 111, open: 0, speed: 600) == 1)
+        // Past the centre to the tab on the other side, never onto it.
+        #expect(slot(111, 130, open: 1, speed: 600) == 3)
+        #expect(slot(111, 181, open: 1, speed: 600) == 3)
+        #expect(slot(251, 232, open: 3, speed: -600) == 1)
+        // Slow, barely moved or on its way back, it is no flick.
+        #expect(slot(41, 57, open: 0, speed: 100) == 0)
+        #expect(slot(41, 50, open: 0, speed: 600) == 0)
+        #expect(slot(41, 57, open: 0, speed: -600) == 0)
+        // At either end there is nowhere to go.
+        #expect(slot(41, 20, open: 0, speed: -600) == 0)
+        #expect(slot(321, 340, open: 4, speed: 600) == 4)
+        // A quick tap on another tab that slips is still that tab, or the centre.
+        #expect(slot(111, 130, open: 0, speed: 600) == 1)
+        #expect(slot(181, 200, open: 0, speed: 600) == 2)
+    }
+
+    @Test func aMomentaryFlickCountsByItsAverage() {
+        let start = Date(timeIntervalSince1970: 1_000)
+        var finger = AppTabBarTouch(x: 41, at: start)
+        finger.move(to: 71)
+        // 30 pt in a tenth of a second, though the last sample caught it standing still.
+        #expect(finger.speed(measured: 0, at: start.addingTimeInterval(0.1)) > AppTabBarLayout.flickSpeed)
+        #expect(finger.speed(measured: 900, at: start.addingTimeInterval(0.1)) == 900)
+        // A longer slide goes by how it ends: stopping first is no flick.
+        #expect(finger.speed(measured: 0, at: start.addingTimeInterval(1)) == 0)
+        #expect(finger.speed(measured: 0, at: start) == 0)
+    }
+
+    @Test func lettingGoPicksTheTabOrTheCentre() {
+        #expect(AppTabBarPick.pick(slot: 0, selected: .home, isTap: true) == .tab(.social))
+        #expect(AppTabBarPick.pick(slot: 3, selected: .home, isTap: false) == .tab(.search))
+        #expect(AppTabBarPick.pick(slot: 2, selected: .home, isTap: true) == .center)
+        #expect(AppTabBarPick.pick(slot: 2, selected: .home, isTap: false) == .center)
+        // The open tab: a tap goes back to its root, a slide back to it does nothing.
+        #expect(AppTabBarPick.pick(slot: 1, selected: .home, isTap: true) == .tab(.home))
+        #expect(AppTabBarPick.pick(slot: 1, selected: .home, isTap: false) == .nothing)
+        #expect(AppTabBarPick.pick(slot: 9, selected: .home, isTap: true) == .nothing)
+        // Every tab has its own slot.
+        for tab in [AppTab.social, .home, .search, .settings] {
+            #expect(AppTabBarPick.pick(slot: AppTabBarLayout.slot(of: tab), selected: tab, isTap: true) == .tab(tab))
+        }
+        #expect(AppTabBarLayout.tabs[AppTabBarLayout.centerSlot] == nil)
+    }
+
+    @Test func aTapIsShortAndStaysPut() {
+        let start = Date(timeIntervalSince1970: 1_000)
+        var finger = AppTabBarTouch(x: 100, at: start)
+        #expect(finger.isTap(at: start.addingTimeInterval(0.1)))
+        // Resting on the bar for a look is no tap.
+        #expect(!finger.isTap(at: start.addingTimeInterval(1)))
+        finger.move(to: 106)
+        #expect(finger.isTap(at: start.addingTimeInterval(0.1)))
+        finger.move(to: 150)
+        #expect(!finger.isTap(at: start.addingTimeInterval(0.1)))
+        // Sliding back to where it started is still a slide.
+        finger.move(to: 100)
+        #expect(!finger.isTap(at: start.addingTimeInterval(0.1)))
+    }
+
+    @Test func lettingGoFarAboveTheBarPicksNothing() {
+        #expect(AppTabBarLayout.reaches(y: 30))
+        #expect(AppTabBarLayout.reaches(y: -60))
+        #expect(AppTabBarLayout.reaches(y: 100))
+        #expect(!AppTabBarLayout.reaches(y: -200))
+    }
+
+    @Test func thePillSitsInsideTheBarBehindItsTab() {
+        let width: CGFloat = 362
+        let pill = AppTabBarLayout.pillSize(barWidth: width)
+        #expect(pill.height < AppTabBarLayout.height)
+        let first = AppTabBarLayout.slotCenter(0, barWidth: width) - pill.width / 2
+        let last = AppTabBarLayout.slotCenter(AppTabBarLayout.slots - 1, barWidth: width) + pill.width / 2
+        #expect(abs(first - AppTabBarLayout.rowPadding) < 0.001)
+        #expect(abs(last - (width - AppTabBarLayout.rowPadding)) < 0.001)
+    }
+
+    @Test func theLensSitsUnderTheFingerAndStopsAtTheEnds() {
+        let width: CGFloat = 362
+        let lens = AppTabBarLayout.lensSize(barWidth: width).width
+        // Centred on a finger over Search.
+        let x = AppTabBarLayout.lensX(at: 251, barWidth: width)
+        #expect(abs(x + lens / 2 - 251) < 0.001)
+        #expect(AppTabBarLayout.lensX(at: 0, barWidth: width) == -4)
+        #expect(AppTabBarLayout.lensX(at: 900, barWidth: width) + lens == width + 4)
+    }
+
+    @Test func aPageAsksForTheRoomItIsMissingOverTheBar() {
+        #expect(AppTabBarLayout.missingRoom(pageBottom: 818, barTop: 722) == 96)
+        // Already above the bar, the bar hidden, or not measured yet.
+        #expect(AppTabBarLayout.missingRoom(pageBottom: 722, barTop: 722) == 0)
+        #expect(AppTabBarLayout.missingRoom(pageBottom: 400, barTop: 722) == 0)
+        #expect(AppTabBarLayout.missingRoom(pageBottom: 818, barTop: nil) == 0)
+        #expect(AppTabBarLayout.missingRoom(pageBottom: nil, barTop: 722) == 0)
+    }
+
     @Test func startNightGoldIsTheAccent() {
         #expect(AppTabBar.startNightColor == AppColors.accent)
     }
@@ -96,17 +244,22 @@ struct AppTabBarTests {
         #expect(AppTabBarText.title(.home) == "Nights")
         #expect(AppTabBarText.title(.search) == "Search")
         #expect(AppTabBarText.title(.settings) == "Settings")
-        #expect(AppTabBarText.label(.social, pendingRequests: 0, friendsOut: false, nightRunning: false) == "Social")
-        #expect(AppTabBarText.label(.social, pendingRequests: 1, friendsOut: true, nightRunning: false)
-                == "Social, 1 friend request")
-        #expect(AppTabBarText.label(.social, pendingRequests: 3, friendsOut: false, nightRunning: false)
-                == "Social, 3 friend requests")
-        #expect(AppTabBarText.label(.social, pendingRequests: 0, friendsOut: true, nightRunning: false)
+        #expect(AppTabBarText.label(.social, unseenActivity: 0, friendsOut: false, nightRunning: false) == "Social")
+        #expect(AppTabBarText.label(.social, unseenActivity: 1, friendsOut: true, nightRunning: false)
+                == "Social, 1 new")
+        #expect(AppTabBarText.label(.social, unseenActivity: 3, friendsOut: false, nightRunning: false)
+                == "Social, 3 new")
+        #expect(AppTabBarText.label(.social, unseenActivity: 0, friendsOut: true, nightRunning: false)
                 == "Social, friends out now")
-        #expect(AppTabBarText.label(.home, pendingRequests: 0, friendsOut: false, nightRunning: true)
+        #expect(AppTabBarText.label(.home, unseenActivity: 0, friendsOut: false, nightRunning: true)
                 == "Nights, night running")
-        #expect(AppTabBarText.label(.home, pendingRequests: 2, friendsOut: true, nightRunning: false) == "Nights")
-        #expect(AppTabBarText.label(.settings, pendingRequests: 2, friendsOut: true, nightRunning: true) == "Settings")
+        #expect(AppTabBarText.label(.home, unseenActivity: 2, friendsOut: true, nightRunning: false) == "Nights")
+        #expect(AppTabBarText.label(.settings, unseenActivity: 2, friendsOut: true, nightRunning: true) == "Settings")
+    }
+
+    @Test func bellLabelSaysHowManyAreNew() {
+        #expect(ActivityText.bellLabel(0) == "Activity")
+        #expect(ActivityText.bellLabel(3) == "Activity, 3 new")
     }
 
     @Test func anotherTabSelectsAndTheSameOneReselects() {
@@ -186,10 +339,13 @@ struct AppTabBarTests {
 
     @Test func toastsSitAboveTheBarAndItsCentre() {
         let room = AppTabBarLayout.toastRoom(margin: 4)
-        #expect(room == AppTabBarLayout.height + AppTabBarLayout.centerLift + 4)
-        // The centre button, raised, and its nudge ring stay under the toast.
-        let ringTop = AppTabBarLayout.height / 2 + AppTabBarLayout.centerLift + 30
-        #expect(room - 4 >= ringTop)
+        #expect(room == AppTabBarLayout.height + 4)
+    }
+
+    @Test func cameraAndItsRingStayInsideTheBar() {
+        #expect(AppTabBarLayout.centerSize < AppTabBarLayout.cameraRingSize)
+        // Even the soft ring at its widest, as it fades.
+        #expect(AppTabBarLayout.cameraRingSize * AppTabBarLayout.cameraRingPulse <= AppTabBarLayout.height)
     }
 
     @Test func labelsHideAtAccessibilitySizes() {
@@ -229,5 +385,66 @@ struct AppTabBarTests {
         #expect(LiveNightPillText.spokenElapsed(since: start, now: start.addingTimeInterval(61 * 60)) == "1 hour 1 minute")
         #expect(LiveNightPillText.spokenElapsed(since: start, now: start.addingTimeInterval(120 * 60)) == "2 hours")
         #expect(LiveNightPillText.spokenElapsed(since: start, now: start.addingTimeInterval(60)) == "1 minute")
+    }
+}
+
+struct RingPeriodTests {
+    private let calendar = Calendar(identifier: .gregorian)
+    private let today = Date(timeIntervalSince1970: 1_700_000_000)
+
+    private func length(_ period: RingPeriod, from: Date, to: Date) -> Int {
+        let days = period.days(today: today, customFrom: from, customTo: to, calendar: calendar)
+        return (calendar.dateComponents([.day], from: days.from, to: days.to).day ?? 0) + 1
+    }
+
+    @Test func fixedPeriodsEndTodayAndCustomTakesEitherOrder() {
+        #expect(length(.week, from: today, to: today) == 7)
+        #expect(length(.twoWeeks, from: today, to: today) == 14)
+        #expect(length(.month, from: today, to: today) == 30)
+        let earlier = today.addingTimeInterval(-3 * 86_400)
+        #expect(length(.custom, from: today, to: earlier) == 4)
+    }
+
+    @Test func swipingStopsAtTheEnds() {
+        #expect(RingPeriod.week.stepped(by: -1) == .week)
+        #expect(RingPeriod.week.stepped(by: 1) == .twoWeeks)
+        #expect(RingPeriod.custom.stepped(by: 1) == .custom)
+    }
+}
+
+struct RingMetricTests {
+    private let nights = [
+        NightNumbers(drinks: 4, calories: 600, peakBAC: 0.08),
+        NightNumbers(drinks: 0, calories: 0, peakBAC: 0),
+        NightNumbers(drinks: 6, calories: 250, peakBAC: 0.12),
+    ]
+
+    @Test func totalsAddUpOverTheNights() {
+        #expect(RingMetric.drinks.value(of: nights) == 10)
+        #expect(RingMetric.calories.value(of: nights) == 850)
+        #expect(RingMetric.nights.value(of: nights) == 3)
+    }
+
+    @Test func averagePeakLeavesOutNightsWithoutADrink() {
+        #expect(abs(RingMetric.peakBAC.value(of: nights) - 0.1) < 0.000_001)
+        #expect(RingMetric.peakBAC.value(of: []) == 0)
+    }
+
+    @Test func turningCaloriesOffTakesThemOffTheRing() {
+        #expect(RingMetric.choices(showsCalories: true).contains(.calories))
+        #expect(!RingMetric.choices(showsCalories: false).contains(.calories))
+        #expect(RingMetric.chosen("calories", showsCalories: true) == .calories)
+        #expect(RingMetric.chosen("calories", showsCalories: false) == .drinks)
+        #expect(RingMetric.chosen("nights", showsCalories: false) == .nights)
+        #expect(RingMetric.chosen("", showsCalories: true) == .drinks)
+    }
+
+    @Test func numbersReadTheWayTheyShow() {
+        #expect(RingMetric.peakBAC.formatted(0.1) == "0.100")
+        #expect(RingMetric.drinks.formatted(10) == "10")
+        #expect(RingMetric.drinks.unit(1) == "drink")
+        #expect(RingMetric.nights.unit(3) == "nights out")
+        #expect(RingMetric.nights.detail(nights: 3, days: 7) == "in 7 days")
+        #expect(RingMetric.drinks.detail(nights: 1, days: 7) == "1 night")
     }
 }

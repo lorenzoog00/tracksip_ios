@@ -3,10 +3,10 @@ import SwiftUI
 struct ChallengesView: View {
     @EnvironmentObject var appState: AppState
     @State private var showCreate = false
-    @State private var showPaywall = false
 
     private var progresses: [ChallengeProgress] {
-        appState.challenges.map {
+        let shown = ChallengeType.choices(showsCalories: appState.showsCalories)
+        return appState.challenges.filter { shown.contains($0.type) }.map {
             ChallengeUtils.progress(
                 challenge: $0,
                 events: appState.events,
@@ -22,12 +22,10 @@ struct ChallengesView: View {
 
     var body: some View {
         Group {
-            if !appState.isPro {
-                challengesPaywall
-            } else if progresses.isEmpty {
+            if progresses.isEmpty {
                 ZStack {
                     AppColors.background.ignoresSafeArea()
-                    EmptyGoalsView { showCreate = true }
+                    EmptyGoalsView(showsCalories: appState.showsCalories) { showCreate = true }
                 }
             } else {
                 challengesList
@@ -37,66 +35,13 @@ struct ChallengesView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
-                if appState.isPro {
-                    Button { showCreate = true } label: {
-                        Image(systemName: "plus")
-                            .foregroundStyle(AppColors.accent)
-                    }
+                Button { showCreate = true } label: {
+                    Image(systemName: "plus")
+                        .foregroundStyle(AppColors.accent)
                 }
             }
         }
         .sheet(isPresented: $showCreate) { CreateGoalSheet() }
-        .sheet(isPresented: $showPaywall) { ProView(presentation: .modal) }
-    }
-
-    private var challengesPaywall: some View {
-        ZStack {
-            AppColors.background.ignoresSafeArea()
-            VStack(spacing: 24) {
-                Spacer()
-                ZStack {
-                    Circle()
-                        .fill(AppColors.accent.opacity(0.12))
-                        .frame(width: 80, height: 80)
-                    Image(systemName: "trophy.fill")
-                        .font(.system(size: 36))
-                        .foregroundStyle(AppColors.accent)
-                }
-
-                VStack(spacing: 8) {
-                    Text("Challenges & Goals")
-                        .font(.system(size: 24, weight: .bold))
-                        .foregroundStyle(AppColors.text)
-                    Text("Set weekly drink limits, dry weeks, calorie caps, and more. Track your progress over time.")
-                        .font(.system(size: 17))
-                        .foregroundStyle(AppColors.textSecondary)
-                        .multilineTextAlignment(.center)
-                        .padding(.horizontal, 32)
-                }
-
-                Button { showPaywall = true } label: {
-                    HStack(spacing: 8) {
-                        Image(systemName: "crown.fill")
-                            .font(.system(size: 16))
-                        Text("Unlock with Pro")
-                            .font(.system(size: 18, weight: .bold))
-                    }
-                    .foregroundStyle(.black)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 16)
-                    .background(
-                        LinearGradient(
-                            colors: [AppColors.accentWarm, AppColors.accent],
-                            startPoint: .leading, endPoint: .trailing
-                        )
-                    )
-                    .cornerRadius(14)
-                    .shadow(color: AppColors.accent.opacity(0.45), radius: 12, y: 5)
-                }
-                .padding(.horizontal, 32)
-                Spacer()
-            }
-        }
     }
 
     private var challengesList: some View {
@@ -150,14 +95,20 @@ struct ChallengesView: View {
 // MARK: - Empty State
 
 private struct EmptyGoalsView: View {
+    let showsCalories: Bool
     let onTap: () -> Void
 
-    private let suggestions: [(icon: String, title: String, desc: String)] = [
-        ("wineglass",         "10 drinks / week",    "A solid start for most people"),
-        ("moon.fill",         "3 nights / month",    "Keep nights out intentional"),
-        ("flame.fill",        "1,200 cal / week",    "Mind what you drink"),
-        ("waveform.path.ecg", "Avg BAC under 0.05%", "A measured night, every night."),
-    ]
+    private var suggestions: [(icon: String, title: String, desc: String)] {
+        var all: [(icon: String, title: String, desc: String)] = [
+            ("wineglass",         "10 drinks / week",    "A solid start for most people"),
+            ("moon.fill",         "3 nights / month",    "Keep nights out intentional"),
+        ]
+        if showsCalories {
+            all.append((icon: "flame.fill", title: "1,200 cal / week", desc: "Mind what you drink"))
+        }
+        all.append((icon: "waveform.path.ecg", title: "Avg BAC under 0.05%", desc: "A measured night, every night."))
+        return all
+    }
 
     var body: some View {
         ScrollView {
@@ -396,7 +347,7 @@ private struct CreateGoalSheet: View {
                                 .foregroundStyle(AppColors.textTertiary)
 
                             VStack(spacing: 6) {
-                                ForEach(ChallengeType.allCases, id: \.self) { type in
+                                ForEach(ChallengeType.choices(showsCalories: appState.showsCalories), id: \.self) { type in
                                     Button {
                                         selectedType = type
                                         target = type.defaultTarget

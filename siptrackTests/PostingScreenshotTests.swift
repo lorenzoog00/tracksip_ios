@@ -12,8 +12,8 @@ import UIKit
 /// Draws posting as the owner sees it, for a look without a device: "Posted · Undo" from
 /// the real toast window above the tab bar, at the default and the largest text size,
 /// and a post on its way in each of its states (posting, waiting, posted, couldn't post).
-/// The PNGs land in `build/paywall-shots/posting/`, which CI uploads with the
-/// `paywall-shots` artifact. Only a missing image fails; how they look is for a person.
+/// The PNGs land in `build/screenshots/posting/`, which CI uploads with the
+/// `screenshots` artifact. Only a missing image fails; how they look is for a person.
 @Suite(.serialized)
 @MainActor
 struct PostingScreenshotTests {
@@ -39,7 +39,12 @@ struct PostingScreenshotTests {
         let scene = try #require(connected, "Tests must run hosted in the app")
         let directory = try Self.outputDirectory()
         let state = Self.appStateWithNight()
+        // The bar draws the tab the Router says is on screen.
+        let router = Router()
+        router.selectedTab = .social
         let friends = FriendsStore(appState: state)
+        // The bar's Social count reads it.
+        let activity = ActivityStore(friends: friends)
         let appWindow = scene.windows.first { $0.isKeyWindow } ?? scene.windows.first
         let screen = scene.screen.bounds.size
         let simulator = Phone(name: "\(Int(screen.width))", size: screen,
@@ -59,7 +64,9 @@ struct PostingScreenshotTests {
                 .environment(\.dynamicTypeSize, size.text)
                 .environmentObject(state)
                 .environmentObject(friends)
+                .environmentObject(activity)
                 .environmentObject(FirebaseManager.shared)
+                .environment(router)
                 .preferredColorScheme(.dark)
 
                 let image = try await Self.render(content, phone: phone, in: scene) { window in
@@ -174,7 +181,7 @@ struct PostingScreenshotTests {
     private static let now = Date()
 
     private static func appStateWithNight() -> AppState {
-        let state = AppState(store: StoreManager())
+        let state = AppState()
         state.entries = []
         state.waterEntries = []
         state.foodEntries = []
@@ -184,7 +191,6 @@ struct PostingScreenshotTests {
             drivingMode: false, bacLimit: nil, notes: nil, aiReport: nil, createdAt: start
         )
         state.events = [event]
-        state.selectedTab = .social
         state.bacTick = now
         return state
     }
@@ -281,7 +287,7 @@ struct PostingScreenshotTests {
             .deletingLastPathComponent()
             .deletingLastPathComponent()
             .appendingPathComponent("build", isDirectory: true)
-            .appendingPathComponent("paywall-shots", isDirectory: true)
+            .appendingPathComponent("screenshots", isDirectory: true)
             .appendingPathComponent("posting", isDirectory: true)
         #else
         let directory = FileManager.default.temporaryDirectory

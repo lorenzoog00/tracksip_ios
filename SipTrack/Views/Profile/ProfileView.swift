@@ -528,8 +528,10 @@ struct NotificationsSettingsView: View {
                 .guideHighlight(guideTarget == .calories && !warningsOn)
             if warningsOn {
                 stepperRow("Drinks per hour", value: drinksPerHourBinding, range: 1...10)
-                stepperRow("Calories per night", value: caloriesPerNightBinding, range: 200...2000, step: 10)
-                    .guideHighlight(guideTarget == .calories)
+                if appState.showsCalories {
+                    stepperRow("Calories per night", value: caloriesPerNightBinding, range: 200...2000, step: 10)
+                        .guideHighlight(guideTarget == .calories)
+                }
                 SettingsSwitch(title: "Nearing my limit", isOn: appState.settingBinding(\.notifications.bacApproachWarning))
                 SettingsSwitch(title: "Stage changes", isOn: appState.settingBinding(\.notifications.stageChangeWarning))
             }
@@ -681,6 +683,7 @@ struct NotificationsSettingsView: View {
         Section {
             NavigationLink {
                 AIFeaturesSettingsView()
+                    .endsAboveAppTabBar()
             } label: {
                 SettingsRowLabel(title: "Morning check-in", detail: "With AI features")
             }
@@ -870,6 +873,7 @@ struct LockScreenHapticsSettingsView: View {
                 NavigationLink {
                     LockScreenPickerView()
                         .environmentObject(appState)
+                        .endsAboveAppTabBar()
                 } label: {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Lock Screen drinks")
@@ -1105,12 +1109,22 @@ struct AuthView: View {
     @State private var isLoading        = false
     @State private var errorMsg: String? = nil
     @State private var showVerification   = false
+    /// The verification screen opened right after sign-up sent its email, rather than
+    /// for an older unverified account (Resend then waits a little first).
+    @State private var verificationJustSent = false
+    /// "Use a different email" on the verification screen: the email field takes the
+    /// keyboard once the screen has gone.
+    @State private var changingEmail = false
     @State private var showForgotPassword = false
+    /// False when reached from the welcome's "Use email": Apple and Google were
+    /// right there, so the form is only the form.
+    private let showsProviders: Bool
 
     /// `startOnSignUp` comes from whichever button got the user here, so
     /// "Create Account" opens the create-account form. See `Route.auth`.
-    init(startOnSignUp: Bool = false) {
+    init(startOnSignUp: Bool = false, showsProviders: Bool = true) {
         _isSignUp = State(initialValue: startOnSignUp)
+        self.showsProviders = showsProviders
     }
 
     // MARK: - Form rules
@@ -1155,106 +1169,27 @@ struct AuthView: View {
             AppColors.background.ignoresSafeArea()
             ScrollView {
                 VStack(spacing: 24) {
-                    VStack(spacing: 8) {
-                        Image(systemName: "person.circle.fill")
-                            .font(.system(size: 52))
-                            .foregroundStyle(AppColors.accent)
-                        Text(isSignUp ? "Create Account" : "Sign In")
-                            .font(.system(size: 24, weight: .bold))
-                            .foregroundStyle(AppColors.text)
-                        Text("Sync your nights across devices")
-                            .font(.system(size: 17))
-                            .foregroundStyle(AppColors.textSecondary)
+                    // Which form, said up front and one tap to change: the old link to
+                    // the other form sat under the fold, below the keyboard.
+                    Picker("Account", selection: $isSignUp) {
+                        Text("Create Account").tag(true)
+                        Text("Sign In").tag(false)
                     }
-                    .padding(.top, 40)
+                    .pickerStyle(.segmented)
+                    .padding(.top, 12)
 
-                    // MARK: Apple Sign In
-                    SignInWithAppleButton(.continue) { request in
-                        AppleSignInCoordinator.shared.configure(request: request)
-                    } onCompletion: { result in
-                        Task {
-                            isLoading = true
-                            errorMsg = nil
-                            do {
-                                let credential = try AppleSignInCoordinator.shared.handle(result: result)
-                                try await firebase.signInWithCredential(credential)
-                                appState.shouldShowAuth = false
-                                dismiss()
-                            } catch {
-                                let nsError = error as NSError
-                                if nsError.domain != ASAuthorizationError.errorDomain
-                                    || nsError.code != ASAuthorizationError.canceled.rawValue {
-                                    errorMsg = friendlyAuthError(error)
-                                }
-                            }
-                            isLoading = false
+                    if showsProviders {
+                        // MARK: Apple and Google
+                        SignInProviderButtons(isLoading: $isLoading, errorMessage: $errorMsg) {
+                            appState.shouldShowAuth = false
+                            dismiss()
                         }
-                    }
-                    .signInWithAppleButtonStyle(.white)
-                    .frame(height: 50)
-                    .cornerRadius(14)
-                    .disabled(isLoading)
 
-                    // MARK: Google Sign In
-                    Button {
-                        Task {
-                            isLoading = true
-                            do {
-                                let plistPath = Bundle.main.path(forResource: "GoogleService-Info", ofType: "plist")
-                                let plistDict = plistPath.flatMap { NSDictionary(contentsOfFile: $0) }
-                                guard let clientID = plistDict?["CLIENT_ID"] as? String else {
-                                    errorMsg = "CLIENT_ID not found in GoogleService-Info.plist — make sure the plist is added to the app target."
-                                    isLoading = false; return
-                                }
-                                GIDSignIn.sharedInstance.configuration = GIDConfiguration(clientID: clientID)
-                                // Same anchor the delete-account re-auth uses: the
-                                // top-most controller, once anything mid-dismissal
-                                // has gone. The root alone is wrong whenever this
-                                // view is itself inside a sheet.
-                                let anchor = try await FirebaseManager.presentationAnchor()
-                                let result = try await GIDSignIn.sharedInstance.signIn(withPresenting: anchor)
-                                guard let idToken = result.user.idToken?.tokenString else {
-                                    errorMsg = "Google did not return an ID token. Please try again."
-                                    isLoading = false; return
-                                }
-                                let credential = GoogleAuthProvider.credential(
-                                    withIDToken: idToken,
-                                    accessToken: result.user.accessToken.tokenString
-                                )
-                                try await firebase.signInWithCredential(credential)
-                                appState.shouldShowAuth = false
-                                dismiss()
-                            } catch let error as NSError
-                                where error.domain == googleSignInErrorDomain && error.code == -5 {
-                                // Backing out of the Google sheet is a choice,
-                                // not a failure. The Apple button above already
-                                // stays quiet when cancelled; this one used to
-                                // answer with an error the user had just caused
-                                // on purpose.
-                            } catch {
-                                errorMsg = friendlyAuthError(error)
-                            }
-                            isLoading = false
+                        HStack {
+                            Rectangle().fill(AppColors.border).frame(height: 1)
+                            Text("or").font(.system(size: 15)).foregroundStyle(AppColors.textTertiary)
+                            Rectangle().fill(AppColors.border).frame(height: 1)
                         }
-                    } label: {
-                        HStack(spacing: 10) {
-                            GoogleGLogo()
-                                .frame(width: 20, height: 20)
-                            Text("Continue with Google")
-                                .font(.system(size: 18, weight: .semibold))
-                                .foregroundStyle(Color(red: 0.26, green: 0.26, blue: 0.26))
-                        }
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 50)
-                        .background(Color.white)
-                        .cornerRadius(14)
-                    }
-                    .disabled(isLoading)
-
-                    HStack {
-                        Rectangle().fill(AppColors.border).frame(height: 1)
-                        Text("or").font(.system(size: 15)).foregroundStyle(AppColors.textTertiary)
-                        Rectangle().fill(AppColors.border).frame(height: 1)
                     }
 
                     // MARK: Email / Password
@@ -1310,17 +1245,6 @@ struct AuthView: View {
                     }
                     .disabled(!canSubmit)
 
-                    Button {
-                        withAnimation { isSignUp.toggle(); errorMsg = nil; name = "" }
-                        // Land on the field that just appeared rather than
-                        // leaving the user to hunt for where to type next.
-                        focused = isSignUp ? .name : .email
-                    } label: {
-                        Text(isSignUp ? "Already have an account? Sign In" : "No account? Create one")
-                            .font(.system(size: 17))
-                            .foregroundStyle(AppColors.accent)
-                    }
-
                     if !isSignUp {
                         Button {
                             showForgotPassword = true
@@ -1328,46 +1252,49 @@ struct AuthView: View {
                             Text("Forgot password?")
                                 .font(.system(size: 17))
                                 .foregroundStyle(AppColors.textSecondary)
+                                .frame(minHeight: 44)
                         }
                     }
 
-                    // When this view is the full-screen gate (after a sign-out or
-                    // account deletion) there is nothing behind it to go back to,
-                    // so it needs its own way out. Without it a failing sign-in
-                    // leaves the app unreachable.
-                    if appState.shouldShowAuth {
-                        Button {
-                            appState.shouldShowAuth = false
-                        } label: {
-                            Text("Not now")
-                                .font(.system(size: 17))
-                                .foregroundStyle(AppColors.textSecondary)
-                        }
-                        .padding(.top, 4)
-                    }
-
+                    // No "Not now" here any more: signed out, the welcome is the gate
+                    // and has its own, and this form is always pushed, with Back.
                     Spacer(minLength: 40)
                 }
                 .padding()
+                .animation(.easeInOut(duration: 0.2), value: isSignUp)
             }
         }
         .navigationTitle(isSignUp ? "Create Account" : "Sign In")
         .navigationBarTitleDisplayMode(.inline)
+        .onChange(of: isSignUp) { _, _ in errorMsg = nil }
         .sheet(isPresented: $showForgotPassword) {
             ForgotPasswordView()
                 .environmentObject(firebase)
         }
-        .fullScreenCover(isPresented: $showVerification) {
+        .fullScreenCover(isPresented: $showVerification, onDismiss: {
+            guard changingEmail else { return }
+            changingEmail = false
+            focused = .email
+        }) {
             // The account was created under the normalized address, so the
             // verification screen has to sign in with that one, not what is
             // still sitting in the field.
-            EmailVerificationView(email: Self.normalizedEmail(email), password: password) {
-                Task {
-                    appState.shouldShowAuth = false
+            EmailVerificationView(
+                email: Self.normalizedEmail(email),
+                password: password,
+                justSent: verificationJustSent,
+                onVerified: {
+                    Task {
+                        appState.shouldShowAuth = false
+                        showVerification = false
+                        dismiss()
+                    }
+                },
+                onChangeEmail: {
+                    changingEmail = true
                     showVerification = false
-                    dismiss()
                 }
-            }
+            )
             .environmentObject(firebase)
         }
     }
@@ -1387,6 +1314,7 @@ struct AuthView: View {
                     email: address, password: password,
                     displayName: name.trimmingCharacters(in: .whitespacesAndNewlines)
                 )
+                verificationJustSent = true
                 showVerification = true
             } else {
                 try await firebase.signIn(email: address, password: password)
@@ -1396,6 +1324,7 @@ struct AuthView: View {
         } catch {
             let msg = friendlyAuthError(error)
             if msg.contains("verify your email") {
+                verificationJustSent = false
                 showVerification = true
             } else {
                 errorMsg = msg

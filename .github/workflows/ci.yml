@@ -33,16 +33,29 @@ jobs:
       - run: npm run lint && npm test && npm run test:emulator
         working-directory: functions
       - run: python3 scripts/check-production.py
+      # The architecture lock: the counts of what the refactor removes (hand-written
+      # font sizes, colours, radii and paddings, singletons and sleeps in views, the
+      # size of AppState) may only go down, and the new folders start at zero.
+      - run: python3 scripts/architecture-lock.test.py
+      - run: python3 scripts/architecture-lock.py
       # Revoking a certificate cannot be undone, so the rule deciding which
       # ones the release workflow may remove is pinned here.
       - run: node --test scripts/revoke-ci-certificates.test.mjs
       - run: node --test scripts/smoke-test-functions.test.cjs
       - run: node --test scripts/announce-update.test.mjs
+      # Which iOS test runs get a second try is pinned here: a hung simulator
+      # does, a failing test never does.
+      - run: node --test scripts/run-simulator-tests.test.mjs
 
   build-and-test:
     name: Build & test (iOS Simulator)
-    runs-on: macos-latest
-    timeout-minutes: 45
+    # Not macos-latest: that is still Xcode 26, and Apple requires the iOS 27 SDK for
+    # every upload from April 2027 (ITMS-90725). testflight.yml must match.
+    runs-on: xcode-27
+    # Room for the build (about 10 min) and two test runs of at most 30 min each,
+    # since a hung simulator gets one more try inside the Test step, plus the
+    # device archive (at most 30 min) on a pull request that changes the Xcode project.
+    timeout-minutes: 105
 
     steps:
       - uses: actions/checkout@v4
@@ -63,25 +76,33 @@ jobs:
           restore-keys: spm-${{ runner.os }}-
 
       # Simulator model names churn between runner images, so resolve one at runtime
-      # instead of pinning a name that silently disappears.
+      # instead of pinning a name that silently disappears. The image also carries
+      # runtimes for newer Xcodes than the selected one, which cannot run on them, so
+      # only runtimes up to its SDK count. The foldable iPhone Duo is a last resort.
       - name: Pick an iPhone simulator
         id: sim
         run: |
+          SDK=$(xcrun --sdk iphonesimulator --show-sdk-version)
           UDID=$(xcrun simctl list devices available -j | /usr/bin/python3 -c '
-          import json, sys
-          runtimes = json.load(sys.stdin)["devices"]
-          chosen = None
-          for runtime, devices in runtimes.items():
-              if "iOS" not in runtime:
+          import json, re, sys
+          sdk = tuple(int(n) for n in sys.argv[1].split(".")[:2])
+          candidates = []
+          for runtime, devices in json.load(sys.stdin)["devices"].items():
+              version = re.search(r"iOS-(\d+)-(\d+)", runtime)
+              if not version:
+                  continue
+              version = (int(version.group(1)), int(version.group(2)))
+              if version > sdk:
                   continue
               for d in devices:
                   if d.get("isAvailable") and "iPhone" in d.get("name", ""):
-                      chosen = (d["udid"], d["name"], runtime)
-          if not chosen:
-              sys.exit("No available iPhone simulator on this runner")
-          print(chosen[0])
-          sys.stderr.write("Using %s (%s)\n" % (chosen[1], chosen[2]))
-          ')
+                      candidates.append(("Duo" not in d["name"], version, d["name"], d["udid"]))
+          if not candidates:
+              sys.exit("No available iPhone simulator for the iOS %s SDK" % sys.argv[1])
+          chosen = max(candidates)
+          print(chosen[3])
+          sys.stderr.write("Using %s (iOS %d.%d, SDK %s)\n" % (chosen[2], *chosen[1], sys.argv[1]))
+          ' "$SDK")
           echo "udid=$UDID" >> "$GITHUB_OUTPUT"
 
       # The Facebook SDK's binary XCFrameworks are downloaded from GitHub releases on
@@ -117,24 +138,33 @@ jobs:
 
       # siptrackUITests holds only the untouched Xcode template stubs; running them costs
       # minutes and its bundle fails to load on the runner. Drop it until it has real tests.
+      # The runner's simulator sometimes hangs instead of running the tests; the script
+      # then resets it and runs them once more (see its header). Diagnostics stay off:
+      # after a hang, collecting them stalled for their full 10 min before xcodebuild failed.
+      # Parallel testing stays off: xcodebuild then runs the tests on the picked simulator
+      # instead of cloning it first ("Clone 1 of iPhone Air"), and a passing try took
+      # 7.6 min instead of 15-16. The simulator can still hang without the clone
+      # (2026-12-14, "unable to connect to com.apple.instruments.deviceservice.lockdown");
+      # the script catches that and tries once more.
       - name: Test
         run: |
-          set -o pipefail
-          xcodebuild test-without-building \
+          bash scripts/run-simulator-tests.sh xcodebuild test-without-building \
             -project siptrack.xcodeproj \
             -scheme siptrack \
             -destination "id=${{ steps.sim.outputs.udid }}" \
             -derivedDataPath build \
             -skip-testing:siptrackUITests \
+            -parallel-testing-enabled NO \
+            -collect-test-diagnostics never \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO
 
-      - name: Upload paywall screenshots
+      - name: Upload screenshots
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v4
         with:
-          name: paywall-shots
-          path: build/paywall-shots
+          name: screenshots
+          path: build/screenshots
           if-no-files-found: ignore
           retention-days: 7
 
@@ -145,3 +175,55 @@ jobs:
           name: test-results
           path: build/Logs/Test/*.xcresult
           retention-days: 7
+
+      # The steps above build for the simulator only. Which files each target gets is
+      # decided by the Xcode project (the app, Firebase and test folders are synchronized
+      # groups with hand-written exceptions), and a mistake there can pass on the simulator
+      # and still break the device archive that TestFlight makes after the merge to main.
+      # So a pull request that touches the project is also archived for a device, unsigned.
+      # A release (push to main) skips this: its upload job makes the real, signed archive.
+      - name: Did the Xcode project change?
+        id: project
+        if: ${{ !cancelled() }}
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          changed=false
+          if [ "$EVENT" = "workflow_dispatch" ]; then
+            changed=true
+          elif [ "$EVENT" = "pull_request" ]; then
+            git fetch --no-tags --depth=1 origin "$BASE"
+            if ! git diff --quiet "$BASE" HEAD -- siptrack.xcodeproj; then
+              changed=true
+            fi
+          fi
+          echo "changed=$changed" >> "$GITHUB_OUTPUT"
+          echo "Xcode project changed: $changed"
+
+      - name: Archive for a device (unsigned)
+        if: ${{ !cancelled() && steps.project.outputs.changed == 'true' }}
+        timeout-minutes: 30
+        run: |
+          set -o pipefail
+          xcodebuild archive \
+            -project siptrack.xcodeproj \
+            -scheme siptrack \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build \
+            -archivePath "$RUNNER_TEMP/unsigned.xcarchive" \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            -quiet
+
+          APP=$(find "$RUNNER_TEMP/unsigned.xcarchive/Products/Applications" -maxdepth 1 -name '*.app' | head -1)
+          [ -n "$APP" ] || { echo "::error::The archive holds no app."; exit 1; }
+          ls "$APP"
+          # These sit in the synchronized SipTrack folder without belonging to the app
+          # target; the project lists them as exceptions so they stay out of the bundle.
+          STRAY=$(find "$APP" -maxdepth 1 \( -name 'final_logo.png' -o -name 'SipTrack.entitlements' -o -name 'siptrack-Bridging-Header.h' \) -print)
+          if [ -n "$STRAY" ]; then
+            echo "::error::Files that belong to no target were bundled: $STRAY"
+            exit 1
+          fi

@@ -5,18 +5,27 @@ import FirebaseAuth
 /// Where a tapped remote push leads. The server sends `route` (and `username`)
 /// beside `aps`; pushes from before that field existed are friend requests.
 nonisolated enum PushRoute: Equatable, Sendable {
-    /// My friends: a request arrived or was accepted.
+    /// My friends, as in 1.0.26: a friend push without a `kind` (a phone without the
+    /// bell gets none), with one this version doesn't know, or without a valid username.
     case friends
+    /// A friend request: the bell's list, on that request.
+    case friendRequest(username: String)
+    /// My friend request was accepted: their profile. `itemId` is its row in the bell.
+    case friendAccepted(username: String, itemId: String?)
     /// The add sheet for someone who has you in their contacts.
     case add(username: String)
     /// Social, where someone without a profile picks a username.
     case social
-    /// The comment sheet of one night, or of one of its photos when `photoId` is set:
-    /// a reaction, comment, reply or mention on it.
-    case thread(owner: String, startedAt: Int64, photoId: String? = nil)
+    /// The App Store page: an update announcement (`scripts/announce-update.mjs`).
+    case appStore
+    /// One photo: a reaction, comment, reply or mention on it. `commentId` is the comment
+    /// to mark, `itemId` its row in the bell; nil when the push has none (or a bad one).
+    case thread(owner: String, startedAt: Int64, photoId: String, commentId: String? = nil, itemId: String? = nil)
 
     init(userInfo: [AnyHashable: Any]) {
         switch userInfo["route"] as? String {
+        case "friends":
+            self = Self.friendPush(userInfo)
         case "add":
             if let name = (userInfo["username"] as? String)?.lowercased(), FriendLink.isValid(name) {
                 self = .add(username: name)
@@ -25,14 +34,19 @@ nonisolated enum PushRoute: Equatable, Sendable {
             }
         case "social":
             self = .social
+        case "update":
+            self = .appStore
         case "thread":
-            // The owner is a path segment of the thread doc id, so no slash.
+            // The owner is a path segment of the thread doc id, so no slash. A photo id is
+            // letters and digits only (no "/" or "_"). Older versions of the app still react
+            // to and comment on a night itself, which has no sheet: that push has no photo
+            // id, and opens Social.
             if let owner = userInfo["owner"] as? String, !owner.isEmpty, !owner.contains("/"),
-               let startedAt = Self.millis(userInfo["started_at"]) {
-                // A photo id is letters and digits only (no "/" or "_"); anything else
-                // opens the night's thread.
-                let photoId = (userInfo["photo_id"] as? String).flatMap { Self.isValidPhotoId($0) ? $0 : nil }
-                self = .thread(owner: owner, startedAt: startedAt, photoId: photoId)
+               let startedAt = Self.millis(userInfo["started_at"]),
+               let photoId = userInfo["photo_id"] as? String, Self.isValidPhotoId(photoId) {
+                self = .thread(owner: owner, startedAt: startedAt, photoId: photoId,
+                               commentId: Self.commentId(userInfo["comment_id"]),
+                               itemId: Self.activityItemId(userInfo["item"]))
             } else {
                 self = .social
             }
@@ -41,8 +55,42 @@ nonisolated enum PushRoute: Equatable, Sendable {
         }
     }
 
+    /// A friend push. A request or an acceptance (`kind`, sent only to phones with the bell)
+    /// names who with a valid username; anything else opens My friends, as in 1.0.26.
+    private static func friendPush(_ userInfo: [AnyHashable: Any]) -> PushRoute {
+        guard let name = (userInfo["username"] as? String)?.lowercased(), FriendLink.isValid(name) else {
+            return .friends
+        }
+        switch userInfo["kind"] as? String {
+        case "request":
+            return .friendRequest(username: name)
+        case "accepted":
+            return .friendAccepted(username: name, itemId: activityItemId(userInfo["item"]))
+        default:
+            return .friends
+        }
+    }
+
     private static func isValidPhotoId(_ id: String) -> Bool {
         !id.isEmpty && id.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber) }
+    }
+
+    /// A comment's id: 1 to 64 ASCII letters and digits. Anything else is nil, and the
+    /// photo opens with nothing marked.
+    private static func commentId(_ value: Any?) -> String? {
+        guard let id = value as? String, (1...64).contains(id.count),
+              id.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber) })
+        else { return nil }
+        return id
+    }
+
+    /// A bell row's id (`r_…`, `c_…` or `a_…`): 1 to 200 ASCII letters, digits and "_".
+    /// Anything else is nil: nothing is marked opened, and the push opens all the same.
+    private static func activityItemId(_ value: Any?) -> String? {
+        guard let id = value as? String, (1...200).contains(id.count),
+              id.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "_") })
+        else { return nil }
+        return id
     }
 
     /// Epoch milliseconds as APNs hands them over: an NSNumber from the JSON, or a
@@ -102,11 +150,37 @@ nonisolated enum WhatsNew {
     static func markSeen() { UserDefaults.standard.set(id, forKey: seenKey) }
 }
 
+/// Coach is on by default for new accounts: they choose it on the disclaimer step. The
+/// accounts from before have it off (the cloud stored "never chose" as off), so each is
+/// asked once on each phone. Their data goes to Anthropic only after that tap (App Store
+/// guideline 5.1.2(i)), never because of a default.
+nonisolated enum CoachIntro {
+    static let title = "Coach is ready"
+    static let message = "Coach writes a report after each night, a weekly recap and a plan for the morning after."
+        + "\n\nTo write them, your drink logs, BAC estimates, body measurements, night details and how you feel"
+        + " the morning after are sent to Anthropic. AI can be wrong and is not medical advice."
+        + " You can turn it off any time in Settings."
+
+    private static func key(_ uid: String) -> String { "siptrack.coach-intro.answered.\(uid)" }
+
+    static func isAnswered(uid: String) -> Bool { UserDefaults.standard.bool(forKey: key(uid)) }
+
+    static func markAnswered(uid: String) { UserDefaults.standard.set(true, forKey: key(uid)) }
+
+    static func forget(uid: String) { UserDefaults.standard.removeObject(forKey: key(uid)) }
+
+    /// Whether to ask now. Waits for the cloud profile, which may already have Coach on
+    /// from another phone.
+    static func shouldAsk(coachOn: Bool, onboardingComplete: Bool, cloudMerged: Bool, answered: Bool) -> Bool {
+        !coachOn && !answered && onboardingComplete && cloudMerged
+    }
+}
+
 /// Remote push for friend requests and contacts joining. The permission prompt only
 /// appears once there is a reason for it (the user sent a request or received one),
 /// never at launch.
 enum PushRegistration {
-    /// Called when a remote push is tapped. Set by `SipTrackApp`.
+    /// Called when a remote push is tapped. Set by `AppContainer`.
     static var onOpen: ((PushRoute) -> Void)?
 
     /// Ask only while undecided, and only once a request exists in either direction.
@@ -174,7 +248,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         // Usually already done by SwiftUI building the state objects; kept so push
         // taps and lock-screen intents always find Firebase and the stores.
         FirebaseSetup.configureIfNeeded()
-        _ = AppServices.shared
+        _ = AppContainer.shared
         // The notification delegate must be in place before launch finishes or a
         // cold-start tap on a push is never delivered.
         _ = WaterReminderManager.shared

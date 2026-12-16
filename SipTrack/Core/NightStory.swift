@@ -87,6 +87,16 @@ struct NightStory {
         suggestions = facts
     }
 
+    /// The photo behind a page: its own, or for the opening and closing pages, which
+    /// have none, the night's first and last. Without it they read as black screens.
+    func backdrop(for moment: StoryMoment) -> StoryAsset? {
+        switch moment.kind {
+        case .start: moments.lazy.compactMap(\.asset).first
+        case .end: moments.reversed().lazy.compactMap(\.asset).first
+        default: moment.asset
+        }
+    }
+
     func videoFrameCounts(framesPerSecond: Int) -> [Int] {
         guard framesPerSecond > 0 else { return [] }
         let peakId = moments.filter { $0.id != "start" && $0.id != "end" && $0.bac > 0 }.max { $0.bac < $1.bac }?.id

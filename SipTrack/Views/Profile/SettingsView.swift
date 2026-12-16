@@ -20,10 +20,6 @@ struct SettingsView: View {
     var body: some View {
         List {
             SettingsHeaderSection()
-            // Nothing to buy while the whole app is free.
-            if !StoreManager.everyoneHasPro {
-                SettingsProSection()
-            }
             SettingsYouSection()
             SettingsAppSection()
             SettingsHelpSection()
@@ -90,7 +86,7 @@ struct RouteDestinations: ViewModifier {
 /// Nights; this is the backstop): hands it to Nights, which switches tabs, then pops
 /// itself once the push has finished and that tab is out of sight.
 private struct OpenOnNights: View {
-    @EnvironmentObject private var appState: AppState
+    @Environment(Router.self) private var router
     @Environment(\.dismiss) private var dismiss
     let route: Route
 
@@ -98,7 +94,7 @@ private struct OpenOnNights: View {
         AppColors.background
             .ignoresSafeArea()
             .task {
-                appState.pendingEventRoute = route
+                router.pendingEventRoute = route
                 // A pop during the push animation can be dropped.
                 try? await Task.sleep(for: .milliseconds(600))
                 guard !Task.isCancelled else { return }
@@ -116,6 +112,7 @@ private struct OpenOnNights: View {
 /// "no username" yet.
 private struct SettingsHeaderSection: View {
     @EnvironmentObject var appState: AppState
+    @Environment(Router.self) private var router
     @EnvironmentObject var friends: FriendsStore
     @EnvironmentObject var firebase: FirebaseManager
 
@@ -124,6 +121,7 @@ private struct SettingsHeaderSection: View {
             if !firebase.isSignedIn {
                 NavigationLink {
                     AuthView(startOnSignUp: false)
+                        .endsAboveAppTabBar()
                 } label: {
                     SettingsPlaceholderHeader(title: "Sign in", subtitle: "To post photos and see friends",
                                               showsChevron: false)
@@ -131,6 +129,7 @@ private struct SettingsHeaderSection: View {
             } else if let me = friends.myProfile {
                 NavigationLink {
                     EditProfileSettingsView()
+                        .endsAboveAppTabBar()
                 } label: {
                     SettingsProfileHeader(profile: me)
                 }
@@ -138,7 +137,7 @@ private struct SettingsHeaderSection: View {
                 SettingsPlaceholderHeader(title: "Your profile", subtitle: "Connecting…", showsChevron: false)
             } else {
                 Button {
-                    appState.selectedTab = .social
+                    router.selectedTab = .social
                 } label: {
                     SettingsPlaceholderHeader(title: "Choose a username", subtitle: "So friends can find you")
                 }
@@ -202,35 +201,6 @@ private struct SettingsPlaceholderHeader: View {
     }
 }
 
-private struct SettingsProSection: View {
-    @EnvironmentObject var appState: AppState
-
-    var body: some View {
-        Section {
-            NavigationLink {
-                ProView(presentation: .pushed)
-            } label: {
-                HStack(spacing: 12) {
-                    Image(systemName: "sparkle")
-                        .font(.system(size: 16, weight: .semibold))
-                        .foregroundStyle(AppColors.background)
-                        .frame(width: 32, height: 32)
-                        .background(AppColors.accent, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
-                        .accessibilityHidden(true)
-                    Text("Tracksip Pro")
-                        .font(.body.weight(.semibold))
-                        .foregroundStyle(AppColors.text)
-                    Spacer(minLength: 8)
-                    Text(SettingsCopy.proDetail(isPro: appState.isPro))
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(AppColors.accent)
-                }
-            }
-            .listRowBackground(SettingsStyle.proBackground)
-        }
-    }
-}
-
 private struct SettingsYouSection: View {
     @EnvironmentObject var appState: AppState
     @EnvironmentObject var friends: FriendsStore
@@ -245,17 +215,20 @@ private struct SettingsYouSection: View {
             if friends.myProfile != nil {
                 NavigationLink {
                     MyFriendsView()
+                        .endsAboveAppTabBar()
                 } label: {
                     SettingsRowLabel(icon: "person.2.fill", title: "Friends", detail: "\(friends.friends.count)")
                 }
             }
             NavigationLink {
                 AccountSettingsView()
+                    .endsAboveAppTabBar()
             } label: {
                 SettingsRowLabel(icon: "person.crop.circle", title: "Account", detail: accountDetail)
             }
             NavigationLink {
                 BodyLimitsSettingsView()
+                    .endsAboveAppTabBar()
             } label: {
                 SettingsRowLabel(icon: "waveform.path.ecg", title: "Body & limits",
                                  detail: SettingsCopy.bodyDetail(appState.userProfile))
@@ -274,25 +247,31 @@ private struct SettingsAppSection: View {
         Section {
             NavigationLink {
                 AIFeaturesSettingsView()
+                    .endsAboveAppTabBar()
             } label: {
                 SettingsRowLabel(icon: "sparkles", goldIcon: true, title: "AI features",
                                  detail: SettingsCopy.aiDetail(enabled: appState.userProfile.aiReportsEnabled))
             }
             NavigationLink {
                 NotificationsSettingsView()
+                    .endsAboveAppTabBar()
             } label: {
                 SettingsRowLabel(icon: "bell.fill", title: "Notifications")
             }
             NavigationLink {
                 PrivacySettingsView()
+                    .endsAboveAppTabBar()
             } label: {
                 SettingsRowLabel(icon: "lock.fill", title: "Privacy")
             }
             NavigationLink {
                 LockScreenHapticsSettingsView()
+                    .endsAboveAppTabBar()
             } label: {
                 SettingsRowLabel(icon: "iphone", title: "Lock Screen & haptics")
             }
+            SettingsSwitch(icon: "flame.fill", title: "Calories", subtitle: "Off hides them everywhere in the app",
+                           isOn: appState.settingBinding(\.showCalories))
         } header: {
             Text("App")
         }
@@ -313,6 +292,7 @@ private struct SettingsHelpSection: View {
             }
             NavigationLink {
                 LearnView()
+                    .endsAboveAppTabBar()
             } label: {
                 SettingsRowLabel(title: "Alcohol & BAC guide")
             }
@@ -333,6 +313,7 @@ private struct SettingsHelpSection: View {
             Section {
                 NavigationLink {
                     PhotoReviewView()
+                        .endsAboveAppTabBar()
                 } label: {
                     SettingsRowLabel(title: "Review photos")
                 }
@@ -384,9 +365,8 @@ enum SettingsStyle {
     static let separator = Color(hex: "#22222E")
     static let tile = Color(hex: "#22222E")
     static let goldTile = Color(hex: "#2A2312")
-    static let proBackground = Color(hex: "#1A160D")
     static let chevron = Color(hex: "#5C5C68")
-    /// Switches are the system green; gold is kept for Pro and AI.
+    /// Switches are the system green; gold is kept for AI.
     static let switchTint = Color.green
 }
 
@@ -398,10 +378,6 @@ enum SettingsLinks {
 
 /// The words on Settings rows, kept out of the views so the tests can reach them.
 enum SettingsCopy {
-    static func proDetail(isPro: Bool) -> String {
-        isPro ? "Member" : "Upgrade"
-    }
-
     static func accountDetail(isSignedIn: Bool, hasPhone: Bool) -> String {
         guard isSignedIn else { return "Sign in" }
         return hasPhone ? "Phone added" : "Add phone"
@@ -565,8 +541,9 @@ struct SettingsChevron: View {
     }
 }
 
-/// A switch with an optional line under its title.
+/// A switch with an optional icon, and an optional line under its title.
 struct SettingsSwitch: View {
+    var icon: String? = nil
     let title: String
     var subtitle: String? = nil
     @Binding var isOn: Bool
@@ -574,14 +551,19 @@ struct SettingsSwitch: View {
 
     var body: some View {
         Toggle(isOn: $isOn) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title)
-                    .fontWeight(emphasized ? .semibold : .regular)
-                    .foregroundStyle(AppColors.text)
-                if let subtitle {
-                    Text(subtitle)
-                        .font(.footnote)
-                        .foregroundStyle(AppColors.textSecondary)
+            HStack(spacing: 12) {
+                if let icon {
+                    SettingsIcon(systemName: icon)
+                }
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title)
+                        .fontWeight(emphasized ? .semibold : .regular)
+                        .foregroundStyle(AppColors.text)
+                    if let subtitle {
+                        Text(subtitle)
+                            .font(.footnote)
+                            .foregroundStyle(AppColors.textSecondary)
+                    }
                 }
             }
         }

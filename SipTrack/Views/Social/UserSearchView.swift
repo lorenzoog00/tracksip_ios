@@ -136,6 +136,7 @@ struct UserSearchView: View {
         .navigationDestination(isPresented: openedProfileBinding) {
             if let openedProfile {
                 FriendProfileView(profile: openedProfile.profile, suggestion: openedProfile.reason)
+                    .endsAboveAppTabBar()
             }
         }
         .onChange(of: query) { _, _ in scheduleSearch() }
@@ -703,8 +704,11 @@ struct UserSearchView: View {
         Button {
             act(profile, rowState)
         } label: {
+            // Its full width always: a long name is the one that gives way ("…"),
+            // not "Accept".
             Text(title(rowState))
                 .font(.system(size: 14, weight: .semibold))
+                .fixedSize()
                 .padding(.horizontal, 14)
                 .padding(.vertical, 7)
                 .foregroundStyle(rowState == .add || rowState == .accept ? Color.black : AppColors.textSecondary)
@@ -713,6 +717,7 @@ struct UserSearchView: View {
         }
         .buttonStyle(.borderless)
         .disabled(inFlight || rowState == .pending || rowState == .friend)
+        .layoutPriority(1)
     }
 
     private func title(_ s: RowState) -> String {
