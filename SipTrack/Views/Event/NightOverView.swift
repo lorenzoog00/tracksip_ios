@@ -410,6 +410,7 @@ struct NightOverHost: ViewModifier {
     let isReady: Bool
 
     @EnvironmentObject private var appState: AppState
+    @Environment(Router.self) private var router
     @ObservedObject private var launch = LaunchFeedState.shared
     @Environment(\.scenePhase) private var scenePhase
     @State private var shown: Shown?
@@ -423,7 +424,7 @@ struct NightOverHost: ViewModifier {
         appState.nightEnding != nil && shown == nil && isReady && !launch.isCovered
             && scenePhase == .active
             // A tapped morning notification: its check-in is a sheet over this.
-            && appState.pendingCheckIn == nil
+            && router.pendingCheckIn == nil
     }
 
     func body(content: Content) -> some View {
@@ -458,7 +459,7 @@ struct NightOverHost: ViewModifier {
         UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
         let summary = NightOverSummary(how: ending.how, review: appState.nightReview(for: night),
                                        bacNow: appState.currentBAC(for: night.id))
-        let onNightScreen = ending.how == .you && appState.selectedTab == .home
+        let onNightScreen = ending.how == .you && router.selectedTab == .home
         appState.nightEndingPlayed()
         withAnimation(.easeOut(duration: 0.3)) {
             shown = Shown(summary: summary, glassStart: onNightScreen ? NightGlass.frameOnScreen : nil)
@@ -467,7 +468,7 @@ struct NightOverHost: ViewModifier {
 
     /// The full summary, on Nights. A night screen already there has turned into it.
     private func seeNight(_ summary: NightOverSummary) {
-        appState.selectedTab = .home
+        router.selectedTab = .home
         if path != stack(.event(summary.eventId)) { setPath(stack(.summary(summary.eventId))) }
         appState.nightEndingClosed()
     }

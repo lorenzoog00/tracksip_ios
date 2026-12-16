@@ -1,0 +1,128 @@
+import Foundation
+import MessageUI
+import UIKit
+
+/// The composition root: the one place that builds the app's long-lived stores and connects
+/// them to each other, and the only one that may reach a legacy singleton to do it. Built by
+/// the app delegate right after Firebase is configured (the stores read
+/// `FirebaseManager.shared`), and read by `SipTrackApp`.
+final class AppContainer {
+    static let shared = AppContainer()
+
+    let appState: AppState
+    let friends: FriendsStore
+    let activity: ActivityStore
+    let router: Router
+
+    // The services: every call to the network or the system that a new feature makes goes
+    // through one of these, so its store can be built on fakes in a test.
+    let social: any SocialService
+    let contacts: any ContactsService
+    let auth: any AuthService
+    let friendsLocal: any FriendsLocalStore
+
+    /// Search, suggestions, the contacts check and invites, behind the Friends screens.
+    let findFriends: FindFriendsStore
+    /// The other apps an invite goes out through.
+    let invites: InviteEnvironment
+
+    private init() {
+        // Normally a no-op: didFinishLaunching configured Firebase already. Kept so
+        // nothing can reach the stores before Firebase exists.
+        FirebaseSetup.configureIfNeeded()
+        let state = AppState()
+        let friendsStore = FriendsStore(appState: state)
+        appState = state
+        friends = friendsStore
+        activity = ActivityStore(friends: friendsStore)
+        let social = FirebaseSocialService()
+        let contacts = SystemContactsService()
+        let auth = FirebaseAuthService()
+        let friendsLocal = DefaultsFriendsLocalStore()
+        self.social = social
+        self.contacts = contacts
+        self.auth = auth
+        self.friendsLocal = friendsLocal
+        findFriends = FindFriendsStore(social: social, contacts: contacts, auth: auth, local: friendsLocal,
+                                       uid: { friendsStore.currentUid })
+        invites = InviteEnvironment(
+            canOpenWhatsApp: {
+                guard let probe = URL(string: "whatsapp://") else { return false }
+                return UIApplication.shared.canOpenURL(probe)
+            },
+            canSendText: { MFMessageComposeViewController.canSendText() },
+            open: { await UIApplication.shared.open($0) },
+            copy: { UIPasteboard.general.string = $0 }
+        )
+        let router = AppContainer.router(for: state)
+        self.router = router
+        WatchBridge.shared.appState = state
+        // Everything that arrives from outside the screen goes through the Router's one door
+        // (`DeepLink`). A URL is the fifth way in: `SipTrackApp` hands it over in `onOpenURL`.
+        PushRegistration.onOpen = { [weak router] route in
+            router?.open(DeepLink(push: route))
+        }
+        // A tapped morning notification (WaterReminderManager) opens the check-in.
+        MorningCheckIn.onOpen = { [weak router] eventId, preselected in
+            router?.open(.morningCheckIn(eventId: eventId, preselected: preselected))
+        }
+        IdleNight.onAnswer = { [weak router] eventId, answer in
+            router?.open(.idleNight(eventId: eventId, answer: answer))
+        }
+        // Lock-screen buttons. iOS runs these in a background launch and ends it
+        // when the intent returns, so each one waits for the lock screen and the
+        // push server to hear about the change first.
+        LiveActivityActions.openCamera = { [weak router] eventId in
+            router?.open(.camera(eventId: eventId))
+        }
+        // Not before the phone's first unlock after a restart: the night isn't read
+        // yet, and the log would land in an empty list and be lost.
+        LiveActivityActions.addDrink = { [weak state] eventId, drinkTypeId in
+            guard let state, state.localDataReady else { return }
+            let name = state.allDrinkTypes.first { $0.id == drinkTypeId }?.name ?? "Drink"
+            LiveActivityManager.shared.alertOnNextUpdate("\(name) added")
+            state.addDrink(eventId: eventId, drinkTypeId: drinkTypeId)
+            await LiveActivityManager.shared.flush()
+            await LiveActivityActions.showActionBriefly()
+        }
+        LiveActivityActions.addWater = { [weak state] eventId in
+            guard let state, state.localDataReady else { return }
+            LiveActivityManager.shared.alertOnNextUpdate("Water added")
+            state.addWater(eventId: eventId)
+            await LiveActivityManager.shared.flush()
+            await LiveActivityActions.showActionBriefly()
+        }
+    }
+
+    /// A Router connected to this state: its links read the running night and the morning
+    /// plans from it, and log into it or end its night. A sign-out that wipes the state
+    /// closes the check-in the Router was showing. The Router keeps the state alive; the
+    /// state only knows the Router weakly.
+    static func router(for state: AppState) -> Router {
+        let router = Router(
+            context: {
+                DeepLinkContext(
+                    activeEventId: state.activeEvent?.id,
+                    nightsWithMorningPlan: Set(state.morningPlans.keys),
+                    checkInEventId: state.morningCheckInEventId()
+                )
+            },
+            night: { command in
+                switch command {
+                case .logDrink(let eventId, let drinkTypeId):
+                    _ = state.addDrink(eventId: eventId, drinkTypeId: drinkTypeId)
+                case .logWater(let eventId):
+                    state.addWater(eventId: eventId)
+                case .end(let eventId):
+                    state.endEvent(eventId)
+                case .stillOut(let eventId):
+                    state.stillOut(eventId: eventId)
+                }
+            }
+        )
+        state.onReset = { [weak router] in
+            router?.pendingCheckIn = nil
+        }
+        return router
+    }
+}

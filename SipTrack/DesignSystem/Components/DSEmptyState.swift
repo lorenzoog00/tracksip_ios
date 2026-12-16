@@ -33,10 +33,12 @@ struct DSEmptyState<Actions: View>: View {
                 Text(title)
                     .dsText(.title)
                     .foregroundStyle(DSColor.textPrimary)
+                    .fixedSize(horizontal: false, vertical: true)
                 if let message {
                     Text(message)
                         .dsText(.body)
                         .foregroundStyle(DSColor.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
             }
             actions

@@ -11,6 +11,7 @@ struct StoriesView: View {
     let eventId: String
     let openingPhoto: StoryOpeningPhoto?
     @EnvironmentObject private var appState: AppState
+    @Environment(Router.self) private var router
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
     @Environment(\.scenePhase) private var scenePhase
@@ -70,7 +71,7 @@ struct StoriesView: View {
         .toolbar(.hidden, for: .navigationBar)
         .statusBarHidden()
         // Full screen, like the night screen: no tab bar over the story.
-        .hidesAppTabBar(active: appState.selectedTab == .home)
+        .hidesAppTabBar(active: router.selectedTab == .home)
         .task(id: eventId) { await loadStory() }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active, review != nil { reloadAssets() }

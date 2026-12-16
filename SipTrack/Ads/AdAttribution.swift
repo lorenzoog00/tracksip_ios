@@ -22,8 +22,9 @@ enum AdAttribution {
     }
 
     /// TikTok stays off without its App Secret, which reaches Info.plist only as
-    /// the TIKTOK_APP_SECRET build setting (a GitHub secret in the TestFlight
-    /// workflow, since the repo is public). Local and CI builds run without it.
+    /// the TIKTOK_APP_SECRET build setting. The repo is public, so the value comes
+    /// from an uncommitted Secrets.xcconfig (see Config/Build.xcconfig) or from a
+    /// GitHub secret in the TestFlight workflow. Local and CI builds run without it.
     private static func startTikTok() {
         let info = Bundle.main.infoDictionary ?? [:]
         guard let tiktokAppId = info["TikTokAppID"] as? String, !tiktokAppId.isEmpty,

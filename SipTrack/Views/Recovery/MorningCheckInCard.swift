@@ -2,11 +2,12 @@ import SwiftUI
 
 /// The check-in card at the top of Home, for the night
 /// `AppState.morningCheckInEventId()` names. Tapping it opens the check-in
-/// (RootView presents it from `pendingCheckIn`). With AI reports off it shows
+/// (RootView presents it from `Router.pendingCheckIn`). With AI reports off it shows
 /// the old card's "Enable AI reports in Profile…" link instead.
 struct MorningCheckInCard: View {
     let eventId: String
     @EnvironmentObject var appState: AppState
+    @Environment(Router.self) private var router
 
     private var event: NightEvent? { appState.events.first { $0.id == eventId } }
 
@@ -14,7 +15,7 @@ struct MorningCheckInCard: View {
         if let event {
             if appState.userProfile.aiReportsEnabled == true {
                 Button {
-                    appState.openMorningCheckIn(eventId: eventId, preselected: nil)
+                    router.open(.morningCheckIn(eventId: eventId, preselected: nil))
                 } label: {
                     card(event) {
                         HStack(spacing: 10) {

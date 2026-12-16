@@ -86,7 +86,7 @@ struct RouteDestinations: ViewModifier {
 /// Nights; this is the backstop): hands it to Nights, which switches tabs, then pops
 /// itself once the push has finished and that tab is out of sight.
 private struct OpenOnNights: View {
-    @EnvironmentObject private var appState: AppState
+    @Environment(Router.self) private var router
     @Environment(\.dismiss) private var dismiss
     let route: Route
 
@@ -94,7 +94,7 @@ private struct OpenOnNights: View {
         AppColors.background
             .ignoresSafeArea()
             .task {
-                appState.pendingEventRoute = route
+                router.pendingEventRoute = route
                 // A pop during the push animation can be dropped.
                 try? await Task.sleep(for: .milliseconds(600))
                 guard !Task.isCancelled else { return }
@@ -112,6 +112,7 @@ private struct OpenOnNights: View {
 /// "no username" yet.
 private struct SettingsHeaderSection: View {
     @EnvironmentObject var appState: AppState
+    @Environment(Router.self) private var router
     @EnvironmentObject var friends: FriendsStore
     @EnvironmentObject var firebase: FirebaseManager
 
@@ -136,7 +137,7 @@ private struct SettingsHeaderSection: View {
                 SettingsPlaceholderHeader(title: "Your profile", subtitle: "Connecting…", showsChevron: false)
             } else {
                 Button {
-                    appState.selectedTab = .social
+                    router.selectedTab = .social
                 } label: {
                     SettingsPlaceholderHeader(title: "Choose a username", subtitle: "So friends can find you")
                 }
@@ -213,7 +214,7 @@ private struct SettingsYouSection: View {
         Section {
             if friends.myProfile != nil {
                 NavigationLink {
-                    MyFriendsView()
+                    FriendsListScreen()
                         .endsAboveAppTabBar()
                 } label: {
                     SettingsRowLabel(icon: "person.2.fill", title: "Friends", detail: "\(friends.friends.count)")

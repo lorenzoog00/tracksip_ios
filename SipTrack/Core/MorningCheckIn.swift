@@ -147,7 +147,7 @@ enum MorningCheckIn {
     // MARK: - Notification
 
     /// Opens the check-in for a night, with a tile pre-selected or nil. Set by
-    /// `AppState`; called on the main actor by `WaterReminderManager` when a
+    /// `AppContainer`; called on the main actor by `WaterReminderManager` when a
     /// morning notification (or one of its quick answers) is tapped.
     @MainActor static var onOpen: (@MainActor (String, Symptom?) -> Void)?
 
