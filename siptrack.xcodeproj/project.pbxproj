@@ -182,6 +182,11 @@
 			path = siptrackTests;
 			sourceTree = "<group>";
 		};
+		0A0A00012FF0000000000004 /* siptrackUITests */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = siptrackUITests;
+			sourceTree = "<group>";
+		};
 		B164CF892FA2C8AC00AA682B /* SipTrack Watch Watch App */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
 			path = "SipTrack Watch Watch App";
@@ -302,6 +307,7 @@
 				0A0A00012FF0000000000002 /* Firebase */,
 				0A0A00012FF0000000000001 /* SipTrack */,
 				0A0A00012FF0000000000003 /* siptrackTests */,
+				0A0A00012FF0000000000004 /* siptrackUITests */,
 				B1AE99162FA02308001DD5F8 /* SipTrackWidgets */,
 				B164CF892FA2C8AC00AA682B /* SipTrack Watch Watch App */,
 				B164CF972FA2C8AE00AA682B /* SipTrack Watch Watch AppTests */,
@@ -423,6 +429,9 @@
 			);
 			dependencies = (
 				B101B47B2F9C2B29009F7DDD /* PBXTargetDependency */,
+			);
+			fileSystemSynchronizedGroups = (
+				0A0A00012FF0000000000004 /* siptrackUITests */,
 			);
 			name = siptrackUITests;
 			packageProductDependencies = (

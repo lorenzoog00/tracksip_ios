@@ -10,11 +10,23 @@
 
 ## Adding files
 
-`SipTrack/`, `Firebase/` and `siptrackTests/` are synchronized folders in the Xcode project: a file there joins its target by being on disk. Do not register it in `siptrack.xcodeproj/project.pbxproj`.
+`SipTrack/`, `Firebase/`, `siptrackTests/` and `siptrackUITests/` are synchronized folders in the Xcode project: a file there joins its target by being on disk. Do not register it in `siptrack.xcodeproj/project.pbxproj`.
 
 - A file in those folders that must stay out of the build goes in `membershipExceptions` of the set "Exceptions for … folder in … target" of the target that owns the folder. Anything not listed is compiled, or bundled as a resource.
 - A file of `SipTrack/` that the Watch app also compiles goes in the set for the "SipTrack Watch Watch App" target. That target does not own the folder, so there an entry adds the file.
 - A pull request that changes `siptrack.xcodeproj` is also archived for a device, unsigned, by `ci.yml`.
+
+## App walkthrough
+
+`siptrackUITests/AppWalkthroughUITests.swift` is a UI test that launches the real app in the CI simulator and uses it without an account: the welcome, "Not now", each tab of the bottom bar, the two ways to Create Account and back, a friend link. The step "Walk through the app (UI test)" of `ci.yml` runs it on every pull request, after the unit tests.
+
+- Each step is saved as a numbered PNG in `build/screenshots/walkthrough/`, in the `screenshots` artifact of the run. `steps.txt` there says what each step found, `hierarchy/` holds the app's accessibility tree at each step, and `monitor/load.txt` how loaded the Mac was meanwhile (`scripts/watch-simulator-load.sh`): a step that timed out waiting for the app on a runner with a load average in the hundreds says nothing about the app. Look at the PNGs after a change to a screen the walk visits: a green walk only says the labels were found.
+- A failed walk shows as a warning on the run and does not fail the job, until it has stayed green over a few pull requests. Then remove `continue-on-error` from the step.
+- It must stay signed out. The app talks to the production Firebase project: a step never types into a field, submits a form, signs in or grants a permission. Signed-in screens wait for a launch mode with fake services.
+- To add a step: use the app (`openTab`, `tapBarButton`, or `reachableButton` for a button found by its label), then `expect` a text of the new screen, then `shot("name", of: app)`. Elements are found by the text on screen, taken from the view's code or from a `hierarchy/` file of the last run; the walk adds no accessibility identifiers to the app. `expect` and `check` record a failure and go on, so later steps still leave their screenshots.
+- The tabs that are not open stay in the accessibility tree, with their texts and buttons. A text does not prove which tab is open, `tabIsOpen` does; and a button is tapped through `reachableButton`, which leaves out the ones that are not on screen.
+- There is no Swift compiler outside CI, and the Build step compiles this file with everything else: a mistake in it fails the build for the whole pull request.
+- The unit-test step keeps `-skip-testing:siptrackUITests`, so its test count does not include the walk.
 
 ## Architecture lock
 
