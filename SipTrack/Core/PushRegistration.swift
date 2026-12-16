@@ -248,7 +248,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         // Usually already done by SwiftUI building the state objects; kept so push
         // taps and lock-screen intents always find Firebase and the stores.
         FirebaseSetup.configureIfNeeded()
-        _ = AppServices.shared
+        _ = AppContainer.shared
         // The notification delegate must be in place before launch finishes or a
         // cold-start tap on a push is never delivered.
         _ = WaterReminderManager.shared
