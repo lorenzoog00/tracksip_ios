@@ -13,6 +13,7 @@ nonisolated enum FriendsDestination: Hashable {
 struct FriendsScreen: View {
     @Environment(FindFriendsStore.self) private var find
     @Environment(InviteEnvironment.self) private var invites
+    @Environment(Router.self) private var router
     @State private var query = ""
     @State private var showCode = false
     @State private var showShare = false
@@ -74,6 +75,14 @@ struct FriendsScreen: View {
             find.queryChanged(typed)
         }
         .task { await find.appeared() }
+        // A tapped friends push: the full list, over this screen.
+        .onAppear(perform: openFriendsListIfAsked)
+        .onChange(of: router.pendingOpenFriends) { _, _ in openFriendsListIfAsked() }
+    }
+
+    private func openFriendsListIfAsked() {
+        guard router.takeOpenFriends() else { return }
+        destination = .friends
     }
 }
 

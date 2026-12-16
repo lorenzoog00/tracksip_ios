@@ -99,6 +99,8 @@ final class FakeSocialService: SocialService {
             await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
                 heldMatches.append(continuation)
             }
+            // As a real request does when the task it runs in is cancelled.
+            if Task.isCancelled { throw CancellationError() }
         }
         if let matchError { throw matchError }
         return matchResult

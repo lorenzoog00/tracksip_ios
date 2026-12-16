@@ -131,7 +131,13 @@ final class FindFriendsStore {
             guard let self, !self.suggestionsLoaded else { return }
             await self.loadSuggestions()
         }
-        await openContacts()
+        // In a task of its own, like the suggestions: the screen's task is cancelled when a
+        // profile is pushed over it, and a check cancelled on its way is spent without an answer.
+        let opening = Task { [weak self] in
+            guard let self else { return }
+            await self.openContacts()
+        }
+        await opening.value
         await suggesting.value
     }
 

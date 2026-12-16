@@ -278,6 +278,23 @@ struct FindFriendsStoreTests {
         #expect(store.contacts == .done(matched))
     }
 
+    /// A pushed profile makes the screen disappear, which cancels the task it opened in. The
+    /// check is already at the server and counted against the day's two: its answer is kept.
+    @Test func leavingTheScreenKeepsACheckThatIsOnItsWay() async {
+        withPhoneAndContacts()
+        social.holdsMatches = true
+        let store = makeEagerStore()
+        let appearing = Task { await store.appeared() }
+        let checking = await settle { social.heldMatchCount == 1 }
+        #expect(checking)
+
+        appearing.cancel()
+        social.releaseMatches()
+        await appearing.value
+        #expect(store.contacts == .done(matched))
+        #expect(local.saves.count == 1)
+    }
+
     /// While the new check is out, what was on screen stays.
     @Test func whileCheckingWhatWasOnScreenStays() async {
         withPhoneAndContacts()

@@ -41,10 +41,15 @@ struct AppTabsView: View {
         .onChange(of: router.selectedTab, initial: true) { _, tab in
             _ = visited.insert(tab)
         }
-        // A tapped friend-request push: Search, which opens My friends (`SearchTabRoot`).
-        // Also on the way in, for a tap that came before the tabs were on screen.
+        // A tapped friends push: Search, where Friends pushes the full list (`FriendsScreen`).
+        // The Router chose the tab already; again on the way in, for a tap that came before
+        // the tabs were on screen.
         .onChange(of: router.pendingOpenFriends, initial: true) { _, open in
             if open { router.selectedTab = .search }
+        }
+        // The feed's requests banner: Friends itself at its top, whatever Search had pushed.
+        .onChange(of: router.friendsToTop) { _, _ in
+            searchStackID = UUID()
         }
     }
 
@@ -151,14 +156,11 @@ private extension View {
 
 // MARK: - Search tab
 
-/// The Search tab's root: My friends at the top, the way in Social's toolbar used to have,
-/// over the user search.
+/// The Search tab's root: Friends, once there is an account with a username.
 private struct SearchTabRoot: View {
     @EnvironmentObject var appState: AppState
-    @Environment(Router.self) private var router
     @EnvironmentObject var friends: FriendsStore
     @EnvironmentObject var firebase: FirebaseManager
-    @State private var showFriends = false
 
     private var stage: SearchTabStage {
         SearchTabStage.stage(signedIn: firebase.isSignedIn,
@@ -171,10 +173,7 @@ private struct SearchTabRoot: View {
         Group {
             switch stage {
             case .search:
-                VStack(spacing: 0) {
-                    friendsRow
-                    UserSearchView()
-                }
+                FriendsScreen()
             case .createAccount:
                 SearchNeedsAccount()
             case .chooseUsername:
@@ -184,60 +183,7 @@ private struct SearchTabRoot: View {
         }
         .background(AppColors.background.ignoresSafeArea())
         .liveNightPill()
-        .navigationDestination(isPresented: $showFriends) { MyFriendsView().endsAboveAppTabBar() }
         .modifier(RouteDestinations(isEnabled: true))
-        .onAppear(perform: openFriendsIfRequested)
-        .onChange(of: router.pendingOpenFriends) { _, _ in openFriendsIfRequested() }
-    }
-
-    private var friendsRow: some View {
-        Button {
-            showFriends = true
-        } label: {
-            HStack(spacing: 12) {
-                Image(systemName: "person.2.fill")
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(AppColors.accent)
-                    .accessibilityHidden(true)
-                Text("My friends")
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(AppColors.text)
-                Spacer(minLength: 8)
-                if friends.pendingCount > 0 {
-                    Text("\(friends.pendingCount)")
-                        .font(.system(size: 12, weight: .bold))
-                        .foregroundStyle(Color.white)
-                        .padding(.horizontal, 6)
-                        .frame(minWidth: 20, minHeight: 20)
-                        .background(AppColors.danger, in: Capsule())
-                }
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(AppColors.textTertiary)
-            }
-            .padding(14)
-            .background(AppColors.surface)
-            .clipShape(RoundedRectangle(cornerRadius: 12))
-            .padding(.horizontal, 16)
-            .padding(.top, 8)
-            .padding(.bottom, 4)
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(friendsLabel)
-    }
-
-    private var friendsLabel: String {
-        switch friends.pendingCount {
-        case 0: return "My friends"
-        case 1: return "My friends, 1 friend request"
-        default: return "My friends, \(friends.pendingCount) friend requests"
-        }
-    }
-
-    private func openFriendsIfRequested() {
-        guard router.pendingOpenFriends else { return }
-        router.pendingOpenFriends = false
-        showFriends = true
     }
 }
 

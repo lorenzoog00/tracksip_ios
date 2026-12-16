@@ -189,9 +189,6 @@ struct RouterTests {
         let router = routerOver(running: nil, asked: Asked())
         router.selectedTab = .home
 
-        router.open(.friends)
-        #expect(router.pendingOpenFriends)
-
         router.open(.friendRequest(username: "ana"))
         #expect(router.pendingActivity == .requests(username: "ana"))
 
@@ -205,6 +202,34 @@ struct RouterTests {
 
         router.open(.social)
         #expect(router.selectedTab == .social)
+    }
+
+    @Test func aFriendsPushSelectsSearchAndAsksForTheFriendsListOnce() {
+        let router = routerOver(running: nil, asked: Asked())
+        router.selectedTab = .home
+
+        router.open(.friends)
+        router.open(.friends)
+        #expect(router.selectedTab == .search)
+        #expect(router.pendingOpenFriends)
+
+        // Friends takes the request: one list pushed, however many pushes were tapped.
+        #expect(router.takeOpenFriends())
+        #expect(!router.takeOpenFriends())
+        #expect(!router.pendingOpenFriends)
+    }
+
+    @Test func theFeedsRequestsBannerAsksForFriendsAtItsTop() {
+        let router = routerOver(running: nil, asked: Asked())
+        router.selectedTab = .social
+        let before = router.friendsToTop
+
+        router.showFriendsAtTop()
+
+        #expect(router.selectedTab == .search)
+        #expect(router.friendsToTop != before)
+        // The top of Friends, not the full list a push opens.
+        #expect(!router.pendingOpenFriends)
     }
 
     @Test func theCameraLinkAsksForTheCameraWhateverIsRunning() {

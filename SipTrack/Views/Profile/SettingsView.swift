@@ -214,7 +214,7 @@ private struct SettingsYouSection: View {
         Section {
             if friends.myProfile != nil {
                 NavigationLink {
-                    MyFriendsView()
+                    FriendsListScreen()
                         .endsAboveAppTabBar()
                 } label: {
                     SettingsRowLabel(icon: "person.2.fill", title: "Friends", detail: "\(friends.friends.count)")
