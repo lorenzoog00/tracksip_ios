@@ -140,6 +140,33 @@ struct FriendsLayoutTests {
 
     // MARK: - The search field
 
+    /// A name is not unique, so the @username always shows with one.
+    @Test func aRowShowsTheNameOverTheUsername() {
+        let named = FriendsSamples.profile("ana", name: "Ana Paula")
+        #expect(FriendsLayout.rowTitle(named) == "Ana Paula")
+        #expect(FriendsLayout.rowDetail(named, detail: nil) == "@ana")
+        #expect(FriendsLayout.rowDetail(named, detail: "In your contacts") == "@ana · In your contacts")
+    }
+
+    @Test func aRowWithoutANameShowsTheUsernameOnce() {
+        let unnamed = FriendsSamples.profile("ana")
+        #expect(FriendsLayout.rowTitle(unnamed) == "@ana")
+        #expect(FriendsLayout.rowDetail(unnamed, detail: nil) == nil)
+        #expect(FriendsLayout.rowDetail(unnamed, detail: "In your contacts") == "In your contacts")
+    }
+
+    @Test func theContactsListFiltersByNameAndUsername() {
+        let ana = FriendsSamples.profile("anap", name: "Ana Paula")
+        let diego = FriendsSamples.profile("diego")
+        let santi = FriendsSamples.contact("c2", "Santi Gómez", "+525500000002")
+        let zoe = FriendsSamples.contact("c3", "Zoe", "+525500000003")
+        #expect(FriendsLayout.filter(people: [ana, diego], query: " ") == [ana, diego])
+        #expect(FriendsLayout.filter(people: [ana, diego], query: "paula") == [ana])
+        #expect(FriendsLayout.filter(people: [ana, diego], query: "@DIE") == [diego])
+        #expect(FriendsLayout.filter(contacts: [santi, zoe], query: "") == [santi, zoe])
+        #expect(FriendsLayout.filter(contacts: [santi, zoe], query: "gomez") == [santi])
+    }
+
     @Test func strippedQuery() {
         #expect(FriendsLayout.strippedQuery("@an") == "an")
         #expect(FriendsLayout.strippedQuery(" a ") == nil)

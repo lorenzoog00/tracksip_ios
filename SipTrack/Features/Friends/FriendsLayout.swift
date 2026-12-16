@@ -62,6 +62,38 @@ enum FriendsLayout {
             && snapshot.incoming.isEmpty && snapshot.outgoing.isEmpty
     }
 
+    /// A row's first line: the name, or the @username when the person has none.
+    static func rowTitle(_ profile: FriendProfile) -> String {
+        profile.name ?? "@\(profile.username)"
+    }
+
+    /// A row's second line: the @username under a name (names are not unique, so it
+    /// always shows with one), then `detail`, such as why the person is suggested.
+    static func rowDetail(_ profile: FriendProfile, detail: String?) -> String? {
+        let username: String? = profile.name == nil ? nil : "@\(profile.username)"
+        let parts = [username, detail].compactMap { $0 }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    }
+
+    /// The people whose name or username holds what was typed in the contacts list's own
+    /// search; everyone for an empty search.
+    static func filter(people: [FriendProfile], query: String) -> [FriendProfile] {
+        var typed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        if typed.hasPrefix("@") { typed.removeFirst() }
+        guard !typed.isEmpty else { return people }
+        return people.filter { person in
+            person.username.localizedStandardContains(typed)
+                || (person.name?.localizedStandardContains(typed) ?? false)
+        }
+    }
+
+    /// The contacts whose name holds what was typed; all of them for an empty search.
+    static func filter(contacts: [ContactEntry], query: String) -> [ContactEntry] {
+        let typed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !typed.isEmpty else { return contacts }
+        return contacts.filter { $0.name.localizedStandardContains(typed) }
+    }
+
     /// What the search field holds as a query: trimmed, without one leading "@". Nil under
     /// two characters, which the server does not search.
     static func strippedQuery(_ raw: String) -> String? {
