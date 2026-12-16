@@ -312,21 +312,26 @@ final class DataStore {
         return video
     }
 
+    /// Where the night photos and the story videos live: Application Support, or a
+    /// test's own folder.
+    private var mediaContainerURL: URL {
+        directory ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+    }
+
     // Same layout as NightPhotoStore (app target only; this file is shared with
     // another target, so the path is rebuilt here for deletes).
     private var nightPhotosRoot: URL {
-        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("Night Photos", isDirectory: true)
+        mediaContainerURL.appendingPathComponent("Night Photos", isDirectory: true)
     }
 
-    private func nightPhotoFolder(eventId: String) -> URL {
+    /// The folder of one night's photos. Not private so that a test can put a file in it.
+    func nightPhotoFolder(eventId: String) -> URL {
         let name = String(SHA256.hash(data: Data(eventId.utf8)).map { String(format: "%02x", $0) }.joined().prefix(32))
         return nightPhotosRoot.appendingPathComponent(name, isDirectory: true)
     }
 
     private var nightStoryVideoFolder: URL {
-        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("Night Story Videos", isDirectory: true)
+        mediaContainerURL.appendingPathComponent("Night Story Videos", isDirectory: true)
     }
 
     private func nightStoryVideoURL(eventId: String) -> URL {
@@ -355,11 +360,29 @@ final class DataStore {
         for event in toDelete { deleteEvent(event.id) }
     }
 
-    func clearAllData() {
-        let keys = ["siptrack_events","siptrack_entries","siptrack_water","siptrack_drink_types","siptrack_challenges","siptrack_profile","siptrack_coach_reports","siptrack_night_recoveries","siptrack_morning_plans","siptrack_morning_allowance","siptrack_food","siptrack_ceiling_crossed","siptrack_night_stories"]
+    /// What a sign-out removes from this phone.
+    ///
+    /// The photos of a night stay. They exist on this phone only, so the nights that
+    /// come back from the cloud at the next sign-in would come back without them. So
+    /// does each story's own state (`siptrack_night_stories`: its captions and the
+    /// photos left out of it), or a photo taken out of a story would be back in it.
+    /// Both are keyed by the night's id, and a night is only ever loaded for the
+    /// account that owns it, so another account on this phone never sees them.
+    ///
+    /// The rendered story videos go: they are made again from the photos, and they
+    /// are the largest files. `deleteNightMedia()` removes what this keeps.
+    func clearForSignOut() {
+        let keys = ["siptrack_events","siptrack_entries","siptrack_water","siptrack_drink_types","siptrack_challenges","siptrack_profile","siptrack_coach_reports","siptrack_night_recoveries","siptrack_morning_plans","siptrack_morning_allowance","siptrack_food","siptrack_ceiling_crossed"]
         for key in keys {
             try? FileManager.default.removeItem(at: url(key: key))
         }
+        try? FileManager.default.removeItem(at: nightStoryVideoFolder)
+    }
+
+    /// Every night's photos, story state and story video. For a deleted account:
+    /// a sign-out keeps the photos (`clearForSignOut()`).
+    func deleteNightMedia() {
+        try? FileManager.default.removeItem(at: url(key: "siptrack_night_stories"))
         try? FileManager.default.removeItem(at: nightStoryVideoFolder)
         try? FileManager.default.removeItem(at: nightPhotosRoot)
     }
