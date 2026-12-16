@@ -18,12 +18,13 @@
 
 ## App walkthrough
 
-`siptrackUITests/AppWalkthroughUITests.swift` is a UI test that launches the real app in the CI simulator and uses it without an account: the welcome, "Not now", each tab of the bottom bar, a friend link, the two ways to Create Account and back. The step "Walk through the app (UI test)" of `ci.yml` runs it on every pull request, after the unit tests.
+`siptrackUITests/AppWalkthroughUITests.swift` is a UI test that launches the real app in the CI simulator and uses it without an account: the welcome, "Not now", each tab of the bottom bar, the two ways to Create Account and back, a friend link. The step "Walk through the app (UI test)" of `ci.yml` runs it on every pull request, after the unit tests.
 
-- Each step is saved as a numbered PNG in `build/screenshots/walkthrough/`, in the `screenshots` artifact of the run. `steps.txt` there says what each step found, and `hierarchy/` holds the app's accessibility tree at each step. Look at the PNGs after a change to a screen the walk visits: a green walk only says the labels were found.
+- Each step is saved as a numbered PNG in `build/screenshots/walkthrough/`, in the `screenshots` artifact of the run. `steps.txt` there says what each step found, `hierarchy/` holds the app's accessibility tree at each step, and `monitor/` what the Mac and the app's main thread were doing meanwhile (`scripts/watch-simulator-load.sh`), for a step that timed out waiting for the app. Look at the PNGs after a change to a screen the walk visits: a green walk only says the labels were found.
 - A failed walk shows as a warning on the run and does not fail the job, until it has stayed green over a few pull requests. Then remove `continue-on-error` from the step.
 - It must stay signed out. The app talks to the production Firebase project: a step never types into a field, submits a form, signs in or grants a permission. Signed-in screens wait for a launch mode with fake services.
-- To add a step: use the app (`openTab`, `tapBarButton`, or a button found by its label), then `expect` a text of the new screen, then `shot("name", of: app)`. Elements are found by the text on screen, taken from the view's code or from a `hierarchy/` file of the last run; the walk adds no accessibility identifiers to the app. `expect` and `check` record a failure and go on, so later steps still leave their screenshots.
+- To add a step: use the app (`openTab`, `tapBarButton`, or `reachableButton` for a button found by its label), then `expect` a text of the new screen, then `shot("name", of: app)`. Elements are found by the text on screen, taken from the view's code or from a `hierarchy/` file of the last run; the walk adds no accessibility identifiers to the app. `expect` and `check` record a failure and go on, so later steps still leave their screenshots.
+- The tabs that are not open stay in the accessibility tree, with their texts and buttons. A text does not prove which tab is open, `tabIsOpen` does; and a button is tapped through `reachableButton`, which leaves out the ones that are not on screen.
 - There is no Swift compiler outside CI, and the Build step compiles this file with everything else: a mistake in it fails the build for the whole pull request.
 - The unit-test step keeps `-skip-testing:siptrackUITests`, so its test count does not include the walk.
 
