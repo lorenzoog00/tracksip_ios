@@ -899,11 +899,6 @@ final class AppState: ObservableObject {
         endedIdle ? .quiet : .elsewhere
     }
 
-    /// nil means the caller didn't choose (Watch, intents): use the profile default.
-    nonisolated static func resolveIncognito(_ explicit: Bool?, profileDefault: Bool) -> Bool {
-        explicit ?? profileDefault
-    }
-
     /// Turns incognito on or off for a night. updateEvent(id:) persists locally and
     /// pushes the event (with `incognito`) to Firestore.
     func setIncognito(_ on: Bool, for eventId: String) {
