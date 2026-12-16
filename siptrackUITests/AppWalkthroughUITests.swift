@@ -3,8 +3,8 @@ import Foundation
 import XCTest
 
 /// Launches the real app in the simulator and uses it the way a person without an account
-/// would: past the welcome, through every tab of the bottom bar, a friend link, the two ways
-/// to Create Account and back. Every step is saved as a numbered PNG in
+/// would: past the welcome, through every tab of the bottom bar, the two ways to Create
+/// Account and back, a friend link. Every step is saved as a numbered PNG in
 /// `build/screenshots/walkthrough/`, which CI uploads with the `screenshots` artifact, so a
 /// person can see the app answer taps and links without a phone. Beside the PNGs,
 /// `steps.txt` says what each step found and `hierarchy/` holds the app's accessibility tree
@@ -97,10 +97,50 @@ final class AppWalkthroughUITests: XCTestCase {
                "Settings, signed out, offers Sign in")
         shot("settings-signed-out", of: app)
 
-        // 7. A friend link while the app is running. Signed out, the app drops it: it
-        // should stay where it was, on Settings, with nothing opened over it.
+        // 7-8. Social's Create Account reaches the sign-up form; Back returns to Social.
+        // Nothing is typed and nothing is submitted.
+        openTab("Social", in: app)
+        var create = reachableButton("Create Account", in: app)
+        if create == nil {
+            noteButtons("Create Account", in: app)
+            create = button("Create Account", under: "Create an account to track your nights", in: app)
+            if create != nil {
+                note("iOS calls no Create Account button reachable; took the one under Social's text")
+            }
+        }
+        if let found = create {
+            note("ok: Social has a Create Account button")
+            found.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        } else {
+            fail("Social has no Create Account button.")
+        }
+        check(firstToAppear(signUpForm(in: app), within: 15) != nil,
+              "Create Account opens the sign-up form")
+        settle(1)
+        shot("create-account-form", of: app)
+        goBack(in: app)
+        check(allGone(signUpForm(in: app), within: 10), "Back closes the sign-up form")
+        check(tabIsOpen("Social", in: app), "Back returns to Social")
+        shot("back-on-social", of: app)
+
+        // 9-10. The bar's moon starts a night, which needs an account: signed out it
+        // opens Create Account on Nights. Back returns to Nights.
+        tapBarButton("Start a night", in: app)
+        check(firstToAppear(signUpForm(in: app), within: 15) != nil,
+              "the bar's moon, signed out, opens the sign-up form")
+        settle(1)
+        shot("start-night-asks-for-account", of: app)
+        goBack(in: app)
+        check(allGone(signUpForm(in: app), within: 10), "Back closes the sign-up form")
+        check(tabIsOpen("Nights", in: app), "Back returns to Nights")
+        shot("back-on-nights", of: app)
+
+        // 11. A friend link while the app is running. Signed out, the app drops it: that
+        // is how it behaves today, so the walk expects the app to stay where it was, on
+        // Nights, with nothing opened over it.
         if let link = URL(string: Self.friendLink) {
             XCUIDevice.shared.system.open(link)
+            note("opened \(Self.friendLink)")
         } else {
             fail("The friend link is not a URL.")
         }
@@ -112,45 +152,19 @@ final class AppWalkthroughUITests: XCTestCase {
         }
         let inFront = app.wait(for: .runningForeground, timeout: 15)
         settle(2)
-        shot("friend-link-signed-out", of: app)
+        shot("friend-link-dropped-signed-out", of: app)
         check(inFront, "the app is in front after the friend link")
-        if !inFront { app.activate() }
         if notNow.exists {
             fail("The friend link restarted the app at the welcome.")
-            notNow.tap()
-            settle(1)
         } else {
-            check(anything(saying: "To post photos and see friends", in: app).exists,
-                  "the friend link left the signed-out app on Settings")
+            check(tabIsOpen("Nights", in: app), "the friend link left the signed-out app on Nights")
+            check(allGone(signUpForm(in: app), within: 1), "the friend link opened no form")
+            // A sheet over Nights would cover its button. Not a failure on its own: the
+            // screenshot is what shows it.
+            note(reachableButton("Create Account", in: app, within: 3) != nil
+                ? "Nights' Create Account is still reachable: nothing covers the tab"
+                : "iOS does not call Nights' Create Account reachable: look at the screenshot")
         }
-
-        // 8-9. Social's Create Account reaches the sign-up form; Back returns to Social.
-        // Nothing is typed and nothing is submitted.
-        openTab("Social", in: app)
-        let create = button("Create Account", in: app)
-        if expect(create, "Social has a Create Account button") {
-            create.tap()
-        }
-        check(firstToAppear(signUpForm(in: app), within: 15) != nil,
-              "Create Account opens the sign-up form")
-        settle(1)
-        shot("create-account-form", of: app)
-        goBack(in: app)
-        expect(anything(saying: "Create an account to track your nights", in: app),
-               "Back returns to Social")
-        shot("back-on-social", of: app)
-
-        // 10-11. The bar's moon starts a night, which needs an account: signed out it
-        // opens Create Account on Nights. Back returns to Nights.
-        tapBarButton("Start a night", in: app)
-        check(firstToAppear(signUpForm(in: app), within: 15) != nil,
-              "the bar's moon, signed out, opens the sign-up form")
-        settle(1)
-        shot("start-night-asks-for-account", of: app)
-        goBack(in: app)
-        expect(anything(saying: "Create an account to get started", in: app),
-               "Back returns to Nights")
-        shot("back-on-nights", of: app)
 
         note("the walk reached its last step")
     }
@@ -160,6 +174,79 @@ final class AppWalkthroughUITests: XCTestCase {
     @MainActor
     private func button(_ label: String, in app: XCUIApplication) -> XCUIElement {
         app.buttons.matching(NSPredicate(format: "label == %@", label)).firstMatch
+    }
+
+    /// The button with this label that a finger can reach, once there is one. The tabs
+    /// that are not open keep their buttons in the accessibility tree, so the first match
+    /// can be a button that is not on screen: Nights, Social and Search each have a
+    /// Create Account.
+    @MainActor
+    private func reachableButton(_ label: String, in app: XCUIApplication,
+                                 within timeout: TimeInterval = 10) -> XCUIElement? {
+        let matches = app.buttons.matching(NSPredicate(format: "label == %@", label))
+        let deadline = Date().addingTimeInterval(timeout)
+        repeat {
+            for candidate in matches.allElementsBoundByIndex where candidate.exists && candidate.isHittable {
+                return candidate
+            }
+            settle(0.5)
+        } while Date() < deadline
+        return nil
+    }
+
+    /// Where each button with this label is and whether iOS calls it reachable, for
+    /// `steps.txt`.
+    @MainActor
+    private func noteButtons(_ label: String, in app: XCUIApplication) {
+        let matches = app.buttons.matching(NSPredicate(format: "label == %@", label)).allElementsBoundByIndex
+        var index = 0
+        for match in matches where match.exists {
+            let reach = match.isHittable ? "reachable" : "not reachable"
+            note("\(label) button \(index): frame \(match.frame), \(reach)")
+            index += 1
+        }
+    }
+
+    /// The button with this label that sits closest under a text: what is left when iOS
+    /// calls none of the buttons reachable.
+    @MainActor
+    private func button(_ label: String, under fragment: String, in app: XCUIApplication) -> XCUIElement? {
+        let text = app.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] %@", fragment)).firstMatch
+        guard text.exists else { return nil }
+        let textBottom = text.frame.maxY
+        let matches = app.buttons.matching(NSPredicate(format: "label == %@", label)).allElementsBoundByIndex
+        var closest: XCUIElement?
+        var closestGap = CGFloat.greatestFiniteMagnitude
+        for match in matches where match.exists {
+            let gap = match.frame.minY - textBottom
+            if gap >= 0 && gap < closestGap {
+                closest = match
+                closestGap = gap
+            }
+        }
+        return closest
+    }
+
+    /// Whether the bottom bar marks this tab as the open one. A text of the tab would not
+    /// say: the texts of the tabs that are not open stay in the accessibility tree.
+    @MainActor
+    private func tabIsOpen(_ label: String, in app: XCUIApplication) -> Bool {
+        guard let tab = barButton(label, in: app) else { return false }
+        return tab.isSelected
+    }
+
+    @MainActor
+    private func allGone(_ elements: [XCUIElement], within timeout: TimeInterval) -> Bool {
+        let deadline = Date().addingTimeInterval(timeout)
+        repeat {
+            var present = false
+            for element in elements where element.exists {
+                present = true
+            }
+            if !present { return true }
+            settle(0.5)
+        } while Date() < deadline
+        return false
     }
 
     /// Any element whose label holds `fragment`: a text, or a row that reads several as one.
@@ -226,6 +313,7 @@ final class AppWalkthroughUITests: XCTestCase {
     @MainActor
     private func openTab(_ label: String, in app: XCUIApplication) {
         tapBarButton(label, in: app)
+        check(tabIsOpen(label, in: app), "the bottom bar shows \(label) as the open tab")
     }
 
     @MainActor
@@ -245,13 +333,30 @@ final class AppWalkthroughUITests: XCTestCase {
         settle(1)
     }
 
-    /// The navigation bar's Back button; a swipe from the left edge if it has none.
+    /// The navigation bar's Back button: the first button of a navigation bar that a
+    /// finger can reach. A swipe from the left edge if there is none.
     @MainActor
     private func goBack(in app: XCUIApplication) {
-        let back = app.navigationBars.buttons.firstMatch
-        if back.waitForExistence(timeout: 5) {
-            back.tap()
-            note("tapped Back")
+        let buttons = app.navigationBars.buttons
+        let deadline = Date().addingTimeInterval(5)
+        var back: XCUIElement?
+        repeat {
+            for candidate in buttons.allElementsBoundByIndex where candidate.exists && candidate.isHittable {
+                back = candidate
+                break
+            }
+            if back == nil { settle(0.5) }
+        } while back == nil && Date() < deadline
+        if back == nil {
+            let first = buttons.firstMatch
+            if first.exists {
+                note("iOS calls no navigation bar button reachable; took the first one")
+                back = first
+            }
+        }
+        if let found = back {
+            note("tapped the navigation bar's \(found.label) button")
+            found.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         } else {
             fail("The navigation bar has no Back button; swiped back from the left edge instead.")
             let edge = app.coordinate(withNormalizedOffset: CGVector(dx: 0.0, dy: 0.5))
