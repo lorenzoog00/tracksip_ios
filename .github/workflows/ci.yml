@@ -188,7 +188,13 @@ jobs:
           # simctl can hang when CoreSimulator is wedged, so booting gets 3 minutes.
           perl -e 'alarm shift; exec @ARGV' 180 xcrun simctl bootstatus "$UDID" -b || true
           xcrun simctl uninstall "$UDID" com.lorenzoog.siptrack || true
-          if ! bash scripts/run-simulator-tests.sh xcodebuild test-without-building \
+          # Beside the walk, what the Mac and the app's main thread are doing: a step
+          # that times out waiting for the app is explained there.
+          rm -rf build/walkthrough-monitor
+          bash scripts/watch-simulator-load.sh /siptrack.app/siptrack build/walkthrough-monitor > /dev/null 2>&1 &
+          monitor=$!
+          status=0
+          bash scripts/run-simulator-tests.sh xcodebuild test-without-building \
             -project siptrack.xcodeproj \
             -scheme siptrack \
             -destination "id=$UDID" \
@@ -197,8 +203,11 @@ jobs:
             -parallel-testing-enabled NO \
             -collect-test-diagnostics never \
             CODE_SIGNING_ALLOWED=NO \
-            CODE_SIGNING_REQUIRED=NO
-          then
+            CODE_SIGNING_REQUIRED=NO || status=$?
+          kill "$monitor" 2> /dev/null || true
+          mkdir -p build/screenshots/walkthrough
+          cp -R build/walkthrough-monitor build/screenshots/walkthrough/monitor || true
+          if [ "$status" -ne 0 ]; then
             echo "::warning title=The app walkthrough failed::A step did not find what it expected. Open the screenshots artifact: walkthrough/steps.txt says which, and the PNGs show the screen."
             exit 1
           fi
