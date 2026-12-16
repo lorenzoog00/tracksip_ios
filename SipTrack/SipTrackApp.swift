@@ -20,6 +20,8 @@ struct SipTrackApp: App {
     /// before there is an application, and building the container there would build the
     /// stores too early (see `FirebaseSetup`).
     private var router: Router { AppContainer.shared.router }
+    private var findFriends: FindFriendsStore { AppContainer.shared.findFriends }
+    private var invites: InviteEnvironment { AppContainer.shared.invites }
 
     /// The autoclosures run when SwiftUI first builds the state objects, which
     /// configures Firebase and builds `AppContainer` (see `FirebaseSetup`).
@@ -42,6 +44,8 @@ struct SipTrackApp: App {
                 .environmentObject(firebase)
                 .environmentObject(countryDetector)
                 .environment(router)
+                .environment(findFriends)
+                .environment(invites)
                 .preferredColorScheme(.dark)
                 .task {
                     PostTrace.log("launch", "build=\(AppVersion.current)")

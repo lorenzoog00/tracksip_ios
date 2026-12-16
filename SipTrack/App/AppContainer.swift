@@ -1,4 +1,6 @@
 import Foundation
+import MessageUI
+import UIKit
 
 /// The composition root: the one place that builds the app's long-lived stores and connects
 /// them to each other, and the only one that may reach a legacy singleton to do it. Built by
@@ -12,6 +14,18 @@ final class AppContainer {
     let activity: ActivityStore
     let router: Router
 
+    // The services: every call to the network or the system that a new feature makes goes
+    // through one of these, so its store can be built on fakes in a test.
+    let social: any SocialService
+    let contacts: any ContactsService
+    let auth: any AuthService
+    let friendsLocal: any FriendsLocalStore
+
+    /// Search, suggestions, the contacts check and invites, behind the Friends screens.
+    let findFriends: FindFriendsStore
+    /// The other apps an invite goes out through.
+    let invites: InviteEnvironment
+
     private init() {
         // Normally a no-op: didFinishLaunching configured Firebase already. Kept so
         // nothing can reach the stores before Firebase exists.
@@ -21,6 +35,25 @@ final class AppContainer {
         appState = state
         friends = friendsStore
         activity = ActivityStore(friends: friendsStore)
+        let social = FirebaseSocialService()
+        let contacts = SystemContactsService()
+        let auth = FirebaseAuthService()
+        let friendsLocal = DefaultsFriendsLocalStore()
+        self.social = social
+        self.contacts = contacts
+        self.auth = auth
+        self.friendsLocal = friendsLocal
+        findFriends = FindFriendsStore(social: social, contacts: contacts, auth: auth, local: friendsLocal,
+                                       uid: { friendsStore.currentUid })
+        invites = InviteEnvironment(
+            canOpenWhatsApp: {
+                guard let probe = URL(string: "whatsapp://") else { return false }
+                return UIApplication.shared.canOpenURL(probe)
+            },
+            canSendText: { MFMessageComposeViewController.canSendText() },
+            open: { await UIApplication.shared.open($0) },
+            copy: { UIPasteboard.general.string = $0 }
+        )
         let router = AppContainer.router(for: state)
         self.router = router
         WatchBridge.shared.appState = state

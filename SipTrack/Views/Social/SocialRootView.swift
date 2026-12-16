@@ -35,9 +35,6 @@ struct SocialRootView: View {
     @ObservedObject private var barCovers = AppTabBarCovers.shared
     /// The one-time "Add your number" ask (see `promptForPhoneIfNeeded`).
     @State private var showPhonePrompt = false
-    /// User search from the feed's "no friends yet" button; the Search tab has its own.
-    @State private var showSearch = false
-    @State private var showFriends = false
     /// The bell's list (`ActivityView`) is pushed.
     @State private var showsActivity = false
     /// A request push's sender, for the list to bring their request into view.
@@ -305,11 +302,11 @@ struct SocialRootView: View {
         )
     }
 
-    /// Something covers the bare feed: a screen pushed over it (Search, My friends, the
-    /// bell's list, a pushed photo or profile, or the feed's own), a sheet or alert over it,
-    /// or the bar's sheet or camera.
+    /// Something covers the bare feed: a screen pushed over it (the bell's list, a pushed
+    /// photo or profile, or the feed's own), a sheet or alert over it, or the bar's sheet or
+    /// camera.
     private var feedIsCovered: Bool {
-        showSearch || showFriends || showsActivity || openedPhoto != nil || openedProfile != nil
+        showsActivity || openedPhoto != nil || openedProfile != nil
             || feedCovered || router.pendingFriendLink != nil || showPhonePrompt || barCovers.up
     }
 
@@ -333,8 +330,6 @@ struct SocialRootView: View {
             land(pending)
             return
         }
-        showSearch = false
-        showFriends = false
         // These three live outside the stack: left set, they would push again into the
         // rebuilt one. The list closing ends its viewing and its highlight (onChange).
         showsActivity = false
@@ -415,7 +410,7 @@ struct SocialRootView: View {
         guard router.selectedTab == .social, !showPhonePrompt,
               router.pendingActivity == nil, openedPhoto == nil, openedProfile == nil, pushOpenTask == nil,
               router.pendingFriendLink == nil,
-              !showSearch, !showFriends, !showsActivity, !feedCovered, !barCovers.up,
+              !showsActivity, !feedCovered, !barCovers.up,
               let uid = firebase.currentUserId() else { return }
         if PhonePrompt.shouldPrompt(hasPhone: firebase.phoneNumber != nil,
                                     hasUsername: friends.myProfile != nil,
@@ -451,7 +446,8 @@ struct SocialRootView: View {
             VStack(spacing: 0) {
                 if friends.incoming.count > 0 {
                     Button {
-                        showFriends = true
+                        // Requests is at the top of Friends, on Search.
+                        router.showFriendsAtTop()
                     } label: {
                         HStack {
                             Text(friends.incoming.count == 1 ? "1 friend request" : "\(friends.incoming.count) friend requests")
@@ -470,13 +466,11 @@ struct SocialRootView: View {
                     }
                     .buttonStyle(.plain)
                 }
-                FeedView(photoFeed: photoFeed, isCovered: $feedCovered, onAddFriend: { showSearch = true })
+                FeedView(photoFeed: photoFeed, isCovered: $feedCovered, onAddFriend: { router.selectedTab = .search })
             }
         }
         // State-driven rather than value-less NavigationLinks, so a tapped push can
         // pop every one of them (and whatever they pushed) by clearing these.
-        .navigationDestination(isPresented: $showSearch) { UserSearchView().endsAboveAppTabBar() }
-        .navigationDestination(isPresented: $showFriends) { MyFriendsView().endsAboveAppTabBar() }
         // The bell's list keeps clear of the tab bar itself.
         .navigationDestination(isPresented: $showsActivity) {
             ActivityView(highlightRequestFrom: highlightRequest, photoFeed: photoFeed)
@@ -491,8 +485,6 @@ struct SocialRootView: View {
         }
         // Social tapped again in the bar: these pop too, as the feed goes back to its top.
         .onChange(of: router.socialReselect) { _, _ in
-            showSearch = false
-            showFriends = false
             showsActivity = false
             openedPhoto = nil
             openedProfile = nil

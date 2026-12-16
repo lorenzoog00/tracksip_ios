@@ -37,9 +37,12 @@ final class Router {
     /// A screen to open on Nights, from anywhere: a night just started, the live night pill,
     /// a tap on "Still out?". The Nights stack switches to its tab, pushes it and clears this.
     var pendingEventRoute: Route? = nil
-    /// A friend push without a `kind` (`PushRoute.friends`) was tapped: the tabs switch to
-    /// Search, which opens My friends.
+    /// A friend push without a `kind` (`PushRoute.friends`) was tapped: the tab is Search,
+    /// where Friends pushes the full list of friends and clears this (`takeOpenFriends`).
     var pendingOpenFriends = false
+    /// Bumped by `showFriendsAtTop`; the tabs answer by putting Search back on Friends, at
+    /// its top.
+    var friendsToTop = 0
     /// A friend link (universal or siptrack://u/) was opened: RootView switches to Social,
     /// which presents the add-friend sheet and clears this when it is dismissed.
     var pendingFriendLink: String? = nil
@@ -72,6 +75,21 @@ final class Router {
         }
     }
 
+    /// True once for each time the friends list was asked for: the screen that pushes it
+    /// calls this, so two taps on a push open one list.
+    func takeOpenFriends() -> Bool {
+        guard pendingOpenFriends else { return false }
+        pendingOpenFriends = false
+        return true
+    }
+
+    /// Friends at its top, where Requests is, from another tab: the feed's "N friend
+    /// requests" banner.
+    func showFriendsAtTop() {
+        selectedTab = .search
+        friendsToTop &+= 1
+    }
+
     private func take(_ step: DeepLinkStep) {
         switch step {
         case .selectTab(let tab):
@@ -81,6 +99,7 @@ final class Router {
         case .activity(let activity):
             pendingActivity = activity
         case .friends:
+            selectedTab = .search
             pendingOpenFriends = true
         case .appStore:
             pendingAppStore = true

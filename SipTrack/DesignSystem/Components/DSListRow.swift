@@ -78,11 +78,13 @@ struct DSListRow<Leading: View, Trailing: View>: View {
                         .dsText(.body, weight: titleWeight)
                         .foregroundStyle(DSColor.textPrimary)
                         .lineLimit(isStacked ? nil : 1)
+                        .fixedSize(horizontal: false, vertical: true)
                     if let subtitle {
                         subtitle
                             .dsText(.footnote)
                             .foregroundStyle(DSColor.textSecondary)
                             .lineLimit(isStacked ? nil : subtitleLineLimit)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)

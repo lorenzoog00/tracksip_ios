@@ -5,7 +5,7 @@ import FirebaseAuth
 /// Where a tapped remote push leads. The server sends `route` (and `username`)
 /// beside `aps`; pushes from before that field existed are friend requests.
 nonisolated enum PushRoute: Equatable, Sendable {
-    /// My friends, as in 1.0.26: a friend push without a `kind` (a phone without the
+    /// The friends list, as in 1.0.26: a friend push without a `kind` (a phone without the
     /// bell gets none), with one this version doesn't know, or without a valid username.
     case friends
     /// A friend request: the bell's list, on that request.
@@ -56,7 +56,7 @@ nonisolated enum PushRoute: Equatable, Sendable {
     }
 
     /// A friend push. A request or an acceptance (`kind`, sent only to phones with the bell)
-    /// names who with a valid username; anything else opens My friends, as in 1.0.26.
+    /// names who with a valid username; anything else opens the friends list, as in 1.0.26.
     private static func friendPush(_ userInfo: [AnyHashable: Any]) -> PushRoute {
         guard let name = (userInfo["username"] as? String)?.lowercased(), FriendLink.isValid(name) else {
             return .friends

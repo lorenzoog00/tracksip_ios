@@ -14,9 +14,9 @@ struct InviteTests {
 
     @Test func inviteMessages() {
         #expect(Invite.message(username: "lalo", spanish: true)
-            == "¡Únete a TrackSip! Agrégame: @lalo https://tracksip.online/u/lalo")
+            == "¡Únete a Tracksip! Agrégame: @lalo https://tracksip.online/u/lalo")
         #expect(Invite.message(username: "lalo", spanish: false)
-            == "Join me on TrackSip! Add me: @lalo https://tracksip.online/u/lalo")
+            == "Join me on Tracksip! Add me: @lalo https://tracksip.online/u/lalo")
     }
 
     @Test func whatsAppURLUsesDigitsAndEncodesText() {

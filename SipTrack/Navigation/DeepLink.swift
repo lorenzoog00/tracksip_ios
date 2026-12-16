@@ -15,7 +15,7 @@ enum DeepLink: Equatable {
     case logWater(eventId: String)
     /// `siptrack://camera?event=<id>` or the Lock Screen camera button: the night camera.
     case camera(eventId: String)
-    /// A friend push that names no request or acceptance: My friends.
+    /// A friend push that names no request or acceptance: the full list of friends.
     case friends
     /// A friend request push: the bell's list, on that request.
     case friendRequest(username: String)
@@ -118,7 +118,7 @@ enum DeepLinkStep: Equatable {
     case addFriend(username: String)
     /// A photo, the bell's list or a new friend's profile, on Social.
     case activity(ActivityOpen)
-    /// My friends, on Search.
+    /// The full list of friends, on Search.
     case friends
     case appStore
     case camera(eventId: String)
