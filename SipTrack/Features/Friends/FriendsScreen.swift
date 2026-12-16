@@ -74,7 +74,12 @@ struct FriendsScreen: View {
         .onChange(of: query) { _, typed in
             find.queryChanged(typed)
         }
-        .task { await find.appeared() }
+        .task {
+            // The store outlives this screen: a search left in it when the tab's stack was
+            // rebuilt would show its results under an empty field.
+            if query.isEmpty { find.queryChanged("") }
+            await find.appeared()
+        }
         // A tapped friends push: the full list, over this screen.
         .onAppear(perform: openFriendsListIfAsked)
         .onChange(of: router.pendingOpenFriends) { _, _ in openFriendsListIfAsked() }

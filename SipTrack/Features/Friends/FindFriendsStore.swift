@@ -51,6 +51,8 @@ final class FindFriendsStore {
     private(set) var contactsReadFailed = false
     /// "Check again" failed and the list it was pressed under is still showing.
     private(set) var checkAgainFailed = false
+    /// The day's checks are spent, and the list that was there is still showing.
+    private(set) var checkAgainLimited = false
 
     /// Results take the place of the sections.
     var isSearching: Bool { search != .idle }
@@ -337,6 +339,7 @@ final class FindFriendsStore {
         lastCheckAt = checkedAt
         contacts = .checking(showing: showing)
         checkAgainFailed = false
+        checkAgainLimited = false
 
         // True when the answer belongs to no one on screen: the contacts were forgotten
         // meanwhile (a changed number), or the account changed.
@@ -368,8 +371,10 @@ final class FindFriendsStore {
             // Never an empty section: the saved check, else what was showing, else say so.
             if let saved = local.contactCheck(uid: account, now: now(), currentPhone: phone) {
                 contacts = .done(saved)
+                checkAgainLimited = true
             } else if let showing {
                 contacts = .done(showing)
+                checkAgainLimited = true
             } else {
                 contacts = .limitReached
             }
@@ -423,6 +428,7 @@ final class FindFriendsStore {
         invitedIDs = []
         contactsReadFailed = false
         checkAgainFailed = false
+        checkAgainLimited = false
         contacts = restingContacts
     }
 

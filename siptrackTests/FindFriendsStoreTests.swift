@@ -418,7 +418,9 @@ struct FindFriendsStoreTests {
         await store.checkAgain()
         #expect(social.matchCalls.count == 1)
         #expect(store.contacts == .done(earlier))
+        // Not a failure, and not silent either: the list says the day's checks are spent.
         #expect(!store.checkAgainFailed)
+        #expect(store.checkAgainLimited)
     }
 
     @Test func limitWithSomethingOnScreenKeepsIt() async {
@@ -433,6 +435,7 @@ struct FindFriendsStoreTests {
         social.matchError = SocialServiceError.contactCheckLimit
         await store.checkAgain()
         #expect(store.contacts == .done(earlier))
+        #expect(store.checkAgainLimited)
     }
 
     /// Nothing saved and nothing on screen: the screen says so, instead of an empty section.
@@ -443,6 +446,8 @@ struct FindFriendsStoreTests {
         await store.appeared()
         #expect(social.matchCalls.count == 1)
         #expect(store.contacts == .limitReached)
+        // The section itself says so here; there is no list to say it under.
+        #expect(!store.checkAgainLimited)
         #expect(store.invitable().isEmpty)
     }
 
@@ -479,6 +484,7 @@ struct FindFriendsStoreTests {
         await store.checkAgain()
         #expect(store.contacts == .done(matched))
         #expect(store.checkAgainFailed)
+        #expect(!store.checkAgainLimited)
 
         social.matchError = nil
         await store.checkAgain()

@@ -46,6 +46,15 @@ struct PersonRow: View {
         }
         .buttonStyle(.dsListRow)
         .accessibilityHint("Opens their profile")
+        // The row's buttons again, for VoiceOver: a button's label reads as one element.
+        .accessibilityActions {
+            if let title = action.title {
+                Button(title, action: act)
+            }
+            if showsDecline, action == .accept {
+                Button("Decline", action: decline)
+            }
+        }
         .contextMenu {
             Button("Report") { handlers.report(profile) }
             Button("Block", role: .destructive) { handlers.block(profile) }
@@ -71,22 +80,30 @@ struct PersonRow: View {
         let action = self.action
         if let title = action.title {
             let busy = handlers.isBusy(profile)
+            // Dimmed while busy, never `.disabled`: a disabled button lets its tap through to
+            // the row around it, and a second tap on "Add" would open the profile.
             HStack(spacing: DSSpacing.xs) {
-                Button(title) {
-                    handlers.act(action, profile)
-                }
-                .buttonStyle(.dsPill(action == .accept ? .primary : .neutral))
-                // "Pending" is quieter than the buttons that add someone, and still cancels.
-                .opacity(action == .pending ? DSOpacity.pressed : 1)
-                .disabled(busy)
+                Button(title, action: act)
+                    .buttonStyle(.dsPill(action == .accept ? .primary : .neutral))
+                    // "Pending" is quieter than the buttons that add someone, and still cancels.
+                    .opacity(busy ? DSOpacity.disabled : action == .pending ? DSOpacity.pressed : 1)
                 if showsDecline, action == .accept {
-                    DSIconButton(systemName: "xmark", label: "Decline", size: .small, fill: .raised) {
-                        handlers.decline(profile)
-                    }
-                    .disabled(busy)
+                    DSIconButton(systemName: "xmark", label: "Decline", size: .small, fill: .raised,
+                                 action: decline)
+                        .opacity(busy ? DSOpacity.disabled : 1)
                 }
             }
         }
+    }
+
+    private func act() {
+        guard !handlers.isBusy(profile) else { return }
+        handlers.act(action, profile)
+    }
+
+    private func decline() {
+        guard !handlers.isBusy(profile) else { return }
+        handlers.decline(profile)
     }
 }
 

@@ -116,6 +116,12 @@ struct ContactsListContent: View {
                     .foregroundStyle(DSColor.danger)
                     .frame(maxWidth: .infinity)
                     .multilineTextAlignment(.center)
+            } else if find.checkAgainLimited {
+                Text("You've already checked today. Try again tomorrow.")
+                    .dsText(.footnote)
+                    .foregroundStyle(DSColor.textSecondary)
+                    .frame(maxWidth: .infinity)
+                    .multilineTextAlignment(.center)
             }
         }
         .padding(.top, DSSpacing.l)
