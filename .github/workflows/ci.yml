@@ -54,9 +54,9 @@ jobs:
     runs-on: xcode-27
     # Room for the build (about 10 min) and two test runs of at most 30 min each,
     # since a hung simulator gets one more try inside the Test step, plus the app
-    # walkthrough (at most 25 min, two tries included) and the device archive (at most
+    # walkthrough (at most 35 min, two tries included) and the device archive (at most
     # 30 min) on a pull request that changes the Xcode project.
-    timeout-minutes: 130
+    timeout-minutes: 140
 
     steps:
       - uses: actions/checkout@v4
@@ -171,27 +171,28 @@ jobs:
       # depends on the simulator's timing and on iOS's own prompts, and until this one has
       # stayed green over a few pull requests, a flaky walk blocking every merge would
       # cost more than it gives. Its screenshots and steps.txt are uploaded either way.
-      # The same script as the unit tests gives a hung simulator one more try, with
-      # shorter limits: a healthy walk takes a few minutes.
+      # The same script as the unit tests gives a hung simulator one more try. A try gets
+      # 15 minutes: on 2026-12-16 the runner needed 4 to 5 of them to start the test and
+      # as many again for the app's first launch, before a walk of about 3.
       # A release (push to main) skips it: its pull request walked the same code, and an
       # upload should not wait on a step that cannot stop it.
       - name: Walk through the app (UI test)
         id: walkthrough
         if: ${{ !cancelled() && steps.build.outcome == 'success' && github.event_name != 'push' }}
         continue-on-error: true
-        timeout-minutes: 25
+        timeout-minutes: 35
         env:
           UDID: ${{ steps.sim.outputs.udid }}
-          START_LIMIT: 420
-          ATTEMPT_LIMIT: 540
+          START_LIMIT: 600
+          ATTEMPT_LIMIT: 900
         run: |
           # simctl can hang when CoreSimulator is wedged, so booting gets 3 minutes.
           perl -e 'alarm shift; exec @ARGV' 180 xcrun simctl bootstatus "$UDID" -b || true
           xcrun simctl uninstall "$UDID" com.lorenzoog.siptrack || true
-          # Beside the walk, what the Mac and the app's main thread are doing: a step
-          # that times out waiting for the app is explained there.
+          # Beside the walk, how loaded the Mac is: a step that times out waiting for the
+          # app on a runner with no processor to spare is explained there.
           rm -rf build/walkthrough-monitor
-          bash scripts/watch-simulator-load.sh /siptrack.app/siptrack build/walkthrough-monitor > /dev/null 2>&1 &
+          bash scripts/watch-simulator-load.sh build/walkthrough-monitor > /dev/null 2>&1 &
           monitor=$!
           status=0
           bash scripts/run-simulator-tests.sh xcodebuild test-without-building \

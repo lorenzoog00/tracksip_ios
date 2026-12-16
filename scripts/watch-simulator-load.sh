@@ -1,41 +1,25 @@
 #!/bin/bash
-# Usage: watch-simulator-load.sh <pattern> <output directory>
+# Usage: watch-simulator-load.sh <output directory>
 #
-# Runs until it is killed. Every 20 seconds it writes down what is using the Mac's
-# processors and where the main thread is in the simulator process whose command line
-# matches <pattern>. The app walkthrough in ci.yml runs it beside the UI test: when a step
-# times out waiting for the app, these files say whether the app was busy, blocked, or
-# starved by something else on the runner.
+# Runs until it is killed. Every 30 seconds it adds to <output directory>/load.txt how
+# loaded the Mac is: the load average, the swap in use and the six processes using the
+# most processor. The app walkthrough in ci.yml runs it beside the UI test: when a step
+# times out waiting for the app, this says whether the runner had anything to spare.
+# On 2026-12-16 it showed a load average of 400 to 600 for a whole walk.
 #
-#   <output directory>/load.txt             the six busiest processes, each time
-#   <output directory>/main-thread/<time>   one second of the main thread's stacks
+# It only reads counters: on a runner that busy, anything heavier (top, sample) took
+# minutes to answer and added to the load.
 set -u
 
-pattern="$1"
-out="$2"
-mkdir -p "$out/main-thread"
+out="$1"
+mkdir -p "$out"
 
 while true; do
-  now=$(date -u +%H%M%S)
   {
-    echo "== $now UTC"
-    # top's first sample has no processor figures, so it takes two and the second is kept.
-    top -l 2 -n 6 -o cpu -stats pid,command,cpu,time 2>/dev/null \
-      | awk '/^Processes:/ { sample++ } sample == 2' \
-      | grep -E '^Load Avg|^CPU usage|^PID|^ *[0-9]+ '
+    echo "== $(date -u +%H:%M:%S) UTC"
+    echo "load average $(sysctl -n vm.loadavg 2>/dev/null)"
+    echo "swap $(sysctl -n vm.swapusage 2>/dev/null)"
+    ps -Ao pcpu,pmem,comm -r 2>/dev/null | head -n 7 | awk '{ n = split($3, parts, "/"); print $1, $2, parts[n] }'
   } >> "$out/load.txt"
-
-  pid=$(pgrep -f "$pattern" | head -n 1)
-  if [ -n "$pid" ]; then
-    # At the lowest priority and for 45 seconds at most, so that looking does not slow
-    # the app. Only the first thread of the report, the main one, is kept.
-    perl -e 'alarm shift; exec @ARGV' 45 \
-      nice -n 20 sample "$pid" 1 10 -mayDie -file "$out/sample.tmp" > /dev/null 2>&1
-    if [ -f "$out/sample.tmp" ]; then
-      awk '/^Call graph:/ { on = 1 } on && /Thread_/ { threads++ } threads >= 2 { exit } on' \
-        "$out/sample.tmp" | head -n 150 > "$out/main-thread/$now.txt"
-      rm -f "$out/sample.tmp"
-    fi
-  fi
-  sleep 20
+  sleep 30
 done
