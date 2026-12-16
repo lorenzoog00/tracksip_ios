@@ -84,6 +84,8 @@ struct DSPillButtonStyle: ButtonStyle {
             .lineLimit(1)
             .foregroundStyle(kind.foreground)
             .padding(.horizontal, DSSpacing.s)
+            // Air for large text, which is taller than the pill's own height.
+            .padding(.vertical, DSSpacing.xxs)
             .frame(minWidth: DSSize.touchTarget, minHeight: DSSize.pill)
             .background(kind.background, in: Capsule())
             .dsTouchTarget(height: DSSize.pill)

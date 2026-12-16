@@ -38,6 +38,8 @@ struct DSSearchField: View {
             }
         }
         .padding(.horizontal, DSSpacing.s)
+        // Air for large text, which is taller than the field's own height.
+        .padding(.vertical, DSSpacing.xs)
         .frame(minHeight: DSSize.searchField)
         .background(DSColor.surface, in: RoundedRectangle(cornerRadius: DSRadius.control, style: .continuous))
         .dsTouchTarget(height: DSSize.searchField)
