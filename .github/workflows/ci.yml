@@ -53,9 +53,10 @@ jobs:
     # every upload from April 2027 (ITMS-90725). testflight.yml must match.
     runs-on: xcode-27
     # Room for the build (about 10 min) and two test runs of at most 30 min each,
-    # since a hung simulator gets one more try inside the Test step, plus the
-    # device archive (at most 30 min) on a pull request that changes the Xcode project.
-    timeout-minutes: 105
+    # since a hung simulator gets one more try inside the Test step, plus the app
+    # walkthrough (at most 25 min, two tries included) and the device archive (at most
+    # 30 min) on a pull request that changes the Xcode project.
+    timeout-minutes: 130
 
     steps:
       - uses: actions/checkout@v4
@@ -125,6 +126,7 @@ jobs:
 
       # Simulator builds need no signing, so CI stays free of certificates entirely.
       - name: Build
+        id: build
         run: |
           set -o pipefail
           xcodebuild build-for-testing \
@@ -136,8 +138,8 @@ jobs:
             CODE_SIGNING_REQUIRED=NO \
             -quiet
 
-      # siptrackUITests holds only the untouched Xcode template stubs; running them costs
-      # minutes and its bundle fails to load on the runner. Drop it until it has real tests.
+      # siptrackUITests is the app walkthrough, which launches the app itself: it has its
+      # own step below, so the unit tests here stay the same run they were without it.
       # The runner's simulator sometimes hangs instead of running the tests; the script
       # then resets it and runs them once more (see its header). Diagnostics stay off:
       # after a hang, collecting them stalled for their full 10 min before xcodebuild failed.
@@ -159,6 +161,48 @@ jobs:
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO
 
+      # The walkthrough (siptrackUITests, see CLAUDE.md): launches the real app in the
+      # simulator, signed out, taps through it and saves a screenshot of every step in
+      # build/screenshots/walkthrough, uploaded below with the other screenshots.
+      # The app is uninstalled first, so the walk starts from a first launch: the unit
+      # tests above ran inside it. It runs when a unit test failed too, as long as the
+      # build did not.
+      # A failed walk warns instead of failing the job (continue-on-error). A UI test
+      # depends on the simulator's timing and on iOS's own prompts, and until this one has
+      # stayed green over a few pull requests, a flaky walk blocking every merge would
+      # cost more than it gives. Its screenshots and steps.txt are uploaded either way.
+      # The same script as the unit tests gives a hung simulator one more try, with
+      # shorter limits: a healthy walk takes a few minutes.
+      # A release (push to main) skips it: its pull request walked the same code, and an
+      # upload should not wait on a step that cannot stop it.
+      - name: Walk through the app (UI test)
+        id: walkthrough
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && github.event_name != 'push' }}
+        continue-on-error: true
+        timeout-minutes: 25
+        env:
+          UDID: ${{ steps.sim.outputs.udid }}
+          START_LIMIT: 420
+          ATTEMPT_LIMIT: 540
+        run: |
+          # simctl can hang when CoreSimulator is wedged, so booting gets 3 minutes.
+          perl -e 'alarm shift; exec @ARGV' 180 xcrun simctl bootstatus "$UDID" -b || true
+          xcrun simctl uninstall "$UDID" com.lorenzoog.siptrack || true
+          if ! bash scripts/run-simulator-tests.sh xcodebuild test-without-building \
+            -project siptrack.xcodeproj \
+            -scheme siptrack \
+            -destination "id=$UDID" \
+            -derivedDataPath build \
+            -only-testing:siptrackUITests \
+            -parallel-testing-enabled NO \
+            -collect-test-diagnostics never \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO
+          then
+            echo "::warning title=The app walkthrough failed::A step did not find what it expected. Open the screenshots artifact: walkthrough/steps.txt says which, and the PNGs show the screen."
+            exit 1
+          fi
+
       - name: Upload screenshots
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v4
@@ -169,7 +213,7 @@ jobs:
           retention-days: 7
 
       - name: Upload test results
-        if: failure()
+        if: ${{ failure() || steps.walkthrough.outcome == 'failure' }}
         uses: actions/upload-artifact@v4
         with:
           name: test-results
