@@ -13,8 +13,8 @@ import UIKit
 /// without a device: the bar over Social and over Nights, with a night running (the white
 /// camera) and with none (the gold Start a night disc), at the default and a large
 /// accessibility text size; and the pill with a night running, and with none, where nothing
-/// draws. The PNGs land in `build/paywall-shots/tabbar/`, which CI uploads with the
-/// `paywall-shots` artifact. Only a missing image fails; how they look is for a person.
+/// draws. The PNGs land in `build/screenshots/tabbar/`, which CI uploads with the
+/// `screenshots` artifact. Only a missing image fails; how they look is for a person.
 @Suite(.serialized)
 @MainActor
 struct TabBarScreenshotTests {
@@ -286,7 +286,15 @@ struct TabBarScreenshotTests {
         }
         .environment(\.dynamicTypeSize, text)
         .environmentObject(state)
+        .environment(routerOnSocial())
         .preferredColorScheme(.dark)
+    }
+
+    /// The pill is Social's: the Router the app would have there.
+    private static func routerOnSocial() -> Router {
+        let router = Router()
+        router.selectedTab = .social
+        return router
     }
 
     private static func night(driving: Bool) -> NightEvent {
@@ -298,12 +306,11 @@ struct TabBarScreenshotTests {
     }
 
     private static func appState(night: NightEvent?) -> AppState {
-        let state = AppState(store: StoreManager())
+        let state = AppState()
         state.entries = []
         state.waterEntries = []
         state.foodEntries = []
         state.events = night.map { [$0] } ?? []
-        state.selectedTab = .social
         state.bacTick = now
         return state
     }
@@ -382,7 +389,7 @@ struct TabBarScreenshotTests {
             .deletingLastPathComponent()
             .deletingLastPathComponent()
             .appendingPathComponent("build", isDirectory: true)
-            .appendingPathComponent("paywall-shots", isDirectory: true)
+            .appendingPathComponent("screenshots", isDirectory: true)
             .appendingPathComponent("tabbar", isDirectory: true)
         #else
         let directory = FileManager.default.temporaryDirectory

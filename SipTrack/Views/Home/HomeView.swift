@@ -25,6 +25,7 @@ private struct HomeHeaderAvatar: View {
 
 struct HomeView: View {
     @EnvironmentObject var appState: AppState
+    @Environment(Router.self) private var router
     @EnvironmentObject var firebase: FirebaseManager
     @Environment(\.scenePhase) private var scenePhase
     @AppStorage("appStoreUpdate.dismissedVersion") private var dismissedUpdateVersion = ""
@@ -41,6 +42,10 @@ struct HomeView: View {
     }
 
     var body: some View {
+        // The night tiles stop their photo reels while Nights is behind another tab. They are
+        // built lazily, outside `body`, and the Router redraws a view only for what its
+        // `body` read.
+        let _ = router.selectedTab
         ZStack(alignment: .bottom) {
             // Background with top ambient glow
             AppColors.background.ignoresSafeArea()
@@ -65,12 +70,6 @@ struct HomeView: View {
                     }
                     if firebase.isSignedIn {
                         signedInContent
-                        // Free users always get at least this one slot — the native
-                        // cards above need two past nights before they appear.
-                        // Never on the signed-out screen: an ad under "Create
-                        // Account" competes with the one thing it asks for.
-                        BannerAdView()
-                            .padding(.horizontal)
                     } else {
                         noAccountContent
                     }
@@ -87,7 +86,7 @@ struct HomeView: View {
         // No navigation bar on this root: the date header is its title, and the tab bar
         // switches tabs.
         .toolbar(.hidden, for: .navigationBar)
-        .onChange(of: appState.nightsReselect) { _, _ in
+        .onChange(of: router.nightsReselect) { _, _ in
             withAnimation(.easeInOut(duration: 0.35)) { scrollPosition.scrollTo(edge: .top) }
         }
         .task(id: scenePhase) {
@@ -244,15 +243,14 @@ struct HomeView: View {
 
         HStack(alignment: .top, spacing: 0) {
             ShortcutButton(title: "Stats", icon: "chart.bar.fill", accent: AppColors.accent,
-                           locked: !appState.isPro, destination: .dashboard)
+                           destination: .dashboard)
             ShortcutButton(title: "Coach", icon: "brain.head.profile", accent: Color(hex: "#BF5AF2"),
-                           locked: !appState.isPro, destination: .coach,
+                           destination: .coach,
                            flagged: appState.latestWeeklyReport != nil || appState.latestMonthlyReport != nil)
             ShortcutButton(title: "Goals", icon: "trophy.fill", accent: Color(hex: "#E8834A"),
-                           locked: !appState.isPro, destination: .challenges)
-            // Free: add and edit custom drinks.
+                           destination: .challenges)
             ShortcutButton(title: "Drinks", icon: "wineglass.fill", accent: Color(hex: "#3DBDA7"),
-                           locked: false, destination: .drinks)
+                           destination: .drinks)
         }
         .padding(.horizontal)
     }
@@ -292,7 +290,7 @@ struct HomeView: View {
                 LazyHStack(spacing: 12) {
                     ForEach(pastNights) { event in
                         NightTile(event: event, mode: cardMode.wrappedValue,
-                                  isOnScreen: appState.selectedTab == .home)
+                                  isOnScreen: router.selectedTab == .home)
                             .contextMenu {
                                 Button(role: .destructive) {
                                     deletingEventId = event.id
@@ -1169,24 +1167,13 @@ private struct ShortcutButton: View {
     let title: String
     let icon: String
     let accent: Color
-    let locked: Bool
     let destination: Route
     var flagged = false
-    @State private var showPaywall = false
 
     var body: some View {
-        Group {
-            if locked {
-                Button { showPaywall = true } label: { label }
-            } else {
-                NavigationLink(value: destination) { label }
-            }
-        }
-        .buttonStyle(HubCardPressStyle())
-        .frame(maxWidth: .infinity)
-        .sheet(isPresented: $showPaywall) {
-            ProView(presentation: .modal)
-        }
+        NavigationLink(value: destination) { label }
+            .buttonStyle(HubCardPressStyle())
+            .frame(maxWidth: .infinity)
     }
 
     private var label: some View {

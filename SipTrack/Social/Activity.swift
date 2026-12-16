@@ -453,7 +453,7 @@ nonisolated struct ActivityPhotoTarget: Hashable, Identifiable {
     var id: String { key.id + (commentId ?? "") }
 }
 
-/// Where a tapped activity push leads once Social takes it (`AppState.pendingActivity`).
+/// Where a tapped activity push leads once Social takes it (`Router.pendingActivity`).
 /// Its row, when it has one, counts as opened.
 nonisolated enum ActivityOpen: Equatable, Sendable {
     /// A reaction, comment, reply or mention: the photo, with the comment marked.

@@ -92,6 +92,7 @@ enum GuidedSetupProgress {
 /// it ends on Social.
 struct OnboardingView: View {
     @EnvironmentObject var appState: AppState
+    @Environment(Router.self) private var router
     @EnvironmentObject var friends: FriendsStore
     @EnvironmentObject var firebase: FirebaseManager
 
@@ -423,7 +424,7 @@ struct OnboardingView: View {
             profile.aiReportsEnabled = coachOn
         }
         profile.onboardingComplete = true
-        appState.selectedTab = .social
+        router.selectedTab = .social
         appState.updateUserProfile(profile)
     }
 }

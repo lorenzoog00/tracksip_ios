@@ -39,8 +39,6 @@
 	</array>
 	<key>CFBundleVersion</key>
 	<string>$(CURRENT_PROJECT_VERSION)</string>
-	<key>GADApplicationIdentifier</key>
-	<string>ca-app-pub-9583249699000184~7133030963</string>
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
 	<key>NSLocationWhenInUseUsageDescription</key>
@@ -71,7 +69,7 @@
 	<key>NSSupportsLiveActivitiesFrequentUpdates</key>
 	<true/>
 	<key>NSUserTrackingUsageDescription</key>
-	<string>We use this to show you relevant ads and to measure which of our ads bring new people to Tracksip.</string>
+	<string>We use this to measure which of our ads bring new people to Tracksip.</string>
 	<key>FacebookAppID</key>
 	<string>1503180748358374</string>
 	<key>FacebookClientToken</key>

@@ -4,6 +4,7 @@ struct ActiveEventView: View {
     let eventId: String
     var guideTarget: EventGuideTarget? = nil
     @EnvironmentObject var appState: AppState
+    @Environment(Router.self) private var router
 
     @State private var showEndConfirm     = false
     @State private var showFoodSheet      = false
@@ -50,6 +51,10 @@ struct ActiveEventView: View {
     }
 
     var body: some View {
+        // The glass and the drink timer stop while Nights is behind another tab. They read the
+        // tab inside the scroll reader's closure, which runs outside `body`, and the Router
+        // redraws a view only for what its `body` read.
+        let _ = router.selectedTab
         Group {
             if let event = event {
                 if event.isActive {
@@ -163,9 +168,7 @@ struct ActiveEventView: View {
                     NoticeAction("End the night", kind: .destructive) {
                         // This screen turns into the summary as the night ends (`body`), under
                         // "Night over" (`NightOverHost`).
-                        appState.justEndedEventId = eventId
                         appState.endEvent(eventId)
-                        AdManager.shared.showInterstitialIfReady(isPro: appState.isPro)
                     },
                     NoticeAction("Keep going", kind: .quiet)
                 ]
@@ -222,7 +225,7 @@ struct ActiveEventView: View {
                 limit: event.drivingMode ? bacLimit : nil,
                 pours: drinkCount,
                 height: min(250, max(190, screenHeight * 0.32)),
-                isOnScreen: appState.selectedTab == .home
+                isOnScreen: router.selectedTab == .home
             )
             .nightRow()
 
@@ -241,7 +244,7 @@ struct ActiveEventView: View {
                 // The hint until there is a drink to time, and whenever the guide points here.
                 if let latest = latestDrink, guideTarget != .drinks {
                     DrinkTimeBar(title: latest.title, time: latest.time,
-                                 isOnScreen: appState.selectedTab == .home)
+                                 isOnScreen: router.selectedTab == .home)
                         .padding(.top, 4)
                 } else {
                     Text("Tap to log. Hold for sizes.")
@@ -269,10 +272,6 @@ struct ActiveEventView: View {
             ForEach(items) { item in
                 logRow(item, latestDrinkId: drinks.first?.id)
             }
-
-            BannerAdView()
-                .padding(.horizontal)
-                .nightRow()
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)

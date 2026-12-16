@@ -87,11 +87,9 @@ struct CoachReportCard: View {
     let report: CoachReport
     let periodLabel: String
     @EnvironmentObject var appState: AppState
-    @State private var showPaywall = false
 
     private var isGenerating: Bool { appState.generatingCoachReportId == report.id }
     private var isFailed: Bool { appState.failedCoachReportIds.contains(report.id) }
-    private var isPro: Bool { appState.isPro }
 
     private var sections: [ParsedSection] {
         guard let text = report.report else { return [] }
@@ -111,13 +109,8 @@ struct CoachReportCard: View {
             } else if report.report == nil {
                 generatingState(label: "ANALYZING", color: AppColors.accent)
             } else {
-                ZStack {
-                    sectionsContent
-                        .blur(radius: isPro ? 0 : 9)
-                        .allowsHitTesting(isPro)
-                    if !isPro { proGate }
-                }
-                .clipped()
+                sectionsContent
+                    .clipped()
             }
         }
         .background(cardBackground)
@@ -132,7 +125,6 @@ struct CoachReportCard: View {
                     lineWidth: 1
                 )
         )
-        .sheet(isPresented: $showPaywall) { ProView(presentation: .modal) }
     }
 
     // MARK: Header
@@ -184,9 +176,7 @@ struct CoachReportCard: View {
 struct ComparisonReportCard: View {
     let report: CoachReport
     @EnvironmentObject var appState: AppState
-    @State private var showPaywall = false
 
-    private var isPro: Bool { appState.isPro }
     private var isGenerating: Bool { appState.generatingCoachReportId == report.id }
     private var isFailed: Bool { appState.failedCoachReportIds.contains(report.id) }
 
@@ -216,13 +206,8 @@ struct ComparisonReportCard: View {
             } else if report.report == nil {
                 generatingState(label: "COMPARING", color: vsColor)
             } else {
-                ZStack {
-                    sectionsContent
-                        .blur(radius: isPro ? 0 : 9)
-                        .allowsHitTesting(isPro)
-                    if !isPro { proGate }
-                }
-                .clipped()
+                sectionsContent
+                    .clipped()
             }
         }
         .background(cardBackground)
@@ -237,7 +222,6 @@ struct ComparisonReportCard: View {
                     lineWidth: 1
                 )
         )
-        .sheet(isPresented: $showPaywall) { ProView(presentation: .modal) }
     }
 
     private var comparisonHeader: some View {
@@ -305,13 +289,11 @@ struct ComparisonReportCard: View {
 
 private extension CoachReportCard {
     func sectionRow(_ section: ParsedSection) -> some View { SectionRow(section: section) }
-    var proGate: some View { _proGate(showPaywall: $showPaywall) }
     var cardBackground: some View { _cardBackground() }
 }
 
 private extension ComparisonReportCard {
     func sectionRow(_ section: ParsedSection) -> some View { SectionRow(section: section) }
-    var proGate: some View { _proGate(showPaywall: $showPaywall) }
     var cardBackground: some View { _cardBackground() }
 }
 
@@ -412,47 +394,6 @@ private func failedState(label: String, color: Color, retryAction: @escaping () 
     .frame(maxWidth: .infinity)
     .padding(.horizontal, 20)
     .padding(.vertical, 30)
-}
-
-private func _proGate(showPaywall: Binding<Bool>) -> some View {
-    VStack(spacing: 14) {
-        ZStack {
-            Circle()
-                .fill(AppColors.accent.opacity(0.12))
-                .frame(width: 52, height: 52)
-            Image(systemName: "lock.shield.fill")
-                .font(.system(size: 26))
-                .foregroundStyle(AppColors.accent)
-        }
-        VStack(spacing: 5) {
-            Text("PRO REPORT")
-                .font(.system(size: 15, weight: .black))
-                .tracking(2)
-                .foregroundStyle(AppColors.text)
-            Text("Your AI analysis is ready. Upgrade to read it.")
-                .font(.system(size: 15))
-                .foregroundStyle(AppColors.textSecondary)
-                .multilineTextAlignment(.center)
-        }
-        Button { showPaywall.wrappedValue = true } label: {
-            Text("Upgrade to Pro")
-                .font(.system(size: 16, weight: .bold))
-                .foregroundStyle(.black)
-                .padding(.horizontal, 24)
-                .padding(.vertical, 11)
-                .background(
-                    LinearGradient(
-                        colors: [AppColors.accentWarm, AppColors.accent],
-                        startPoint: .leading, endPoint: .trailing
-                    )
-                )
-                .cornerRadius(24)
-                .shadow(color: AppColors.accent.opacity(0.5), radius: 10, y: 4)
-        }
-    }
-    .frame(maxWidth: .infinity)
-    .padding(.vertical, 36)
-    .padding(.horizontal, 20)
 }
 
 private func _cardBackground() -> some View {

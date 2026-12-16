@@ -11,25 +11,26 @@ import Combine
 struct SipTrackApp: App {
 
     @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
-    @StateObject private var store: StoreManager
     @StateObject private var appState: AppState
     @StateObject private var friends: FriendsStore
     @StateObject private var activity: ActivityStore
-    @StateObject private var adManager = AdManager.shared
     @StateObject private var firebase  = FirebaseManager.shared
     @StateObject private var countryDetector = LocationCountryDetector()
+    /// Owned by `AppContainer`, like the stores above. Read, never stored: `init` runs
+    /// before there is an application, and building the container there would build the
+    /// stores too early (see `FirebaseSetup`).
+    private var router: Router { AppContainer.shared.router }
 
     /// The autoclosures run when SwiftUI first builds the state objects, which
-    /// configures Firebase and builds `AppServices` (see `FirebaseSetup`).
+    /// configures Firebase and builds `AppContainer` (see `FirebaseSetup`).
     init() {
         // Friends' photo posts load through FeedPhotoLoader, which keeps the files in the
         // shared URLCache. Its default size holds only a handful of them, so scrolling back
         // up the feed downloaded each photo again. Set before anything loads a URL.
         URLCache.shared = URLCache(memoryCapacity: 50 * 1024 * 1024, diskCapacity: 300 * 1024 * 1024)
-        _store    = StateObject(wrappedValue: AppServices.shared.store)
-        _appState = StateObject(wrappedValue: AppServices.shared.appState)
-        _friends  = StateObject(wrappedValue: AppServices.shared.friends)
-        _activity = StateObject(wrappedValue: AppServices.shared.activity)
+        _appState = StateObject(wrappedValue: AppContainer.shared.appState)
+        _friends  = StateObject(wrappedValue: AppContainer.shared.friends)
+        _activity = StateObject(wrappedValue: AppContainer.shared.activity)
     }
 
     var body: some Scene {
@@ -38,10 +39,9 @@ struct SipTrackApp: App {
                 .environmentObject(appState)
                 .environmentObject(friends)
                 .environmentObject(activity)
-                .environmentObject(store)
-                .environmentObject(adManager)
                 .environmentObject(firebase)
                 .environmentObject(countryDetector)
+                .environment(router)
                 .preferredColorScheme(.dark)
                 .task {
                     PostTrace.log("launch", "build=\(AppVersion.current)")
@@ -49,13 +49,6 @@ struct SipTrackApp: App {
                     firebase.startListening()
                     // Photos still queued from the last run.
                     PhotoPostCenter.shared.resume()
-                    Task {
-                        await store.refreshStatus()
-                        appState.syncSubscriptionFromStore()
-                    }
-                    Task {
-                        await ConsentManager.shared.gatherConsentAndInitializeAds()
-                    }
                 }
                 .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
                     PostTrace.log("active")
@@ -74,12 +67,7 @@ struct SipTrackApp: App {
                     // Back in front: posts waiting out a back-off go now.
                     PhotoPostCenter.shared.makeDueNow()
                     Task {
-                        await store.refreshStatus()
-                        appState.syncSubscriptionFromStore()
-                        await ConsentManager.shared.refreshOnForeground()
-                        if firebase.isSignedIn {
-                            AdManager.shared.showAppOpenAdIfReady(isPro: appState.isPro)
-                        }
+                        await TrackingPermission.shared.refreshOnForeground()
                     }
                 }
                 .onReceive(NotificationCenter.default.publisher(for: UIApplication.willTerminateNotification)) { _ in
@@ -95,9 +83,6 @@ struct SipTrackApp: App {
                     appState.refreshLiveState()
                     LiveActivityRefresh.schedule(active: appState.activeEvent != nil)
                 }
-                .onChange(of: store.isPro) { _, _ in
-                    appState.syncSubscriptionFromStore()
-                }
                 // A post the server has just confirmed, from wherever it was taken.
                 .onReceive(PhotoPostCenter.shared.didPost) { notice in
                     NightPhotoCapture.posted(notice, appState: appState)
@@ -106,35 +91,8 @@ struct SipTrackApp: App {
                     // Phone auth's reCAPTCHA fallback returns through a URL.
                     if firebase.handlesAuthURL(url) { return }
                     if GIDSignIn.sharedInstance.handle(url) { return }
-                    if let username = FriendLink.username(from: url) {
-                        // The app-open ad would present on the same root as the sheet.
-                        AdManager.shared.suppressAppOpenAd(for: 30)
-                        appState.pendingFriendLink = username
-                        return
-                    }
-                    guard url.scheme == "siptrack",
-                          let components = URLComponents(url: url, resolvingAgainstBaseURL: false),
-                          let eventId = components.queryItems?.first(where: { $0.name == "event" })?.value
-                    else { return }
-
-                    // Logging links only count for the night that is running: any app
-                    // can open a siptrack:// URL, and an old or guessed id must not log.
-                    let mayLog = LogDeepLink.accepts(eventId: eventId, activeEventId: appState.activeEvent?.id)
-                    switch url.host {
-                    case "drink":
-                        if mayLog, let typeId = components.queryItems?.first(where: { $0.name == "type" })?.value {
-                            appState.addDrink(eventId: eventId, drinkTypeId: typeId)
-                        }
-                    case "water":
-                        if mayLog { appState.addWater(eventId: eventId) }
-                    case "camera":
-                        // RootView checks the night is still running. The app-open
-                        // ad would present on the same root and knock the camera out.
-                        AdManager.shared.suppressAppOpenAd(for: 30)
-                        appState.cameraRequest = CameraRequest(eventId: eventId)
-                    default:
-                        break
-                    }
+                    // A friend link, or a widget's or the Live Activity's link.
+                    if let link = DeepLink(url: url) { router.open(link) }
                 }
         }
         // iOS suspends the app when the phone locks, so the 10 s tick stops and the
@@ -149,14 +107,6 @@ struct SipTrackApp: App {
                 LiveActivityRefresh.schedule(active: appState.activeEvent != nil || !appState.localDataReady)
             }
         }
-    }
-}
-
-/// `siptrack://drink` and `siptrack://water` (widgets, Live Activity) log only into
-/// the active night.
-enum LogDeepLink {
-    nonisolated static func accepts(eventId: String, activeEventId: String?) -> Bool {
-        !eventId.isEmpty && eventId == activeEventId
     }
 }
 
@@ -207,89 +157,5 @@ enum FirebaseSetup {
         AppCheck.setAppCheckProviderFactory(ProductionAppCheckProviderFactory())
         #endif
         FirebaseApp.configure()
-    }
-}
-
-/// The app's long-lived stores. Built by the app delegate right after Firebase is
-/// configured (they read `FirebaseManager.shared`), and read by `SipTrackApp`.
-final class AppServices {
-    static let shared = AppServices()
-
-    let store: StoreManager
-    let appState: AppState
-    let friends: FriendsStore
-    let activity: ActivityStore
-
-    private init() {
-        // Normally a no-op: didFinishLaunching configured Firebase already. Kept so
-        // nothing can reach the stores before Firebase exists.
-        FirebaseSetup.configureIfNeeded()
-        let s = StoreManager()
-        let state = AppState(store: s)
-        let friendsStore = FriendsStore(appState: state)
-        store = s
-        appState = state
-        friends = friendsStore
-        activity = ActivityStore(friends: friendsStore)
-        WatchBridge.shared.appState = state
-        PushRegistration.onOpen = { [weak state] route in
-            guard let state else { return }
-            switch route {
-            case .friends:
-                state.pendingOpenFriends = true
-            case .friendRequest(let username):
-                // RootView switches to Social (after a cold-launch sign-in restore), which
-                // opens the bell's list on the request.
-                AdManager.shared.suppressAppOpenAd(for: 30)
-                state.pendingActivity = .requests(username: username)
-            case .friendAccepted(let username, let itemId):
-                // The same way to Social, which opens the new friend's profile.
-                AdManager.shared.suppressAppOpenAd(for: 30)
-                state.pendingActivity = .profile(username: username, itemId: itemId)
-            case .add(let username):
-                // The same add sheet a shared profile link opens.
-                AdManager.shared.suppressAppOpenAd(for: 30)
-                state.pendingFriendLink = username
-            case .social:
-                state.selectedTab = .social
-            case .appStore:
-                state.pendingAppStore = true
-            case .thread(let owner, let startedAt, let photoId, let commentId, let itemId):
-                // The same way to Social, which opens the photo with the comment marked. A
-                // push names nobody: the photo's screen takes the owner's name from the night.
-                AdManager.shared.suppressAppOpenAd(for: 30)
-                state.pendingActivity = .photo(ActivityPhotoTarget(
-                    key: NightKey(owner: owner, startedAt: startedAt, photoId: photoId),
-                    ownerName: "",
-                    commentId: commentId,
-                    itemId: itemId
-                ))
-            }
-        }
-        // Lock-screen buttons. iOS runs these in a background launch and ends it
-        // when the intent returns, so each one waits for the lock screen and the
-        // push server to hear about the change first.
-        LiveActivityActions.openCamera = { [weak state] eventId in
-            // The app-open ad would present on the same root and knock the camera out.
-            AdManager.shared.suppressAppOpenAd(for: 30)
-            state?.cameraRequest = CameraRequest(eventId: eventId)
-        }
-        // Not before the phone's first unlock after a restart: the night isn't read
-        // yet, and the log would land in an empty list and be lost.
-        LiveActivityActions.addDrink = { [weak state] eventId, drinkTypeId in
-            guard let state, state.localDataReady else { return }
-            let name = state.allDrinkTypes.first { $0.id == drinkTypeId }?.name ?? "Drink"
-            LiveActivityManager.shared.alertOnNextUpdate("\(name) added")
-            state.addDrink(eventId: eventId, drinkTypeId: drinkTypeId)
-            await LiveActivityManager.shared.flush()
-            await LiveActivityActions.showActionBriefly()
-        }
-        LiveActivityActions.addWater = { [weak state] eventId in
-            guard let state, state.localDataReady else { return }
-            LiveActivityManager.shared.alertOnNextUpdate("Water added")
-            state.addWater(eventId: eventId)
-            await LiveActivityManager.shared.flush()
-            await LiveActivityActions.showActionBriefly()
-        }
     }
 }

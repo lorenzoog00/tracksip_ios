@@ -232,11 +232,6 @@ struct SocialHubTests {
         #expect(SettingsCopy.accountDetail(isSignedIn: false, hasPhone: false) == "Sign in")
     }
 
-    @Test func proRowSaysUpgradeUntilMember() {
-        #expect(SettingsCopy.proDetail(isPro: false) == "Upgrade")
-        #expect(SettingsCopy.proDetail(isPro: true) == "Member")
-    }
-
     @Test func aiRowIsOffUntilTurnedOn() {
         #expect(SettingsCopy.aiDetail(enabled: nil) == "Off")
         #expect(SettingsCopy.aiDetail(enabled: false) == "Off")
@@ -589,6 +584,18 @@ struct SocialHubTests {
         #expect(!ConsentTiming.mayPrompt(screen: .tabs, updateRequired: false, covered: true))
         #expect(!ConsentTiming.mayPrompt(screen: .tabs, updateRequired: true, covered: false))
         #expect(ConsentTiming.mayPrompt(screen: .tabs, updateRequired: false, covered: false))
+    }
+
+    @Test func theTrackingPromptAsksOnlyWhenEverythingAllows() {
+        func ask(notDetermined: Bool = true, active: Bool = true, allowed: Bool = true, asked: Bool = false) -> Bool {
+            TrackingPermission.shouldAsk(notDetermined: notDetermined, appActive: active,
+                                         promptsAllowed: allowed, alreadyAsked: asked)
+        }
+        #expect(ask())
+        #expect(!ask(notDetermined: false))
+        #expect(!ask(active: false))
+        #expect(!ask(allowed: false))
+        #expect(!ask(asked: true))
     }
 
     @Test func verificationResendCountsDownInWholeSeconds() {

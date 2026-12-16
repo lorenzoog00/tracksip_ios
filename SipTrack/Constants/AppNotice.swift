@@ -574,11 +574,10 @@ nonisolated struct ToastClaimRelease: Equatable {
 /// Whether the toast up draws. Toasts draw in a window over the app's own, and notices and
 /// the update wall draw in the app's window, under it, where a toast would sit on top of
 /// them. So no toast draws while a notice (a safety warning above all) or the update wall is
-/// up; one still up when it goes comes back. Nor over a full-screen ad: nothing of the app's
-/// may cover one.
+/// up; one still up when it goes comes back.
 nonisolated enum ToastLayering {
-    static func draws(noticeUp: Bool, walled: Bool, adUp: Bool = false) -> Bool {
-        !noticeUp && !walled && !adUp
+    static func draws(noticeUp: Bool, walled: Bool) -> Bool {
+        !noticeUp && !walled
     }
 }
 
@@ -624,7 +623,6 @@ final class ToastCenter: ObservableObject {
     private var up: Toast?
     private var noticeUp = false
     private var walled = false
-    private var adUp = false
     private var noticeWatch: AnyCancellable?
     private var queue = ToastQueue()
     private var insets = ToastInsets()
@@ -716,12 +714,6 @@ final class ToastCenter: ObservableObject {
         publishDrawn()
     }
 
-    /// A full-screen ad is up, or has gone (AdManager). No toast draws over it.
-    func setFullScreenAd(_ up: Bool) {
-        adUp = up
-        publishDrawn()
-    }
-
     /// The toast's button: the toast goes first, then the handler runs.
     func run(_ action: ToastAction, of id: UUID) {
         dismiss(id)
@@ -765,7 +757,7 @@ final class ToastCenter: ObservableObject {
     /// Puts on screen the toast that draws now (`ToastLayering`). The window comes up first,
     /// so a toast comes in on a window already on screen.
     private func publishDrawn() {
-        let drawn = ToastLayering.draws(noticeUp: noticeUp, walled: walled, adUp: adUp) ? up : nil
+        let drawn = ToastLayering.draws(noticeUp: noticeUp, walled: walled) ? up : nil
         guard drawn?.id != current?.id else { return }
         ToastWindow.setDrawing(drawn != nil)
         // Known before the toast's first frame, so one raised over a sheet or the camera

@@ -3,6 +3,7 @@ import SwiftUI
 struct CreateEventView: View {
     var guideTarget: EventGuideTarget? = nil
     @EnvironmentObject var appState: AppState
+    @Environment(Router.self) private var router
     @Environment(\.dismiss) private var dismiss
 
     @State private var name          = ""
@@ -200,7 +201,7 @@ struct CreateEventView: View {
                             stomachState: stomachState,
                             incognito: incognito
                         )
-                        appState.pendingEventRoute = guideTarget.map { .guidedEvent(event.id, $0) } ?? .event(event.id)
+                        router.pendingEventRoute = guideTarget.map { .guidedEvent(event.id, $0) } ?? .event(event.id)
                         dismiss()
                     } label: {
                         Text("Start Night")

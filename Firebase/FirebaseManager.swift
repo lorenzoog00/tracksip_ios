@@ -9,7 +9,6 @@ import AuthenticationServices
 import GoogleSignIn
 import FirebaseCore
 import FirebaseAppCheck
-import StoreKit
 
 @MainActor
 final class FirebaseManager: ObservableObject {
@@ -1033,9 +1032,6 @@ final class FirebaseManager: ObservableObject {
         }
         var data: [String: Any] = ["kind": kind, "id": id, "payload": payload]
         data["metadata"] = metadata.filter { ["period_start", "period_end", "event_a_id", "event_b_id"].contains($0.key) }
-        if let signed = await signedProTransaction() {
-            data["signedTransaction"] = signed
-        }
         return try await callFunction("requestReport", data: data)
     }
 
@@ -1049,10 +1045,7 @@ final class FirebaseManager: ObservableObject {
             throw NSError(domain: "FirebaseManager", code: 403,
                           userInfo: [NSLocalizedDescriptionKey: "Enable AI features in Settings before sharing data with Anthropic."])
         }
-        var data: [String: Any] = ["query": try DrinkLookup.normalizedQuery(query)]
-        if let signed = await signedProTransaction() {
-            data["signedTransaction"] = signed
-        }
+        let data: [String: Any] = ["query": try DrinkLookup.normalizedQuery(query)]
         let payload = try await callFunction("lookupDrink", data: data)
         return try DrinkLookup.parse(payload)
     }
@@ -1075,21 +1068,6 @@ final class FirebaseManager: ObservableObject {
         let result = try await callFunction("reviewPhoto", data: ["itemId": id, "action": action.rawValue])
         guard action == .regenerate else { return nil }
         return PhotoRegeneration(result: result)
-    }
-
-    /// The JWS for an active Pro entitlement, which the server re-verifies
-    /// against Apple. Nothing here is trusted on the client's say-so.
-    private func signedProTransaction() async -> String? {
-        for await result in StoreKit.Transaction.currentEntitlements {
-            if case .verified(let transaction) = result,
-               StoreManager.grantsPro(productID: transaction.productID,
-                                      expirationDate: transaction.expirationDate,
-                                      revocationDate: transaction.revocationDate,
-                                      isUpgraded: transaction.isUpgraded) {
-                return result.jwsRepresentation
-            }
-        }
-        return nil
     }
 
     /// `idToken` lets a caller supply one it obtained earlier.
@@ -1328,7 +1306,7 @@ final class FirebaseManager: ObservableObject {
     // MARK: - Presentation
 
     /// Kept as a name the sign-in paths read well with. The logic itself lives
-    /// in `PresentationAnchor`, which the ads and share paths share — they all
+    /// in `PresentationAnchor`, which the share paths use too — they all
     /// had their own broken copy of this lookup.
     static func presentationAnchor() async throws -> UIViewController {
         try await PresentationAnchor.waitingForDismissal()
