@@ -12,6 +12,13 @@ final class AppContainer {
     let activity: ActivityStore
     let router: Router
 
+    // The services: every call to the network or the system that a new feature makes goes
+    // through one of these, so its store can be built on fakes in a test.
+    let social: any SocialService
+    let contacts: any ContactsService
+    let auth: any AuthService
+    let friendsLocal: any FriendsLocalStore
+
     private init() {
         // Normally a no-op: didFinishLaunching configured Firebase already. Kept so
         // nothing can reach the stores before Firebase exists.
@@ -21,6 +28,10 @@ final class AppContainer {
         appState = state
         friends = friendsStore
         activity = ActivityStore(friends: friendsStore)
+        social = FirebaseSocialService()
+        contacts = SystemContactsService()
+        auth = FirebaseAuthService()
+        friendsLocal = DefaultsFriendsLocalStore()
         let router = AppContainer.router(for: state)
         self.router = router
         WatchBridge.shared.appState = state
