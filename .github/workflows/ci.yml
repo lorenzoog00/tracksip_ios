@@ -33,6 +33,11 @@ jobs:
       - run: npm run lint && npm test && npm run test:emulator
         working-directory: functions
       - run: python3 scripts/check-production.py
+      # The architecture lock: the counts of what the refactor removes (hand-written
+      # font sizes, colours, radii and paddings, singletons and sleeps in views, the
+      # size of AppState) may only go down, and the new folders start at zero.
+      - run: python3 scripts/architecture-lock.test.py
+      - run: python3 scripts/architecture-lock.py
       # Revoking a certificate cannot be undone, so the rule deciding which
       # ones the release workflow may remove is pinned here.
       - run: node --test scripts/revoke-ci-certificates.test.mjs
