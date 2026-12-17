@@ -39,9 +39,9 @@ struct RouteDestinationView: View {
             case .stories(let id):
                 StoriesView(eventId: id)
             case .calendar:
-                CalendarView()
+                CalendarScreen()
             case .dashboard:
-                DashboardView()
+                StatsScreen()
             case .challenges:
                 ChallengesView()
             case .drinks:

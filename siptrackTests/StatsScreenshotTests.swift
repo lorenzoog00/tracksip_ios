@@ -19,7 +19,7 @@ import UIKit
 @MainActor
 struct StatsScreenshotTests {
     /// Which side of the rebuild these pictures show.
-    private static let stage = "before"
+    private static let stage = "after"
     private static let width: CGFloat = 375
 
     private static let sizes: [(name: String, text: DynamicTypeSize, height: CGFloat)] = [
@@ -75,13 +75,13 @@ struct StatsScreenshotTests {
     private static func screen(_ shot: Shot) -> AnyView {
         switch shot {
         case .allTime:
-            AnyView(DashboardView(initialTab: 0))
+            AnyView(StatsScreen(tab: .allTime))
         case .monthly:
-            AnyView(DashboardView(initialTab: 1))
+            AnyView(StatsScreen(tab: .monthly))
         case .compare(let a, let b):
-            AnyView(DashboardView(initialTab: 2, comparing: (a, b)))
+            AnyView(StatsScreen(tab: .compare, comparing: (a, b)))
         case .calendar(let selected):
-            AnyView(CalendarView(month: selected ?? Date(), selectedDay: selected))
+            AnyView(CalendarScreen(month: selected ?? Date(), selectedDay: selected))
         }
     }
 
