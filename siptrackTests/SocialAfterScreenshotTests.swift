@@ -56,7 +56,7 @@ struct SocialAfterScreenshotTests {
         // The stamp row's states: with BAC (Ana's post), without, the first drink, drink 9.
         let sofiaNight = SocialShots.night(startedMinutesAgo: 80, peak: 0.03)
         let noBAC = SocialShots.post("stamp-no-bac", by: SocialShots.sofia, night: sofiaNight, minutesAgo: 0,
-                                     drink: "Beer", icon: "beer-outline", number: 2, bac: nil,
+                                     drink: "Beer", icon: "beer-outline", number: 4, bac: nil,
                                      colors: (.systemOrange, .systemBrown))
         let diegoNight = SocialShots.night(startedMinutesAgo: 25, peak: 0.01)
         let firstDrink = SocialShots.post("stamp-first", by: SocialShots.diego, night: diegoNight, minutesAgo: 5,
