@@ -41,7 +41,7 @@ A new or rebuilt screen follows the `new-screen` skill (`.claude/skills/new-scre
 - The line count of `SipTrack/State/AppState.swift`.
 - The lines of Swift under `SipTrack/` (`swift_lines`): the app may only get smaller. A screen pays for its lines by using the design system and by deleting the view it replaces.
 
-A count may only go down. One that rises fails the pull request. One that falls passes, with a note.
+A count may only go down. One that rises fails the pull request. One that falls passes, and the script reports the gain.
 
 A branch never changes `scripts/architecture-lock.json`: run the script to check, never with `--update`, and when you merge `origin/dev` take dev's copy (`git checkout origin/dev -- scripts/architecture-lock.json`). The baseline is lowered on `dev`, several merges at a time, with `--update`, which only lowers numbers. Do not raise one by hand.
 

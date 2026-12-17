@@ -3,13 +3,13 @@
 Counts, over the app's Swift sources, what the refactor is removing, and compares each
 count with the baseline in architecture-lock.json. A count may only go down:
 
-  python3 scripts/architecture-lock.py            fails when a count rises above the baseline
+  python3 scripts/architecture-lock.py            fails when a count is above the baseline
   python3 scripts/architecture-lock.py --update   lowers the baseline to today's counts
 
-A count above the baseline means the change added what the refactor removes. A count below
-it passes, with a note: branches never change architecture-lock.json (it conflicted every
-open pull request), and the baseline is lowered on dev, several merges at a time. A count
-with no number yet passes too. --update never raises a number.
+A count above the baseline means the change added what the refactor removes, and fails. A
+count below it means the change removed some: it passes, and the gain is reported. Pull
+requests leave the baseline alone, so parallel ones do not conflict on it; it is lowered on
+dev in batches. --update never raises a number.
 
 It also counts every line of Swift under SipTrack/ (swift_lines): the refactor makes the
 app smaller, so that total may only go down as well. A new screen pays for its lines by
@@ -98,16 +98,22 @@ def measure(files):
 
 def compare(counts, baseline):
     """Why the counts do not pass against the baseline; empty when they do."""
-    return [f'{name}: {count}, the baseline allows {baseline[name]}. '
-            f'This change adds {count - baseline[name]}; take them out.'
-            for name, count in counts.items() if name in baseline and count > baseline[name]]
+    problems = []
+    for name, count in counts.items():
+        allowed = baseline.get(name)
+        if allowed is None:
+            problems.append(f'{name}: {count}, and the baseline has no number for it. Run with --update.')
+        elif count > allowed:
+            problems.append(f'{name}: {count}, the baseline allows {allowed}. '
+                            f'This change adds {count - allowed}; take them out.')
+    return problems
 
 
-def notes(counts, baseline):
-    """The counts that fell, or have no number yet: they pass, for dev to lower."""
-    return [f'{name}: {count}, below the baseline {baseline[name]}; dev lowers it.'
-            if name in baseline else f'{name}: {count}, no baseline yet; dev adds it.'
-            for name, count in counts.items() if count < baseline.get(name, count + 1)]
+def gains(counts, baseline):
+    """The counts below the baseline: they pass, and are reported so dev can lower it."""
+    return [f'{name}: {count}, {baseline[name] - count} below the baseline of {baseline[name]}.'
+            for name, count in counts.items()
+            if name in baseline and count < baseline[name]]
 
 
 def lowered(counts, baseline):
@@ -144,13 +150,13 @@ def main(arguments):
         BASELINE.write_text(json.dumps(new, indent=2) + '\n', encoding='utf-8', newline='\n')
         print(f'Baseline written to {BASELINE.relative_to(ROOT).as_posix()}')
         return 0
-    for note in notes(counts, baseline):
-        print(note)
     problems = compare(counts, baseline)
     for problem in problems:
         print(problem)
     if problems:
         return 1
+    for gain in gains(counts, baseline):
+        print(gain)
     print('Architecture lock passed')
     return 0
 

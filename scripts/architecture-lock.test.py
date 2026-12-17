@@ -137,15 +137,14 @@ class Ratchet(unittest.TestCase):
         self.assertEqual(len(problems), 1)
         self.assertIn('adds 1', problems[0])
 
-    def test_a_count_that_falls_passes_with_a_note(self):
+    def test_a_count_that_falls_passes_and_is_reported(self):
         counts = {'literal_paddings': 10, 'color_hex': 3}
         self.assertEqual(lock.compare(counts, self.baseline), [])
-        self.assertEqual(len(lock.notes(counts, self.baseline)), 1)
+        self.assertEqual(len(lock.gains(counts, self.baseline)), 1)
+        self.assertIn('color_hex', lock.gains(counts, self.baseline)[0])
 
-    def test_a_count_the_baseline_does_not_know_passes_with_a_note(self):
-        counts = {'literal_paddings': 10, 'color_hex': 5, 'new': 0}
-        self.assertEqual(lock.compare(counts, self.baseline), [])
-        self.assertIn('no baseline', lock.notes(counts, self.baseline)[0])
+    def test_a_count_the_baseline_does_not_know_fails(self):
+        self.assertEqual(len(lock.compare({'literal_paddings': 10, 'color_hex': 5, 'new': 0}, self.baseline)), 1)
 
     def test_update_lowers_and_never_raises(self):
         self.assertEqual(lock.lowered({'literal_paddings': 7, 'color_hex': 5}, self.baseline),
