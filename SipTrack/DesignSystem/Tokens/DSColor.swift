@@ -6,31 +6,24 @@ import SwiftUI
 /// yet, and nothing else: not buttons, not decoration. "Live" is `success`. The colours of
 /// the alcohol stages are information and stay in `IntoxicationStage`.
 nonisolated enum DSColor {
-    static let background = rgb(0x000000)
+    // The ones the Lock Screen, the Dynamic Island and the Watch share are set in `Glance`.
+    static let background = Glance.background
     /// Groups, cards and controls that sit on the background.
-    static let surface = rgb(0x1C1C1E)
+    static let surface = Glance.surface
     /// What sits on a surface: a neutral pill, an icon tile, the selected segment.
-    static let surfaceRaised = rgb(0x2C2C2E)
-    static let separator = rgb(0xFFFFFF, opacity: 0.08)
+    static let surfaceRaised = Color(rgb: 0x2C2C2E)
+    static let separator = Color(rgb: 0xFFFFFF, opacity: 0.08)
 
-    static let textPrimary = rgb(0xFFFFFF)
-    static let textSecondary = rgb(0xEBEBF5, opacity: 0.62)
-    static let textTertiary = rgb(0xEBEBF5, opacity: 0.32)
+    static let textPrimary = Glance.textPrimary
+    static let textSecondary = Glance.textSecondary
+    static let textTertiary = Color(rgb: 0xEBEBF5, opacity: 0.32)
 
-    static let accent = rgb(0xF0A830)
-    static let success = rgb(0x30D158)
-    static let danger = rgb(0xFF453A)
-    static let water = rgb(0x40AAFF)
+    static let accent = Glance.accent
+    static let success = Glance.success
+    static let danger = Glance.danger
+    static let water = Glance.water
 
     /// The primary button is white, with its label in the background colour.
     static let primaryFill = textPrimary
     static let onPrimary = background
-
-    private static func rgb(_ value: UInt32, opacity: Double = 1) -> Color {
-        Color(.sRGB,
-              red: Double((value >> 16) & 0xFF) / 255,
-              green: Double((value >> 8) & 0xFF) / 255,
-              blue: Double(value & 0xFF) / 255,
-              opacity: opacity)
-    }
 }

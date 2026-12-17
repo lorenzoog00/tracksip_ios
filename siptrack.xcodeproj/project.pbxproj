@@ -136,6 +136,8 @@
 			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
 			membershipExceptions = (
 				Core/BACCalculator.swift,
+				Core/IntoxicationStage.swift,
+				Glance/GlanceTokens.swift,
 				Models/Challenge.swift,
 				Models/CoachReport.swift,
 				Models/DrinkType.swift,
@@ -150,8 +152,16 @@
 			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
 			membershipExceptions = (
 				LiveActivityIntents.swift,
+				LiveActivityViews.swift,
 			);
 			target = B101B4612F9C2B24009F7DDD /* siptrack */;
+		};
+		0A0A00012FF0000000000014 /* Exceptions for "SipTrack" folder in "SipTrackWidgetsExtension" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				Glance/GlanceTokens.swift,
+			);
+			target = B1AE99102FA02308001DD5F8 /* SipTrackWidgetsExtension */;
 		};
 		B1AE992A2FA0230A001DD5F8 /* Exceptions for "SipTrackWidgets" folder in "SipTrackWidgetsExtension" target */ = {
 			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
@@ -168,6 +178,7 @@
 			exceptions = (
 				0A0A00012FF0000000000011 /* Exceptions for "SipTrack" folder in "siptrack" target */,
 				0A0A00012FF0000000000012 /* Exceptions for "SipTrack" folder in "SipTrack Watch Watch App" target */,
+				0A0A00012FF0000000000014 /* Exceptions for "SipTrack" folder in "SipTrackWidgetsExtension" target */,
 			);
 			path = SipTrack;
 			sourceTree = "<group>";

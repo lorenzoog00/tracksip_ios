@@ -19,9 +19,9 @@ struct LiveBubblesScreenshotTests {
     private static let now = Date()
 
     @Test func rendersBubblesAndTheNightSheet() async throws {
-        let connected = await Self.windowScene()
+        let connected = await ScreenshotFiles.windowScene()
         let scene = try #require(connected, "Tests must run hosted in the app")
-        let directory = try Self.outputDirectory()
+        let directory = try ScreenshotFiles.directory("bubbles")
         let items = [
             Self.item("ana", "#7C5CFF", startedMinutesAgo: 95, endedMinutesAgo: nil, peak: 0.062),
             Self.item("diego", "#30D158", startedMinutesAgo: 40, endedMinutesAgo: nil, peak: 0.021),
@@ -77,59 +77,10 @@ struct LiveBubblesScreenshotTests {
 
     private static func render<Content: View>(_ content: Content, height: CGFloat,
                                               in scene: UIWindowScene) async throws -> UIImage {
-        let bounds = CGRect(x: 0, y: 0, width: 375, height: height)
-        let window = UIWindow(windowScene: scene)
-        window.frame = bounds
-        window.overrideUserInterfaceStyle = .dark
-        window.windowLevel = UIWindow.Level(rawValue: UIWindow.Level.alert.rawValue + 1)
-        window.rootViewController = UIHostingController(rootView: content)
-        window.isHidden = false
-        defer {
-            window.isHidden = true
-            window.rootViewController = nil
-        }
-        window.layoutIfNeeded()
-        try await Task.sleep(for: .milliseconds(1200))
-        window.layoutIfNeeded()
-        let format = UIGraphicsImageRendererFormat()
-        format.scale = scene.screen.scale
-        format.preferredRange = .standard
-        return UIGraphicsImageRenderer(bounds: bounds, format: format).image { _ in
-            _ = window.drawHierarchy(in: bounds, afterScreenUpdates: true)
-        }
+        try await ScreenshotFiles.render(content, size: CGSize(width: 375, height: height), in: scene)
     }
 
     private static func save(_ image: UIImage, as name: String, in directory: URL) throws {
-        let png = try #require(image.pngData(), "\(name): no PNG")
-        try png.write(to: directory.appendingPathComponent(name), options: .atomic)
-        print("BUBBLES-SHOT \(name)")
-        #expect(!png.isEmpty)
-    }
-
-    private static func windowScene() async -> UIWindowScene? {
-        for _ in 0..<50 {
-            let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
-            if let active = scenes.first(where: { $0.activationState == .foregroundActive }) {
-                return active
-            }
-            try? await Task.sleep(for: .milliseconds(100))
-        }
-        return UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
-    }
-
-    private static func outputDirectory() throws -> URL {
-        #if targetEnvironment(simulator)
-        let directory = URL(fileURLWithPath: #filePath)
-            .deletingLastPathComponent()
-            .deletingLastPathComponent()
-            .appendingPathComponent("build", isDirectory: true)
-            .appendingPathComponent("screenshots", isDirectory: true)
-            .appendingPathComponent("bubbles", isDirectory: true)
-        #else
-        let directory = FileManager.default.temporaryDirectory
-            .appendingPathComponent("bubbles-shots", isDirectory: true)
-        #endif
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        return directory
+        try ScreenshotFiles.save(image, as: name, in: directory, tag: "BUBBLES")
     }
 }
