@@ -111,7 +111,8 @@ extension SummarySnapshot {
         let curve = drinks > 0 && !review.timeline.isEmpty ? Curve(
             values: review.timeline.map { (date: $0.date, value: $0.bac) },
             drinks: review.entries.map(\.timestamp),
-            start: event.startTime, end: review.end
+            // A peak after the night was closed is still on the curve.
+            start: event.startTime, end: max(review.end, review.peak?.date ?? review.end)
         ) : nil
         let showsCalories = review.showsCalories && review.calories > 0
         return SummarySnapshot(

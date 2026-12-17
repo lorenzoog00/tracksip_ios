@@ -107,7 +107,7 @@ struct SummaryView: View {
             },
             checkIn: { router.open(.morningCheckIn(eventId: eventId, preselected: nil)) },
             playVideo: { showingVideo = true },
-            delete: confirmDelete
+            delete: { confirmDelete() }
         )
     }
 

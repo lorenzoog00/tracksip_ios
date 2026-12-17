@@ -28,16 +28,19 @@ struct DSSparkline: View {
     ///   - tone: What the number is about, which colours the line.
     init(values: [(date: Date, value: Double)], marks: [Date] = [], from start: Date, to end: Date,
          tone: DSStatTone = .alcohol) {
-        self.points = values.enumerated().map { Point(id: $0.offset, date: $0.element.date, value: $0.element.value) }
-        self.marks = marks.filter { $0 >= start && $0 <= max(start, end) }
-        self.domain = start...max(start.addingTimeInterval(60), end)
-        self.top = DSSparklineScale.top(for: values.map(\.value))
+        let domain = start...max(start.addingTimeInterval(60), end)
+        // Charts draws past its scale's ends, so readings outside the stretch are left out.
+        let shown = values.filter { domain.contains($0.date) }
+        self.points = shown.enumerated().map { Point(id: $0.offset, date: $0.element.date, value: $0.element.value) }
+        self.marks = marks.filter { domain.contains($0) }
+        self.domain = domain
+        self.top = DSSparklineScale.top(for: shown.map { $0.value })
         self.tone = tone
     }
 
     var body: some View {
         Chart {
-            RuleMark(y: .value("Baseline", 0))
+            RuleMark(y: .value("Baseline", 0.0))
                 .foregroundStyle(DSColor.separator)
                 .lineStyle(StrokeStyle(lineWidth: DSSize.hairline))
             ForEach(points) { point in
@@ -47,7 +50,7 @@ struct DSSparkline: View {
                     .interpolationMethod(.monotone)
             }
             ForEach(Array(marks.enumerated()), id: \.offset) { mark in
-                PointMark(x: .value("Time", mark.element), y: .value("Value", 0))
+                PointMark(x: .value("Time", mark.element), y: .value("Value", 0.0))
                     .foregroundStyle(DSColor.textSecondary)
                     .symbolSize(CGSize(width: DSSize.sparklineMark, height: DSSize.sparklineMark))
             }
@@ -57,6 +60,7 @@ struct DSSparkline: View {
         .chartXAxis(.hidden)
         .chartYAxis(.hidden)
         .chartLegend(.hidden)
+        .chartPlotStyle { $0.clipped() }
         .frame(height: DSSize.sparkline)
         .accessibilityHidden(true)
     }
