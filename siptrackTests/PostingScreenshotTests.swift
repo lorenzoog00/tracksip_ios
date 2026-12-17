@@ -11,7 +11,8 @@ import UIKit
 
 /// Draws posting as the owner sees it, for a look without a device: "Posted · Undo" from
 /// the real toast window above the tab bar, at the default and the largest text size,
-/// and a post on its way in each of its states (posting, waiting, posted, couldn't post).
+/// a post on its way in each of its states (posting, waiting, posted, couldn't post), the
+/// preview after the shutter, and the camera's chrome.
 /// The PNGs land in `build/screenshots/posting/`, which CI uploads with the
 /// `screenshots` artifact. Only a missing image fails; how they look is for a person.
 @Suite(.serialized)
@@ -147,9 +148,11 @@ struct PostingScreenshotTests {
         let directory = try Self.outputDirectory()
         let photo = Self.samplePhoto()
         let selfie = Self.samplePhoto()
-        let shot = TakenShot(main: photo, inset: selfie,
-                             stamp: PhotoStamp(drinkName: "Margarita", drinkIcon: "wine-outline",
-                                               drinkNumber: 3, bac: 0.061))
+        // Drink 4 · Out 2:04 · 0.05 BAC, at a fixed time so the picture doesn't change.
+        let start = Date(timeIntervalSince1970: 1_765_000_000)
+        let row = PostStampRow(PhotoStamp(drinkName: "Margarita", drinkIcon: "wine-outline",
+                                          drinkNumber: 4, bac: 0.05),
+                               takenAt: start.addingTimeInterval(124 * 60), nightStart: start)
         let states: [(name: String, phase: PostProgress.Phase, keeps: Bool)] = [
             ("ready", .ready, false),
             ("posting", .posting, false),
@@ -160,8 +163,12 @@ struct PostingScreenshotTests {
         ]
         for text in [DynamicTypeSize.large, .accessibility3] {
             for state in states {
-                let screen = PostPreviewScreen(
-                    shot: shot,
+                let screen = PostPreviewContent(
+                    main: photo,
+                    inset: selfie,
+                    row: state.keeps ? PostStampRow(drinkName: "Margarita", drinkIcon: "wine-outline",
+                                                    drinkNumber: 4, takenAt: row.takenAt, out: row.out, bac: nil)
+                                     : row,
                     phase: state.phase,
                     keepsOnPhone: state.keeps,
                     privateLine: state.keeps ? PhotoPosting.incognitoLine : nil,
@@ -172,6 +179,48 @@ struct PostingScreenshotTests {
                 let image = try await Self.render(screen, phone: Self.small, in: scene)
                 let size = text == .large ? "default" : "ax3"
                 try Self.save(image, as: "preview-\(state.name)-375-\(size).png", in: directory)
+            }
+        }
+    }
+
+    /// The camera's chrome in direction A, around a still photo where the live camera goes:
+    /// "Photo for your friends", flash · shutter · flip, and who sees it; then a night that
+    /// keeps its photos on the phone.
+    @Test func rendersCameraChrome() async throws {
+        let connected = await Self.windowScene()
+        let scene = try #require(connected, "Tests must run hosted in the app")
+        let directory = try Self.outputDirectory()
+        let photo = Self.samplePhoto()
+        let states: [(name: String, privateLine: String?)] = [
+            ("friends", nil),
+            ("incognito", PhotoPosting.incognitoLine),
+        ]
+        for text in [DynamicTypeSize.large, .accessibility3] {
+            for state in states {
+                let screen = VStack(spacing: DSSpacing.s) {
+                    CameraTopBar(title: CameraCopy.title(privateLine: state.privateLine),
+                                 closeLabel: "Close camera", onClose: {})
+                    GeometryReader { geometry in
+                        let size = NightCameraView.previewSize(fitting: geometry.size)
+                        Image(uiImage: photo)
+                            .resizable()
+                            .scaledToFill()
+                            .frame(width: size.width, height: size.height)
+                            .clipShape(RoundedRectangle(cornerRadius: DSRadius.card, style: .continuous))
+                            .frame(width: geometry.size.width, height: geometry.size.height, alignment: .top)
+                    }
+                    CameraFootnote(privateLine: state.privateLine)
+                        .padding(.horizontal, DSSpacing.l)
+                    CameraShutterRow(canShoot: true, flashOn: false, flashAvailable: true, canFlip: true,
+                                     onFlash: {}, onShutter: {}, onFlip: {})
+                        .padding(.bottom, DSSpacing.s)
+                }
+                .background(DSColor.background.ignoresSafeArea())
+                .environment(\.dynamicTypeSize, text)
+                .preferredColorScheme(.dark)
+                let image = try await Self.render(screen, phone: Self.small, in: scene)
+                let size = text == .large ? "default" : "ax3"
+                try Self.save(image, as: "camera-\(state.name)-375-\(size).png", in: directory)
             }
         }
     }

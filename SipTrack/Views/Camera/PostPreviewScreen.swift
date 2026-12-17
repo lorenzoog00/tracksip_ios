@@ -11,6 +11,8 @@ struct TakenShot: Identifiable {
     let main: UIImage
     let inset: UIImage?
     let stamp: PhotoStamp
+    /// About when the shutter fired: the shot is made as the photos come back.
+    let takenAt = Date()
 }
 
 /// What the preview's button says once Post is tapped, following the shot through the
@@ -158,207 +160,33 @@ final class PostProgress: ObservableObject {
     }
 }
 
-/// The night camera's preview: the photo exactly as it will post (the big photo, the small
-/// one in its corner, the stamp), nothing to edit, and one button. "Post" sends it and
-/// follows it until it is out; ✕ discards it and goes back to the camera. A photo that stays
-/// on the phone says "Save", with the line saying why.
+/// The night camera's preview (`PostPreviewContent`): the shot as it will post, with its
+/// stamp as it was at the shutter and the night's time out.
 struct PostPreviewScreen: View {
     let shot: TakenShot
     let phase: PostProgress.Phase
     /// "Post", or "Save" for a photo that stays on the phone.
     let keepsOnPhone: Bool
-    /// Why it stays on the phone (`PhotoPosting.privateLine`), under the stamp.
+    /// Why it stays on the phone (`PhotoPosting.privateLine`).
     let privateLine: String?
     let onPost: () -> Void
     let onDiscard: () -> Void
     let onClose: () -> Void
 
-    @State private var controlsHeight: CGFloat = 0
+    @EnvironmentObject private var appState: AppState
 
     var body: some View {
-        VStack(spacing: 0) {
-            topBar
-            GeometryReader { geometry in
-                let size = NightCameraView.previewSize(fitting: geometry.size)
-                photo(size: size)
-                    .frame(width: geometry.size.width, height: geometry.size.height, alignment: .top)
-            }
-            VStack(spacing: 0) {
-                stampLine
-                    .padding(.horizontal, 16)
-                    .padding(.top, 16)
-                bottomBar
-                    .padding(.horizontal, 24)
-                    .padding(.top, 14)
-                    .padding(.bottom, 12)
-            }
-            .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { height in
-                controlsHeight = height
-            }
-        }
-        .background(Color.black.ignoresSafeArea())
-        .animation(.easeOut(duration: 0.2), value: phase)
-        // "Posted · Undo" lands while this is up: above the button, never on it.
-        .raisesToasts(by: controlsHeight, releaseAtOnce: true)
-    }
-
-    private var buttonTitle: String { keepsOnPhone ? "Save" : "Post" }
-
-    /// ✕ only before Post: once sent, the button says how it is going.
-    private var topBar: some View {
-        HStack {
-            if phase == .ready {
-                Button(action: onDiscard) {
-                    Image(systemName: "xmark")
-                        .font(.system(size: 18, weight: .semibold))
-                        .foregroundStyle(.white)
-                        .frame(width: 44, height: 44)
-                        .contentShape(Rectangle())
-                }
-                .accessibilityLabel("Discard photo")
-            }
-            Spacer()
-        }
-        .padding(.horizontal, 8)
-        .frame(height: 52)
-    }
-
-    /// Placed by `DualCaptureLayout`, like the live preview just before and the post after.
-    private func photo(size: CGSize) -> some View {
-        let insetRect = DualCaptureLayout.insetRect(in: size)
-        let scale = DualCaptureLayout.scale(for: size)
-        let insetShape = RoundedRectangle(cornerRadius: DualCaptureLayout.cornerRadius * scale, style: .continuous)
-        return ZStack(alignment: .topLeading) {
-            Image(uiImage: shot.main)
-                .resizable()
-                .scaledToFill()
-                .frame(width: size.width, height: size.height)
-                .clipped()
-            if let small = shot.inset {
-                Image(uiImage: small)
-                    .resizable()
-                    .scaledToFill()
-                    .frame(width: insetRect.width, height: insetRect.height)
-                    .clipShape(insetShape)
-                    .overlay {
-                        insetShape.strokeBorder(Color.white, lineWidth: DualCaptureLayout.borderWidth * scale)
-                    }
-                    .offset(x: insetRect.minX, y: insetRect.minY)
-            }
-        }
-        .frame(width: size.width, height: size.height, alignment: .topLeading)
-        .clipShape(RoundedRectangle(cornerRadius: DualPreviewView.mainCornerRadius, style: .continuous))
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Your photo, \(shot.stamp.spokenText)")
-        .accessibilityAddTraits(.isImage)
-        .accessibilityActions {
-            if phase == .ready {
-                Button(buttonTitle, action: onPost)
-                Button("Discard photo", action: onDiscard)
-            }
-        }
-    }
-
-    /// The stamp as it was at the shutter, which is what posts.
-    private var stampLine: some View {
-        let stamp = shot.stamp.clampedToServerLimits()
-        return VStack(spacing: 8) {
-            HStack(spacing: 6) {
-                if let glyph = stamp.glyph {
-                    Text(glyph)
-                        .font(.subheadline)
-                }
-                PhotoStampLabel(stamp: stamp, font: .subheadline.weight(.medium))
-            }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 7)
-            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 17, style: .continuous))
-            .environment(\.colorScheme, .dark)
-            .accessibilityHidden(true)
-            if let privateLine {
-                Text(privateLine)
-                    .font(.caption)
-                    .foregroundStyle(AppColors.textSecondary)
-                    .multilineTextAlignment(.center)
-            }
-        }
-    }
-
-    /// As tall as the camera's shutter row, so nothing jumps.
-    @ViewBuilder
-    private var bottomBar: some View {
-        Group {
-            switch phase {
-            case .ready:
-                Button(action: onPost) {
-                    pill { Text(buttonTitle) }
-                }
-                .buttonStyle(HubCardPressStyle())
-                .accessibilityHint(keepsOnPhone ? "Saves it to your night" : "Posts it to your friends")
-            case .posting:
-                pill {
-                    ProgressView()
-                        .tint(.black)
-                    Text("Posting…")
-                }
-                .opacity(0.85)
-                .accessibilityElement(children: .combine)
-            case .posted:
-                pill {
-                    Image(systemName: "checkmark")
-                    Text("Posted")
-                }
-                .accessibilityElement(children: .combine)
-            case .saved:
-                pill {
-                    Image(systemName: "checkmark")
-                    Text("Saved")
-                }
-                .accessibilityElement(children: .combine)
-            case .slow:
-                closing("Still posting. You can close; it will finish on its own.")
-            case .rejected(let reason):
-                closing(reason)
-            case .done:
-                Color.clear
-            }
-        }
-        .frame(maxWidth: .infinity, minHeight: 72)
-    }
-
-    private func pill<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
-        HStack(spacing: 8) {
-            content()
-        }
-        .font(.headline)
-        .foregroundStyle(.black)
-        .frame(maxWidth: 320, minHeight: 54)
-        .background(
-            LinearGradient(colors: [AppColors.accentWarm, AppColors.accent],
-                           startPoint: .topLeading, endPoint: .bottomTrailing),
-            in: Capsule()
+        PostPreviewContent(
+            main: shot.main,
+            inset: shot.inset,
+            row: PostStampRow(shot.stamp, takenAt: shot.takenAt, nightStart: appState.activeEvent?.startTime),
+            phase: phase,
+            keepsOnPhone: keepsOnPhone,
+            privateLine: privateLine,
+            onPost: onPost,
+            onDiscard: onDiscard,
+            onClose: onClose
         )
-        .contentShape(Capsule())
-    }
-
-    /// The reason or the wait, and Close.
-    private func closing(_ message: String) -> some View {
-        VStack(spacing: 12) {
-            Text(message)
-                .font(.subheadline)
-                .foregroundStyle(AppColors.textSecondary)
-                .multilineTextAlignment(.center)
-                .fixedSize(horizontal: false, vertical: true)
-            Button(action: onClose) {
-                Text("Close")
-                    .font(.headline)
-                    .foregroundStyle(AppColors.text)
-                    .frame(maxWidth: 320, minHeight: 50)
-                    .background(Color.white.opacity(0.14), in: Capsule())
-                    .contentShape(Capsule())
-            }
-            .buttonStyle(HubCardPressStyle())
-        }
     }
 }
 

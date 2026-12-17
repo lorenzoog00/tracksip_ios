@@ -91,4 +91,17 @@ struct PostStampTests {
         #expect(row.bac == 0.061)
         #expect(row.out != nil)
     }
+
+    @Test func aShotOnThePreviewIsCutToWhatPosts() {
+        let start = Date(timeIntervalSince1970: 1_000_000)
+        let taken = start.addingTimeInterval(124 * 60)
+        let stamp = PhotoStamp(drinkName: String(repeating: "M", count: 500), drinkIcon: "wine-outline",
+                               drinkNumber: 4, bac: 9)
+        let row = PostStampRow(stamp, takenAt: taken, nightStart: start)
+        #expect(row.drinkName == stamp.clampedToServerLimits().drinkName)
+        #expect(row.drinkNumber == 4)
+        #expect(row.bac == nil)
+        #expect(row.out.map(PostStampFormat.out) == "2:04")
+        #expect(PostStampRow(stamp, takenAt: taken, nightStart: nil).out == nil)
+    }
 }

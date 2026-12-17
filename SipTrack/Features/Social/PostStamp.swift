@@ -88,6 +88,14 @@ nonisolated struct PostStampRow: Equatable {
                   takenAt: post.takenAt, out: post.takenAt.timeIntervalSince(start), bac: post.bac)
     }
 
+    /// A shot on the camera's preview: its stamp as it will post, cut to the server's limits
+    /// like the queued post.
+    init(_ stamp: PhotoStamp, takenAt: Date, nightStart: Date?) {
+        let stamp = stamp.clampedToServerLimits()
+        self.init(drinkName: stamp.drinkName, drinkIcon: stamp.drinkIcon, drinkNumber: stamp.drinkNumber,
+                  takenAt: takenAt, out: nightStart.map { takenAt.timeIntervalSince($0) }, bac: stamp.bac)
+    }
+
     var hasDrink: Bool { drinkNumber > 0 }
 
     var spokenText: String {
