@@ -79,7 +79,7 @@ struct OnboardingScreenshotTests {
             ("step-4-phone", .screen, hosted(OnboardingView(plan: plan, index: 3))),
             ("getting-started", .screen,
              hosted(NavigationStack { GettingStartedView(userID: "uid-onboarding-shots") })),
-            ("getting-started-card", .fit,
+            ("getting-started-card", .screen,
              hosted(NavigationStack { GettingStartedCard(userID: "uid-onboarding-shots").padding() })),
             ("country-detected", .fit, country(.matched(mexico), current: nil)),
             ("country-detected-keep", .fit, country(.matched(mexico), current: spain)),
