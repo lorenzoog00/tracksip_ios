@@ -71,7 +71,8 @@ nonisolated enum PushRoute: Equatable, Sendable {
         }
     }
 
-    private static func isValidPhotoId(_ id: String) -> Bool {
+    /// Letters and digits only (no "/" or "_"). Activity rows check their photo ids the same way.
+    static func isValidPhotoId(_ id: String) -> Bool {
         !id.isEmpty && id.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber) }
     }
 
