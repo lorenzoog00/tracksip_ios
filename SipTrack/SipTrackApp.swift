@@ -23,6 +23,7 @@ struct SipTrackApp: App {
     private var findFriends: FindFriendsStore { AppContainer.shared.findFriends }
     private var invites: InviteEnvironment { AppContainer.shared.invites }
     private var settings: SettingsEnvironment { AppContainer.shared.settings }
+    private var profileReads: FriendProfileReads { AppContainer.shared.profileReads }
 
     /// The autoclosures run when SwiftUI first builds the state objects, which
     /// configures Firebase and builds `AppContainer` (see `FirebaseSetup`).
@@ -48,6 +49,7 @@ struct SipTrackApp: App {
                 .environment(findFriends)
                 .environment(invites)
                 .environment(settings)
+                .environment(profileReads)
                 .preferredColorScheme(.dark)
                 .task {
                     PostTrace.log("launch", "build=\(AppVersion.current)")

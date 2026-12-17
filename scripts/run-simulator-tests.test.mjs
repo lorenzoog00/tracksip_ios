@@ -1,9 +1,10 @@
 // Pins which iOS test runs get a second try: a hung simulator does, a failing
 // test never does. Runs the real script against a stand-in for xcodebuild,
-// with the time limits shrunk to seconds.
+// with the time limits shrunk to seconds, and asks it for its verdict on the
+// saved output of real CI runs in simulator-test-logs/.
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -23,6 +24,11 @@ const NEVER_FINISHES = `echo "Testing started"; while true; do echo "Test case '
 const CRASHES = `echo "Testing started"; exit 133`;
 // Swift Testing's own output, as printed without parallel testing.
 const SWIFT_TESTING_FAILS_THEN_GOES_QUIET = `echo "◇ Test run started."; echo "✘ Test ends() failed after 0.1 seconds with 1 issue."; exec sleep 30`;
+const SWIFT_TESTING_FAILS = `echo "◇ Test run started."; echo "✘ Test ends() recorded an issue at NightTests.swift:12:5: Expectation failed: 1 == 2"; echo "✘ Test ends() failed after 0.1 seconds with 1 issue."; echo "Testing failed:"; echo "	ends() (NightTests.swift:12): Expectation failed"; echo "** TEST EXECUTE FAILED **"; exit 65`;
+// Tests pass, then xcodebuild gives up with no failing test and no reason: the
+// runner hang that xcodebuild left out of its output (PR 160, 164, 166).
+const STALLS_SILENTLY = `echo "◇ Test run started."; echo "✔ Test ends() passed after 0.1 seconds."; echo "*** If you believe this error represents a bug, please attach the result bundle"; echo "** TEST EXECUTE FAILED **"; exit 65`;
+const FAILS_THEN_HANG_REPORTED = `echo "Testing started"; echo "Test case 'NightTests/ends()' failed on 'Clone 1' (0.1 seconds)"; echo "Testing failed:"; echo "siptrack (25498) encountered an error (The test runner hung before establishing connection.)"; echo "** TEST EXECUTE FAILED **"; exit 65`;
 
 // Runs the script with a fake test command that does attempts[n - 1] on try n.
 function run(...attempts) {
@@ -107,18 +113,55 @@ describe("run-simulator-tests.sh", { concurrency: true, timeout: 60_000 }, () =>
     assert.match(out, /crashed \(exit 133\)/);
   });
 
-  test("tests that failed before a hang are named, and a failure on the second try still fails", async () => {
-    const { status, out, tries } = await run(FAILS_THEN_GOES_QUIET, FAIL);
-    assert.equal(status, 65);
-    assert.equal(tries, 2);
-    assert.match(out, /Before that these tests failed, check them in the log: NightTests\/ends\(\)/);
+  test("a test that failed before a hang fails the job, names the test and is not run again", async () => {
+    const { status, out, tries } = await run(FAILS_THEN_GOES_QUIET, PASS);
+    assert.equal(status, 1);
+    assert.equal(tries, 1);
+    assert.match(out, /::error title=Tests failed, then the simulator hung - not run again::First try: nothing was printed for 2 s while testing, after these tests had failed: NightTests\/ends\(\)/);
+    assert.doesNotMatch(out, /::warning/);
   });
 
-  test("Swift Testing's own lines count as started, and its failures are named", async () => {
+  test("a failing test is not run again when xcodebuild also reports a hang", async () => {
+    const { status, out, tries } = await run(FAILS_THEN_HANG_REPORTED, PASS);
+    assert.equal(status, 65);
+    assert.equal(tries, 1);
+    assert.match(out, /after these tests had failed: NightTests\/ends\(\)/);
+  });
+
+  test("Swift Testing's own lines count as started, and its failures stop a retry", async () => {
     const { status, out, tries } = await run(SWIFT_TESTING_FAILS_THEN_GOES_QUIET, PASS);
+    assert.equal(status, 1);
+    assert.equal(tries, 1);
+    assert.match(out, /First try: nothing was printed for 2 s while testing, after these tests had failed: ends\(\)/);
+  });
+
+  test("a Swift Testing failure without parallel testing is never run again", async () => {
+    const { status, out, tries } = await run(SWIFT_TESTING_FAILS, PASS);
+    assert.equal(status, 65);
+    assert.equal(tries, 1);
+    assert.doesNotMatch(out, /::warning/);
+  });
+
+  test("tests that stop with exit 65 and no failing test or reason get one more try", async () => {
+    const { status, out, tries } = await run(STALLS_SILENTLY, PASS);
     assert.equal(status, 0);
     assert.equal(tries, 2);
-    assert.match(out, /First try: nothing was printed for 2 s while testing\. Before that these tests failed, check them in the log: ends\(\)/);
+    assert.match(out, /::warning title=Simulator hung - running the tests again::First try: xcodebuild stopped the tests \(exit 65\) without naming a failing test or a reason\. No test had failed, so the tests run once more\./);
+    assert.match(out, /passed on the second try/);
+  });
+
+  test("a real failure on the second try still fails the job", async () => {
+    const { status, out, tries } = await run(STALLS_SILENTLY, FAIL);
+    assert.equal(status, 65);
+    assert.equal(tries, 2);
+    assert.doesNotMatch(out, /passed on the second try/);
+  });
+
+  test("hanging, then failing a test and hanging, fails with the test named", async () => {
+    const { status, out, tries } = await run(NEVER_STARTS, FAILS_THEN_GOES_QUIET, PASS);
+    assert.equal(status, 1);
+    assert.equal(tries, 2);
+    assert.match(out, /::error title=Tests failed on the second try::Second try: nothing was printed for 2 s while testing, after these tests had failed: NightTests\/ends\(\)/);
   });
 
   test("hanging twice fails with an error and no third try", async () => {
@@ -126,5 +169,41 @@ describe("run-simulator-tests.sh", { concurrency: true, timeout: 60_000 }, () =>
     assert.equal(status, 1);
     assert.equal(tries, 2);
     assert.match(out, /::error title=Simulator hung twice::Second try: no test had started after 3 s\./);
+  });
+
+  test("stopping silently twice fails with an error and no third try", async () => {
+    const { status, out, tries } = await run(STALLS_SILENTLY, STALLS_SILENTLY, PASS);
+    assert.equal(status, 1);
+    assert.equal(tries, 2);
+    assert.match(out, /::error title=Simulator hung twice::Second try: xcodebuild stopped the tests \(exit 65\)/);
+  });
+});
+
+// The verdict on the saved output of real CI runs (see each file's first line).
+function decide(status, name) {
+  const log = posix(fileURLToPath(new URL(`./simulator-test-logs/${name}`, import.meta.url)));
+  const result = spawnSync("bash", [script, "--decide", String(status), log], { encoding: "utf8" });
+  assert.equal(result.status, 0, result.stderr);
+  return result.stdout.trim();
+}
+
+describe("run-simulator-tests.sh on real CI logs", () => {
+  for (const name of ["stalled-mid-run-pr160.txt", "stalled-mid-run-pr164.txt", "stalled-mid-run-pr166.txt"]) {
+    test(`${name}: tests stopped with no failing test, so one more try`, () => {
+      assert.equal(decide(65, name), "retry xcodebuild stopped the tests (exit 65) without naming a failing test or a reason");
+    });
+  }
+
+  test("hung-before-first-test-pr169.txt: the runner never connected, so one more try", () => {
+    assert.equal(decide(65, "hung-before-first-test-pr169.txt"), "retry The test runner hung before establishing connection");
+  });
+
+  test("failing-test-2026-12-08.txt: a real failing test is never run again", () => {
+    assert.equal(decide(65, "failing-test-2026-12-08.txt"), "fail");
+  });
+
+  test("a passing run passes, and an unexplained exit other than 65 fails without a retry", () => {
+    assert.equal(decide(0, "stalled-mid-run-pr166.txt"), "pass");
+    assert.equal(decide(1, "stalled-mid-run-pr166.txt"), "fail");
   });
 });

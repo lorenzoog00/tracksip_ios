@@ -27,6 +27,8 @@ final class AppContainer {
     let invites: InviteEnvironment
     /// Notifications, notices and the clipboard, for Settings.
     let settings: SettingsEnvironment
+    /// Someone's card and stats, for their profile.
+    let profileReads: FriendProfileReads
 
     private init() {
         // Normally a no-op: didFinishLaunching configured Firebase already. Kept so
@@ -67,6 +69,10 @@ final class AppContainer {
                 UIPasteboard.general.string = text
                 ToastCenter.shared.show(Toast(icon: "doc.on.doc", tone: .success, message: "Copied"), for: 2)
             }
+        )
+        profileReads = FriendProfileReads(
+            publicProfile: { uid in try await FirebaseManager.shared.fetchPublicProfile(uid: uid) },
+            stats: { uid in try await FirebaseManager.shared.fetchProfileStats(uid: uid) }
         )
         let router = AppContainer.router(for: state)
         self.router = router

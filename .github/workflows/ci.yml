@@ -44,7 +44,9 @@ jobs:
       - run: node --test scripts/smoke-test-functions.test.cjs
       - run: node --test scripts/announce-update.test.mjs
       # Which iOS test runs get a second try is pinned here: a hung simulator
-      # does, a failing test never does.
+      # does, a failing test never does. Besides a stand-in for xcodebuild, it
+      # feeds the script the saved output of real runs (scripts/simulator-test-logs):
+      # three that stopped mid-run, one that hung before the first test, one real failure.
       - run: node --test scripts/run-simulator-tests.test.mjs
 
   build-and-test:
@@ -53,10 +55,11 @@ jobs:
     # every upload from April 2027 (ITMS-90725). testflight.yml must match.
     runs-on: xcode-27
     # Room for the build (about 10 min) and two test runs of at most 30 min each,
-    # since a hung simulator gets one more try inside the Test step, plus the app
-    # walkthrough (at most 35 min, two tries included) and the device archive (at most
-    # 30 min) on a pull request that changes the Xcode project.
-    timeout-minutes: 140
+    # since a hung simulator gets one more try inside the Test step, each after a
+    # simulator boot of at most 5 min, plus the app walkthrough (at most 35 min, two
+    # tries included) and the device archive (at most 30 min) on a pull request that
+    # changes the Xcode project.
+    timeout-minutes: 150
 
     steps:
       - uses: actions/checkout@v4
@@ -67,13 +70,19 @@ jobs:
           xcrun simctl list runtimes | grep -i ios || true
 
       # Firebase pulls a large SPM graph; caching keeps reruns to a couple of minutes.
-      - name: Cache SwiftPM
-        uses: actions/cache@v4
+      # Restored here and saved by its own step once the packages are resolved, not by
+      # actions/cache's post step: that one evaluated the key again at the end of the
+      # job, and hashFiles('**/Package.resolved') then walked the whole build folder and
+      # timed out after 120 s, failing a job whose build and tests had passed (PR 169).
+      # The key names the one Package.resolved, so it hashes to the same key as before.
+      - name: Restore SwiftPM cache
+        id: spm-cache
+        uses: actions/cache/restore@v4
         with:
           path: |
             ~/Library/Caches/org.swift.swiftpm
             ~/Library/Developer/Xcode/DerivedData/**/SourcePackages
-          key: spm-${{ runner.os }}-${{ hashFiles('**/Package.resolved') }}
+          key: spm-${{ runner.os }}-${{ hashFiles('siptrack.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
           restore-keys: spm-${{ runner.os }}-
 
       # The TikTok App Secret reaches the app from an uncommitted Secrets.xcconfig
@@ -158,6 +167,17 @@ jobs:
           echo "::error::Resolving packages failed 4 times."
           exit 1
 
+      # A cache that cannot be saved only makes the next run slower, so it never fails the job.
+      - name: Save SwiftPM cache
+        if: ${{ steps.spm-cache.outputs.cache-hit != 'true' }}
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ~/Library/Caches/org.swift.swiftpm
+            ~/Library/Developer/Xcode/DerivedData/**/SourcePackages
+          key: ${{ steps.spm-cache.outputs.cache-primary-key }}
+
       # Simulator builds need no signing, so CI stays free of certificates entirely.
       - name: Build
         id: build
@@ -181,8 +201,13 @@ jobs:
       # instead of cloning it first ("Clone 1 of iPhone Air"), and a passing try took
       # 7.6 min instead of 15-16. The simulator can still hang without the clone
       # (2026-12-14, "unable to connect to com.apple.instruments.deviceservice.lockdown");
-      # the script catches that and tries once more.
+      # the script catches that and tries once more. It also boots the simulator and
+      # waits for it to finish booting before each try (SIMULATOR_UDID), and counts a
+      # try that ends with exit 65 and no failing test or reason as hung. A try in which
+      # a test failed is never run again.
       - name: Test
+        env:
+          SIMULATOR_UDID: ${{ steps.sim.outputs.udid }}
         run: |
           bash scripts/run-simulator-tests.sh xcodebuild test-without-building \
             -project siptrack.xcodeproj \
@@ -217,6 +242,7 @@ jobs:
         timeout-minutes: 35
         env:
           UDID: ${{ steps.sim.outputs.udid }}
+          SIMULATOR_UDID: ${{ steps.sim.outputs.udid }}
           START_LIMIT: 600
           ATTEMPT_LIMIT: 900
         run: |
@@ -247,8 +273,11 @@ jobs:
             exit 1
           fi
 
+      # The uploads only keep evidence: one that fails warns and never fails the job,
+      # while the steps that build and test still do.
       - name: Upload screenshots
         if: ${{ !cancelled() }}
+        continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
           name: screenshots
@@ -256,12 +285,23 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
+      # Zipping build/Logs/Test in place once failed a job whose tests had passed: a file
+      # inside an xcresult was gone by the time the upload reached it (PR 171, ENOENT
+      # under Staging). A copy made first holds still while it is zipped.
+      - name: Copy test results
+        if: ${{ failure() || steps.walkthrough.outcome == 'failure' }}
+        continue-on-error: true
+        run: |
+          mkdir -p "$RUNNER_TEMP/test-results"
+          cp -R build/Logs/Test/*.xcresult "$RUNNER_TEMP/test-results/" || echo "::warning::Some test results could not be copied; uploading what was."
+
       - name: Upload test results
         if: ${{ failure() || steps.walkthrough.outcome == 'failure' }}
+        continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
           name: test-results
-          path: build/Logs/Test/*.xcresult
+          path: ${{ runner.temp }}/test-results
           retention-days: 7
 
       # The steps above build for the simulator only. Which files each target gets is

@@ -31,7 +31,7 @@ struct SummaryScreenshotTests {
         let scene = try #require(connected, "Tests must run hosted in the app")
         let directory = try Self.outputDirectory()
         let pages = Self.pages()
-        #expect(pages.count == 4)
+        #expect(pages.count == 5)
         for page in pages {
             for size in Self.sizes {
                 let image = try await Self.render(page.view, text: size.text, in: scene)
@@ -235,6 +235,9 @@ struct SummaryScreenshotTests {
         [
             ("typical", AnyView(SummaryContent(snapshot: typical, notes: .constant("Left the car at home. Great band."),
                                                notesSaved: true, actions: .inert))),
+            // The same night with the calories' activities opened from their row.
+            ("typical-burns-open", AnyView(SummaryContent(snapshot: typical, notes: .constant(""),
+                                                          notesSaved: false, actions: .inert, showsBurns: true))),
             ("no-photos-no-water", AnyView(SummaryContent(snapshot: noPhotosNoWater, notes: .constant(""),
                                                           notesSaved: false, actions: .inert))),
             ("sober", AnyView(SummaryContent(snapshot: sober, notes: .constant(""),

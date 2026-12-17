@@ -1,0 +1,42 @@
+# Run 48134215393, attempt 1, Test step (exit 65): a real failing test, IdleNightTests/asksAfterTwoQuietHours(). Excerpt: the start, the lines around the failure and the end.
+shell: /bin/bash -e {0}
+Command line invocation:
+    /Applications/Xcode_26.6.app/Contents/Developer/usr/bin/xcodebuild test-without-building -project siptrack.xcodeproj -scheme siptrack -destination id=4C9BE871-7F26-4E9B-A796-E113372DC092 -derivedDataPath build "-skip-testing:siptrackUITests" CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO
+
+Build settings from command line:
+    CODE_SIGNING_ALLOWED = NO
+    CODE_SIGNING_REQUIRED = NO
+
+Resolve Package Graph
+
+Resolved source packages:
+
+--- xcodebuild: WARNING: Using the first of multiple matching destinations:
+{ platform:iOS Simulator, arch:arm64, id:4C9BE871-7F26-4E9B-A796-E113372DC092, OS:26.2, name:iPhone 16e }
+{ platform:iOS Simulator, arch:x86_64, id:4C9BE871-7F26-4E9B-A796-E113372DC092, OS:26.2, name:iPhone 16e }
+Testing started
+Test suite 'AIInsightsTests' started on 'Clone 1 of iPhone 16e - siptrack (9395)'
+[...]
+Test case 'HapticSpecTests/firstObservationFires_firesForTheSliderLowestNotch()' passed on 'Clone 1 of iPhone 16e - siptrack (9395)' (32.792 seconds)
+Test case 'HapticSpecTests/selectionChanged_sameValue_isSilent()' passed on 'Clone 1 of iPhone 16e - siptrack (9395)' (32.793 seconds)
+Test case 'HapticSpecTests/firstObservationFires_neverWhenNoCeilingSet()' passed on 'Clone 1 of iPhone 16e - siptrack (9395)' (32.793 seconds)
+Test case 'HapticSpecTests/firstObservationFires_notWhenBelowTheCeiling()' passed on 'Clone 1 of iPhone 16e - siptrack (9395)' (32.873 seconds)
+Test case 'HapticSpecTests/firstObservationFires_neverForAZeroToleranceCeiling()' passed on 'Clone 1 of iPhone 16e - siptrack (9395)' (32.794 seconds)
+Test case 'IdleNightTests/asksAfterTwoQuietHours()' failed on 'Clone 1 of iPhone 16e - siptrack (9395)' (33.767 seconds)
+Test case 'NightThreadTests/noUserGivesAnInertUncachedStore()' passed on 'Clone 1 of iPhone 16e - siptrack (9395)' (36.447 seconds)
+Test case 'siptrackTests/showingANoticeMakesItCurrentAndDismissingClearsIt()' passed on 'Clone 1 of iPhone 16e - siptrack (9395)' (33.846 seconds)
+Test case 'PhotoPostsTests/signingOutDropsQueuedPostsAndTheirFiles()' passed on 'Clone 1 of iPhone 16e - siptrack (9395)' (33.034 seconds)
+[...]
+Test case 'NightPickerTests.test_toggleFavoriteDrink_addsAndRemovesId()' passed on 'Clone 3 of iPhone 16e - siptrack (11173)' (0.001 seconds)
+2026-12-08 18:56:34.659 xcodebuild[8133:28152] [MT] IDETestOperationsObserverDebug: 404.382 elapsed -- Testing started completed.
+2026-12-08 18:56:34.659 xcodebuild[8133:28152] [MT] IDETestOperationsObserverDebug: 0.000 sec, +0.000 sec -- start
+2026-12-08 18:56:34.659 xcodebuild[8133:28152] [MT] IDETestOperationsObserverDebug: 404.382 sec, +404.382 sec -- end
+Failing tests:
+Test case 'PhotoPostsTests/onlyThePinchedPostIsRaised()' passed on 'Clone 1 of iPhone 16e - sip
+Test session results, code coverage, and logs:
+	/Users/runner/work/tracksip_ios/tracksip_ios/build/Logs/Test/Test-siptrack-2026.12.08_18-49-49-+0000.xcresult
+
+	IdleNightTests.asksAfterTwoQuietHours()
+
+** TEST EXECUTE FAILED **
+

@@ -1,9 +1,9 @@
 {
-  "app_state_lines": 2786,
-  "color_hex": 110,
-  "fixed_font_sizes": 681,
-  "literal_corner_radii": 249,
-  "literal_paddings": 679,
-  "shared_in_views": 161,
+  "app_state_lines": 2639,
+  "color_hex": 104,
+  "fixed_font_sizes": 629,
+  "literal_corner_radii": 244,
+  "literal_paddings": 640,
+  "shared_in_views": 159,
   "task_sleep_in_views": 46
 }
