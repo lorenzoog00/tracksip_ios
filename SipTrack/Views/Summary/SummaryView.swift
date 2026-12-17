@@ -47,14 +47,9 @@ struct SummaryView: View {
                            actions: actions)
         }
         .background(DSColor.background)
-        // The night's name is the page's own title, under the bar.
-        .navigationTitle("")
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                shareButton(event: event, review: review, canExport: snapshot.canExportReport)
-            }
-        }
+        .summaryToolbar(canExportReport: snapshot.canExportReport,
+                        onShareCard: { shareCard(event: event, review: review) },
+                        onExportReport: { exportReport(event: event, review: review) })
         .sheet(item: $chartFocus) { focus in
             SummaryChartSheet(data: chartData(event: event, review: review), focus: focus)
         }
@@ -202,27 +197,6 @@ struct SummaryView: View {
     }
 
     // MARK: Share
-
-    /// One tap shares the night's card; with a night report there is also its PDF.
-    @ViewBuilder
-    private func shareButton(event: NightEvent, review: NightReview, canExport: Bool) -> some View {
-        if canExport {
-            Menu {
-                Button { shareCard(event: event, review: review) } label: {
-                    Label("Share Night Card", systemImage: "square.and.arrow.up")
-                }
-                Button { exportReport(event: event, review: review) } label: {
-                    Label("Export Health Report (PDF)", systemImage: "doc.text.fill")
-                }
-            } label: {
-                Label("Share", systemImage: "square.and.arrow.up")
-            }
-        } else {
-            Button { shareCard(event: event, review: review) } label: {
-                Label("Share", systemImage: "square.and.arrow.up")
-            }
-        }
-    }
 
     private func shareCard(event: NightEvent, review: NightReview) {
         let meanBAC = event.endTime.map {

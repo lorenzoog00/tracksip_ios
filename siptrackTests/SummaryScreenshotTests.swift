@@ -40,6 +40,35 @@ struct SummaryScreenshotTests {
         }
     }
 
+    /// The top of the screen as a phone shows it: pushed in a navigation stack, under the
+    /// real bar (the system's back, share), at an iPhone's size.
+    @Test func rendersTheScreenUnderItsBar() async throws {
+        let connected = await Self.windowScene()
+        let scene = try #require(connected, "Tests must run hosted in the app")
+        let directory = try Self.outputDirectory()
+        for size in Self.sizes {
+            let screen = NavigationStack(path: .constant([0])) {
+                Color.clear
+                    .navigationDestination(for: Int.self) { _ in
+                        ScrollView {
+                            SummaryContent(snapshot: Self.typical, notes: .constant(""), notesSaved: false,
+                                           actions: .inert)
+                        }
+                        .background(DSColor.background)
+                        .summaryToolbar(canExportReport: true, onShareCard: {}, onExportReport: {})
+                    }
+            }
+            .frame(width: Self.width, height: Self.phoneHeight)
+            .environment(\.dynamicTypeSize, size.text)
+            .preferredColorScheme(.dark)
+            let image = try await Self.draw(AnyView(screen), height: Self.phoneHeight, in: scene)
+            try Self.save(image, as: "bar-\(size.name).png", in: directory)
+        }
+    }
+
+    /// An iPhone's screen height, without its status bar and home indicator.
+    private static let phoneHeight: CGFloat = 760
+
     // MARK: - Nights
 
     /// Sat 5 Dec, 9:10 PM, in the simulator's own time zone, so the times read as written.
