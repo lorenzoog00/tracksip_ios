@@ -3,21 +3,24 @@ import Charts
 import UIKit
 
 
+/// A past night's Summary. It reads the night from app state, hands it to `SummaryContent`
+/// as a `SummarySnapshot`, and owns what the screen opens: the full chart, the story, the
+/// morning plan, the share menu, the saved video and the Delete confirmation.
 struct SummaryView: View {
     let eventId: String
     @EnvironmentObject var appState: AppState
+    @Environment(Router.self) private var router
     @State private var notes = ""
     @State private var notesSavedAt: Date? = nil
-    @State private var showDeleteConfirm = false
     @State private var showPDFShare = false
     @State private var pdfURL: URL? = nil
-    @State private var chartSelection: Date?
-    @State private var relatedChartTime: Date?
-    @State private var storyCreated = false
-    @State private var storyHasMedia: Bool?
-    @State private var storyPhotoCount = 0
-    @State private var storyPreviews: [StoryAsset] = []
+    @State private var chartFocus: SummaryChartFocus?
+    @State private var destination: SummaryDestination?
+    @State private var openedPhoto: OpenedPhoto?
+    @State private var story: SummarySnapshot.Story?
+    @State private var storyHasMedia = false
     @State private var savedStoryVideo: URL?
+    @State private var showingVideo = false
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -25,237 +28,50 @@ struct SummaryView: View {
     private var event: NightEvent?      { appState.events.first { $0.id == eventId } }
 
     var body: some View {
-        guard let event = event else {
-            return AnyView(Text("Event not found").foregroundStyle(AppColors.textSecondary))
+        if let event {
+            content(event: event)
+        } else {
+            Text("Event not found").foregroundStyle(AppColors.textSecondary)
         }
-        return AnyView(content(event: event))
     }
 
     private func content(event: NightEvent) -> some View {
         let review = appState.nightReview(for: event)
-        let drinkCount = review.drinkCount
-        let calories = review.calories
-        let standardDrinks = review.standardDrinks
-        let peakBAC = review.peak?.bac ?? 0
-        let timeline = review.timeline
+        let snapshot = SummarySnapshot.make(
+            event: event, review: review, drinkTypes: appState.allDrinkTypes,
+            morning: morningRow(), story: shownStory(event: event, review: review)
+        )
 
-        return ScrollViewReader { scroll in
-            ScrollView {
-                VStack(spacing: 16) {
-                    VStack(spacing: 5) {
-                        Text(event.displayName)
-                            .font(.system(size: 26, weight: .bold))
-                            .foregroundStyle(AppColors.text)
-                        Text(eventDateRange(event))
-                            .font(.subheadline)
-                            .foregroundStyle(AppColors.textSecondary)
-                        // A night with drinks has its length among its numbers below.
-                        Text(drinkCount > 0 ? String(format: "%.1f standard drinks", standardDrinks)
-                                            : durationString(event.duration))
-                            .font(.caption)
-                            .foregroundStyle(AppColors.textTertiary)
-                    }
-                    .padding(.top)
-
-                    if drinkCount > 0 {
-                        SummaryNumbersCard(review: review)
-                            .padding(.horizontal)
-                    }
-
-                    if !timeline.isEmpty {
-                        NightBACChartCard(
-                            data: NightBACChartData(
-                                eventStart: event.startTime, now: review.end, currentBAC: review.bac(at: review.end),
-                                samples: timeline, entries: review.entries, drinkTypes: appState.allDrinkTypes,
-                                isFinished: event.endTime != nil
-                            ),
-                            externalSelection: Binding(
-                                get: { chartSelection },
-                                set: {
-                                    chartSelection = $0
-                                    relatedChartTime = nil
-                                }
-                            ),
-                            relatedTime: relatedChartTime
-                        )
-                        .padding(.horizontal)
-                        .id("summary-chart")
-                    }
-
-                    if event.endTime != nil, drinkCount > 0 || storyHasMedia != false || savedStoryVideo != nil {
-                        SummaryStoryCard(eventId: eventId, created: storyCreated, photoCount: storyPhotoCount,
-                                         previews: storyPreviews, savedVideo: savedStoryVideo)
-                        .padding(.horizontal)
-                    }
-
-                    if !review.highlights.isEmpty {
-                        SummaryHighlightsCard(highlights: review.highlights) { highlight in
-                            Haptics.shared.play(.selection)
-                            withAnimation(reduceMotion ? nil : .smooth(duration: 0.34)) {
-                                chartSelection = highlight.time
-                                relatedChartTime = highlight.relatedTime
-                                scroll.scrollTo("summary-chart", anchor: .top)
-                            }
-                        }
-                        .padding(.horizontal)
-                    }
-
-                    if let comparison = review.comparison {
-                        SummaryComparisonCard(comparison: comparison)
-                            .padding(.horizontal)
-                    }
-
-                    if calories > 0 && review.showsCalories {
-                        CalorieEquivalenciesCard(calories: calories)
-                    }
-
-                    SummaryLogCard(review: review, drinkTypes: appState.allDrinkTypes)
-                        .padding(.horizontal)
-
-                    // Old nights keep the Night analysis disclosure. New nights
-                    // show the morning plan's one line in its place, or nothing.
-                    switch appState.morningSummaryRow(eventId: eventId) {
-                    case .oldReport:
-                        DisclosureGroup {
-                            NightAnalysisCard(eventId: eventId)
-                                .padding(.top, 8)
-                        } label: {
-                            Label("Night analysis", systemImage: "sparkles").font(.headline)
-                        }
-                        .padding(16)
-                        .premiumCard(radius: 14)
-                        .padding(.horizontal)
-                    case .tomorrowMorning, .checkIn, .plan:
-                        NightAnalysisCard(eventId: eventId)
-                            .padding(.horizontal)
-                    case .hidden:
-                        EmptyView()
-                    }
-
-                    // Notes
-                    VStack(alignment: .leading, spacing: 8) {
-                        HStack {
-                            Label("Notes", systemImage: "note.text")
-                                .font(.system(size: 16, weight: .medium))
-                                .foregroundStyle(AppColors.textSecondary)
-                            Spacer()
-                            if notesSavedAt != nil {
-                                HStack(spacing: 4) {
-                                    Image(systemName: "checkmark.circle.fill")
-                                        .font(.system(size: 14))
-                                    Text("Saved")
-                                        .font(.system(size: 14))
-                                }
-                                .foregroundStyle(AppColors.success)
-                            }
-                        }
-                        TextEditor(text: $notes)
-                            .frame(minHeight: 80)
-                            .padding(8)
-                            .background(AppColors.surface)
-                            .cornerRadius(10)
-                            .overlay(RoundedRectangle(cornerRadius: 10).stroke(AppColors.border, lineWidth: 1))
-                            .foregroundStyle(AppColors.text)
-                            .onChange(of: notes) { _, newVal in
-                                appState.updateEventNotes(id: eventId, notes: newVal)
-                                notesSavedAt = Date()
-                            }
-                    }
-                    .padding(.horizontal)
-
-                    // Delete
-                    Button(role: .destructive) {
-                        showDeleteConfirm = true
-                    } label: {
-                        Text("Delete Night")
-                            .font(.system(size: 17, weight: .medium))
-                            .foregroundStyle(AppColors.danger)
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 14)
-                            .background(AppColors.dangerDim)
-                            .cornerRadius(12)
-                    }
-                    .padding(.horizontal)
-                    .padding(.bottom, 32)
-                }
-            }
+        return ScrollView {
+            SummaryContent(snapshot: snapshot, notes: $notes, notesSaved: notesSavedAt != nil,
+                           actions: actions)
         }
-        .background(AppColors.background)
-        .navigationTitle("Summary")
+        .background(DSColor.background)
+        // The night's name is the page's own title, under the bar.
+        .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            ToolbarItem(placement: .navigationBarLeading) {
-                Menu {
-                    // Share card (image)
-                    Button {
-                        let meanBAC = event.endTime.map {
-                            BACCalculator.meanBACForEvent(
-                                entries: review.entries, drinkTypes: appState.allDrinkTypes, profile: appState.userProfile,
-                                eventStart: event.startTime, eventEnd: $0, stomachState: event.stomachState ?? .empty,
-                                stomachStateTimestamp: event.stomachStateTimestamp, foodEntries: review.foods
-                            )
-                        } ?? 0
-                        let card = SummaryShareCard(
-                            event: event,
-                            meanBAC: meanBAC,
-                            drinkCount: drinkCount,
-                            standardDrinks: standardDrinks,
-                            timeline: timeline,
-                            calories: review.showsCalories ? calories : nil,
-                            waterCount: review.waters.count
-                        ).environment(\.colorScheme, .dark)
-                        let renderer = ImageRenderer(content: card)
-                        renderer.proposedSize = .init(width: 390, height: 693)
-                        renderer.scale = 3.0
-                        guard let image = renderer.uiImage else { return }
-                        let av = UIActivityViewController(activityItems: [image], applicationActivities: nil)
-                        // Sharing used to present on the first window's root,
-                        // so with anything already on screen the button did
-                        // nothing at all and said nothing about it.
-                        if let anchor = PresentationAnchor.topMost() {
-                            av.popoverPresentationController?.sourceView = anchor.view
-                            anchor.present(av, animated: true)
-                        }
-                    } label: {
-                        Label("Share Night Card", systemImage: "square.and.arrow.up")
-                    }
-
-                    // Export PDF (report required)
-                    if let report = event.aiReport {
-                        Button {
-                            let reportData = NightReportData(
-                                event: event,
-                                report: appState.shownReport(report),
-                                drinkCount: drinkCount,
-                                peakBAC: peakBAC,
-                                calories: review.showsCalories ? calories : nil,
-                                waterCount: review.waters.count,
-                                standardDrinks: standardDrinks,
-                                userProfile: appState.userProfile
-                            )
-                            if let url = exportNightReportPDF(reportData) {
-                                pdfURL = url
-                                showPDFShare = true
-                            }
-                        } label: {
-                            Label("Export Health Report (PDF)", systemImage: "doc.text.fill")
-                        }
-                    }
-                } label: {
-                    Image(systemName: "square.and.arrow.up")
-                        .foregroundStyle(AppColors.accent)
-                }
+            ToolbarItem(placement: .topBarTrailing) {
+                shareButton(event: event, review: review, canExport: snapshot.canExportReport)
             }
-            ToolbarItem(placement: .navigationBarTrailing) {
-                Button {
-                    appState.updateEventNotes(id: eventId, notes: notes)
-                    dismiss()
-                } label: {
-                    Text("Done")
-                        .font(.system(size: 17, weight: .semibold))
-                        .foregroundStyle(AppColors.accent)
-                }
+        }
+        .sheet(item: $chartFocus) { focus in
+            SummaryChartSheet(data: chartData(event: event, review: review), focus: focus)
+        }
+        .navigationDestination(item: $destination) { destination in
+            destinationView(destination, log: snapshot.log)
+        }
+        .navigationDestination(item: $openedPhoto) { photo in
+            let destination = StoriesView(eventId: eventId,
+                                          openingPhoto: StoryOpeningPhoto(asset: photo.asset, image: photo.image))
+            if reduceMotion {
+                destination
+            } else {
+                destination.navigationTransition(.zoom(sourceID: photo.asset.id, in: photo.namespace))
             }
+        }
+        .fullScreenCover(isPresented: $showingVideo) {
+            if let savedStoryVideo { StoryMoviePreview(url: savedStoryVideo) }
         }
         .sheet(isPresented: $showPDFShare) {
             if let url = pdfURL {
@@ -264,418 +80,257 @@ struct SummaryView: View {
         }
         .onAppear {
             notes = event.notes ?? ""
-            refreshStoryPreview(for: event)
+            refreshStory(for: event)
+        }
+        .onChange(of: notes) { _, newValue in
+            // Filling the field from the saved note is not an edit.
+            guard newValue != (self.event?.notes ?? "") else { return }
+            appState.updateEventNotes(id: eventId, notes: newValue)
+            notesSavedAt = Date()
         }
         .onChange(of: scenePhase) { _, phase in
-            if phase == .active { refreshStoryPreview(for: event) }
-        }
-        .onChange(of: showDeleteConfirm) { _, asked in
-            guard asked else { return }
-            showDeleteConfirm = false
-            NoticeCenter.shared.show(Notice(
-                icon: "trash.fill",
-                tone: .danger,
-                title: "Delete this night?",
-                message: "Every drink, water and snack logged that night goes with it. This can't be undone.",
-                actions: [
-                    NoticeAction("Delete", kind: .destructive) {
-                        appState.deleteEvent(eventId)
-                        dismiss()
-                    },
-                    NoticeAction("Cancel", kind: .quiet)
-                ]
-            ))
+            if phase == .active { refreshStory(for: event) }
         }
     }
 
-    private func refreshStoryPreview(for event: NightEvent) {
+    // MARK: What the screen asks for
+
+    private var actions: SummaryActions {
+        SummaryActions(
+            openChart: { moment in
+                if moment != nil { Haptics.shared.play(.selection) }
+                chartFocus = SummaryChartFocus(time: moment?.time, relatedTime: moment?.relatedTime)
+            },
+            open: { destination = $0 },
+            openPhoto: { asset, image, namespace in
+                openedPhoto = OpenedPhoto(asset: asset, image: image, namespace: namespace)
+            },
+            checkIn: { router.open(.morningCheckIn(eventId: eventId, preselected: nil)) },
+            playVideo: { showingVideo = true },
+            delete: confirmDelete
+        )
+    }
+
+    @ViewBuilder
+    private func destinationView(_ destination: SummaryDestination, log: [SummarySnapshot.LogRow]) -> some View {
+        switch destination {
+        case .story:
+            RouteDestinationView(route: .stories(eventId))
+        case .enableAIReports:
+            RouteDestinationView(route: .enableAIReports)
+        case .morningPlan:
+            RecoveryPlanView(eventId: eventId)
+                .endsAboveAppTabBar()
+        case .analysis:
+            SummaryAnalysisScreen(eventId: eventId)
+                .endsAboveAppTabBar()
+        case .log:
+            SummaryLogScreen(rows: log)
+                .endsAboveAppTabBar()
+        }
+    }
+
+    /// The morning row, as `NightAnalysisCard` decides it: the old report wins, then the
+    /// plan, then the check-in; with AI reports off, the check-in asks to turn them on.
+    private func morningRow() -> SummarySnapshot.Morning {
+        let aiReportsOn = appState.userProfile.aiReportsEnabled == true
+        switch appState.morningSummaryRow(eventId: eventId) {
+        case .hidden:
+            return .hidden
+        case .oldReport:
+            return .oldReport
+        case .plan:
+            guard let record = appState.morningPlans[eventId] else { return .hidden }
+            return .plan(headline: record.plan.headline,
+                         isRecovery: MorningPlanDisplay.isRecoveryMode(severity: record.severity))
+        case .checkIn:
+            guard aiReportsOn else { return .enableAI }
+            return appState.buildingMorningPlanFor == eventId ? .building : .checkIn
+        case .tomorrowMorning:
+            return aiReportsOn ? .tomorrow : .enableAI
+        }
+    }
+
+    /// The story's row shows once the night is over, if it has drinks, photos or a video.
+    private func shownStory(event: NightEvent, review: NightReview) -> SummarySnapshot.Story? {
+        guard event.endTime != nil, let story else { return nil }
+        guard review.drinkCount > 0 || storyHasMedia || story.hasSavedVideo else { return nil }
+        return story
+    }
+
+    private func refreshStory(for event: NightEvent) {
         guard event.endTime != nil else { return }
         let state = DataStore.shared.loadNightStoryState(eventId: event.id)
-        storyCreated = state.generatedAt != nil
         savedStoryVideo = DataStore.shared.savedNightStoryVideo(eventId: event.id)
         let assets = NightPhotoStore.assets(eventId: event.id)
         storyHasMedia = !assets.isEmpty
         let selected = assets.filter { !state.excludedAssetIds.contains($0.id) }
-        storyPhotoCount = selected.count
-        if selected.count > 3, let first = selected.first, let last = selected.last {
-            storyPreviews = [first, selected[selected.count / 2], last]
-        } else {
-            storyPreviews = selected
-        }
+        let previews = selected.count > 3
+            ? [selected[0], selected[selected.count / 2], selected[selected.count - 1]]
+            : selected
+        story = SummarySnapshot.Story(
+            photoCount: selected.filter { !$0.isVideo }.count,
+            clipCount: selected.filter(\.isVideo).count,
+            created: state.generatedAt != nil,
+            previews: previews,
+            hasSavedVideo: savedStoryVideo != nil
+        )
     }
 
-    private func eventDateRange(_ event: NightEvent) -> String {
-        let f = AppDates.formatter(dateStyle: .medium, timeStyle: .short)
-        let start = f.string(from: event.startTime)
-        if let end = event.endTime {
-            f.dateStyle = .none
-            return "\(start) – \(f.string(from: end))"
-        }
-        return start
+    private func chartData(event: NightEvent, review: NightReview) -> NightBACChartData {
+        NightBACChartData(
+            eventStart: event.startTime, now: review.end, currentBAC: review.bac(at: review.end),
+            samples: review.timeline, entries: review.entries, drinkTypes: appState.allDrinkTypes,
+            isFinished: event.endTime != nil
+        )
     }
 
-    private func durationString(_ interval: TimeInterval) -> String {
-        let h = Int(interval / 3600)
-        let m = Int((interval.truncatingRemainder(dividingBy: 3600)) / 60)
-        return "\(h)h \(m)m"
+    private func confirmDelete() {
+        NoticeCenter.shared.show(Notice(
+            icon: "trash.fill",
+            tone: .danger,
+            title: "Delete this night?",
+            message: "Every drink, water and snack logged that night goes with it. This can't be undone.",
+            actions: [
+                NoticeAction("Delete", kind: .destructive) {
+                    appState.deleteEvent(eventId)
+                    dismiss()
+                },
+                NoticeAction("Cancel", kind: .quiet)
+            ]
+        ))
     }
-}
 
-private struct SummaryStoryCard: View {
-    let eventId: String
-    let created: Bool
-    let photoCount: Int
-    let previews: [StoryAsset]
-    let savedVideo: URL?
-    @State private var showingVideo = false
-    @Namespace private var photoTransition
+    // MARK: Share
 
-    var body: some View {
-        VStack(alignment: .leading, spacing: 13) {
-            NavigationLink(value: Route.stories(eventId)) {
-                HStack(spacing: 12) {
-                    Image(systemName: "photo.on.rectangle.angled")
-                        .font(.title3.weight(.semibold))
-                        .foregroundStyle(AppColors.accentWarm)
-                        .frame(width: 42, height: 42)
-                        .background(AppColors.accent.opacity(0.12), in: RoundedRectangle(cornerRadius: 12))
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(created ? "Your photo timeline" : "Create photo timeline").font(.headline)
-                        Text(photoCount > 0 ? "\(photoCount) \(photoCount == 1 ? "moment" : "moments") from Photos" : "Replay the night with your photos and clips.")
-                            .font(.caption)
-                            .foregroundStyle(AppColors.textSecondary)
-                    }
-                    Spacer()
-                    Image(systemName: "chevron.right")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(AppColors.textSecondary)
+    /// One tap shares the night's card; with a night report there is also its PDF.
+    @ViewBuilder
+    private func shareButton(event: NightEvent, review: NightReview, canExport: Bool) -> some View {
+        if canExport {
+            Menu {
+                Button { shareCard(event: event, review: review) } label: {
+                    Label("Share Night Card", systemImage: "square.and.arrow.up")
                 }
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(RecapPressStyle())
-
-            if !previews.isEmpty {
-                HStack(spacing: 6) {
-                    ForEach(previews) { asset in
-                        SummaryStoryPreview(eventId: eventId, asset: asset, namespace: photoTransition)
-                    }
-                }
-                .frame(height: 108)
-            }
-
-            if savedVideo != nil {
-                Button { showingVideo = true } label: {
-                    HStack {
-                        Label("Play saved video", systemImage: "play.circle.fill")
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(AppColors.accentWarm)
-                        Spacer()
-                        Text("On this device")
-                            .font(.caption2)
-                            .foregroundStyle(AppColors.textSecondary)
-                    }
-                    .padding(10)
-                    .background(AppColors.background.opacity(0.62), in: RoundedRectangle(cornerRadius: 10))
-                }
-                .buttonStyle(RecapPressStyle())
-            }
-        }
-        .padding(16)
-        .premiumCard(radius: 16)
-        .fullScreenCover(isPresented: $showingVideo) {
-            if let savedVideo { StoryMoviePreview(url: savedVideo) }
-        }
-    }
-}
-
-private struct SummaryStoryPreview: View {
-    let eventId: String
-    let asset: StoryAsset
-    let namespace: Namespace.ID
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var image: UIImage?
-
-    var body: some View {
-        NavigationLink {
-            let destination = StoriesView(eventId: eventId, openingPhoto: StoryOpeningPhoto(asset: asset, image: image))
-            if reduceMotion {
-                destination
-            } else {
-                destination.navigationTransition(.zoom(sourceID: asset.id, in: namespace))
-            }
-        } label: {
-            GeometryReader { geometry in
-                ZStack(alignment: .bottomTrailing) {
-                    AppColors.surfaceElevated
-                    if let image {
-                        Image(uiImage: image)
-                            .resizable()
-                            .scaledToFill()
-                            .frame(width: geometry.size.width, height: geometry.size.height)
-                            .clipped()
-                            .transition(reduceMotion ? .identity : .opacity)
-                    }
-                    if asset.isVideo {
-                        Image(systemName: "play.fill")
-                            .font(.caption2)
-                            .foregroundStyle(.white)
-                            .padding(6)
-                            .background(.black.opacity(0.65), in: Circle())
-                            .padding(6)
-                    }
-                }
-                .frame(width: geometry.size.width, height: geometry.size.height)
-                .clipShape(RoundedRectangle(cornerRadius: 10))
-            }
-            .matchedTransitionSource(id: asset.id, in: namespace)
-        }
-        .buttonStyle(RecapPressStyle())
-        .accessibilityLabel("Open \(asset.isVideo ? "clip" : "photo") at \(NightReview.time(asset.timestamp))")
-        .task(id: asset.id) {
-            for await thumbnail in NightPhotoStore.thumbnail(for: asset.id, size: CGSize(width: 420, height: 740)) {
-                guard !Task.isCancelled else { return }
-                withAnimation(reduceMotion || image != nil ? nil : .easeOut(duration: 0.20)) {
-                    image = thumbnail
-                }
-            }
-        }
-    }
-}
-
-private struct RecapPressStyle: ButtonStyle {
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .opacity(configuration.isPressed ? 0.83 : 1)
-            .scaleEffect(configuration.isPressed && !reduceMotion ? 0.985 : 1)
-            .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: configuration.isPressed)
-    }
-}
-
-private struct SummaryHighlightsCard: View {
-    let highlights: [NightReview.Highlight]
-    let onSelect: (NightReview.Highlight) -> Void
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("Key moments").font(.headline)
-            ForEach(highlights) { highlight in
-                Button { onSelect(highlight) } label: {
-                    HStack(alignment: .top, spacing: 10) {
-                        Image(systemName: highlight.icon)
-                            .foregroundStyle(AppColors.accent)
-                            .frame(width: 24)
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(highlight.title).font(.subheadline.weight(.semibold))
-                            Text(highlight.detail)
-                                .font(.caption)
-                                .foregroundStyle(AppColors.textSecondary)
-                        }
-                        Spacer()
-                        Image(systemName: "arrow.up.left")
-                            .font(.caption)
-                            .foregroundStyle(AppColors.textTertiary)
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(RecapPressStyle())
-                .accessibilityHint("Show these times on the chart")
-            }
-        }
-        .padding(16)
-        .premiumCard(radius: 14)
-    }
-}
-
-private struct SummaryComparisonCard: View {
-    let comparison: NightReview.Comparison
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("Compared with your last \(comparison.count) nights").font(.headline)
-            comparisonRow("Standard drinks per hour", value: comparison.pace, usual: comparison.usualPace)
-            comparisonRow("Glasses of water per drink", value: comparison.water, usual: comparison.usualWater)
-            Text("Pace uses the full logged duration. Your usual is the median. One glass is 250 mL.")
-                .font(.caption)
-                .foregroundStyle(AppColors.textSecondary)
-        }
-        .padding(16)
-        .premiumCard(radius: 14)
-    }
-
-    private func comparisonRow(_ title: String, value: Double, usual: Double) -> some View {
-        VStack(alignment: .leading, spacing: 3) {
-            Text(title).font(.subheadline.weight(.semibold))
-            Text(String(format: "%.1f this night · %.1f usual", value, usual))
-                .font(.caption.monospacedDigit())
-                .foregroundStyle(AppColors.textSecondary)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-}
-
-/// The night in four numbers, over a line with a dot for each drink.
-private struct SummaryNumbersCard: View {
-    let review: NightReview
-
-    private var length: TimeInterval { max(1, review.end.timeIntervalSince(review.event.startTime)) }
-
-    var body: some View {
-        VStack(spacing: 18) {
-            HStack(alignment: .top, spacing: 8) {
-                stat("\(review.drinkCount)", review.drinkCount == 1 ? "drink" : "drinks")
-                if let minutes = review.minutesPerDrink {
-                    stat(Self.short(minutes), "per drink", color: AppColors.accent)
-                }
-                if let peak = review.peak {
-                    stat(String(format: "%.3f", peak.bac), "peak BAC")
-                }
-                stat(Self.short(length / 60), "out")
-            }
-            if review.entries.count > 1 {
-                drinkLine
-            }
-        }
-        .padding(16)
-        .premiumCard(radius: 14)
-    }
-
-    private func stat(_ value: String, _ label: String, color: Color = AppColors.text) -> some View {
-        VStack(spacing: 3) {
-            Text(value)
-                .font(.system(size: 22, weight: .bold, design: .rounded))
-                .monospacedDigit()
-                .foregroundStyle(color)
-                .lineLimit(1)
-                .minimumScaleFactor(0.6)
-            Text(label)
-                .font(.system(size: 13))
-                .foregroundStyle(AppColors.textSecondary)
-                .lineLimit(1)
-                .minimumScaleFactor(0.8)
-        }
-        .frame(maxWidth: .infinity)
-        .accessibilityElement(children: .combine)
-    }
-
-    /// When each drink was, so a fast stretch shows as dots close together.
-    private var drinkLine: some View {
-        VStack(spacing: 8) {
-            GeometryReader { geometry in
-                ZStack(alignment: .leading) {
-                    Capsule()
-                        .fill(Color.white.opacity(0.1))
-                        .frame(height: 2)
-                    ForEach(review.entries) { entry in
-                        let share = entry.timestamp.timeIntervalSince(review.event.startTime) / length
-                        Circle()
-                            .fill(AppColors.accent)
-                            .frame(width: 9, height: 9)
-                            .offset(x: (geometry.size.width - 9) * CGFloat(min(1, max(0, share))))
-                    }
-                }
-                .frame(maxHeight: .infinity)
-            }
-            .frame(height: 9)
-            HStack {
-                Text(NightReview.time(review.event.startTime))
-                Spacer()
-                Text(NightReview.time(review.end))
-            }
-            .font(.caption)
-            .foregroundStyle(AppColors.textTertiary)
-        }
-        .accessibilityHidden(true)
-    }
-
-    private static func short(_ minutes: Double) -> String {
-        let whole = max(1, Int(minutes.rounded()))
-        return whole >= 60 ? "\(whole / 60)h \(whole % 60)m" : "\(whole)m"
-    }
-}
-
-private struct SummaryLogCard: View {
-    let review: NightReview
-    let drinkTypes: [DrinkType]
-
-    var body: some View {
-        let drinks = review.entries.map { entry in
-            let name = drinkTypes.first { $0.id == entry.drinkTypeId }?.name ?? "Drink"
-            return (id: "drink-\(entry.id)", date: entry.timestamp, label: entry.quantity > 1 ? "\(name) ×\(entry.quantity)" : name)
-        }
-        let water = review.waters.map { (id: "water-\($0.id)", date: $0.timestamp, label: "Water · \(Int($0.volumeMl)) mL") }
-        let food = review.foods.map { (id: "food-\($0.id)", date: $0.timestamp, label: $0.type.displayName) }
-        let log = (drinks + water + food).sorted { $0.date < $1.date }
-        if !log.isEmpty {
-            DisclosureGroup {
-                ForEach(log, id: \.id) { row in
-                    HStack {
-                        Text(row.label)
-                        Spacer()
-                        Text(row.date, format: .dateTime.hour().minute())
-                            .foregroundStyle(AppColors.textSecondary)
-                    }
-                    .font(.subheadline)
-                    .padding(.top, 8)
+                Button { exportReport(event: event, review: review) } label: {
+                    Label("Export Health Report (PDF)", systemImage: "doc.text.fill")
                 }
             } label: {
-                Text("View log").font(.headline)
+                Label("Share", systemImage: "square.and.arrow.up")
             }
-            .padding(16)
-            .premiumCard(radius: 14)
+        } else {
+            Button { shareCard(event: event, review: review) } label: {
+                Label("Share", systemImage: "square.and.arrow.up")
+            }
+        }
+    }
+
+    private func shareCard(event: NightEvent, review: NightReview) {
+        let meanBAC = event.endTime.map {
+            BACCalculator.meanBACForEvent(
+                entries: review.entries, drinkTypes: appState.allDrinkTypes, profile: appState.userProfile,
+                eventStart: event.startTime, eventEnd: $0, stomachState: event.stomachState ?? .empty,
+                stomachStateTimestamp: event.stomachStateTimestamp, foodEntries: review.foods
+            )
+        } ?? 0
+        let card = SummaryShareCard(
+            event: event,
+            meanBAC: meanBAC,
+            drinkCount: review.drinkCount,
+            standardDrinks: review.standardDrinks,
+            timeline: review.timeline,
+            calories: review.showsCalories ? review.calories : nil,
+            waterCount: review.waters.count
+        ).environment(\.colorScheme, .dark)
+        let renderer = ImageRenderer(content: card)
+        renderer.proposedSize = .init(width: 390, height: 693)
+        renderer.scale = 3.0
+        guard let image = renderer.uiImage else { return }
+        let av = UIActivityViewController(activityItems: [image], applicationActivities: nil)
+        // Sharing used to present on the first window's root, so with anything already on
+        // screen the button did nothing at all and said nothing about it.
+        if let anchor = PresentationAnchor.topMost() {
+            av.popoverPresentationController?.sourceView = anchor.view
+            anchor.present(av, animated: true)
+        }
+    }
+
+    private func exportReport(event: NightEvent, review: NightReview) {
+        guard let report = event.aiReport else { return }
+        let reportData = NightReportData(
+            event: event,
+            report: appState.shownReport(report),
+            drinkCount: review.drinkCount,
+            peakBAC: review.peak?.bac ?? 0,
+            calories: review.showsCalories ? review.calories : nil,
+            waterCount: review.waters.count,
+            standardDrinks: review.standardDrinks,
+            userProfile: appState.userProfile
+        )
+        if let url = exportNightReportPDF(reportData) {
+            pdfURL = url
+            showPDFShare = true
         }
     }
 }
 
-private struct CalorieEquivalenciesCard: View {
-    let calories: Double
+/// A photo of the story opened from its thumbnail, with what the zoom starts from.
+private struct OpenedPhoto: Hashable {
+    let asset: StoryAsset
+    let image: UIImage?
+    let namespace: Namespace.ID
+
+    static func == (lhs: OpenedPhoto, rhs: OpenedPhoto) -> Bool { lhs.asset.id == rhs.asset.id }
+    func hash(into hasher: inout Hasher) { hasher.combine(asset.id) }
+}
+
+/// The full chart opened from the Summary: at a key moment, or at the night's end.
+struct SummaryChartFocus: Identifiable {
+    let id = UUID()
+    let time: Date?
+    let relatedTime: Date?
+}
+
+/// The night's full chart, the same one the night screen shows, with its landscape view.
+private struct SummaryChartSheet: View {
+    let data: NightBACChartData
+    @State private var selection: Date?
+    @State private var relatedTime: Date?
+    @Environment(\.dismiss) private var dismiss
+
+    init(data: NightBACChartData, focus: SummaryChartFocus) {
+        self.data = data
+        _selection = State(initialValue: focus.time)
+        _relatedTime = State(initialValue: focus.relatedTime)
+    }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack(spacing: 12) {
-                Image(systemName: "flame.fill")
-                    .font(.title3.weight(.semibold))
-                    .foregroundStyle(AppColors.accentWarm)
-                    .frame(width: 44, height: 44)
-                    .background(AppColors.accent.opacity(0.12), in: RoundedRectangle(cornerRadius: 12))
-                VStack(alignment: .leading, spacing: 3) {
-                    Text("Drink calories").font(.headline)
-                    Text("Estimated exercise equivalents")
-                        .font(.caption)
-                        .foregroundStyle(AppColors.textSecondary)
-                }
-                Spacer(minLength: 4)
-                Text("\(Int(calories)) kcal")
-                    .font(.system(.title3, design: .rounded).weight(.bold).monospacedDigit())
-                    .foregroundStyle(AppColors.accentWarm)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.75)
+        NavigationStack {
+            ScrollView {
+                NightBACChartCard(
+                    data: data,
+                    externalSelection: Binding(
+                        get: { selection },
+                        set: {
+                            selection = $0
+                            relatedTime = nil
+                        }
+                    ),
+                    relatedTime: relatedTime
+                )
+                .padding(.horizontal, DSSpacing.m)
+                .padding(.vertical, DSSpacing.s)
             }
-            LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 8) {
-                ForEach(ActivityEquivalence.allCases, id: \.self) { activity in
-                    VStack(alignment: .leading, spacing: 8) {
-                        Label(activity.name, systemImage: activity.icon)
-                            .font(.subheadline.weight(.medium))
-                            .foregroundStyle(AppColors.textSecondary)
-                        Text(activity.duration(calories: calories))
-                            .font(.system(.title3, design: .rounded).weight(.semibold).monospacedDigit())
-                            .foregroundStyle(AppColors.text)
+            .background(DSColor.background)
+            .navigationTitle("BAC timeline")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button { dismiss() } label: {
+                        Label("Close", systemImage: "xmark")
                     }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(12)
-                    .background(AppColors.background.opacity(0.62), in: RoundedRectangle(cornerRadius: 12))
                 }
             }
-            Text("Estimates use fixed activity rates. Actual energy use varies.")
-                .font(.caption)
-                .foregroundStyle(AppColors.textSecondary)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(16)
-        .premiumCard(radius: 14)
-        .padding(.horizontal)
     }
 }
 
