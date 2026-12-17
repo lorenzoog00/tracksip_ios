@@ -57,7 +57,7 @@ struct AddPhoneView: View {
 
     var body: some View {
         ZStack {
-            AppColors.background.ignoresSafeArea()
+            DSColor.background.ignoresSafeArea()
 
             ScrollView {
                 Group {
@@ -67,9 +67,9 @@ struct AddPhoneView: View {
                     case .done: doneStep
                     }
                 }
-                .padding(.horizontal, 24)
-                .padding(.top, 48)
-                .padding(.bottom, 24)
+                .padding(.horizontal, DSSpacing.l)
+                .padding(.top, DSSpacing.m)
+                .padding(.bottom, DSSpacing.l)
             }
             .scrollDismissesKeyboard(.interactively)
         }
@@ -92,31 +92,22 @@ struct AddPhoneView: View {
     // MARK: - Steps
 
     private var numberStep: some View {
-        VStack(spacing: 24) {
-            VStack(spacing: 10) {
-                Text("Find your friends")
-                    .font(.system(size: 26, weight: .bold))
-                    .foregroundStyle(AppColors.text)
-                Text("TrackSip has a social side: see friends' nights, react and comment. Add your number to find friends from your contacts. It's never shown to anyone.")
-                    .font(.system(size: 16))
-                    .foregroundStyle(AppColors.textSecondary)
-                    .multilineTextAlignment(.center)
-            }
+        VStack(alignment: .leading, spacing: DSSpacing.l) {
+            OnboardingHeading(title: "Find your friends",
+                              message: "Tracksip has a social side: see friends' nights, react and comment. Add your number to find friends from your contacts. It's never shown to anyone.")
 
-            HStack(spacing: 10) {
+            HStack(spacing: DSSpacing.xs) {
                 Button { showCountryPicker = true } label: {
-                    HStack(spacing: 6) {
+                    HStack(spacing: DSSpacing.xs) {
                         Text(verbatim: "\(country?.flag ?? "") +\(country?.dialCode ?? 0)")
                         Image(systemName: "chevron.down")
-                            .font(.system(size: 12, weight: .semibold))
-                            .foregroundStyle(AppColors.textSecondary)
+                            .dsText(.caption)
+                            .foregroundStyle(DSColor.textSecondary)
                     }
-                    .font(.system(size: 18))
-                    .foregroundStyle(AppColors.text)
-                    .padding(12)
-                    .background(AppColors.surface)
-                    .clipShape(RoundedRectangle(cornerRadius: 12))
+                    .onboardingField()
+                    .fixedSize(horizontal: true, vertical: false)
                 }
+                .buttonStyle(DSPlainButtonStyle())
                 .accessibilityLabel("Country: \(country?.name ?? region), plus \(country?.dialCode ?? 0)")
                 .disabled(isWorking)
 
@@ -124,98 +115,83 @@ struct AddPhoneView: View {
                     .keyboardType(.numberPad)
                     .textContentType(.telephoneNumber)
                     .focused($focus, equals: .number)
-                    .font(.system(size: 18))
-                    .foregroundStyle(AppColors.text)
-                    .padding(12)
-                    .background(AppColors.surface)
-                    .clipShape(RoundedRectangle(cornerRadius: 12))
+                    .onboardingField()
                     .disabled(isWorking)
             }
 
             messages
 
-            VStack(spacing: 10) {
+            VStack(spacing: DSSpacing.xs) {
                 primaryButton("Send code", enabled: e164 != nil) { sendCode() }
 
                 Text("We'll text you a code. Carrier rates may apply.")
-                    .font(.system(size: 14))
-                    .foregroundStyle(AppColors.textTertiary)
+                    .dsText(.footnote)
+                    .foregroundStyle(DSColor.textTertiary)
                     .multilineTextAlignment(.center)
-            }
+                    .fixedSize(horizontal: false, vertical: true)
 
-            notNowButton
+                notNowButton
+            }
         }
     }
 
     private var codeStep: some View {
-        VStack(spacing: 24) {
-            VStack(spacing: 10) {
-                Text("Enter the code")
-                    .font(.system(size: 26, weight: .bold))
-                    .foregroundStyle(AppColors.text)
-                Text("We texted a 6-digit code to \(PhoneNumbers.formatted(sentTo ?? "")).")
-                    .font(.system(size: 16))
-                    .foregroundStyle(AppColors.textSecondary)
-                    .multilineTextAlignment(.center)
-            }
+        VStack(alignment: .leading, spacing: DSSpacing.l) {
+            OnboardingHeading(title: "Enter the code",
+                              message: "We texted a 6-digit code to \(PhoneNumbers.formatted(sentTo ?? "")).")
 
             TextField("000000", text: $code)
                 .keyboardType(.numberPad)
                 .textContentType(.oneTimeCode)
                 .focused($focus, equals: .code)
                 .multilineTextAlignment(.center)
-                .font(.system(size: 30, weight: .semibold, design: .monospaced))
-                .foregroundStyle(AppColors.text)
-                .padding(14)
-                .background(AppColors.surface)
-                .clipShape(RoundedRectangle(cornerRadius: 12))
+                .dsText(.title)
+                .monospacedDigit()
+                .onboardingField()
                 .disabled(isWorking)
                 .accessibilityLabel("6-digit code")
                 .onAppear { focus = .code }
 
             if isWorking {
-                ProgressView().tint(AppColors.accent)
+                ProgressView()
+                    .tint(DSColor.textSecondary)
+                    .frame(maxWidth: .infinity)
             }
 
             messages
 
-            // Re-rendered every second for the countdown; nothing else polls.
-            TimelineView(.periodic(from: .now, by: 1)) { context in
-                let remaining = secondsUntilResend(at: context.date)
-                Button { resendCode() } label: {
-                    Text(remaining > 0 ? "Resend code in \(remaining)s" : "Resend code")
-                        .font(.system(size: 16, weight: .semibold))
-                        .foregroundStyle(remaining > 0 || isWorking ? AppColors.textTertiary : AppColors.accent)
+            VStack(spacing: DSSpacing.xs) {
+                // Re-rendered every second for the countdown; nothing else polls.
+                TimelineView(.periodic(from: .now, by: 1)) { context in
+                    let remaining = secondsUntilResend(at: context.date)
+                    Button(remaining > 0 ? "Resend code in \(remaining)s" : "Resend code") { resendCode() }
+                        .buttonStyle(.dsSecondary)
                         .monospacedDigit()
+                        .disabled(remaining > 0 || isWorking)
                 }
-                .disabled(remaining > 0 || isWorking)
-            }
 
-            Button { changeNumber() } label: {
-                Text("Change number")
-                    .font(.system(size: 16))
-                    .foregroundStyle(AppColors.textSecondary)
-            }
-            .disabled(isWorking)
+                textButton("Change number") { changeNumber() }
+                    .disabled(isWorking)
 
-            notNowButton
+                notNowButton
+            }
         }
     }
 
     private var doneStep: some View {
-        VStack(spacing: 16) {
+        VStack(spacing: DSSpacing.m) {
             Image(systemName: "checkmark.circle.fill")
-                .font(.system(size: 80))
-                .foregroundStyle(AppColors.success)
+                .dsText(.display)
+                .foregroundStyle(DSColor.success)
                 .scaleEffect(checkShown ? 1 : 0.4)
                 .opacity(checkShown ? 1 : 0)
             Text("Number verified")
-                .font(.system(size: 20, weight: .semibold))
-                .foregroundStyle(AppColors.text)
+                .dsText(.title)
+                .foregroundStyle(DSColor.textPrimary)
                 .opacity(checkShown ? 1 : 0)
         }
         .frame(maxWidth: .infinity)
-        .padding(.top, 80)
+        .padding(.top, DSSpacing.xl * 2)
         .accessibilityElement(children: .combine)
         // Started once the step is on screen, so the check animates from small
         // and clear instead of arriving already in place.
@@ -230,35 +206,29 @@ struct AddPhoneView: View {
 
     @ViewBuilder private var messages: some View {
         if let errorMessage {
-            Text(errorMessage)
-                .font(.system(size: 14))
-                .foregroundStyle(AppColors.danger)
-                .multilineTextAlignment(.center)
+            OnboardingFieldError(errorMessage)
         } else if let notice {
             Text(notice)
-                .font(.system(size: 14))
-                .foregroundStyle(AppColors.textSecondary)
-                .multilineTextAlignment(.center)
+                .dsText(.footnote)
+                .foregroundStyle(DSColor.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
 
     private func primaryButton(_ title: String, enabled: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Group {
-                if isWorking {
-                    ProgressView().tint(.black)
-                } else {
-                    Text(title)
-                }
+            if isWorking {
+                ProgressView().tint(DSColor.onPrimary)
+            } else {
+                Text(title)
             }
-            .font(.system(size: 17, weight: .semibold))
-            .foregroundStyle(.black)
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 14)
-            .background(AppColors.accent.opacity(enabled ? 1 : 0.4))
-            .clipShape(RoundedRectangle(cornerRadius: 14))
         }
+        .buttonStyle(.dsPrimary)
         .disabled(!enabled || isWorking)
+    }
+
+    private func textButton(_ title: String, action: @escaping () -> Void) -> some View {
+        OnboardingTextButton(title, action: action)
     }
 
     /// Off only while a code is being confirmed, so leaving can't race a number
@@ -267,13 +237,8 @@ struct AddPhoneView: View {
     /// onboarding this is the only way on. A send that lands after "Not now"
     /// is ignored (see `finished`).
     private var notNowButton: some View {
-        Button { finish(false) } label: {
-            Text("Not now")
-                .font(.system(size: 16))
-                .foregroundStyle(AppColors.textSecondary)
-                .padding(.vertical, 6)
-        }
-        .disabled(isConfirming)
+        textButton("Not now") { finish(false) }
+            .disabled(isConfirming)
     }
 
     // MARK: - Input
