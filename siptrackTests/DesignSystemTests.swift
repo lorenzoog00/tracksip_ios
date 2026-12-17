@@ -64,9 +64,9 @@ struct DesignSystemTests {
     @Test func aStatGridPutsTwoCellsToARow() {
         #expect(DSStatGridLayout.columns(isAccessibilitySize: false) == 2)
         #expect(DSStatGridLayout.rows(count: 6, columns: 2) == [[0, 1], [2, 3], [4, 5]])
-        // An odd count: the last row is filled out with a position past the last cell.
-        #expect(DSStatGridLayout.rows(count: 5, columns: 2) == [[0, 1], [2, 3], [4, 5]])
-        #expect(DSStatGridLayout.rows(count: 1, columns: 2) == [[0, 1]])
+        // An odd count: the last cell has its row to itself, with no empty cell beside it.
+        #expect(DSStatGridLayout.rows(count: 5, columns: 2) == [[0, 1], [2, 3], [4]])
+        #expect(DSStatGridLayout.rows(count: 1, columns: 2) == [[0]])
         #expect(DSStatGridLayout.rows(count: 0, columns: 2).isEmpty)
     }
 
