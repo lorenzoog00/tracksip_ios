@@ -145,15 +145,12 @@ struct NightThreadTests {
         #expect(DrinkSummary.chips([]).isEmpty)
     }
 
-    // MARK: - Reaction bar fit
+    // MARK: - Reaction pills
 
-    @Test func reactionBarShowsWhatWasUsed() {
-        // Read-only bars show only reactions someone used, in allCases order.
-        let layout = ReactionBarLayout.visible(counts: [.water: 1, .beer: 2], mine: .water)
-        #expect(layout.shown == [.beer, .water])
-        #expect(layout.hidden == 0)
-        #expect(ReactionBarLayout.visible(counts: [:], mine: nil).shown.isEmpty)
+    @Test func reactionPillsKeepTheirOrder() {
+        // Both pills always show, 🍻 first; a double tap gives 🍻.
         #expect(Reaction.allCases == [.beer, .water])
+        #expect(PhotoDoubleTap.reaction == .beer)
     }
 
     // MARK: - Comment sheet

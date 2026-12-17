@@ -385,7 +385,6 @@ final class FriendsStore: ObservableObject {
         myEndedNights = []
         // Thread listeners belong to this account; the next one starts clean.
         NightThreadStore.clearCache()
-        ReactionPickerFocus.shared.close()
         friendUids = []
         incomingUids = []
         incomingDates = [:]

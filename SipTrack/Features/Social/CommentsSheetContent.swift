@@ -1,0 +1,362 @@
+import SwiftUI
+
+/// One comment as the sheet lists it, with what I may do to it worked out by the host.
+struct CommentRowModel: Identifiable {
+    /// `CommentRowKeys`: my pending comment keeps its row when the server's copy replaces it.
+    let id: String
+    let comment: ThreadComment
+    /// Its author's username, mine filled in for a comment of mine still sending.
+    let name: String
+    let author: FriendProfile
+    /// Written by the photo's owner.
+    var isOwner = false
+    var canDelete = false
+    var canReport = false
+}
+
+/// What the sheet does when something in it is used; the host does the work.
+struct CommentActions {
+    var react: (Reaction) -> Void = { _ in }
+    /// The draft is sent; the host clears it and gives it back if the send fails.
+    var send: () -> Void = {}
+    var delete: (ThreadComment) -> Void = { _ in }
+    /// Asks first ("Report @x?"), in the host.
+    var report: (ThreadComment) -> Void = { _ in }
+    /// A suggested name was picked: the host completes it in the draft.
+    var pick: (String) -> Void = { _ in }
+}
+
+/// A photo's comments in a sheet: its title, both reaction pills and who reacted, then the
+/// comments as plain rows (bold name, grey time, the words), and a pill-shaped field with a
+/// round send button. A photo that is gone says so and nothing else.
+struct CommentsSheetContent: View {
+    let title: String
+    let now: Date
+    var unavailable = false
+    var load: ThreadLoad = .loaded
+    var rows: [CommentRowModel] = []
+    var counts: [Reaction: Int] = [:]
+    var mine: Reaction?
+    /// Who reacted, blocked people left out; "you" is added for `mine`.
+    var reactors: [String] = []
+    /// Under "No comments yet" (`NightThreadCopy.empty`).
+    var emptyMessage = ""
+    /// The comment opened from the bell, by row id: brought into view once, then it pulses.
+    var markedRowId: String?
+    @Binding var draft: String
+    /// Names picked from the suggestions; the ones still in the draft show as pills.
+    @Binding var picked: [String]
+    /// The names to suggest for the `@query` being typed.
+    var suggestions: (String) -> [MentionCandidate] = { _ in [] }
+    /// The avatar beside a suggested name.
+    var profile: (String) -> FriendProfile = { FriendProfile(uid: $0, username: $0, photoURL: nil, avatarColor: "") }
+    var actions = CommentActions()
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @FocusState private var composerFocused: Bool
+    @State private var scrolledToMark = false
+    @State private var markPulse = 0
+
+    private static var bottomID: String { "thread-bottom" }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            if unavailable {
+                DSEmptyState(systemImage: "moon.zzz", title: NightThreadCopy.unavailable)
+                    .frame(maxHeight: .infinity)
+            } else {
+                header
+                Rectangle().fill(DSColor.separator).frame(height: DSSize.hairline)
+                comments
+            }
+        }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if !unavailable { composer }
+        }
+        .background(DSColor.background.ignoresSafeArea())
+    }
+
+    // MARK: - Header
+
+    private var header: some View {
+        VStack(spacing: DSSpacing.xs) {
+            Text(title)
+                .dsText(.headline)
+                .foregroundStyle(DSColor.textPrimary)
+                .lineLimit(1)
+                .accessibilityAddTraits(.isHeader)
+            ReactionPills(counts: counts, mine: mine, onReact: actions.react)
+            Text(NightThreadCopy.reacted(reactors, includingMe: mine != nil))
+                .dsText(.footnote)
+                .foregroundStyle(DSColor.textSecondary)
+                .lineLimit(2)
+                .multilineTextAlignment(.center)
+                .contentTransition(.opacity)
+        }
+        .padding(.horizontal, DSSpacing.m)
+        .padding(.top, DSSpacing.l)
+        .padding(.bottom, DSSpacing.s)
+        .frame(maxWidth: .infinity)
+    }
+
+    // MARK: - Comments
+
+    private var comments: some View {
+        ScrollViewReader { proxy in
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 0) {
+                    if rows.isEmpty { noRows.transition(.opacity) }
+                    ForEach(rows) { row in
+                        commentRow(row)
+                            .id(row.id)
+                            .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
+                    }
+                    Color.clear.frame(height: DSSize.hairline).id(Self.bottomID)
+                }
+                .padding(.horizontal, DSSpacing.m)
+                .padding(.vertical, DSSpacing.xs)
+                .animation(listAnimation, value: rows.map(\.id))
+                .animation(listAnimation, value: rows.map(\.comment.isPending))
+            }
+            .defaultScrollAnchor(.bottom)
+            .scrollDismissesKeyboard(.interactively)
+            // My comment just went out: bring it into view.
+            .onChange(of: rows.last?.id) { _, _ in
+                guard rows.last?.comment.isPending == true else { return }
+                withAnimation(listAnimation) { proxy.scrollTo(Self.bottomID, anchor: .bottom) }
+            }
+            // The marked comment, once the whole thread is here: to the middle once, then a pulse.
+            .task(id: load == .loaded ? markedRowId : nil) {
+                guard load == .loaded, let markedRowId, !scrolledToMark else { return }
+                await Task.yield()
+                guard !Task.isCancelled else { return }
+                scrolledToMark = true
+                withAnimation(reduceMotion ? nil : listAnimation) { proxy.scrollTo(markedRowId, anchor: .center) }
+                if !reduceMotion { markPulse += 1 }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var noRows: some View {
+        switch load {
+        case .loaded:
+            DSEmptyState(systemImage: "bubble.left.and.bubble.right", title: "No comments yet", message: emptyMessage)
+        case .loading:
+            ProgressView()
+                .tint(DSColor.textSecondary)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, DSSpacing.xl)
+                .accessibilityLabel("Loading comments")
+        case .failed:
+            // The host keeps asking every few seconds.
+            DSEmptyState(title: "Couldn't load the comments", message: "Trying again…")
+        }
+    }
+
+    private func commentRow(_ row: CommentRowModel) -> some View {
+        let comment = row.comment
+        let marked = row.id == markedRowId
+        let when = comment.isPending ? "Sending…" : FriendNightFormat.ago(now.timeIntervalSince(comment.at))
+        return HStack(alignment: .top, spacing: DSSpacing.s) {
+            DSAvatar(name: row.author.username.isEmpty ? row.name : row.author.username,
+                     colorHex: row.author.avatarColor, photoURL: row.author.photoURL)
+            VStack(alignment: .leading, spacing: DSSpacing.xxs) {
+                HStack(spacing: DSSpacing.xs) {
+                    Text(verbatim: "@\(row.name)")
+                        .dsText(.footnote, weight: .semibold)
+                        .foregroundStyle(DSColor.textPrimary)
+                        .lineLimit(1)
+                    if row.isOwner {
+                        Text("Owner")
+                            .dsText(.caption)
+                            .foregroundStyle(DSColor.textSecondary)
+                            .padding(.horizontal, DSSpacing.xs)
+                            .background(DSColor.surfaceRaised, in: Capsule())
+                    }
+                    Text(when)
+                        .dsText(.footnote)
+                        .foregroundStyle(DSColor.textTertiary)
+                        .lineLimit(1)
+                        .fixedSize()
+                        .contentTransition(.opacity)
+                }
+                Text(CommentWords.attributed(comment, withName: false))
+                    .dsText(.body)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.vertical, DSSpacing.s)
+        .padding(.horizontal, marked ? DSSpacing.s : .zero)
+        .frame(maxWidth: .infinity, minHeight: DSSize.touchTarget, alignment: .leading)
+        .background {
+            if marked {
+                RoundedRectangle(cornerRadius: DSRadius.control, style: .continuous)
+                    .fill(DSColor.surface)
+            }
+        }
+        .keyframeAnimator(initialValue: 1.0, trigger: marked ? markPulse : 0) { content, scale in
+            content.scaleEffect(scale)
+        } keyframes: { _ in
+            KeyframeTrack {
+                // After the scroll (and the sheet coming up) has settled, so it's seen.
+                LinearKeyframe(1, duration: 0.45)
+                CubicKeyframe(1.03, duration: 0.3)
+                CubicKeyframe(1, duration: 0.3)
+            }
+        }
+        .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: DSRadius.control, style: .continuous))
+        .contentShape(Rectangle())
+        // Sent at 60 %, solid once the server has it.
+        .opacity(comment.isPending ? 0.6 : 1)
+        .contextMenu {
+            if row.canDelete {
+                Button(role: .destructive) { actions.delete(comment) } label: {
+                    Label("Delete", systemImage: "trash")
+                }
+            }
+            if row.canReport {
+                Button { actions.report(comment) } label: {
+                    Label("Report", systemImage: "flag")
+                }
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("@\(row.name), \(comment.isPending ? "sending" : when): \(comment.text)")
+        .accessibilityHint(row.canDelete || row.canReport ? "Long press for options" : "")
+        .accessibilityAction(named: "Delete") { if row.canDelete { actions.delete(comment) } }
+        .accessibilityAction(named: "Report") { if row.canReport { actions.report(comment) } }
+    }
+
+    // MARK: - Composer
+
+    /// Mentions are completed at the end of the text: the field has no `selection:` binding,
+    /// which crashed the app on iOS 18 as soon as it was tapped.
+    private var mentionSuggestions: [MentionCandidate] {
+        guard composerFocused, let query = MentionText.activeQuery(in: draft, cursor: draft.count) else { return [] }
+        return suggestions(query)
+    }
+
+    private var composer: some View {
+        let length = CommentDraft.length(draft)
+        let canSend = CommentDraft.canSend(draft)
+        let over = length > CommentDraft.maxLength
+        let shown = mentionSuggestions
+        let pills = MentionSuggestions.stillMentioned(picked, in: draft)
+        return VStack(spacing: DSSpacing.xs) {
+            if !shown.isEmpty {
+                suggestionList(shown)
+                    .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
+            }
+            if !pills.isEmpty {
+                pillRow(pills).transition(.opacity)
+            }
+            HStack(alignment: .bottom, spacing: DSSpacing.xs) {
+                TextField("Add a comment", text: $draft,
+                          prompt: Text("Add a comment…").foregroundStyle(DSColor.textTertiary),
+                          axis: .vertical)
+                    .lineLimit(1...5)
+                    .dsText(.body)
+                    .foregroundStyle(DSColor.textPrimary)
+                    .tint(DSColor.textPrimary)
+                    .focused($composerFocused)
+                    .padding(.horizontal, DSSpacing.m)
+                    .padding(.vertical, DSSpacing.s)
+                    .frame(minHeight: DSSize.touchTarget)
+                    .background(DSColor.surfaceRaised, in: Capsule())
+                    .overlay {
+                        Capsule().strokeBorder(over ? DSColor.danger : DSColor.separator, lineWidth: DSSize.hairline)
+                    }
+                    .accessibilityLabel("Comment")
+                Button(action: actions.send) {
+                    Image(systemName: "arrow.up")
+                        .dsText(.body, weight: .bold)
+                        .foregroundStyle(canSend ? DSColor.onPrimary : DSColor.textTertiary)
+                        .frame(width: DSSize.iconButton, height: DSSize.iconButton)
+                        .background(canSend ? DSColor.primaryFill : DSColor.surfaceRaised, in: Circle())
+                        .frame(width: DSSize.touchTarget, height: DSSize.touchTarget)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(DSPlainButtonStyle())
+                .disabled(!canSend)
+                .accessibilityLabel("Send")
+            }
+            if length >= CommentDraft.counterFrom {
+                Text("\(length)/\(CommentDraft.maxLength)")
+                    .dsText(.footnote, weight: .semibold)
+                    .monospacedDigit()
+                    .foregroundStyle(over ? DSColor.danger : DSColor.textSecondary)
+                    .contentTransition(.numericText(value: Double(length)))
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+                    .padding(.trailing, DSSize.touchTarget + DSSpacing.xs)
+                    .accessibilityLabel(over ? "\(length - CommentDraft.maxLength) characters over the limit"
+                                             : "\(CommentDraft.maxLength - length) characters left")
+            }
+        }
+        .padding(.horizontal, DSSpacing.s)
+        .padding(.vertical, DSSpacing.xs)
+        .background {
+            DSColor.background
+                .overlay(alignment: .top) { Rectangle().fill(DSColor.separator).frame(height: DSSize.hairline) }
+                .ignoresSafeArea()
+        }
+        .animation(listAnimation, value: shown.map(\.id))
+        .animation(listAnimation, value: pills)
+        .animation(listAnimation, value: length >= CommentDraft.counterFrom)
+    }
+
+    private func suggestionList(_ list: [MentionCandidate]) -> some View {
+        VStack(spacing: 0) {
+            ForEach(list) { candidate in
+                Button { actions.pick(candidate.username) } label: {
+                    HStack(spacing: DSSpacing.s) {
+                        let person = profile(candidate.username)
+                        DSAvatar(name: person.username, colorHex: person.avatarColor, photoURL: person.photoURL)
+                        Text(verbatim: "@\(candidate.username)")
+                            .dsText(.body, weight: .semibold)
+                            .foregroundStyle(DSColor.textPrimary)
+                            .lineLimit(1)
+                        Spacer(minLength: DSSpacing.xs)
+                        Text(candidate.source.label)
+                            .dsText(.footnote)
+                            .foregroundStyle(DSColor.textTertiary)
+                            .lineLimit(1)
+                    }
+                    .padding(.horizontal, DSSpacing.s)
+                    .frame(maxWidth: .infinity, minHeight: DSSize.row, alignment: .leading)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(DSPlainButtonStyle())
+                .accessibilityLabel("Mention @\(candidate.username)")
+            }
+        }
+        .background(DSColor.surface, in: RoundedRectangle(cornerRadius: DSRadius.control, style: .continuous))
+    }
+
+    /// The names picked so far, as pills.
+    private func pillRow(_ pills: [String]) -> some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: DSSpacing.xs) {
+                Text("Mentioning")
+                    .dsText(.footnote)
+                    .foregroundStyle(DSColor.textTertiary)
+                ForEach(pills, id: \.self) { name in
+                    Text(verbatim: "@\(name)")
+                        .dsText(.footnote, weight: .semibold)
+                        .foregroundStyle(DSColor.textPrimary)
+                        .padding(.horizontal, DSSpacing.xs)
+                        .padding(.vertical, DSSpacing.xxs)
+                        .background(DSColor.surfaceRaised, in: Capsule())
+                        .transition(reduceMotion ? .opacity : .scale(scale: 0.4).combined(with: .opacity))
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
+    }
+
+    private var listAnimation: Animation {
+        reduceMotion ? .easeInOut(duration: 0.2) : .spring(response: 0.42, dampingFraction: 0.82)
+    }
+}

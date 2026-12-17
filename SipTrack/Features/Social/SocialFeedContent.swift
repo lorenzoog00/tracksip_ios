@@ -1,0 +1,178 @@
+import SwiftUI
+
+/// What sits under the posts: nothing, the no-friends state, the no-photos state, or two
+/// placeholder posts while friends' photos load. Pure, so the order is tested.
+nonisolated enum SocialFeedFooter: Equatable {
+    case none
+    /// No friends yet: what the feed is for, who sees what, and Add a friend.
+    case noFriends
+    /// Friends, but no photos from them yet (mine may be here).
+    case noFriendPhotos
+    /// Friends' photos haven't answered yet.
+    case loading
+
+    /// `nightsKnown`: friends have loaded, so "no friends" never flashes up at a cold start.
+    /// `friendPhotosLoaded`: their photos have answered, so "no photos" never flashes up
+    /// before the first ones arrive.
+    static func pick(nightsKnown: Bool, hasFriends: Bool, hasFriendPosts: Bool,
+                     friendPhotosLoaded: Bool) -> SocialFeedFooter {
+        if nightsKnown && !hasFriends { return .noFriends }
+        if hasFriendPosts { return .none }
+        return friendPhotosLoaded ? .noFriendPhotos : .loading
+    }
+}
+
+/// "1 friend request", "3 friend requests".
+nonisolated enum FriendRequestsCopy {
+    static func title(count: Int) -> String {
+        count == 1 ? "1 friend request" : "\(count) friend requests"
+    }
+}
+
+/// A post on its way, as a row in the feed's lazy list. Its own id, never the photo id its
+/// posted card uses: with both in one LazyVStack, the swap from "Posting…" to posted kept the
+/// old row on screen (blurred, spinning) though the feed's data had moved on, until the app
+/// restarted. The 1.0.16 post trace showed the data right and the screen stale.
+extension QueuedPost {
+    nonisolated var feedRowID: String { "pending-\(photoId)" }
+}
+
+/// What the feed does when something in it is tapped; the host does the work.
+struct SocialFeedActions {
+    var openRequests: () -> Void = {}
+    var openLive: (FeedItem) -> Void = { _ in }
+    var addFriend: () -> Void = {}
+    var retry: (QueuedPost) -> Void = { _ in }
+    var discard: (QueuedPost) -> Void = { _ in }
+    var deletePending: (QueuedPost) -> Void = { _ in }
+    var retryFailed: ([QueuedPost]) -> Void = { _ in }
+    var discardFailed: ([QueuedPost]) -> Void = { _ in }
+    /// A post scrolled in: the next ones' photos start loading.
+    var postAppeared: (PhotoFeedItem) -> Void = { _ in }
+    /// The feed's width inside its margins, which is every photo's width.
+    var widthChanged: (CGFloat) -> Void = { _ in }
+}
+
+/// My photos on their way: a card each while posting or failing on the night still running,
+/// and failures of nights that are over folded into one row (`PhotoFeedOrdering.splitPending`).
+struct SocialPendingRows {
+    var cards: [QueuedPost] = []
+    var collapsed: [QueuedPost] = []
+    /// Posted, their answer unread (`PhotoFeedStore.myPostedAwaiting`).
+    var postedAwaiting: Set<String> = []
+    var offline = false
+}
+
+/// The Social feed, photos first: requests, friends out tonight, my photos on their way, then
+/// every photo from friends' nights and mine, newest first, each standing on its own.
+struct SocialFeedContent<Card: View>: View {
+    let now: Date
+    var requestCount = 0
+    var liveRow: [FeedItem] = []
+    var pending = SocialPendingRows()
+    var myProfile: FriendProfile?
+    let posts: [PhotoFeedItem]
+    let footer: SocialFeedFooter
+    /// The post whose photo is pinched: it draws over its neighbours and the feed holds still.
+    var zoomedPostId: String?
+    /// Bumped when Social is tapped again in the bar: back to the top.
+    var scrollToTopTrigger = 0
+    var actions = SocialFeedActions()
+    @ViewBuilder let card: (PhotoFeedItem) -> Card
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    private static var topID: String { "socialTop" }
+
+    var body: some View {
+        ScrollViewReader { proxy in
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: DSSpacing.xl) {
+                    Color.clear.frame(height: 0).id(Self.topID)
+                    if requestCount > 0 { requestsRow }
+                    if !liveRow.isEmpty {
+                        LiveNowRow(items: liveRow, now: now, onOpen: actions.openLive)
+                    }
+                    ForEach(pending.cards, id: \.feedRowID) { queued in
+                        PendingPostCard(post: queued, profile: myProfile,
+                                        posted: pending.postedAwaiting.contains(queued.photoId),
+                                        offline: pending.offline, now: now,
+                                        onRetry: { actions.retry(queued) },
+                                        onDiscard: { actions.discard(queued) },
+                                        onDelete: { actions.deletePending(queued) })
+                    }
+                    if !pending.collapsed.isEmpty {
+                        FailedPostsRow(posts: pending.collapsed,
+                                       onRetry: { actions.retryFailed(pending.collapsed) },
+                                       onDiscard: { actions.discardFailed(pending.collapsed) })
+                    }
+                    ForEach(posts) { item in
+                        card(item)
+                            .zIndex(zoomedPostId == item.id ? 1 : 0)
+                            .onAppear { actions.postAppeared(item) }
+                    }
+                    footerView
+                }
+                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { actions.widthChanged($0) }
+                .padding(.horizontal, DSSpacing.m)
+                .padding(.vertical, DSSpacing.s)
+            }
+            .scrollClipDisabled(zoomedPostId != nil)
+            .scrollDisabled(zoomedPostId != nil)
+            .onChange(of: scrollToTopTrigger) { _, _ in
+                withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.35)) {
+                    proxy.scrollTo(Self.topID, anchor: .top)
+                }
+            }
+        }
+        .background(DSColor.background)
+    }
+
+    private var requestsRow: some View {
+        Button(action: actions.openRequests) {
+            HStack(spacing: DSSpacing.xs) {
+                Circle()
+                    .fill(DSColor.accent)
+                    .frame(width: DSSize.dot, height: DSSize.dot)
+                    .accessibilityHidden(true)
+                Text(FriendRequestsCopy.title(count: requestCount))
+                    .dsText(.body, weight: .semibold)
+                    .foregroundStyle(DSColor.textPrimary)
+                Spacer(minLength: DSSpacing.xs)
+                Image(systemName: "chevron.right")
+                    .dsText(.footnote, weight: .semibold)
+                    .foregroundStyle(DSColor.textTertiary)
+                    .accessibilityHidden(true)
+            }
+            .padding(.horizontal, DSSpacing.m)
+            .frame(minHeight: DSSize.row)
+            .background(DSColor.surface, in: RoundedRectangle(cornerRadius: DSRadius.control, style: .continuous))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(DSPlainButtonStyle())
+        .accessibilityHint("Opens your friend requests")
+    }
+
+    @ViewBuilder
+    private var footerView: some View {
+        switch footer {
+        case .none:
+            EmptyView()
+        case .noFriends:
+            DSEmptyState(systemImage: "person.2", title: "See your friends' nights",
+                         message: "Add friends to see their photos while they're out. Only friends ever see yours.") {
+                Button("Add a friend", action: actions.addFriend)
+                    .buttonStyle(.dsPrimary)
+            }
+        case .noFriendPhotos:
+            DSEmptyState(systemImage: "photo.on.rectangle.angled", title: "No photos from friends yet",
+                         message: "Your friends' photos show up here as their nights get going.")
+        case .loading:
+            VStack(alignment: .leading, spacing: DSSpacing.xl) {
+                PostSkeletonCard()
+                PostSkeletonCard()
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Loading photos")
+        }
+    }
+}
