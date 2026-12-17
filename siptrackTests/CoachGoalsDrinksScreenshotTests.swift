@@ -11,14 +11,16 @@ import UIKit
 
 /// Draws Coach, Goals and Drinks for a look without a device, each page at the default text
 /// size and at a large accessibility one, from hand-made reports, nights, goals and drinks.
-/// Nothing here calls the network. The PNGs land in `build/screenshots/coach/before/`,
-/// uploaded with the `screenshots` artifact. Only a missing image fails; how they look is
-/// for a person.
+/// Each page is a content view on plain values, so nothing here builds app state or calls
+/// the network. The PNGs land in `build/screenshots/coach/after/`, uploaded with the
+/// `screenshots` artifact; the first run of the pull request drew today's screens into
+/// `coach/before/` under the same names. Only a missing image fails; how they look is for
+/// a person.
 @Suite(.serialized)
 @MainActor
 struct CoachGoalsDrinksScreenshotTests {
     private static let width: CGFloat = 375
-    private static let folder = "before"
+    private static let folder = "after"
 
     private static let sizes: [(name: String, text: DynamicTypeSize, height: CGFloat)] = [
         ("default", .large, 1500),
@@ -30,14 +32,13 @@ struct CoachGoalsDrinksScreenshotTests {
         let scene = try #require(connected, "Tests must run hosted in the app")
         let directory = try Self.outputDirectory()
         let pages = Self.pages()
-        #expect(pages.count == 8)
+        #expect(pages.count == 15)
         for page in pages {
             for size in Self.sizes {
                 let screen = NavigationStack(path: .constant([0])) {
                     Color.clear
                         .navigationDestination(for: Int.self) { _ in page.view }
                 }
-                .environmentObject(page.state)
                 .frame(width: Self.width, height: size.height)
                 .background(Color.black)
                 .environment(\.dynamicTypeSize, size.text)
@@ -50,49 +51,80 @@ struct CoachGoalsDrinksScreenshotTests {
 
     // MARK: - Pages
 
-    private static func pages() -> [(name: String, state: AppState, view: AnyView)] {
-        let state = appState()
-        let noGoals = appState()
-        noGoals.challenges = []
-        return [
-            ("coach-weekly", state, AnyView(CoachView())),
-            ("coach-comparison", state, AnyView(
-                ScrollView {
-                    VStack(spacing: 16) {
-                        ForEach(CoachSamples.reports.filter { $0.type == .comparison }) { report in
-                            ComparisonReportCard(report: report).padding(.horizontal, 16)
-                        }
-                    }
-                    .padding(.vertical, 16)
-                }
-                .background(Color.black)
-            )),
-            ("coach-new-comparison", state, AnyView(NewComparisonSheet())),
-            ("goals", state, AnyView(ChallengesView())),
-            ("goals-empty", noGoals, AnyView(ChallengesView())),
-            ("drinks", state, AnyView(DrinksView())),
-            ("drink-edit", state, AnyView(EditDrinkView(existing: CoachSamples.custom[0]))),
-            ("drink-new", state, AnyView(EditDrinkView(existing: nil))),
-        ]
+    private static func coach(_ reports: [CoachReport] = CoachSamples.reports, generating: String? = nil,
+                              failed: Set<String> = [], enabled: Bool = true) -> CoachSnapshot {
+        CoachSnapshot.make(
+            reports: reports, events: CoachSamples.events, generatingId: generating, failedIds: failed,
+            showsCalories: true, reportsEnabled: enabled,
+            facts: { event in
+                let drinks = CoachSamples.entries.filter { $0.eventId == event.id }.reduce(0) { $0 + $1.quantity }
+                return CoachSnapshot.NightFacts(drinks: drinks, peak: event.id == "wedding" ? 0.094 : 0.070)
+            }
+        )
     }
 
-    private static func appState() -> AppState {
-        let state = AppState()
-        state.events = CoachSamples.events
-        state.entries = CoachSamples.entries
-        state.waterEntries = []
-        state.foodEntries = []
-        state.customDrinkTypes = CoachSamples.custom
-        state.challenges = CoachSamples.challenges
-        state.coachReports = CoachSamples.reports
-        state.generatingCoachReportId = nil
-        state.failedCoachReportIds = []
-        var profile = state.userProfile
-        profile.aiReportsEnabled = true
-        profile.showCalories = true
-        profile.favoriteDrinkIds = ["beer", "custom-paloma"]
-        state.userProfile = profile
-        return state
+    private static var goalRows: [GoalRow] {
+        CoachSamples.challenges.map {
+            GoalRow(ChallengeUtils.progress(challenge: $0, events: CoachSamples.events, entries: CoachSamples.entries,
+                                            drinkTypes: DrinkType.mergedWith(custom: CoachSamples.custom),
+                                            profile: UserProfile()))
+        }
+    }
+
+    private static func goals(_ rows: [GoalRow]) -> AnyView {
+        AnyView(GoalsContent(active: rows.filter { $0.tone == .active }, history: rows.filter { $0.tone != .active },
+                             suggestions: GoalFormat.suggestions(showsCalories: true), onCreate: {}, onDelete: { _ in }))
+    }
+
+    private static func drinks(highlights: Bool = false) -> AnyView {
+        AnyView(DrinksContent(
+            rows: DrinkRowItem.rows(DrinkType.mergedWith(custom: CoachSamples.custom), filter: .all,
+                                    favorites: ["beer", "custom-paloma"], showsCalories: true),
+            filter: .constant(.all), highlightsCalories: highlights, actions: .inert
+        ))
+    }
+
+    private static func form(_ existing: DrinkType?, query: String = "", lookup: DrinkLookupStatus = .idle,
+                             note: String? = nil, highlights: Bool = false) -> AnyView {
+        AnyView(DrinkFormContent(
+            values: .constant(DrinkFormValues(existing: existing)), query: .constant(query), lookup: lookup,
+            note: note, isNew: existing == nil, showsCalories: true, highlightsCalories: highlights,
+            onAutofill: {}, onCancel: {}, onSave: {}
+        ))
+    }
+
+    private static func pages() -> [(name: String, view: AnyView)] {
+        let snapshot = coach()
+        let pastNights = CoachSamples.events.filter { $0.endTime != nil }
+            .sorted { $0.startTime > $1.startTime }
+            .map { ComparisonNight($0) }
+        let weeklyOnly = CoachSamples.reports.filter { $0.type == .weekly }
+        return [
+            ("coach-weekly", AnyView(CoachContent(snapshot: snapshot, tab: .constant(.weekly), actions: .inert))),
+            ("coach-comparison", AnyView(CoachContent(snapshot: snapshot, tab: .constant(.comparison),
+                                                      actions: .inert))),
+            ("coach-new-comparison", AnyView(NewComparisonContent(
+                nights: pastNights, pick: .constant(ComparisonPick(a: "wedding", b: "night-out")),
+                onCancel: {}, onCompare: {}))),
+            ("goals", goals(goalRows)),
+            ("goals-empty", goals([])),
+            ("drinks", drinks()),
+            ("drink-edit", form(CoachSamples.custom[1])),
+            ("drink-new", form(nil)),
+            // New pictures, with no "before": states today's tests could not reach.
+            ("coach-earlier-report", AnyView(CoachReportPage(item: snapshot.weekly[1], actions: .inert))),
+            ("coach-writing-and-failed", AnyView(CoachContent(
+                snapshot: coach(weeklyOnly, generating: "w-49", failed: ["m-11"], enabled: false),
+                tab: .constant(.weekly), actions: .inert))),
+            ("coach-monthly-failed", AnyView(CoachContent(
+                snapshot: coach(failed: ["m-11"]), tab: .constant(.monthly), actions: .inert))),
+            ("coach-comparison-empty", AnyView(CoachContent(
+                snapshot: coach(weeklyOnly), tab: .constant(.comparison), actions: .inert))),
+            ("goals-new", AnyView(CreateGoalContent(showsCalories: true, onCancel: {}, onStart: { _, _ in }))),
+            ("drinks-guided", drinks(highlights: true)),
+            ("drink-new-filled", form(nil, query: "paloma", lookup: .failed("The lookup is not available right now."),
+                                      highlights: true)),
+        ]
     }
 
     // MARK: - Drawing
@@ -251,7 +283,7 @@ enum CoachSamples {
         let now = Date()
         let week = ChallengeUtils.weekBounds(for: now)
         let lastWeek = ChallengeUtils.weekBounds(for: now.addingTimeInterval(-7 * 86_400))
-        let longAgo = ChallengeUtils.weekBounds(for: now.addingTimeInterval(-35 * 86_400))
+        let longAgo = ChallengeUtils.weekBounds(for: now.addingTimeInterval(-400 * 86_400))
         return [
             Challenge(id: "g-week", type: .maxDrinksPerWeek, target: 10, startDate: week.start,
                       endDate: week.end.addingTimeInterval(86_399), createdAt: week.start, completed: false),
