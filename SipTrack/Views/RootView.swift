@@ -414,15 +414,28 @@ struct RootView: View {
         UIApplication.shared.applicationState == .active
     }
 
-    /// A friend link. Dropped when the tabs are not showing (signed out, onboarding), like
-    /// the camera request; otherwise left set for SocialRootView to present and clear.
+    /// A friend link. Kept on the phone while it can't show (signed out, onboarding, the
+    /// update wall) and brought back by `resumeHeldFriendLink`; otherwise left set for
+    /// SocialRootView to present and clear.
     private func handleFriendLink() {
-        guard router.pendingFriendLink != nil else { return }
+        guard let name = router.pendingFriendLink else { return }
         switch pendingLinkGate {
         case .wait: return
-        case .drop: router.pendingFriendLink = nil
-        case .showSocial: router.selectedTab = .social
+        case .hold:
+            HeldFriendLink().hold(name)
+            router.pendingFriendLink = nil
+        case .showSocial:
+            HeldFriendLink().clear()
+            router.selectedTab = .social
         }
+    }
+
+    /// A held friend link, once someone is signed in on the tabs: the invite of whoever
+    /// sent the link waits through sign-up and onboarding, and a relaunch.
+    private func resumeHeldFriendLink() {
+        guard pendingLinkGate == .showSocial, router.pendingFriendLink == nil,
+              let name = HeldFriendLink().take() else { return }
+        router.pendingFriendLink = name
     }
 
     /// On a cold launch (a tapped push or link) the stored session is restored a moment
@@ -435,13 +448,14 @@ struct RootView: View {
     }
 
     /// A tapped activity push (a photo, a friend request or an acceptance). Same rules as a
-    /// friend link: wait for a cold-launch session restore, drop it when the tabs are not
-    /// showing, otherwise switch to Social, whose feed opens it and clears this.
+    /// friend link, but it belongs to an account and is never held: wait for a cold-launch
+    /// session restore, drop it when the tabs are not showing, otherwise switch to Social,
+    /// whose feed opens it and clears this.
     private func handlePendingActivity() {
         guard router.pendingActivity != nil else { return }
         switch pendingLinkGate {
         case .wait: return
-        case .drop: router.pendingActivity = nil
+        case .hold: router.pendingActivity = nil
         case .showSocial: router.selectedTab = .social
         }
     }
@@ -527,10 +541,12 @@ struct RootView: View {
         .onChange(of: router.pendingActivity) { _, _ in handlePendingActivity() }
         .onChange(of: showsTabs) { _, showing in
             if !showing {
-                router.pendingFriendLink = nil
+                handleFriendLink()
                 router.pendingActivity = nil
             }
         }
+        // Each change of sign-in, onboarding or the tabs: a held friend link comes back.
+        .onChange(of: pendingLinkGate, initial: true) { _, _ in resumeHeldFriendLink() }
         .onChange(of: appState.reportErrorMessage) { _, message in
             guard let message else { return }
             NoticeCenter.shared.show(Notice(
@@ -560,6 +576,7 @@ struct RootView: View {
             if !signedIn {
                 router.selectedTab = .launch
                 router.pendingFriendLink = nil
+                HeldFriendLink().clear()
                 router.pendingActivity = nil
                 // A "Posted" toast's Undo belongs to the account that posted.
                 ToastCenter.shared.dismissAll()
