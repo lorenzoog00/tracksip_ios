@@ -147,7 +147,7 @@ VStack(alignment: .leading, spacing: 0) {
 - `.shared`: pass services in (environment, init) and let the Router present;
 - `Task.sleep` in a file that imports SwiftUI: a store may wait, a view may not.
 
-Everywhere else the counts may only go down, `SipTrack/State/AppState.swift` may not grow, and `swift_lines`, the lines of Swift under `SipTrack/`, may not either: delete the view a screen replaces. When a count falls, lower the baseline in the same pull request with `python3 scripts/architecture-lock.py --update`; never raise one by hand.
+Everywhere else the counts may only go down, `SipTrack/State/AppState.swift` may not grow, and `swift_lines`, the lines of Swift under `SipTrack/`, may not either: delete the view a screen replaces. Check only, never `--update`: a count that falls passes, and the baseline (`scripts/architecture-lock.json`) is lowered on `dev`, never in a screen's branch. When you merge `origin/dev`, take dev's copy of that file.
 
 Also never: touch the backend (`functions/`, `firestore.rules`, `storage.rules`) from a screen pull request; add a paywall or say "AI Coach" (the app is free, it is "Coach"); add accessibility identifiers for the UI walk (it finds text); copy a Mobbin app's look or words.
 
