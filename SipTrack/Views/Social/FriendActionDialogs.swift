@@ -143,23 +143,3 @@ extension View {
         modifier(FriendActionDialogs(coordinator: coordinator))
     }
 }
-
-/// "⋯" menu with Report and Block, for people who are not (yet) friends.
-struct ReportBlockMenu: View {
-    let profile: FriendProfile
-    @ObservedObject var coordinator: FriendActionCoordinator
-
-    var body: some View {
-        Menu {
-            Button("Report") { coordinator.reportTarget = profile }
-            Button("Block", role: .destructive) { coordinator.blockTarget = profile }
-        } label: {
-            Image(systemName: "ellipsis")
-                .font(.system(size: 16, weight: .semibold))
-                .foregroundStyle(AppColors.textSecondary)
-                .frame(width: 32, height: 32)
-        }
-        .disabled(coordinator.isBusy(profile))
-        .accessibilityLabel("More options")
-    }
-}

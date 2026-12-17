@@ -25,6 +25,8 @@ final class AppContainer {
     let findFriends: FindFriendsStore
     /// The other apps an invite goes out through.
     let invites: InviteEnvironment
+    /// Someone's card and stats, for their profile.
+    let profileReads: FriendProfileReads
 
     private init() {
         // Normally a no-op: didFinishLaunching configured Firebase already. Kept so
@@ -53,6 +55,10 @@ final class AppContainer {
             canSendText: { MFMessageComposeViewController.canSendText() },
             open: { await UIApplication.shared.open($0) },
             copy: { UIPasteboard.general.string = $0 }
+        )
+        profileReads = FriendProfileReads(
+            publicProfile: { uid in try await FirebaseManager.shared.fetchPublicProfile(uid: uid) },
+            stats: { uid in try await FirebaseManager.shared.fetchProfileStats(uid: uid) }
         )
         let router = AppContainer.router(for: state)
         self.router = router
