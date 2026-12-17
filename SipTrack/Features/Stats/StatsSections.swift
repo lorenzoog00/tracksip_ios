@@ -82,7 +82,7 @@ struct WeeklyActivityCard: View {
                         }
                 }
                 ForEach(weeks) { week in
-                    BarMark(x: .value("Week", week.label), y: .value("Drinks", week.value))
+                    BarMark(x: .value("Week", week.label), y: .value("Drinks", Int(week.value)))
                         .foregroundStyle(week.value == 0 ? DSColor.separator
                                          : week.value > average ? DSColor.textPrimary : DSColor.textTertiary)
                         .cornerRadius(DSRadius.inner / 2)

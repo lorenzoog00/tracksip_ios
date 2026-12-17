@@ -165,9 +165,9 @@ struct StatsNightRow: View {
 
     var body: some View {
         DSListGroup {
-            DSListRow(name, subtitle: Text(date.formatted(date: .abbreviated, time: .omitted))) {
+            DSListRow(name, subtitle: Text(date.formatted(date: .abbreviated, time: .omitted)), trailing: {
                 DSListValue(StatsFormat.drinks(drinks))
-            }
+            })
         }
     }
 }

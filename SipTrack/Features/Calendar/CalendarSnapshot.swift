@@ -134,7 +134,7 @@ extension CalendarSnapshot {
 
     /// "Monday, Dec 15 · 1 night".
     static func dayTitle(_ date: Date, nights: Int) -> String {
-        let day = date.formatted(.dateTime.weekday(.wide).month(.abbreviated).day())
+        let day = AppDates.formatter("EEEE, MMM d").string(from: date)
         return nights == 0 ? day : "\(day) · \(nights) night\(nights == 1 ? "" : "s")"
     }
 }
