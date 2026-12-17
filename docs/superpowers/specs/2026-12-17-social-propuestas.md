@@ -27,18 +27,15 @@ It always reads as "my night", never "who drank most".
 The owner approved stamp 3 with the drink number and the current drink, then asked for English, no ordinals and less: "drink 4, out 2:04 hours, 0.05 BAC, something like that. Minimalist from Mobbin, no vibecoding."
 
 - Image: `pantallas/social-A-sello-final.png` (2400 px wide). Mockup: [`2026-12-17-social-A-sello.html?v=final`](2026-12-17-social-A-sello.html).
-- **Layout, after Strava's feed post.** The post's title sits on the background, then one short row of stats, with no box and no dividers:
+- **Stamp layout, after Strava's feed post.** The post's title sits on the background, then one short row of stats, with no box and no dividers:
   - dark: https://mobbin.com/screens/07591af6-e60a-4967-b462-da7c5516d2f7
   - light: https://mobbin.com/screens/f9216faa-47b8-4b6c-9e69-6464b21c3d74
 - **Under the untouched photo:**
   - **Title:** the current drink's icon in grey, then its name in 17 pt semibold ("Margarita").
-  - **Subtitle and wordmark (optional):** "Drinking now · Sat 14 Dec, 23:48" in 13 pt grey, and "Tracksip" in small, faint type at the right of the title.
+  - **Subtitle, only on the posted photo screen:** "Drinking now · Sat 14 Dec, 23:48" in 13 pt grey. The feed leaves it out, because the post header already says "Live · 4m ago".
   - **Stats row:** `Drink 4` · `Out 2:04` · `0.05 BAC`, in 15 pt. Labels are regular grey and values are semibold white. Amber is used only on the BAC number.
   - There is no panel, no divider and no ordinal.
-- **Two versions in the image:**
-  - full, with subtitle and wordmark;
-  - stripped, with only the title and the stats row.
-  The stripped one reads better at feed size: the post header already says "Live · 4m ago", so the subtitle repeats the time, and the wordmark adds nothing in the app's own feed. **My pick: stripped in the feed.** The posted photo screen can keep the subtitle.
+- **No wordmark on the photos.** The owner said: "I don't want Tracksip showing all the time either, better at the top like Instagram, not on every photo." "Tracksip" shows once, in heavy SF type at the top left of the Social feed. It shares the row with the "Your night · 1h 12m" pill and the bell, both on the right. The basis is Instagram's home header, with the logo once at the top and the actions on the right (https://mobbin.com/screens/8519b67c-e92b-4503-80b2-d1920f12782e). Instagram now centres its logo; the owner's brief puts it at the left.
 - **Close-ups in the image:**
   - with BAC;
   - with "Show BAC on my photos" off: the row ends at Out;
