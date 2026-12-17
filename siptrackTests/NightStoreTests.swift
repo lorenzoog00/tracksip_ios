@@ -100,6 +100,32 @@ struct NightStoreTests {
         #expect(disk.loadFoodEntries().map(\.id) == [food.id])
     }
 
+    @Test func aSecondGlassKeepsItsUndo() async throws {
+        let night = store()
+        night.offerUndoWater(night.addWater(eventId: "n1", volumeMl: 250))
+        let second = night.addWater(eventId: "n1", volumeMl: 250)
+        night.offerUndoWater(second)
+
+        // Long enough for the first glass's cancelled timer to run, far short of 5 seconds.
+        try await Task.sleep(for: .milliseconds(300))
+
+        #expect(night.undoWaterEntry?.id == second.id)
+    }
+
+    @Test func aSecondDrinkKeepsItsUndo() async throws {
+        let night = store()
+        let first = night.addDrink(eventId: "n1", drinkTypeId: "beer", quantity: 1, comment: nil,
+                                   volumeOverride: nil, abvOverride: nil, servingSizeLabel: nil)
+        night.offerUndo(first)
+        let second = night.addDrink(eventId: "n1", drinkTypeId: "beer", quantity: 1, comment: nil,
+                                    volumeOverride: nil, abvOverride: nil, servingSizeLabel: nil)
+        night.offerUndo(second)
+
+        try await Task.sleep(for: .milliseconds(300))
+
+        #expect(night.undoEntry?.id == second.id)
+    }
+
     @Test func theCloudOnlyAddsDrinksThisPhoneLacks() {
         let night = store()
         night.entries = [drink("d1", on: "n1", quantity: 1)]
