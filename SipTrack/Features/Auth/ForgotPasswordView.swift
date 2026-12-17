@@ -23,9 +23,12 @@ struct ForgotPasswordView: View {
                        tint: sent ? DSColor.success : nil)
 
             if sent {
-                OnboardingHeading(title: "Check your inbox",
-                                  message: "Can't find it? Check your spam folder.")
+                OnboardingHeading(title: "Check your inbox", message: nil)
                 AuthSentAddress(label: "We sent a reset link to", address: email)
+                Text("Can't find it? Check your spam folder.")
+                    .dsText(.footnote)
+                    .foregroundStyle(DSColor.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
             } else {
                 OnboardingHeading(title: "Reset Password",
                                   message: "Enter your email and we'll send you a link to reset your password.")

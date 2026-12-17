@@ -77,10 +77,13 @@ struct EmailVerificationView: View {
     var body: some View {
         OnboardingScrollingLayout {
             DSIconTile(systemName: "envelope.open.fill")
-            OnboardingHeading(title: "Check your email",
-                              message: "Tap the link in that email and come back. We'll take it from there.")
+            OnboardingHeading(title: "Check your email", message: nil)
             VStack(alignment: .leading, spacing: DSSpacing.s) {
                 AuthSentAddress(label: "We sent a link to", address: email)
+                Text("Tap the link in that email and come back. We'll take it from there.")
+                    .dsText(.body)
+                    .foregroundStyle(DSColor.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
                 statusLine
                     .dsText(.body)
                     .fixedSize(horizontal: false, vertical: true)

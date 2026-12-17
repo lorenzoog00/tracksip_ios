@@ -67,7 +67,8 @@ struct OnboardingScrollingLayout<Content: View, Footer: View>: View {
 /// A step's title and the line under it.
 struct OnboardingHeading: View {
     let title: String
-    let message: String
+    /// Nil when the screen says its one line further down, next to what it is about.
+    let message: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: DSSpacing.xs) {
@@ -75,9 +76,11 @@ struct OnboardingHeading: View {
                 .dsText(.largeTitle)
                 .foregroundStyle(DSColor.textPrimary)
                 .accessibilityAddTraits(.isHeader)
-            Text(message)
-                .dsText(.body)
-                .foregroundStyle(DSColor.textSecondary)
+            if let message {
+                Text(message)
+                    .dsText(.body)
+                    .foregroundStyle(DSColor.textSecondary)
+            }
         }
         .fixedSize(horizontal: false, vertical: true)
         .frame(maxWidth: .infinity, alignment: .leading)
