@@ -70,7 +70,7 @@ enum GoalFormat {
         switch type {
         case .maxDrinksPerWeek: "wineglass.fill"
         case .maxNightsPerMonth: "calendar"
-        case .dryWeek: "drop.slash.fill"
+        case .dryWeek: "nosign"
         case .maxDrinksPerNight: "moon.fill"
         case .maxCaloriesPerWeek: "flame.fill"
         case .maxMonthlyAvgBAC: "waveform.path.ecg"
