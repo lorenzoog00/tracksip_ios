@@ -25,6 +25,8 @@ final class AppContainer {
     let findFriends: FindFriendsStore
     /// The other apps an invite goes out through.
     let invites: InviteEnvironment
+    /// Notifications, notices and the clipboard, for Settings.
+    let settings: SettingsEnvironment
 
     private init() {
         // Normally a no-op: didFinishLaunching configured Firebase already. Kept so
@@ -53,6 +55,18 @@ final class AppContainer {
             canSendText: { MFMessageComposeViewController.canSendText() },
             open: { await UIApplication.shared.open($0) },
             copy: { UIPasteboard.general.string = $0 }
+        )
+        settings = SettingsEnvironment(
+            requestNotifications: {
+                let granted = await WaterReminderManager.shared.requestPermissionIfNeeded()
+                if granted { await PushRegistration.registerIfAuthorized() }
+                return granted
+            },
+            showNotice: { NoticeCenter.shared.show($0) },
+            copy: { text in
+                UIPasteboard.general.string = text
+                ToastCenter.shared.show(Toast(icon: "doc.on.doc", tone: .success, message: "Copied"), for: 2)
+            }
         )
         let router = AppContainer.router(for: state)
         self.router = router

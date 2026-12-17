@@ -1,17 +1,17 @@
-import SwiftUI
 import PhotosUI
+import SwiftUI
 
-// MARK: - Edit profile
-
-/// Photo, name, @username and the share link. Each saves on its own: the photo once
-/// picked, the name when the field is left or Done is tapped.
-struct EditProfileSettingsView: View {
-    @EnvironmentObject var friends: FriendsStore
+/// Photo, name, @username and the share link, at the top of Account. Each saves on its
+/// own: the photo once picked, the name when the field is left or Done is tapped.
+struct AccountProfileGroups: View {
+    let profile: FriendProfile
+    @EnvironmentObject private var friends: FriendsStore
+    @Environment(SettingsEnvironment.self) private var settings
 
     @State private var pickerItem: PhotosPickerItem?
     @State private var showAvatarOptions = false
     @State private var showPicker = false
-    @State private var errorMessage: String?
+    @State private var avatarError: String?
     @State private var isUpdatingAvatar = false
     /// The Name field as typed. It follows the saved name while not being edited.
     @State private var nameDraft = ""
@@ -23,7 +23,7 @@ struct EditProfileSettingsView: View {
     /// The server's limit, in Unicode scalars: what its `[...name].length` counts.
     private static let nameLimit = 30
 
-    private var savedName: String { friends.myProfile?.name ?? "" }
+    private var savedName: String { friends.myProfile?.name ?? profile.name ?? "" }
 
     private var trimmedNameDraft: String {
         nameDraft.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -32,17 +32,23 @@ struct EditProfileSettingsView: View {
     private var nameChanged: Bool { trimmedNameDraft != savedName }
 
     var body: some View {
-        List {
-            if let me = friends.myProfile {
-                avatarSection(me)
-                nameSection
-                usernameSection(me)
+        // One view, not a Group: a Group would give each section its own copy of the
+        // handlers below.
+        VStack(alignment: .leading, spacing: 0) {
+            photoSection
+            nameSection
+            SettingsSection {
+                SettingsLinkRow("Username", value: "@\(profile.username)") {
+                    ChooseUsernameView(mode: .rename)
+                }
+                ShareLink(
+                    item: "Add me on Tracksip: @\(profile.username) \(FriendLink.shareURL(for: profile.username).absoluteString)"
+                ) {
+                    SettingsRowLabel("Share profile", accessory: .symbol("square.and.arrow.up"))
+                }
+                .buttonStyle(.dsListRow)
             }
         }
-        .settingsList()
-        .scrollDismissesKeyboard(.interactively)
-        .navigationTitle("Edit profile")
-        .navigationBarTitleDisplayMode(.inline)
         .onAppear {
             if !nameFocused && !isSavingName { nameDraft = savedName }
         }
@@ -81,100 +87,82 @@ struct EditProfileSettingsView: View {
                    let image = UIImage(data: data) {
                     updateAvatar(image)
                 } else {
-                    showSocialNotice(title: "Photo unavailable", message: "That photo couldn't be loaded. Try another one.")
+                    settings.showFailure("Photo unavailable", message: "That photo couldn't be loaded. Try another one.")
                 }
             }
         }
     }
 
-    private func avatarSection(_ me: FriendProfile) -> some View {
-        Section {
-            VStack(spacing: 10) {
-                Button { showAvatarOptions = true } label: {
-                    VStack(spacing: 10) {
-                        ZStack {
-                            AvatarView(profile: me, size: 96)
+    // MARK: Photo
+
+    private var photoSection: some View {
+        SettingsSection("Profile") {
+            Button { showAvatarOptions = true } label: {
+                DSListRow("Profile photo", subtitle: Text("Choose or remove your photo"), leading: {
+                    DSAvatar(name: profile.name ?? profile.username, colorHex: profile.avatarColor,
+                             photoURL: profile.photoURL, size: .large)
+                        .overlay {
                             if isUpdatingAvatar {
-                                Circle().fill(AppColors.overlay).frame(width: 96, height: 96)
-                                ProgressView().tint(.white)
+                                Circle().fill(DSColor.background.opacity(DSOpacity.pressed))
+                                ProgressView().tint(DSColor.textPrimary)
                             }
                         }
-                        Text("Edit photo")
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(AppColors.accent)
-                    }
-                }
-                .buttonStyle(.plain)
-                .disabled(isUpdatingAvatar)
-                .accessibilityLabel("Profile photo")
-                .accessibilityHint("Choose or remove your photo")
-
-                if let errorMessage {
-                    Text(errorMessage)
-                        .font(.footnote)
-                        .foregroundStyle(AppColors.danger)
-                        .multilineTextAlignment(.center)
-                }
+                }, trailing: {
+                    Text("Edit")
+                        .dsText(.footnote, weight: .semibold)
+                        .foregroundStyle(DSColor.textPrimary)
+                        .padding(.horizontal, DSSpacing.s)
+                        .frame(minHeight: DSSize.pill)
+                        .background(DSColor.surfaceRaised, in: Capsule())
+                })
             }
-            .frame(maxWidth: .infinity)
+            .buttonStyle(.dsListRow)
+            .disabled(isUpdatingAvatar)
+            .accessibilityLabel("Profile photo")
+            .accessibilityHint("Choose or remove your photo")
+        } footer: {
+            if let avatarError {
+                Text(avatarError)
+                    .foregroundStyle(DSColor.danger)
+            }
         }
-        .listRowBackground(Color.clear)
     }
 
-    /// Shown above the @username in friends' lists and search; blank shows the
-    /// @username alone.
+    // MARK: Name
+
+    /// Shown above the @username in friends' lists and search; blank shows the @username
+    /// alone.
     private var nameSection: some View {
-        Section {
-            HStack(spacing: 10) {
+        SettingsSection("Name") {
+            HStack(spacing: DSSpacing.s) {
                 TextField("Your name", text: $nameDraft)
                     .focused($nameFocused)
                     .textInputAutocapitalization(.words)
                     .autocorrectionDisabled()
                     .submitLabel(.done)
                     .onSubmit { saveName() }
-                    .foregroundStyle(AppColors.text)
+                    .dsText(.body)
+                    .foregroundStyle(DSColor.textPrimary)
                     .accessibilityLabel("Name")
                 if isSavingName {
                     ProgressView()
                         .controlSize(.small)
-                        .tint(AppColors.accent)
+                        .tint(DSColor.textSecondary)
                 } else if nameChanged {
                     Button("Save") { saveName() }
-                        .fontWeight(.semibold)
-                        .foregroundStyle(AppColors.accent)
-                        // Borderless, so a tap on the field isn't taken as Save.
-                        .buttonStyle(.borderless)
+                        .buttonStyle(.dsPill(.primary))
                 }
             }
-        } header: {
-            Text("Name")
+            .padding(.horizontal, DSSpacing.m)
+            .frame(minHeight: DSSize.rowCompact)
         } footer: {
             if let nameError {
                 Text(nameError)
-                    .foregroundStyle(AppColors.danger)
+                    .foregroundStyle(DSColor.danger)
             } else {
                 Text("Shown above your @username. Leave it empty to show just your @username.")
             }
         }
-        .settingsRows()
-    }
-
-    private func usernameSection(_ me: FriendProfile) -> some View {
-        Section {
-            NavigationLink {
-                ChooseUsernameView(mode: .rename)
-                    .endsAboveAppTabBar()
-            } label: {
-                SettingsRowLabel(title: "Username", detail: "@\(me.username)")
-            }
-            ShareLink(
-                item: "Add me on Tracksip: @\(me.username) \(FriendLink.shareURL(for: me.username).absoluteString)"
-            ) {
-                Label("Share profile", systemImage: "square.and.arrow.up")
-                    .foregroundStyle(AppColors.accent)
-            }
-        }
-        .settingsRows()
     }
 
     private func saveName() {
@@ -203,12 +191,12 @@ struct EditProfileSettingsView: View {
 
     private func updateAvatar(_ image: UIImage?) {
         isUpdatingAvatar = true
-        errorMessage = nil
+        avatarError = nil
         Task {
             do {
                 try await friends.setAvatar(image)
             } catch {
-                errorMessage = error.localizedDescription
+                avatarError = error.localizedDescription
             }
             isUpdatingAvatar = false
         }

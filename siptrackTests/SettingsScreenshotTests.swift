@@ -9,12 +9,12 @@ import Testing
 import UIKit
 @testable import siptrack
 
-/// Draws every Settings page as it is before the design-system rebuild, at the default text
-/// size and at a large accessibility one, for a before-and-after look without a device. The
-/// pages run on a fresh `AppState` and the real Firebase manager, signed out as CI is, so
-/// the signed-in parts (the profile card, Edit profile, the phone number, friends' pushes)
-/// are not in these pictures. The PNGs land in `build/screenshots/settings/before/`,
-/// uploaded with the `screenshots` artifact. Only a missing image fails.
+/// Draws every Settings page at the default text size and at a large accessibility one, for
+/// a look without a device. The pages run on a fresh `AppState` and the real Firebase
+/// manager, signed out as CI is; the signed-in Account and the permissions are drawn from
+/// their content views. The PNGs land in `build/screenshots/settings/after/`, uploaded with
+/// the `screenshots` artifact; the first run of phase 3's second pull request drew the old
+/// pages to `settings/before/` with this same code. Only a missing image fails.
 @Suite(.serialized)
 @MainActor
 struct SettingsScreenshotTests {
@@ -36,8 +36,9 @@ struct SettingsScreenshotTests {
         let state = AppState()
         let friends = FriendsStore(appState: state)
         let router = Router()
+        let detector = LocationCountryDetector()
         let pages = Self.pages()
-        #expect(pages.count == 9)
+        #expect(pages.count == 15)
         for page in pages {
             for size in Self.sizes {
                 let content = page.view
@@ -45,7 +46,9 @@ struct SettingsScreenshotTests {
                     .environmentObject(state)
                     .environmentObject(friends)
                     .environmentObject(FirebaseManager.shared)
+                    .environmentObject(detector)
                     .environment(router)
+                    .environment(SettingsEnvironment.inert)
                     .preferredColorScheme(.dark)
                 let image = try await Self.render(AnyView(content), category: size.category, in: scene)
                 try Self.save(image, as: "\(page.name)-\(size.name).png", in: directory)
@@ -55,20 +58,41 @@ struct SettingsScreenshotTests {
 
     // MARK: - Pages
 
+    private static let me = FriendsSamples.profile("lalo", name: "Lalo", color: "#C7B8FF")
+
+    /// The pages as CI has them, signed out, under the names of the pages they replace;
+    /// then the signed-in Account and the permissions in each state, which only the new
+    /// pages can be drawn in without an account.
     private static func pages() -> [(name: String, view: AnyView)] {
         [
             ("root", AnyView(NavigationStack { SettingsView() })),
-            ("account", pushed(AccountSettingsView())),
-            ("body-limits", pushed(BodyLimitsSettingsView())),
-            ("ai-features", pushed(AIFeaturesSettingsView())),
-            ("notifications", pushed(NotificationsSettingsView())),
-            ("privacy", pushed(PrivacySettingsView())),
-            ("lock-screen-haptics", pushed(LockScreenHapticsSettingsView())),
-            ("lock-screen-drinks", pushed(LockScreenPickerView())),
-            ("help", pushed(List {
-                SettingsHelpSection()
-                SettingsVersionFooter()
-            }.settingsList())),
+            ("account", pushed(AccountScreen())),
+            ("body", pushed(BodyScreen())),
+            ("drink-drive-limit", pushed(DrinkDriveLimitScreen())),
+            ("coach", pushed(CoachScreen())),
+            ("notifications", pushed(NotificationsScreen())),
+            ("notifications-guide-water", pushed(NotificationsScreen(guideTarget: .water))),
+            ("who-sees-what", pushed(WhoSeesWhatScreen())),
+            ("lock-screen-drinks", pushed(LockScreenDrinksScreen())),
+            ("help", pushed(HelpScreen())),
+            ("root-header-signed-in", pushed(SettingsPage("Settings", largeTitle: true) {
+                SettingsSection {
+                    SettingsHeaderCard(profile: me, pill: SettingsCopy.headerPill(isSignedIn: true, hasPhone: false))
+                }
+                SettingsSection {
+                    SettingsHeaderCard(profile: FriendsSamples.profile("regina", color: "#FFB3C7"), pill: nil)
+                }
+            })),
+            ("account-signed-in", pushed(AccountContent(isSignedIn: true, profile: me,
+                                                        phoneNumber: "+525512345678", email: "lalo@example.com"))),
+            ("account-signed-in-no-phone", pushed(AccountContent(isSignedIn: true, profile: me,
+                                                                 phoneNumber: nil, email: nil))),
+            ("permissions", pushed(PermissionsContent(statuses: [
+                .camera: .allowed, .photos: .notAsked, .contacts: .limited, .notifications: .denied,
+                .location: .allowed,
+            ], onTap: { _ in }, onOpenSettings: {}))),
+            ("permissions-loading", pushed(PermissionsContent(statuses: [:], onTap: { _ in },
+                                                              onOpenSettings: {}))),
         ]
     }
 
@@ -170,7 +194,7 @@ struct SettingsScreenshotTests {
             .appendingPathComponent("build", isDirectory: true)
             .appendingPathComponent("screenshots", isDirectory: true)
             .appendingPathComponent("settings", isDirectory: true)
-            .appendingPathComponent("before", isDirectory: true)
+            .appendingPathComponent("after", isDirectory: true)
         #else
         let directory = FileManager.default.temporaryDirectory
             .appendingPathComponent("settings-shots", isDirectory: true)
