@@ -16,7 +16,7 @@ struct NightStoryTests {
         var state = NightStoryState()
         state.excludedAssetIds.insert(removed.id)
         let story = NightStory(review: review(event, entries: [entry]), assets: [before, removed], state: state)
-        #expect(story.moments.first?.id == "start")
+        #expect(story.moments.first?.id == before.id)
         #expect(story.moments.last?.id == "end")
         #expect(story.moments.first(where: { $0.id == before.id })?.bac == 0)
         #expect(!story.moments.contains { $0.id == removed.id })
@@ -30,17 +30,18 @@ struct NightStoryTests {
         let sober = review(event, entries: [])
         let asset = StoryAsset(id: "clip", timestamp: origin.addingTimeInterval(600), isVideo: true)
         let withClip = NightStory(review: sober, assets: [asset], state: NightStoryState())
-        #expect(withClip.moments.map(\.id) == ["start", "clip", "end"])
+        #expect(withClip.moments.map(\.id) == ["clip", "end"])
         #expect(withClip.review.timeline.isEmpty)
         #expect(NightStory(review: sober, assets: [], state: NightStoryState()).moments.isEmpty)
     }
 
-    @Test func openingAndClosingPagesSitOverTheFirstAndLastPhoto() {
+    @Test func noPhotoShowsTwiceAtTheStartAndTheClosingPageSitsOverTheLast() {
         let event = night("current", hour: 0)
         let first = StoryAsset(id: "first", timestamp: origin.addingTimeInterval(600), isVideo: false)
         let last = StoryAsset(id: "last", timestamp: origin.addingTimeInterval(1200), isVideo: false)
         let story = NightStory(review: review(event, entries: []), assets: [last, first], state: NightStoryState())
-        #expect(story.moments.map { story.backdrop(for: $0)?.id } == ["first", "first", "last", "last"])
+        #expect(story.moments.map(\.id) == ["first", "last", "end"])
+        #expect(story.moments.map { story.backdrop(for: $0)?.id } == ["first", "last", "last"])
         let bare = NightStory(review: review(event, entries: [drink("beer", in: event)]),
                               assets: [], state: NightStoryState())
         #expect(bare.moments.allSatisfy { bare.backdrop(for: $0) == nil })
@@ -113,7 +114,7 @@ struct NightStoryTests {
         let story = NightStory(review: review, assets: assets, state: state)
         let selected = assets.filter { $0.id != "photo-14" }
         #expect(story.moments.compactMap(\.asset).map(\.id) == selected.map(\.id))
-        #expect(story.moments.first?.id == "start")
+        #expect(story.moments.first?.id == "photo-1")
         #expect(story.moments.last?.id == "end")
         let frames = story.videoFrameCounts(framesPerSecond: 30)
         #expect(frames.count == story.moments.count)

@@ -42,7 +42,11 @@ struct NightStory {
         if let peak = sessionPeak, !selected.contains(where: { abs($0.timestamp.timeIntervalSince(peak.date)) <= 600 }) {
             middle.append(StoryMoment(kind: .peak, timestamp: peak.date, bac: peak.bac))
         }
-        let moments = [StoryMoment(kind: .start, timestamp: start, bac: review.bac(at: start))]
+        // The opening page is for a night without photos. Over a photo it showed the night's
+        // first one at 0.000%, and the next page showed the same photo again.
+        let opening = selected.isEmpty
+            ? [StoryMoment(kind: .start, timestamp: start, bac: review.bac(at: start))] : []
+        let moments = opening
             + middle.sorted { $0.timestamp < $1.timestamp }
             + [StoryMoment(kind: .end, timestamp: end, bac: review.bac(at: end))]
         self.moments = moments
@@ -87,11 +91,12 @@ struct NightStory {
         suggestions = facts
     }
 
-    /// The photo behind a page: its own, or for the opening and closing pages, which
-    /// have none, the night's first and last. Without it they read as black screens.
+    /// The photo behind a page: its own, or for the closing page, which has none, the
+    /// night's last. Without it that page reads as a black screen. The opening page is only
+    /// there on a night without photos.
     func backdrop(for moment: StoryMoment) -> StoryAsset? {
         switch moment.kind {
-        case .start: moments.lazy.compactMap(\.asset).first
+        case .start: nil
         case .end: moments.reversed().lazy.compactMap(\.asset).first
         default: moment.asset
         }

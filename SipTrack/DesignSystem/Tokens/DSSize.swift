@@ -19,4 +19,26 @@ nonisolated enum DSSize {
     static let avatarLarge: CGFloat = 52
     static let row: CGFloat = 56
     static let rowCompact: CGFloat = 44
+
+    /// The ring round a screen's one number, and the width of its line.
+    static let ring: CGFloat = 156
+    static let ringLine: CGFloat = 10
+    /// The circle of a shortcut to another part of the app.
+    static let shortcut: CGFloat = 48
+    /// The dot that says something is live, or new.
+    static let dot: CGFloat = 8
+    /// A thin bar of progress, such as which photo of several is on show.
+    static let progressLine: CGFloat = 2
+    /// A card of a sideways list, at the default text size. It grows with the text, its
+    /// width up to `carouselCardMaxWidth` so the next card still shows on a small phone.
+    static let carouselCardWidth: CGFloat = 136
+    static let carouselCardHeight: CGFloat = 168
+    static let carouselCardMaxWidth: CGFloat = 280
+
+    /// A `DSSparkline`: its height, the width of its line and the side of a mark under it.
+    static let sparkline: CGFloat = 56
+    static let sparklineStroke: CGFloat = 2.5
+    static let sparklineMark: CGFloat = 5
+    /// The least height of a field that takes several lines, such as a note.
+    static let textArea: CGFloat = 88
 }
