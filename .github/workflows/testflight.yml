@@ -35,21 +35,27 @@ concurrency:
 # Build Hub's trigger is also on uploads every release twice, and the second
 # upload of the same version is rejected.
 #
+# The release PR into main already ran ci.yml, simulator tests included, so a
+# Build Hub release does not run it again: that would park every release in
+# the GitHub macOS queue before the Mac could start. Merge a release PR only
+# once its checks are green; main has no branch protection to enforce it.
+# The GitHub-hosted fallback still runs ci.yml first.
+#
 # A manual run can be started from any branch in the Actions tab; every job
 # skips unless it is main, so a dev or feature branch never reaches TestFlight.
 jobs:
-  checks:
-    if: github.ref == 'refs/heads/main'
-    uses: ./.github/workflows/ci.yml
-
-  # Build Hub's trigger: it needs one named job that passes only when the
-  # checks did.
+  # Build Hub's trigger: it starts the Mac build when this job passes.
   check:
-    needs: checks
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
-      - run: echo "Checks passed for $GITHUB_SHA; Build Hub takes the release from here."
+      - run: echo "Release $GITHUB_SHA handed to Build Hub."
+
+  checks:
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      (vars.GITHUB_MAC_UPLOAD == 'true' || github.event_name == 'workflow_dispatch')
+    uses: ./.github/workflows/ci.yml
 
   upload:
     needs: checks
