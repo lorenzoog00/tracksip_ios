@@ -18,9 +18,30 @@ struct OnboardingStepLayout<Content: View, Footer: View>: View {
     }
 
     var body: some View {
+        OnboardingScrollingLayout {
+            OnboardingHeading(title: title, message: message)
+            content
+        } footer: {
+            footer
+        }
+    }
+}
+
+/// The frame under `OnboardingStepLayout`: what a screen shows, scrolling, and its buttons
+/// pinned at the bottom. For the screens that put something over their heading, such as
+/// the email forms' switch between Create Account and Sign In (`AuthView`).
+struct OnboardingScrollingLayout<Content: View, Footer: View>: View {
+    private let content: Content
+    private let footer: Footer
+
+    init(@ViewBuilder content: () -> Content, @ViewBuilder footer: () -> Footer) {
+        self.content = content()
+        self.footer = footer()
+    }
+
+    var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: DSSpacing.l) {
-                OnboardingHeading(title: title, message: message)
                 content
             }
             .padding(.horizontal, DSSpacing.l)
@@ -128,21 +149,30 @@ extension View {
 /// touchable across the full width and 44 pt tall.
 struct OnboardingTextButton: View {
     private let title: String
+    private let isLoading: Bool
     private let action: () -> Void
 
-    init(_ title: String, action: @escaping () -> Void) {
+    /// `isLoading` puts a spinner before the title while what the tap started is under way.
+    init(_ title: String, isLoading: Bool = false, action: @escaping () -> Void) {
         self.title = title
+        self.isLoading = isLoading
         self.action = action
     }
 
     var body: some View {
         Button(action: action) {
-            Text(title)
-                .dsText(.body, weight: .medium)
-                .foregroundStyle(DSColor.textSecondary)
-                .multilineTextAlignment(.center)
-                .frame(maxWidth: .infinity, minHeight: DSSize.touchTarget)
-                .contentShape(Rectangle())
+            HStack(spacing: DSSpacing.xs) {
+                if isLoading {
+                    ProgressView()
+                        .tint(DSColor.textSecondary)
+                }
+                Text(title)
+                    .dsText(.body, weight: .medium)
+                    .foregroundStyle(DSColor.textSecondary)
+                    .multilineTextAlignment(.center)
+            }
+            .frame(maxWidth: .infinity, minHeight: DSSize.touchTarget)
+            .contentShape(Rectangle())
         }
         .buttonStyle(DSPlainButtonStyle())
     }

@@ -1,8 +1,12 @@
 import SwiftUI
-import UIKit
-import GoogleSignIn
-import FirebaseAuth
-import AuthenticationServices
+
+// Mobbin references, for the layout only:
+// - Eight Sleep login: a left-aligned heading, filled fields, the primary button pinned at
+//   the bottom (https://mobbin.com/screens/08392777-eae0-4b47-86e4-c5f3eb8e3bf1).
+// - DAZN: Apple and Google above an "or" divider
+//   (https://mobbin.com/screens/0fcd7743-c5a0-4093-9e51-e05d96e872f3).
+// - Matter: helper text under the field
+//   (https://mobbin.com/screens/527bfb10-f273-44f1-a94b-f7d19a4a7fcc).
 
 // MARK: - Auth View
 
@@ -79,105 +83,43 @@ struct AuthView: View {
     }
 
     var body: some View {
-        ZStack {
-            AppColors.background.ignoresSafeArea()
-            ScrollView {
-                VStack(spacing: 24) {
-                    // Which form, said up front and one tap to change: the old link to
-                    // the other form sat under the fold, below the keyboard.
-                    Picker("Account", selection: $isSignUp) {
-                        Text("Create Account").tag(true)
-                        Text("Sign In").tag(false)
-                    }
-                    .pickerStyle(.segmented)
-                    .padding(.top, 12)
+        OnboardingScrollingLayout {
+            // Which form, said up front and one tap to change: the old link to
+            // the other form sat under the fold, below the keyboard.
+            DSSegmentedControl(selection: $isSignUp, segments: [
+                (value: true, title: "Create Account"),
+                (value: false, title: "Sign In"),
+            ])
+            .accessibilityLabel("Account")
 
-                    if showsProviders {
-                        // MARK: Apple and Google
-                        SignInProviderButtons(isLoading: $isLoading, errorMessage: $errorMsg) {
-                            appState.shouldShowAuth = false
-                            dismiss()
-                        }
+            OnboardingHeading(title: isSignUp ? "Create your account" : "Welcome back",
+                              message: isSignUp ? "Save your nights and find your friends."
+                                                : "Pick up where you left off.")
 
-                        HStack {
-                            Rectangle().fill(AppColors.border).frame(height: 1)
-                            Text("or").font(.system(size: 15)).foregroundStyle(AppColors.textTertiary)
-                            Rectangle().fill(AppColors.border).frame(height: 1)
-                        }
-                    }
-
-                    // MARK: Email / Password
-                    VStack(spacing: 12) {
-                        if isSignUp {
-                            TextField("Name", text: $name)
-                                .textContentType(.name)
-                                .textInputAutocapitalization(.words)
-                                .focused($focused, equals: .name)
-                                .submitLabel(.next)
-                                .onSubmit { focused = .email }
-                                .authInput()
-                        }
-                        TextField("Email", text: $email)
-                            .textContentType(.emailAddress)
-                            .keyboardType(.emailAddress)
-                            .textInputAutocapitalization(.never)
-                            .autocorrectionDisabled()
-                            .focused($focused, equals: .email)
-                            .submitLabel(.next)
-                            .onSubmit { focused = .password }
-                            .authInput()
-                        SecureField("Password", text: $password)
-                            .textContentType(isSignUp ? .newPassword : .password)
-                            .focused($focused, equals: .password)
-                            .submitLabel(.go)
-                            .onSubmit { if canSubmit { Task { await submit() } } }
-                            .authInput()
-
-                        if let hint = Self.passwordHint(password: password, isSignUp: isSignUp) {
-                            Text(hint)
-                                .font(.system(size: 15))
-                                .foregroundStyle(AppColors.textTertiary)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                        }
-                    }
-
-                    if let err = errorMsg {
-                        Text(err).font(.system(size: 16)).foregroundStyle(AppColors.danger).multilineTextAlignment(.center)
-                    }
-
-                    Button { Task { await submit() } } label: {
-                        HStack(spacing: 8) {
-                            if isLoading { ProgressView().tint(.black).scaleEffect(0.8) }
-                            Text(isSignUp ? "Create Account" : "Sign In")
-                                .font(.system(size: 18, weight: .semibold))
-                        }
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 16)
-                        .background(canSubmit ? AppColors.accent : AppColors.accentDim)
-                        .foregroundStyle(.black)
-                        .cornerRadius(14)
-                    }
-                    .disabled(!canSubmit)
-
-                    if !isSignUp {
-                        Button {
-                            showForgotPassword = true
-                        } label: {
-                            Text("Forgot password?")
-                                .font(.system(size: 17))
-                                .foregroundStyle(AppColors.textSecondary)
-                                .frame(minHeight: 44)
-                        }
-                    }
-
-                    // No "Not now" here any more: signed out, the welcome is the gate
-                    // and has its own, and this form is always pushed, with Back.
-                    Spacer(minLength: 40)
+            if showsProviders {
+                // MARK: Apple and Google
+                SignInProviderButtons(isLoading: $isLoading, errorMessage: $errorMsg) {
+                    appState.shouldShowAuth = false
+                    dismiss()
                 }
-                .padding()
-                .animation(.easeInOut(duration: 0.2), value: isSignUp)
+                orDivider
             }
+
+            // MARK: Email / Password
+            fields
+        } footer: {
+            // No "Not now" here any more: signed out, the welcome is the gate
+            // and has its own, and this form is always pushed, with Back.
+            Button { Task { await submit() } } label: {
+                HStack(spacing: DSSpacing.xs) {
+                    if isLoading { ProgressView().tint(DSColor.onPrimary) }
+                    Text(isSignUp ? "Create Account" : "Sign In")
+                }
+            }
+            .buttonStyle(.dsPrimary)
+            .disabled(!canSubmit)
         }
+        .animation(.easeInOut(duration: 0.2), value: isSignUp)
         .navigationTitle(isSignUp ? "Create Account" : "Sign In")
         .navigationBarTitleDisplayMode(.inline)
         .onChange(of: isSignUp) { _, _ in errorMsg = nil }
@@ -213,6 +155,67 @@ struct AuthView: View {
         }
     }
 
+    // MARK: - Pieces
+
+    /// Between Apple and Google and the email form.
+    private var orDivider: some View {
+        HStack(spacing: DSSpacing.s) {
+            DSSeparator()
+            Text("or")
+                .dsText(.footnote)
+                .foregroundStyle(DSColor.textTertiary)
+            DSSeparator()
+        }
+    }
+
+    /// The fields, then what is said under them: the password hint while signing up, what
+    /// went wrong, and "Forgot password?" while signing in.
+    private var fields: some View {
+        VStack(alignment: .leading, spacing: DSSpacing.s) {
+            if isSignUp {
+                TextField("Name", text: $name)
+                    .textContentType(.name)
+                    .textInputAutocapitalization(.words)
+                    .focused($focused, equals: .name)
+                    .submitLabel(.next)
+                    .onSubmit { focused = .email }
+                    .onboardingField()
+            }
+            TextField("Email", text: $email)
+                .textContentType(.emailAddress)
+                .keyboardType(.emailAddress)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .focused($focused, equals: .email)
+                .submitLabel(.next)
+                .onSubmit { focused = .password }
+                .onboardingField()
+            SecureField("Password", text: $password)
+                .textContentType(isSignUp ? .newPassword : .password)
+                .focused($focused, equals: .password)
+                .submitLabel(.go)
+                .onSubmit { if canSubmit { Task { await submit() } } }
+                .onboardingField()
+
+            if let hint = Self.passwordHint(password: password, isSignUp: isSignUp) {
+                Text(hint)
+                    .dsText(.footnote)
+                    .foregroundStyle(DSColor.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            if let err = errorMsg {
+                OnboardingFieldError(err)
+            }
+
+            if !isSignUp {
+                OnboardingTextButton("Forgot password?") {
+                    showForgotPassword = true
+                }
+            }
+        }
+    }
+
     private var canSubmit: Bool {
         Self.canSubmit(email: email, password: password, name: name,
                        isSignUp: isSignUp, isLoading: isLoading)
@@ -245,16 +248,5 @@ struct AuthView: View {
             }
         }
         isLoading = false
-    }
-}
-
-private extension View {
-    func authInput() -> some View {
-        self
-            .padding(14)
-            .background(AppColors.surface)
-            .cornerRadius(12)
-            .overlay(RoundedRectangle(cornerRadius: 12).stroke(AppColors.border, lineWidth: 1))
-            .foregroundStyle(AppColors.text)
     }
 }

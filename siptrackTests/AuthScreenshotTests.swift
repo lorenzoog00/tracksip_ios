@@ -21,7 +21,7 @@ import UIKit
 @MainActor
 struct AuthScreenshotTests {
     /// "before" for today's screens, "after" for the rebuilt ones.
-    private static let phase = "before"
+    private static let phase = "after"
 
     private static let width: CGFloat = 375
     private static let phoneHeight: CGFloat = 812
