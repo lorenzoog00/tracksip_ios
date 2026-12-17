@@ -52,6 +52,8 @@ struct StatsBarRow: Identifiable {
 struct StatsBarList: View {
     private let rows: [StatsBarRow]
     @ScaledMetric private var labelWidth: CGFloat
+    /// Room for the number after each bar, so the bars end together.
+    @ScaledMetric(relativeTo: .footnote) private var valueWidth: CGFloat = 32
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     /// - Parameter labelWidth: Room for the longest label at the default text size; it
@@ -80,6 +82,7 @@ struct StatsBarList: View {
                                 .frame(width: labelWidth, alignment: .leading)
                             bar(row)
                             value(row)
+                                .frame(minWidth: valueWidth, alignment: .trailing)
                         }
                     }
                 }
@@ -116,6 +119,16 @@ struct StatsBarList: View {
             }
         }
         .frame(height: DSSpacing.xs)
+    }
+}
+
+extension View {
+    /// The words on a chart's axes: small and quiet, and growing only a little with the text
+    /// size, so they never run into each other.
+    func statsAxisLabel() -> some View {
+        dsText(.footnote)
+            .dynamicTypeSize(...DynamicTypeSize.xLarge)
+            .foregroundStyle(DSColor.textTertiary)
     }
 }
 

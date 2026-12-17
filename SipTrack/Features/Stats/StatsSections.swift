@@ -63,6 +63,14 @@ struct AllTimeSection: View {
 /// The weeks over that average are drawn white.
 struct WeeklyActivityCard: View {
     let weeks: [StatsBar]
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    /// Every week's date, or every other one once the text is larger than the default, so
+    /// the dates never run into each other.
+    private var labelledWeeks: [String] {
+        guard dynamicTypeSize > .large else { return weeks.map(\.label) }
+        return weeks.enumerated().filter { $0.offset % 2 == 1 }.map(\.element.label)
+    }
 
     var body: some View {
         let average = StatsTrends.activeAverage(weeks)
@@ -75,10 +83,9 @@ struct WeeklyActivityCard: View {
                     RuleMark(y: .value("Average", average))
                         .foregroundStyle(DSColor.textTertiary)
                         .lineStyle(StrokeStyle(lineWidth: DSSize.hairline, dash: [DSSpacing.xxs, DSSpacing.xxs]))
-                        .annotation(position: .trailing, alignment: .center) {
+                        .annotation(position: .top, alignment: .trailing) {
                             Text("avg")
-                                .dsText(.footnote)
-                                .foregroundStyle(DSColor.textTertiary)
+                                .statsAxisLabel()
                         }
                 }
                 ForEach(weeks) { week in
@@ -89,12 +96,11 @@ struct WeeklyActivityCard: View {
                 }
             }
             .chartXAxis {
-                AxisMarks { value in
+                AxisMarks(values: labelledWeeks) { value in
                     AxisValueLabel {
                         if let label = value.as(String.self) {
                             Text(label)
-                                .dsText(.footnote)
-                                .foregroundStyle(DSColor.textTertiary)
+                                .statsAxisLabel()
                         }
                     }
                 }
@@ -105,8 +111,7 @@ struct WeeklyActivityCard: View {
                     AxisValueLabel {
                         if let count = value.as(Int.self) {
                             Text("\(count)")
-                                .dsText(.footnote)
-                                .foregroundStyle(DSColor.textTertiary)
+                                .statsAxisLabel()
                         }
                     }
                 }

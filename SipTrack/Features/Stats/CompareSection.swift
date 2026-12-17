@@ -125,7 +125,9 @@ struct CompareTableView: View {
 
     var body: some View {
         DSListGroup {
-            header
+            if !isStacked {
+                header
+            }
             ForEach(rows) { row in
                 rowView(row)
                     .accessibilityElement(children: .ignore)
@@ -139,18 +141,13 @@ struct CompareTableView: View {
 
     private var header: some View {
         HStack(spacing: DSSpacing.s) {
-            if !isStacked {
-                Spacer(minLength: 0)
-            }
+            Spacer(minLength: 0)
             headerCell(.a)
             headerCell(.b)
             Text("Change")
                 .dsText(.footnote, weight: .semibold)
                 .foregroundStyle(DSColor.textSecondary)
-                .frame(width: isStacked ? nil : valueWidth, alignment: .trailing)
-            if isStacked {
-                Spacer(minLength: 0)
-            }
+                .frame(width: valueWidth, alignment: .trailing)
         }
         .padding(.horizontal, DSSpacing.m)
         .padding(.vertical, DSSpacing.s)
@@ -164,7 +161,7 @@ struct CompareTableView: View {
                 .dsText(.footnote, weight: .semibold)
                 .foregroundStyle(DSColor.textSecondary)
         }
-        .frame(width: isStacked ? nil : valueWidth, alignment: .trailing)
+        .frame(width: valueWidth, alignment: .trailing)
     }
 
     @ViewBuilder
@@ -175,10 +172,10 @@ struct CompareTableView: View {
                     .dsText(.body)
                     .foregroundStyle(DSColor.textPrimary)
                     .fixedSize(horizontal: false, vertical: true)
-                HStack(spacing: DSSpacing.s) {
-                    value(row.a, slot: .a)
-                    value(row.b, slot: .b)
-                    change(row.change)
+                HStack(alignment: .firstTextBaseline, spacing: DSSpacing.s) {
+                    named(CompareSlot.a.letter) { value(row.a, slot: .a) }
+                    named(CompareSlot.b.letter) { value(row.b, slot: .b) }
+                    named("Change") { change(row.change) }
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -200,6 +197,16 @@ struct CompareTableView: View {
             }
             .padding(.horizontal, DSSpacing.m)
             .frame(minHeight: DSSize.rowCompact)
+        }
+    }
+
+    /// A value with what it is before it, for the stacked rows that have no header.
+    private func named<Value: View>(_ name: String, @ViewBuilder value: () -> Value) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: DSSpacing.xxs) {
+            Text(name)
+                .dsText(.footnote, weight: .semibold)
+                .foregroundStyle(DSColor.textTertiary)
+            value()
         }
     }
 
@@ -258,8 +265,7 @@ struct CompareWeekdayCard: View {
                     AxisValueLabel {
                         if let day = value.as(String.self) {
                             Text(day)
-                                .dsText(.footnote)
-                                .foregroundStyle(DSColor.textTertiary)
+                                .statsAxisLabel()
                         }
                     }
                 }
@@ -270,8 +276,7 @@ struct CompareWeekdayCard: View {
                     AxisValueLabel {
                         if let number = value.as(Double.self) {
                             Text(StatsFormat.decimal(number))
-                                .dsText(.footnote)
-                                .foregroundStyle(DSColor.textTertiary)
+                                .statsAxisLabel()
                         }
                     }
                 }
