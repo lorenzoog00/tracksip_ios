@@ -2,8 +2,13 @@ import SwiftUI
 
 struct CalendarView: View {
     @EnvironmentObject var appState: AppState
-    @State private var displayMonth = Date()
-    @State private var selectedDay: Date? = nil
+    @State private var displayMonth: Date
+    @State private var selectedDay: Date?
+
+    init(month: Date = Date(), selectedDay: Date? = nil) {
+        _displayMonth = State(initialValue: month)
+        _selectedDay = State(initialValue: selectedDay)
+    }
 
     private let cal = Calendar.current
     private let weekdayLetters = ["M", "T", "W", "T", "F", "S", "S"]

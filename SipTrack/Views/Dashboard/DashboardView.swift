@@ -5,6 +5,12 @@ struct DashboardView: View {
     @EnvironmentObject var appState: AppState
     @State private var tab = 0
     @State private var monthOffset = 0
+    private let comparePeriods: (a: ComparePeriod, b: ComparePeriod)
+
+    init(initialTab: Int = 0, comparing periods: (a: ComparePeriod, b: ComparePeriod) = (.lastMonth, .thisMonth)) {
+        _tab = State(initialValue: initialTab)
+        comparePeriods = periods
+    }
 
     private var allTime: AllTimeStats {
         AnalyticsEngine.allTime(
@@ -73,7 +79,7 @@ struct DashboardView: View {
                     .padding(.bottom, 4)
 
                 if tab == 2 {
-                    CompareView()
+                    CompareView(periodA: comparePeriods.a, periodB: comparePeriods.b)
                 } else {
                     ScrollView {
                         if tab == 0 {

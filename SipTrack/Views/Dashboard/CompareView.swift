@@ -40,8 +40,13 @@ enum ComparePeriod: String, CaseIterable, Identifiable {
 
 struct CompareView: View {
     @EnvironmentObject var appState: AppState
-    @State private var periodA: ComparePeriod = .lastMonth
-    @State private var periodB: ComparePeriod = .thisMonth
+    @State private var periodA: ComparePeriod
+    @State private var periodB: ComparePeriod
+
+    init(periodA: ComparePeriod = .lastMonth, periodB: ComparePeriod = .thisMonth) {
+        _periodA = State(initialValue: periodA)
+        _periodB = State(initialValue: periodB)
+    }
 
     private var statsA: PeriodStats {
         let r = periodA.dateRange
