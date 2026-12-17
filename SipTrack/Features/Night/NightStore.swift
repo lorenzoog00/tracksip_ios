@@ -194,6 +194,8 @@ final class NightStore {
         undoWaterEntry = entry
         undoWaterTask = Task {
             try? await Task.sleep(nanoseconds: 5_000_000_000)
+            // A cancelled timer wakes at once: the next glass's toast is up by then.
+            guard !Task.isCancelled else { return }
             undoWaterEntry = nil
         }
     }

@@ -2413,23 +2413,13 @@ final class AppState: ObservableObject {
         guard userProfile.notifications.enabled else { return }
         guard let event = events.first(where: { $0.id == eventId }) else { return }
 
-        let eventEntries = entries.filter { $0.eventId == eventId }
-        let eventWater   = waterEntries.filter { $0.eventId == eventId }
-        let bac = BACCalculator.currentBAC(
-            entries: eventEntries,
-            waterEntries: eventWater,
-            drinkTypes: allDrinkTypes,
-            profile: userProfile,
-            eventStart: event.startTime
-        )
-        let prevEntries = eventEntries.dropLast()
-        let prevBAC = BACCalculator.currentBAC(
-            entries: Array(prevEntries),
-            waterEntries: eventWater,
-            drinkTypes: allDrinkTypes,
-            profile: userProfile,
-            eventStart: event.startTime
-        )
+        // The BAC as the screen shows it, food and stomach included, with and without this drink.
+        let log = nightStore.log(for: event)
+        let eventEntries = log.entries
+        let eventWater   = log.water
+        let bac = NightStats.currentBAC(log, drinkTypes: allDrinkTypes, profile: userProfile)
+        let before = NightLog(event: event, entries: Array(eventEntries.dropLast()), water: eventWater, food: log.food)
+        let prevBAC = NightStats.currentBAC(before, drinkTypes: allDrinkTypes, profile: userProfile)
 
         let calories = NightStats.totalCalories(eventEntries, drinkTypes: allDrinkTypes)
 
