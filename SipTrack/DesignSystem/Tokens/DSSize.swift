@@ -17,6 +17,8 @@ nonisolated enum DSSize {
     static let iconTile: CGFloat = 30
     static let avatar: CGFloat = 38
     static let avatarLarge: CGFloat = 52
+    /// A brand mark beside a button's label, such as Google's G.
+    static let buttonMark: CGFloat = 20
     /// The photo at the top of someone's profile.
     static let avatarProfile: CGFloat = 112
     static let row: CGFloat = 56
