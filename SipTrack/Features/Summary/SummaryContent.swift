@@ -62,7 +62,7 @@ struct SummaryContent: View {
                     DSStatCell(value: stat.value, label: stat.label, tone: stat.isWater ? .water : .neutral)
                 }
             }
-            .padding(.top, DSSpacing.s)
+            .padding(.top, snapshot.peak == nil && snapshot.curve == nil ? DSSpacing.m : DSSpacing.s)
             if snapshot.morning != .hidden {
                 DSListGroup { morningRow }
                     .padding(.top, DSSpacing.l)
@@ -361,14 +361,24 @@ struct SummaryContent: View {
     @ViewBuilder
     private var notesSection: some View {
         DSSectionLabel("Notes")
-        TextEditor(text: $notes)
+        // The note's own text, hidden, gives the field its height, so a long note or a large
+        // text size grows the field instead of cutting it; a spare line keeps the last whole.
+        Text(notes + "\n")
             .dsText(.body)
-            .foregroundStyle(DSColor.textPrimary)
-            .scrollContentBackground(.hidden)
+            .padding(.horizontal, DSSpacing.xxs)
+            .padding(.vertical, DSSpacing.xs)
+            .frame(maxWidth: .infinity, minHeight: DSSize.textArea - 2 * DSSpacing.xs, alignment: .topLeading)
+            .hidden()
+            .overlay {
+                TextEditor(text: $notes)
+                    .dsText(.body)
+                    .foregroundStyle(DSColor.textPrimary)
+                    .scrollContentBackground(.hidden)
+                    .scrollDisabled(true)
+                    .accessibilityLabel("Notes")
+            }
             .padding(DSSpacing.xs)
-            .frame(minHeight: DSSize.textArea)
             .background(DSColor.surface, in: RoundedRectangle(cornerRadius: DSRadius.control, style: .continuous))
-            .accessibilityLabel("Notes")
         if notesSaved {
             Label("Saved", systemImage: "checkmark")
                 .dsText(.footnote)
