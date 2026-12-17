@@ -205,16 +205,14 @@ struct SummaryContent: View {
         }
     }
 
-    /// "Story · 6 photos"; "moments" once a clip is among them.
+    /// "Story · 6 photos".
     static func storyTitle(_ story: SummarySnapshot.Story) -> String {
-        let total = story.photoCount + story.clipCount
-        guard total > 0 else { return "Story" }
-        if story.clipCount == 0 { return "Story · \(total) \(total == 1 ? "photo" : "photos")" }
-        return "Story · \(total) \(total == 1 ? "moment" : "moments")"
+        let total = story.photoCount
+        return total > 0 ? "Story · \(total) \(total == 1 ? "photo" : "photos")" : "Story"
     }
 
     static func storySubtitle(_ story: SummarySnapshot.Story) -> String? {
-        if story.photoCount + story.clipCount == 0 { return "Replay the night with your photos and clips." }
+        if story.photoCount == 0 { return "Replay the night with your photos." }
         return story.created ? nil : "Ready to make"
     }
 
@@ -372,13 +370,13 @@ struct SummaryStoryThumbnail: View {
                             .transition(reduceMotion ? .identity : .opacity)
                     }
                 }
-                .overlay(alignment: .bottom) { badges }
+                .overlay(alignment: .bottomLeading) { timeBadge }
                 .clipShape(RoundedRectangle(cornerRadius: DSRadius.inner, style: .continuous))
                 .contentShape(Rectangle())
                 .matchedTransitionSource(id: asset.id, in: namespace)
         }
         .buttonStyle(DSPlainButtonStyle())
-        .accessibilityLabel("Open \(asset.isVideo ? "clip" : "photo") at \(NightReview.time(asset.timestamp))")
+        .accessibilityLabel("Open photo at \(NightReview.time(asset.timestamp))")
         .task(id: asset.id) {
             for await thumbnail in NightPhotoStore.thumbnail(for: asset.id, size: CGSize(width: 420, height: 740)) {
                 guard !Task.isCancelled else { return }
@@ -389,29 +387,21 @@ struct SummaryStoryThumbnail: View {
         }
     }
 
-    /// The time on the bottom left and, on a clip, a play mark on the right. They keep one
-    /// size at every text size, since the button's label already says both.
-    private var badges: some View {
-        HStack(spacing: DSSpacing.xxs) {
-            Text(NightReview.time(asset.timestamp))
-                .monospacedDigit()
-                .padding(.horizontal, DSSpacing.xs)
-                .padding(.vertical, DSSpacing.xxs)
-                .background(DSColor.background.opacity(DSOpacity.pressed), in: Capsule())
-            Spacer(minLength: 0)
-            if asset.isVideo {
-                Image(systemName: "play.fill")
-                    .padding(DSSpacing.xxs)
-                    .background(DSColor.background.opacity(DSOpacity.pressed), in: Circle())
-            }
-        }
-        .dsText(.caption)
-        .dynamicTypeSize(.large)
-        .lineLimit(1)
-        .minimumScaleFactor(0.8)
-        .foregroundStyle(DSColor.textPrimary)
-        .padding(DSSpacing.xxs)
-        .accessibilityHidden(true)
+    /// The time on the bottom left. It keeps one size at every text size, since the
+    /// button's label already says it.
+    private var timeBadge: some View {
+        Text(NightReview.time(asset.timestamp))
+            .monospacedDigit()
+            .padding(.horizontal, DSSpacing.xs)
+            .padding(.vertical, DSSpacing.xxs)
+            .background(DSColor.background.opacity(DSOpacity.pressed), in: Capsule())
+            .dsText(.caption)
+            .dynamicTypeSize(.large)
+            .lineLimit(1)
+            .minimumScaleFactor(0.8)
+            .foregroundStyle(DSColor.textPrimary)
+            .padding(DSSpacing.xxs)
+            .accessibilityHidden(true)
     }
 }
 

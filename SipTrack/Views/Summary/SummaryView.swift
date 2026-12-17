@@ -165,8 +165,7 @@ struct SummaryView: View {
             ? [selected[0], selected[selected.count / 2], selected[selected.count - 1]]
             : selected
         story = SummarySnapshot.Story(
-            photoCount: selected.filter { !$0.isVideo }.count,
-            clipCount: selected.filter(\.isVideo).count,
+            photoCount: selected.count,
             created: state.generatedAt != nil,
             previews: previews,
             hasSavedVideo: savedStoryVideo != nil

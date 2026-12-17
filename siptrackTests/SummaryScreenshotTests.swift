@@ -127,7 +127,7 @@ struct SummaryScreenshotTests {
     private static var typical: SummarySnapshot {
         let previews = [
             StoryAsset(id: "p1", timestamp: time(0.4), isVideo: false),
-            StoryAsset(id: "p2", timestamp: time(2.2), isVideo: true),
+            StoryAsset(id: "p2", timestamp: time(2.2), isVideo: false),
             StoryAsset(id: "p3", timestamp: time(5.1), isVideo: false),
         ]
         return SummarySnapshot(
@@ -145,7 +145,7 @@ struct SummaryScreenshotTests {
                 NightStatCell(id: "pace", value: NightFormat.duration(30 * 60), label: "Per drink"),
             ],
             story: SummarySnapshot.Story(
-                photoCount: 5, clipCount: 1, created: true, previews: previews, hasSavedVideo: true,
+                photoCount: 6, created: true, previews: previews, hasSavedVideo: true,
                 thumbnails: [
                     "p1": photo(UIColor(red: 0.55, green: 0.30, blue: 0.45, alpha: 1)),
                     "p2": photo(UIColor(red: 0.20, green: 0.35, blue: 0.55, alpha: 1)),
@@ -179,7 +179,7 @@ struct SummaryScreenshotTests {
                 NightStatCell(id: "standard", value: "4.2", label: "Standard drinks"),
                 NightStatCell(id: "pace", value: NightFormat.duration(40 * 60), label: "Per drink"),
             ],
-            story: SummarySnapshot.Story(photoCount: 0, clipCount: 0, created: false, previews: [],
+            story: SummarySnapshot.Story(photoCount: 0, created: false, previews: [],
                                          hasSavedVideo: false),
             morning: .checkIn,
             moments: [moments[0]],
@@ -221,7 +221,7 @@ struct SummaryScreenshotTests {
             title: "Lalo's 30th birthday at the rooftop bar downtown with everyone from work",
             dateLine: base.dateLine, peak: base.peak, curve: base.curve, stats: base.stats,
             story: SummarySnapshot.Story(
-                photoCount: 2, clipCount: 0, created: false,
+                photoCount: 2, created: false,
                 previews: [StoryAsset(id: "l1", timestamp: time(1), isVideo: false),
                            StoryAsset(id: "l2", timestamp: time(4), isVideo: false)],
                 hasSavedVideo: false
@@ -377,16 +377,15 @@ struct SummaryFormatTests {
     }
 
     @Test func namesTheStoryByWhatIsInIt() {
-        func story(_ photos: Int, _ clips: Int, created: Bool = true) -> SummarySnapshot.Story {
-            SummarySnapshot.Story(photoCount: photos, clipCount: clips, created: created, previews: [],
-                                  hasSavedVideo: false)
+        func story(_ photos: Int, created: Bool = true) -> SummarySnapshot.Story {
+            SummarySnapshot.Story(photoCount: photos, created: created, previews: [], hasSavedVideo: false)
         }
-        #expect(SummaryContent.storyTitle(story(0, 0)) == "Story")
-        #expect(SummaryContent.storyTitle(story(1, 0)) == "Story · 1 photo")
-        #expect(SummaryContent.storyTitle(story(5, 1)) == "Story · 6 moments")
-        #expect(SummaryContent.storySubtitle(story(0, 0)) == "Replay the night with your photos and clips.")
-        #expect(SummaryContent.storySubtitle(story(2, 0, created: false)) == "Ready to make")
-        #expect(SummaryContent.storySubtitle(story(2, 0)) == nil)
+        #expect(SummaryContent.storyTitle(story(0)) == "Story")
+        #expect(SummaryContent.storyTitle(story(1)) == "Story · 1 photo")
+        #expect(SummaryContent.storyTitle(story(6)) == "Story · 6 photos")
+        #expect(SummaryContent.storySubtitle(story(0)) == "Replay the night with your photos.")
+        #expect(SummaryContent.storySubtitle(story(2, created: false)) == "Ready to make")
+        #expect(SummaryContent.storySubtitle(story(2)) == nil)
     }
 
     @Test func leavesRoomAboveTheCurvesPeak() {

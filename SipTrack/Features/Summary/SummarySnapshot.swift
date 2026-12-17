@@ -15,7 +15,6 @@ struct SummarySnapshot {
     /// The photo story: photos and clips taken that night, and the video if one was saved.
     struct Story {
         let photoCount: Int
-        let clipCount: Int
         /// The story has been made once already.
         let created: Bool
         /// Up to three, from the start, the middle and the end of the night.
