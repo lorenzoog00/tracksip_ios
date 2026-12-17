@@ -2622,20 +2622,13 @@ final class AppState: ObservableObject {
             // Never downgrade onboardingComplete — the local write may not have
             // reached Firebase yet when this pull was issued.
             //
-            // hapticsEnabled is rescued for a different reason: it is a
-            // device-local preference that is neither pushed to nor pulled from
-            // Firestore, so `cloud` always carries the default (on). Without this
-            // every pull would silently switch haptics back on.
-            //
             // photoPostsNoticeSeen only ever goes false → true, like onboardingComplete:
             // a pull that raced "Got it" (or a doc the rules haven't let it reach yet)
             // must not bring the notice back.
             var merged = cloud
             if userProfile.onboardingComplete { merged.onboardingComplete = true }
             if userProfile.photoPostsNoticeSeen { merged.photoPostsNoticeSeen = true }
-            merged.hapticsEnabled = userProfile.hapticsEnabled
-            // The same: kept on this phone only.
-            merged.showCalories = userProfile.showCalories
+            merged.keepPhoneOnlySettings(from: userProfile)
             updateUserProfile(merged)
         } else if data.profileMissing {
             // Only when the server says the account has no profile yet. A read that
