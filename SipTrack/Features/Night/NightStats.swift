@@ -117,6 +117,20 @@ enum NightStats {
         entries.reduce(0) { $0 + $1.quantity }
     }
 
+    /// Minutes from one drink to the next, on average; nil with fewer than two. From the
+    /// first to the last, so the hours after the last one don't stretch it.
+    static func minutesPerDrink(_ entries: [DrinkEntry]) -> Double? {
+        let count = totalDrinks(entries)
+        guard count > 1, let first = entries.map(\.timestamp).min(), let last = entries.map(\.timestamp).max(),
+              last > first else { return nil }
+        return last.timeIntervalSince(first) / 60 / Double(count - 1)
+    }
+
+    /// The highest point of a night's curve, the part still ahead included; nil while it is flat.
+    static func peak(_ timeline: [BACDataPoint]) -> BACDataPoint? {
+        timeline.filter { $0.bac > 0 }.max { $0.bac < $1.bac }
+    }
+
     /// Calories of these drinks, each scaled by the size it was logged at.
     static func totalCalories(_ entries: [DrinkEntry], drinkTypes: [DrinkType]) -> Double {
         entries.reduce(0.0) { sum, e in

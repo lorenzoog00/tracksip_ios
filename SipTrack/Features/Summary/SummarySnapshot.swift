@@ -20,14 +20,6 @@ struct SummarySnapshot {
         let end: Date
     }
 
-    /// One number of the grid.
-    struct Stat: Identifiable {
-        let id: String
-        let value: String
-        let label: String
-        var isWater = false
-    }
-
     /// The photo story: photos and clips taken that night, and the video if one was saved.
     struct Story {
         let photoCount: Int
@@ -86,7 +78,8 @@ struct SummarySnapshot {
     let dateLine: String
     let peak: Peak?
     let curve: Curve?
-    let stats: [Stat]
+    /// The grid, the same cells as the night in progress (`NightStatCells`).
+    let stats: [NightStatCell]
     let story: Story?
     let morning: Morning
     let moments: [Moment]
@@ -106,22 +99,15 @@ extension SummarySnapshot {
                      morning: Morning, story: Story?) -> SummarySnapshot {
         let drinks = review.drinkCount
         let peak = drinks > 0 ? review.peak.map {
-            Peak(value: SummaryFormat.bac($0.bac), detail: SummaryFormat.peakDetail(bac: $0.bac, at: $0.date))
+            Peak(value: NightFormat.bac($0.bac), detail: SummaryFormat.peakDetail(bac: $0.bac, at: $0.date))
         } : nil
-        let curve = drinks > 0 && !review.timeline.isEmpty ? Curve(
-            values: review.timeline.map { (date: $0.date, value: $0.bac) },
-            drinks: review.entries.map(\.timestamp),
-            // A peak after the night was closed is still on the curve.
-            start: event.startTime, end: max(review.end, review.peak?.date ?? review.end)
-        ) : nil
         let showsCalories = review.showsCalories && review.calories > 0
         return SummarySnapshot(
             title: event.displayName,
             dateLine: SummaryFormat.dateLine(start: event.startTime, end: event.endTime),
             peak: peak,
-            curve: curve,
-            stats: stats(review: review, duration: review.end.timeIntervalSince(event.startTime),
-                         showsCalories: showsCalories),
+            curve: Curve.of(review),
+            stats: NightStatCells.common(review),
             story: story,
             morning: morning,
             moments: review.highlights.map {
@@ -136,28 +122,6 @@ extension SummarySnapshot {
             log: log(review: review, drinkTypes: drinkTypes),
             canExportReport: event.aiReport != nil
         )
-    }
-
-    /// Drinks, length and water first, as in the mockup; then calories, standard drinks and
-    /// the pace, when the night has them.
-    static func stats(review: NightReview, duration: TimeInterval, showsCalories: Bool) -> [Stat] {
-        let drinks = review.drinkCount
-        var stats = [
-            Stat(id: "drinks", value: "\(drinks)", label: drinks == 1 ? "Drink" : "Drinks"),
-            Stat(id: "duration", value: SummaryFormat.duration(duration), label: "Duration"),
-            Stat(id: "water", value: "\(review.waters.count)", label: "Water", isWater: true),
-        ]
-        if showsCalories {
-            stats.append(Stat(id: "calories", value: "\(Int(review.calories))", label: "Calories"))
-        }
-        if drinks > 0 {
-            stats.append(Stat(id: "standard", value: String(format: "%.1f", review.standardDrinks),
-                              label: "Standard drinks"))
-        }
-        if let minutes = review.minutesPerDrink {
-            stats.append(Stat(id: "pace", value: SummaryFormat.duration(minutes * 60), label: "Per drink"))
-        }
-        return stats
     }
 
     static func log(review: NightReview, drinkTypes: [DrinkType]) -> [LogRow] {
@@ -176,9 +140,9 @@ extension SummarySnapshot {
 
 /// How the Summary writes its numbers and times.
 enum SummaryFormat {
-    /// "0.094%".
+    /// "0.094%" (`NightFormat`).
     static func bac(_ value: Double) -> String {
-        String(format: "%.3f%%", value)
+        NightFormat.bac(value)
     }
 
     /// "Drunk · at 12:40 AM": the level's stage and when it was reached.
@@ -186,11 +150,9 @@ enum SummaryFormat {
         "\(IntoxicationStage.stage(for: bac).name) · at \(NightReview.time(date))"
     }
 
-    /// "5h 30m", or "45m" under an hour. Never less than a minute.
+    /// "5h 30m", or "45m" under an hour (`NightFormat`).
     static func duration(_ seconds: TimeInterval) -> String {
-        let minutes = max(1, Int((seconds / 60).rounded()))
-        guard minutes >= 60 else { return "\(minutes)m" }
-        return minutes % 60 == 0 ? "\(minutes / 60)h" : "\(minutes / 60)h \(minutes % 60)m"
+        NightFormat.duration(seconds)
     }
 
     /// "Sat, Dec 5 · 9:10 PM – 2:40 AM"; only the start while the night has no end.
@@ -198,5 +160,19 @@ enum SummaryFormat {
         let day = start.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day())
         guard let end else { return "\(day) · \(NightReview.time(start))" }
         return "\(day) · \(NightReview.time(start)) – \(NightReview.time(end))"
+    }
+}
+
+extension SummarySnapshot.Curve {
+    /// A night's curve, with a mark for each drink; nil with no drinks. A peak after the
+    /// night was closed, or still ahead tonight, is still on it. The night in progress draws
+    /// the same curve.
+    static func of(_ review: NightReview) -> SummarySnapshot.Curve? {
+        guard review.drinkCount > 0, !review.timeline.isEmpty else { return nil }
+        return SummarySnapshot.Curve(
+            values: review.timeline.map { (date: $0.date, value: $0.bac) },
+            drinks: review.entries.map(\.timestamp),
+            start: review.event.startTime, end: max(review.end, review.peak?.date ?? review.end)
+        )
     }
 }

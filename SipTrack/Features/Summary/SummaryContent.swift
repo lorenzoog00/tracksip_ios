@@ -59,7 +59,7 @@ struct SummaryContent: View {
             hero
             DSStatGrid {
                 ForEach(snapshot.stats) { stat in
-                    DSStatCell(value: stat.value, label: stat.label, tone: stat.isWater ? .water : .neutral)
+                    DSStatCell(value: stat.value, label: stat.label, tone: stat.tone)
                 }
             }
             .padding(.top, snapshot.peak == nil && snapshot.curve == nil ? DSSpacing.m : DSSpacing.s)
