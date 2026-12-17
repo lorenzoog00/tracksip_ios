@@ -1,0 +1,35 @@
+# Run 49936903660 (PR 169), attempt 1, Test step (exit 65). The step's own output with the app's log lines and package list removed; nothing else cut, up to the end of the first try.
+shell: /bin/bash -e {0}
+Command line invocation:
+    /Applications/Xcode_27.1.app/Contents/Developer/usr/bin/xcodebuild test-without-building -project siptrack.xcodeproj -scheme siptrack -destination id=B5538E2F-8C33-4461-A6C8-C36DF10DAE4C -derivedDataPath build "-skip-testing:siptrackUITests" -parallel-testing-enabled NO -collect-test-diagnostics never CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO
+
+Build settings from command line:
+    CODE_SIGNING_ALLOWED = NO
+    CODE_SIGNING_REQUIRED = NO
+
+Resolve Package Graph
+
+Resolved source packages:
+
+2026-12-17 00:11:13.844 xcodebuild[21555:59195] [MT] IDESchemeActionSDKRecord: operatingSystemBuild = <DVTBuildVersion 24A94232>, error = invalidDigitCount(94232).
+2026-12-17 00:14:13.039 xcodebuild[21555:65364]  iOSSimulator: 📱<DVTiPhoneSimulator (0x7bcfcc1c00), iPhone Air, unknown class, 27.0 (24A434), B5538E2F-8C33-4461-A6C8-C36DF10DAE4C> unable to connect to "com.apple.instruments.deviceservice.lockdown" (Error Domain=DVTiPhoneSimulatorErrorDomain Code=-1 "DTServiceHubClient failed to bless service hub for simulator iPhone Air (B5538E2F-8C33-4461-A6C8-C36DF10DAE4C)" UserInfo={NSLocalizedDescription=DTServiceHubClient failed to bless service hub for simulator iPhone Air (B5538E2F-8C33-4461-A6C8-C36DF10DAE4C), NSUnderlyingError=0x7bcf902550 {Error Domain=DTServiceHubClient Code=2 "Connection to Simulator service hub (23071) interrupted. Simulator service hub IS still alive." UserInfo={NSLocalizedDescription=Connection to Simulator service hub (23071) interrupted. Simulator service hub IS still alive.}}})
+2026-12-17 00:18:21.971 xcodebuild[21555:65246]  iOSSimulator: 📱<DVTiPhoneSimulator (0x7bcfcc1c00), iPhone Air, unknown class, 27.0 (24A434), B5538E2F-8C33-4461-A6C8-C36DF10DAE4C> unable to connect to "com.apple.instruments.deviceservice.lockdown" - timed out after 120 seconds
+
+*** If you believe this error represents a bug, please attach the result bundle at /Users/runner/work/tracksip_ios/tracksip_ios/build/Logs/Test/Test-siptrack-2026.12.17_00-09-48-+0000.xcresult
+
+2026-12-17 00:25:30.529 xcodebuild[21555:59195] [MT] IDESchemeActionSDKRecord: operatingSystemBuild = <DVTBuildVersion 24A94232>, error = invalidDigitCount(94232).
+2026-12-17 00:25:30.643 xcodebuild[21555:59195] [MT] IDESchemeActionSDKRecord: operatingSystemBuild = <DVTBuildVersion 24A94232>, error = invalidDigitCount(94232).
+2026-12-17 00:25:30.852 xcodebuild[21555:59195] [MT] IDESchemeActionSDKRecord: operatingSystemBuild = <DVTBuildVersion 24A94232>, error = invalidDigitCount(94232).
+2026-12-17 00:25:35.304 xcodebuild[21555:59195] [MT] IDETestOperationsObserverDebug: 946.158 elapsed -- Testing started completed.
+2026-12-17 00:25:35.304 xcodebuild[21555:59195] [MT] IDETestOperationsObserverDebug: 0.000 sec, +0.000 sec -- start
+2026-12-17 00:25:35.304 xcodebuild[21555:59195] [MT] IDETestOperationsObserverDebug: 946.158 sec, +946.158 sec -- end
+
+Test session results, code coverage, and logs:
+	/Users/runner/work/tracksip_ios/tracksip_ios/build/Logs/Test/Test-siptrack-2026.12.17_00-09-48-+0000.xcresult
+
+Testing failed:
+	siptrack (23057) encountered an error (The test runner hung before establishing connection.)
+
+** TEST EXECUTE FAILED **
+
+Testing started

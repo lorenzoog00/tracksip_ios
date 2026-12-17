@@ -232,21 +232,62 @@ struct ProfileStatsTests {
 
     // MARK: - The profile screen
 
-    /// Stats show only to a friend with nights counted; anyone else gets the locked card,
-    /// whatever stats there are (none are read for them).
-    @Test func profileLayoutFollowsFriendshipThenStats() {
+    /// A friend's profile shows their stats and nights; anyone else gets the button for
+    /// where I stand with them, and "Friends" once accepted until the list catches up.
+    @Test func profileRelationFollowsFriendshipThenRequests() {
+        #expect(FriendProfileRelation.of(isFriend: true, rowState: .friend) == .friend)
+        // The friends list is the truth: a stale row state does not hide a friend's stats.
+        #expect(FriendProfileRelation.of(isFriend: true, rowState: .add) == .friend)
+        #expect(FriendProfileRelation.of(isFriend: false, rowState: .add) == .add)
+        #expect(FriendProfileRelation.of(isFriend: false, rowState: .accept) == .accept)
+        #expect(FriendProfileRelation.of(isFriend: false, rowState: .pending) == .pending)
+        #expect(FriendProfileRelation.of(isFriend: false, rowState: .friend) == .accepted)
+    }
+
+    /// Stats show filled only with nights counted; a failed read shows only when none were
+    /// read before, and the last stats read stay through a failure.
+    @Test func profileStatsFollowTheReads() {
         let counted = ProfileStats(
             nights: 3, avgDrinks: 2, avgWater: 1, favoriteDrink: "Beer", memberSince: memberSince
         )
         let noNights = ProfileStats(
             nights: 0, avgDrinks: nil, avgWater: nil, favoriteDrink: nil, memberSince: memberSince
         )
-        #expect(FriendProfileView.Layout.for(isFriend: true, stats: counted) == .friendStats)
-        #expect(FriendProfileView.Layout.for(isFriend: true, stats: nil) == .friendNoStats)
-        #expect(FriendProfileView.Layout.for(isFriend: true, stats: noNights) == .friendNoStats)
-        #expect(FriendProfileView.Layout.for(isFriend: false, stats: counted) == .locked)
-        #expect(FriendProfileView.Layout.for(isFriend: false, stats: noNights) == .locked)
-        #expect(FriendProfileView.Layout.for(isFriend: false, stats: nil) == .locked)
+        let ana = FriendProfile(uid: "uid-ana", username: "ana", photoURL: nil, avatarColor: "")
+
+        var state = FriendProfileState(profile: ana)
+        #expect(state.statsDisplay == .loading)
+        #expect(!state.loaded)
+
+        // Not a friend: the card is read, the stats are not.
+        state.apply(profile: nil, statsRead: nil)
+        #expect(state.loaded)
+        #expect(state.statsDisplay == .loading)
+        #expect(state.profile == ana)
+
+        state.apply(profile: nil, statsRead: .success(counted))
+        #expect(state.statsDisplay == .filled(counted))
+
+        state.apply(profile: nil, statsRead: .failure(FriendsTestError()))
+        #expect(state.statsDisplay == .filled(counted))
+
+        state.apply(profile: nil, statsRead: .success(noNights))
+        #expect(state.statsDisplay == .empty)
+
+        state.apply(profile: nil, statsRead: .success(nil))
+        #expect(state.statsDisplay == .empty)
+        state.apply(profile: nil, statsRead: .failure(FriendsTestError()))
+        #expect(state.statsDisplay == .failed)
+
+        // A fresh card replaces the one shown.
+        var renamed = ana
+        renamed.name = "Ana"
+        state.apply(profile: renamed, statsRead: nil)
+        #expect(state.profile == renamed)
+
+        // Becoming friends shows the stats as loading until they are read again.
+        state.friendshipStarted()
+        #expect(state.statsDisplay == .loading)
     }
 
     /// The line under a suggested person's header says what their row said; nothing for
@@ -256,14 +297,29 @@ struct ProfileStatsTests {
             .mutualFriends(count: 1, via: "ana"), .mutualFriends(count: 3, via: "ana"),
             .mutualFriends(count: 1, via: nil), .mutualFriends(count: 3, via: nil)
         ] {
-            #expect(FriendProfileView.mutualLine(reason) == reason.subtitle)
+            #expect(FriendProfileState.mutualLine(reason) == reason.subtitle)
         }
-        #expect(FriendProfileView.mutualLine(.mutualFriends(count: 1, via: "ana")) == "Friends with @ana")
-        #expect(FriendProfileView.mutualLine(.mutualFriends(count: 3, via: "ana")) == "Friends with @ana and 2 others")
-        #expect(FriendProfileView.mutualLine(.mutualFriends(count: 3, via: nil)) == "3 friends in common")
-        #expect(FriendProfileView.mutualLine(.mutualFriends(count: 0, via: nil)) == nil)
-        #expect(FriendProfileView.mutualLine(.contact) == nil)
-        #expect(FriendProfileView.mutualLine(nil) == nil)
+        #expect(FriendProfileState.mutualLine(.mutualFriends(count: 1, via: "ana")) == "Friends with @ana")
+        #expect(FriendProfileState.mutualLine(.mutualFriends(count: 3, via: "ana")) == "Friends with @ana and 2 others")
+        #expect(FriendProfileState.mutualLine(.mutualFriends(count: 3, via: nil)) == "3 friends in common")
+        #expect(FriendProfileState.mutualLine(.mutualFriends(count: 0, via: nil)) == nil)
+        #expect(FriendProfileState.mutualLine(.contact) == nil)
+        #expect(FriendProfileState.mutualLine(nil) == nil)
+    }
+
+    /// The add-friend sheet: my own link says so, whatever the row state; Report and Block
+    /// are offered to anyone but me and my friends.
+    @Test func addFriendRelationFollowsTheRowState() {
+        #expect(AddFriendRelation.of(uid: "me", myUid: "me", rowState: .add) == .me)
+        #expect(AddFriendRelation.of(uid: "ana", myUid: "me", rowState: .friend) == .friend)
+        #expect(AddFriendRelation.of(uid: "ana", myUid: "me", rowState: .accept) == .incoming)
+        #expect(AddFriendRelation.of(uid: "ana", myUid: "me", rowState: .pending) == .outgoing)
+        #expect(AddFriendRelation.of(uid: "ana", myUid: nil, rowState: .add) == .stranger)
+        #expect(!AddFriendRelation.me.offersReport)
+        #expect(!AddFriendRelation.friend.offersReport)
+        #expect(AddFriendRelation.stranger.offersReport)
+        #expect(AddFriendRelation.incoming.offersReport)
+        #expect(AddFriendRelation.outgoing.offersReport)
     }
 
     // MARK: - Building nights from the app's data
