@@ -121,6 +121,12 @@ struct OnboardingView: View {
     /// 100 ms each: up to 8 s for Social's first answer before the username is left to it.
     private static let planWaitTicks = 80
 
+    /// `plan` and `index` given only by the screenshot tests, to draw one step.
+    init(plan: [SignUpStep]? = nil, index: Int = 0) {
+        _plan = State(initialValue: plan)
+        _index = State(initialValue: index)
+    }
+
     var body: some View {
         ZStack {
             AppColors.background.ignoresSafeArea()
