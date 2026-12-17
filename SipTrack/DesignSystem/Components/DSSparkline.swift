@@ -56,7 +56,8 @@ struct DSSparkline: View {
             }
         }
         .chartXScale(domain: domain)
-        .chartYScale(domain: 0...top)
+        // Room under zero, so the marks on the baseline are drawn whole.
+        .chartYScale(domain: DSSparklineScale.bottom(for: top)...top)
         .chartXAxis(.hidden)
         .chartYAxis(.hidden)
         .chartLegend(.hidden)
@@ -72,5 +73,10 @@ nonisolated enum DSSparklineScale {
     static func top(for values: [Double]) -> Double {
         let highest = values.filter(\.isFinite).max() ?? 0
         return highest > 0 ? highest * 1.1 : 1
+    }
+
+    /// Where the bottom sits: under zero by a mark's share of the line's height.
+    static func bottom(for top: Double) -> Double {
+        -top * Double(DSSize.sparklineMark / DSSize.sparkline)
     }
 }

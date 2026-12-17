@@ -50,10 +50,11 @@ struct SummaryScreenshotTests {
         return start.addingTimeInterval(hours * 3600)
     }
 
-    /// Up to 0.094% three and a half hours in, then down.
-    private static func curve(until end: Double, drinks: [Double]) -> SummarySnapshot.Curve {
+    /// Up to `peak` at `peakAt` hours in, then down.
+    private static func curve(until end: Double, drinks: [Double], peak: Double = 0.094,
+                              peakAt: Double = 3.5) -> SummarySnapshot.Curve {
         let values = stride(from: 0.0, through: end, by: 1.0 / 6).map { hours -> (date: Date, value: Double) in
-            let bac = hours < 3.5 ? 0.094 * sin(.pi / 2 * hours / 3.5) : max(0, 0.094 - 0.015 * (hours - 3.5))
+            let bac = hours < peakAt ? peak * sin(.pi / 2 * hours / peakAt) : max(0, peak - 0.015 * (hours - peakAt))
             return (date: time(hours), value: bac)
         }
         return SummarySnapshot.Curve(values: values, drinks: drinks.map { time($0) }, start: time(0), end: time(end))
@@ -141,7 +142,7 @@ struct SummaryScreenshotTests {
             dateLine: SummaryFormat.dateLine(start: time(0), end: time(3)),
             peak: SummarySnapshot.Peak(value: SummaryFormat.bac(0.061),
                                        detail: SummaryFormat.peakDetail(bac: 0.061, at: time(2))),
-            curve: curve(until: 3, drinks: [0, 0.7, 1.4, 2]),
+            curve: curve(until: 3, drinks: [0, 0.7, 1.4, 2], peak: 0.061, peakAt: 2),
             stats: [
                 SummarySnapshot.Stat(id: "drinks", value: "4", label: "Drinks"),
                 SummarySnapshot.Stat(id: "duration", value: SummaryFormat.duration(3 * 3600), label: "Duration"),
@@ -233,8 +234,39 @@ struct SummaryScreenshotTests {
         measuring.safeAreaRegions = []
         let fitted = measuring.sizeThatFits(in: CGSize(width: width, height: 10_000)).height
         let height = fitted.isFinite && fitted >= 1 ? min(fitted.rounded(.up), maxHeight) : maxHeight
-        // Pinned to the top, so a page taller than the picture loses its end, not its title.
-        let hosting = UIHostingController(rootView: content.frame(maxHeight: .infinity, alignment: .top))
+
+        // A window much taller than a screen draws nothing (at 3x it passes the layer size
+        // limit), so a tall page is drawn a slice at a time and the slices are joined.
+        var slices: [UIImage] = []
+        var top: CGFloat = 0
+        while top < height {
+            let sliceHeight = min(Self.sliceHeight, height - top)
+            let slice = content
+                .frame(height: height, alignment: .top)
+                .offset(y: -top)
+                .frame(height: sliceHeight, alignment: .top)
+                .clipped()
+            slices.append(try await draw(AnyView(slice), height: sliceHeight, in: scene))
+            top += sliceHeight
+        }
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = slices.first?.scale ?? 2
+        format.preferredRange = .standard
+        return UIGraphicsImageRenderer(size: CGSize(width: width, height: height), format: format).image { _ in
+            var y: CGFloat = 0
+            for slice in slices {
+                slice.draw(at: CGPoint(x: 0, y: y))
+                y += slice.size.height
+            }
+        }
+    }
+
+    /// The tallest slice drawn at once.
+    private static let sliceHeight: CGFloat = 1600
+
+    /// One slice of a page, in a window of its own size.
+    private static func draw(_ content: AnyView, height: CGFloat, in scene: UIWindowScene) async throws -> UIImage {
+        let hosting = UIHostingController(rootView: content)
         hosting.safeAreaRegions = []
         hosting.view.backgroundColor = .black
         let bounds = CGRect(x: 0, y: 0, width: width, height: height)
