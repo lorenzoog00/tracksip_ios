@@ -82,24 +82,26 @@ struct CreateGoalContent: View {
                 VStack(alignment: .leading, spacing: DSSpacing.xs) { presetButtons }
             }
             HStack(spacing: DSSpacing.s) {
-                DSIconButton(systemName: "minus", label: "Lower target", fill: .raised) {
-                    if let next = GoalFormat.stepped(target, by: -1, for: type) { target = next }
-                }
-                .disabled(GoalFormat.stepped(target, by: -1, for: type) == nil)
+                stepButton(-1, systemName: "minus", label: "Lower target")
                 Text(GoalFormat.value(target, for: type))
                     .dsText(.largeTitle)
                     .monospacedDigit()
                     .foregroundStyle(DSColor.textPrimary)
                     .frame(maxWidth: .infinity)
                     .accessibilityLabel("Target \(GoalFormat.value(target, for: type))")
-                DSIconButton(systemName: "plus", label: "Raise target", fill: .raised) {
-                    if let next = GoalFormat.stepped(target, by: 1, for: type) { target = next }
-                }
-                .disabled(GoalFormat.stepped(target, by: 1, for: type) == nil)
+                stepButton(1, systemName: "plus", label: "Raise target")
             }
         }
-        .padding(DSSpacing.m)
-        .background(DSColor.surface, in: RoundedRectangle(cornerRadius: DSRadius.card, style: .continuous))
+        .dsCard()
+    }
+
+    /// − or +, off at the end of the range.
+    private func stepButton(_ direction: Double, systemName: String, label: String) -> some View {
+        let next = GoalFormat.stepped(target, by: direction, for: type)
+        return DSIconButton(systemName: systemName, label: label, fill: .raised) {
+            if let next { target = next }
+        }
+        .disabled(next == nil)
     }
 
     private var presetButtons: some View {

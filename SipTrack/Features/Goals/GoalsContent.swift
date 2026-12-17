@@ -104,14 +104,9 @@ struct GoalRowView: View {
         }
     }
 
+    /// The status's colour, except white while the goal runs and red past the target.
     private var barColor: Color {
-        if row.isOver { return DSColor.danger }
-        switch row.tone {
-        case .active: return DSColor.textPrimary
-        case .met: return DSColor.success
-        case .missed: return DSColor.danger
-        case .expired: return DSColor.textTertiary
-        }
+        row.isOver ? DSColor.danger : row.tone == .active ? DSColor.textPrimary : statusColor
     }
 
     var body: some View {

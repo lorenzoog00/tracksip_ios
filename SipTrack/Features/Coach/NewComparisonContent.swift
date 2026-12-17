@@ -36,13 +36,9 @@ struct ComparisonNight: Identifiable, Equatable {
     let title: String
     /// "Sat, Dec 5 · 9:10 PM"
     let subtitle: String
+}
 
-    init(id: String, title: String, subtitle: String) {
-        self.id = id
-        self.title = title
-        self.subtitle = subtitle
-    }
-
+extension ComparisonNight {
     init(_ event: NightEvent) {
         self.init(id: event.id, title: event.displayName,
                   subtitle: SummaryFormat.dateLine(start: event.startTime, end: nil))
@@ -56,7 +52,6 @@ struct NewComparisonContent: View {
     @Binding var pick: ComparisonPick
     let onCancel: () -> Void
     let onCompare: () -> Void
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
         ScrollView {
@@ -67,7 +62,10 @@ struct NewComparisonContent: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.horizontal, DSSpacing.xxs)
                     .padding(.bottom, DSSpacing.s)
-                slots
+                DSStatGrid {
+                    slot("A", id: pick.a)
+                    slot("B", id: pick.b)
+                }
                 if nights.isEmpty {
                     DSEmptyState(systemImage: "moon.zzz", title: "No past nights",
                                  message: "Nights you have ended show up here.")
@@ -109,18 +107,6 @@ struct NewComparisonContent: View {
         }
     }
 
-    private var slots: some View {
-        let layout = dynamicTypeSize.isAccessibilitySize
-            ? AnyLayout(VStackLayout(spacing: DSSize.hairline))
-            : AnyLayout(HStackLayout(spacing: DSSize.hairline))
-        return layout {
-            slot("A", id: pick.a)
-            slot("B", id: pick.b)
-        }
-        .background(DSColor.separator)
-        .clipShape(RoundedRectangle(cornerRadius: DSRadius.card, style: .continuous))
-    }
-
     private func slot(_ letter: String, id: String?) -> some View {
         let night = id.flatMap { id in nights.first { $0.id == id } }
         return VStack(alignment: .leading, spacing: DSSpacing.xxs) {
@@ -137,9 +123,7 @@ struct NewComparisonContent: View {
             }
         }
         .fixedSize(horizontal: false, vertical: true)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .padding(DSSpacing.m)
-        .background(DSColor.surface)
         .accessibilityElement(children: .combine)
     }
 

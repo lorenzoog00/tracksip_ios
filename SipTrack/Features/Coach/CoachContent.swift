@@ -131,8 +131,15 @@ struct CoachReportBody: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             if item.nights.count == 2 {
-                CoachNightPair(nights: item.nights)
-                    .padding(.bottom, DSSpacing.s)
+                DSStatGrid {
+                    ForEach(item.nights.indices, id: \.self) { index in
+                        let night = item.nights[index]
+                        DSStatCell(value: night.peak ?? "—", label: night.title, detail: night.detail,
+                                   tone: night.peak == nil ? .neutral : .alcohol)
+                            .accessibilityLabel("Night \(index == 0 ? "A" : "B"): \(night.title)")
+                    }
+                }
+                .padding(.bottom, DSSpacing.s)
             }
             conclusion
             if item.status == .ready, !item.sections.isEmpty {
@@ -190,8 +197,7 @@ struct CoachReportBody: View {
         }
         .fixedSize(horizontal: false, vertical: true)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(DSSpacing.m)
-        .background(DSColor.surface, in: RoundedRectangle(cornerRadius: DSRadius.card, style: .continuous))
+        .dsCard()
     }
 
     private func topic(_ section: CoachReportItem.Section) -> some View {
@@ -211,47 +217,6 @@ struct CoachReportBody: View {
         .padding(.horizontal, DSSpacing.m)
         .padding(.vertical, DSSpacing.s)
         .accessibilityElement(children: .combine)
-    }
-}
-
-/// The two nights of a comparison side by side, each with its peak; one above the other at
-/// the largest text sizes.
-struct CoachNightPair: View {
-    let nights: [CoachReportItem.Night]
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-
-    var body: some View {
-        let layout = dynamicTypeSize.isAccessibilitySize
-            ? AnyLayout(VStackLayout(spacing: DSSize.hairline))
-            : AnyLayout(HStackLayout(spacing: DSSize.hairline))
-        layout {
-            ForEach(nights.indices, id: \.self) { index in
-                cell(nights[index], letter: index == 0 ? "A" : "B")
-            }
-        }
-        .background(DSColor.separator)
-        .clipShape(RoundedRectangle(cornerRadius: DSRadius.card, style: .continuous))
-    }
-
-    private func cell(_ night: CoachReportItem.Night, letter: String) -> some View {
-        VStack(alignment: .leading, spacing: DSSpacing.xxs) {
-            Text(night.title)
-                .dsText(.footnote)
-                .foregroundStyle(DSColor.textSecondary)
-            Text(night.peak ?? "—")
-                .dsText(.title)
-                .monospacedDigit()
-                .foregroundStyle(night.peak == nil ? DSColor.textTertiary : DSColor.accent)
-            Text(night.detail)
-                .dsText(.footnote)
-                .foregroundStyle(DSColor.textSecondary)
-        }
-        .fixedSize(horizontal: false, vertical: true)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .padding(DSSpacing.m)
-        .background(DSColor.surface)
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("Night \(letter): \(night.title), peak \(night.peak ?? "unknown"), \(night.detail)")
     }
 }
 

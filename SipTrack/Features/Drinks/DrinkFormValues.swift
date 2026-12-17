@@ -71,11 +71,15 @@ struct DrinkFormValues: Equatable {
         return lines.joined(separator: " ")
     }
 
-    static let icons = [
-        "mug.fill", "wineglass.fill", "wineglass", "sparkles",
-        "flask.fill", "flask", "drop.fill", "leaf.fill",
-        "snowflake", "sun.max.fill", "cup.and.saucer.fill", "fork.knife",
+    /// The icons a drink can take, each with the name the drink stores for it.
+    static let iconNames: [(symbol: String, stored: String)] = [
+        ("mug.fill", "beer-outline"), ("wineglass.fill", "wine"), ("wineglass", "wine-sharp"),
+        ("sparkles", "sparkles"), ("flask.fill", "flask-outline"), ("flask", "flask"),
+        ("drop.fill", "water"), ("leaf.fill", "leaf"), ("snowflake", "snow"),
+        ("sun.max.fill", "sunny"), ("cup.and.saucer.fill", "cup"), ("fork.knife", "restaurant"),
     ]
+
+    static var icons: [String] { iconNames.map(\.symbol) }
 
     /// The colours a drink can take: its own data, stored as "#RRGGBB".
     static let swatches: [(hex: String, name: String)] = [
@@ -87,20 +91,6 @@ struct DrinkFormValues: Equatable {
 
     /// The name the drink stores for an icon of `icons`.
     static func internalIcon(from sfSymbol: String) -> String {
-        switch sfSymbol {
-        case "mug.fill": "beer-outline"
-        case "wineglass.fill": "wine"
-        case "wineglass": "wine-sharp"
-        case "sparkles": "sparkles"
-        case "flask.fill": "flask-outline"
-        case "flask": "flask"
-        case "drop.fill": "water"
-        case "leaf.fill": "leaf"
-        case "snowflake": "snow"
-        case "sun.max.fill": "sunny"
-        case "fork.knife": "restaurant"
-        case "cup.and.saucer.fill": "cup"
-        default: "cup"
-        }
+        iconNames.first { $0.symbol == sfSymbol }?.stored ?? "cup"
     }
 }

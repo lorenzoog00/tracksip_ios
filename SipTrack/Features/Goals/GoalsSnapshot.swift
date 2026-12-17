@@ -21,20 +21,9 @@ struct GoalRow: Identifiable, Equatable {
     let fraction: Double
     /// Past the target: the bar is red.
     let isOver: Bool
+}
 
-    init(id: String, icon: String, title: String, detail: String, status: String, percent: String?,
-         tone: Tone, fraction: Double, isOver: Bool) {
-        self.id = id
-        self.icon = icon
-        self.title = title
-        self.detail = detail
-        self.status = status
-        self.percent = percent
-        self.tone = tone
-        self.fraction = fraction
-        self.isOver = isOver
-    }
-
+extension GoalRow {
     init(_ progress: ChallengeProgress) {
         let tone: Tone = switch progress.status {
         case .active: .active

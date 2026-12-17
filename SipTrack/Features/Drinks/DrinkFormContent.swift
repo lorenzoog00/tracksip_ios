@@ -116,8 +116,7 @@ struct DrinkFormContent: View {
                     .foregroundStyle(DSColor.textPrimary)
                     .padding(.horizontal, DSSpacing.s)
                     .frame(minHeight: DSSize.touchTarget)
-                    .background(DSColor.surfaceRaised,
-                                in: RoundedRectangle(cornerRadius: DSRadius.inner, style: .continuous))
+                    .background(DSColor.surfaceRaised, in: Self.tile)
                 Button(action: onAutofill) {
                     Group {
                         if lookup == .loading {
@@ -131,7 +130,7 @@ struct DrinkFormContent: View {
                     .foregroundStyle(canAutofill ? DSColor.onPrimary : DSColor.textTertiary)
                     .frame(width: DSSize.touchTarget, height: DSSize.touchTarget)
                     .background(canAutofill || lookup == .loading ? DSColor.primaryFill : DSColor.surfaceRaised,
-                                in: RoundedRectangle(cornerRadius: DSRadius.inner, style: .continuous))
+                                in: Self.tile)
                 }
                 .buttonStyle(DSPlainButtonStyle())
                 .disabled(!canAutofill)
@@ -153,8 +152,7 @@ struct DrinkFormContent: View {
             }
             lookupLine
         }
-        .padding(DSSpacing.m)
-        .background(DSColor.surface, in: RoundedRectangle(cornerRadius: DSRadius.card, style: .continuous))
+        .dsCard()
     }
 
     private var lookupLine: some View {
@@ -176,32 +174,18 @@ struct DrinkFormContent: View {
 
     // MARK: - Icon and colour
 
-    private var gridColumns: [GridItem] {
-        [GridItem(.adaptive(minimum: DSSize.touchTarget), spacing: DSSpacing.xs)]
-    }
-
     private var icons: some View {
-        LazyVGrid(columns: gridColumns, spacing: DSSpacing.xs) {
-            ForEach(DrinkFormValues.icons, id: \.self) { symbol in
-                let isOn = values.icon == symbol
-                Button {
-                    values.icon = symbol
-                } label: {
-                    Image(systemName: symbol)
-                        .dsText(.title, weight: .regular)
-                        .dynamicTypeSize(.large)
-                        .foregroundStyle(isOn ? DSColor.onPrimary : DSColor.textSecondary)
-                        .frame(width: DSSize.touchTarget, height: DSSize.touchTarget)
-                        .background(isOn ? DSColor.primaryFill : DSColor.surfaceRaised,
-                                    in: RoundedRectangle(cornerRadius: DSRadius.inner, style: .continuous))
-                }
-                .buttonStyle(DSPlainButtonStyle())
-                .accessibilityLabel(symbol)
-                .accessibilityAddTraits(isOn ? .isSelected : [])
+        choiceGrid(DrinkFormValues.icons, id: \.self) { symbol in
+            let isOn = values.icon == symbol
+            choice(symbol, isOn: isOn, action: { values.icon = symbol }) {
+                Image(systemName: symbol)
+                    .dsText(.title, weight: .regular)
+                    .dynamicTypeSize(.large)
+                    .foregroundStyle(isOn ? DSColor.onPrimary : DSColor.textSecondary)
+                    .frame(width: DSSize.touchTarget, height: DSSize.touchTarget)
+                    .background(isOn ? DSColor.primaryFill : DSColor.surfaceRaised, in: Self.tile)
             }
         }
-        .padding(DSSpacing.m)
-        .background(DSColor.surface, in: RoundedRectangle(cornerRadius: DSRadius.card, style: .continuous))
     }
 
     @ViewBuilder
@@ -216,34 +200,47 @@ struct DrinkFormContent: View {
     }
 
     private var swatches: some View {
-        LazyVGrid(columns: gridColumns, spacing: DSSpacing.xs) {
-            ForEach(DrinkFormValues.swatches, id: \.hex) { swatch in
-                let isOn = values.colorHex == swatch.hex
-                Button {
-                    values.colorHex = isOn ? nil : swatch.hex
-                } label: {
-                    Circle()
-                        .fill(Self.color(swatch.hex))
-                        .frame(width: DSSize.swatch, height: DSSize.swatch)
-                        .overlay {
-                            if isOn {
-                                Circle().strokeBorder(DSColor.textPrimary, lineWidth: DSSize.hairline * 2)
-                                Image(systemName: "checkmark")
-                                    .dsText(.footnote, weight: .bold)
-                                    .dynamicTypeSize(.large)
-                                    .foregroundStyle(DSColor.textPrimary)
-                            }
+        choiceGrid(DrinkFormValues.swatches, id: \.hex) { swatch in
+            let isOn = values.colorHex == swatch.hex
+            choice(swatch.name, isOn: isOn, action: { values.colorHex = isOn ? nil : swatch.hex }) {
+                Circle()
+                    .fill(Self.color(swatch.hex))
+                    .frame(width: DSSize.swatch, height: DSSize.swatch)
+                    .overlay {
+                        if isOn {
+                            Circle().strokeBorder(DSColor.textPrimary, lineWidth: DSSize.hairline * 2)
+                            Image(systemName: "checkmark")
+                                .dsText(.footnote, weight: .bold)
+                                .dynamicTypeSize(.large)
+                                .foregroundStyle(DSColor.textPrimary)
                         }
-                        .frame(width: DSSize.touchTarget, height: DSSize.touchTarget)
-                }
-                .buttonStyle(DSPlainButtonStyle())
-                .accessibilityLabel(swatch.name)
-                .accessibilityAddTraits(isOn ? .isSelected : [])
+                    }
+                    .frame(width: DSSize.touchTarget, height: DSSize.touchTarget)
             }
         }
-        .padding(DSSpacing.m)
-        .background(DSColor.surface, in: RoundedRectangle(cornerRadius: DSRadius.card, style: .continuous))
     }
+
+    /// A card of touch-sized choices that wrap to the width.
+    private func choiceGrid<Item, ID: Hashable, Cell: View>(
+        _ items: [Item], id: KeyPath<Item, ID>, @ViewBuilder cell: @escaping (Item) -> Cell
+    ) -> some View {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: DSSize.touchTarget), spacing: DSSpacing.xs)],
+                  spacing: DSSpacing.xs) {
+            ForEach(items, id: id, content: cell)
+        }
+        .dsCard()
+    }
+
+    /// One choice of a grid, named for VoiceOver and marked when it is the one picked.
+    private func choice<Content: View>(_ name: String, isOn: Bool, action: @escaping () -> Void,
+                                       @ViewBuilder label: () -> Content) -> some View {
+        Button(action: action, label: label)
+            .buttonStyle(DSPlainButtonStyle())
+            .accessibilityLabel(name)
+            .accessibilityAddTraits(isOn ? .isSelected : [])
+    }
+
+    private static let tile = RoundedRectangle(cornerRadius: DSRadius.inner, style: .continuous)
 
     /// A drink's stored colour. It is the drink's own data, like an avatar's, not a colour
     /// of the design.

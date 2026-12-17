@@ -95,32 +95,17 @@ struct DrinksContent: View {
                   leading: { DSIconTile(systemName: row.icon) },
                   trailing: {
                       HStack(spacing: DSSpacing.xs) {
-                          Button {
+                          rowButton(row.isFavorite ? "heart.fill" : "heart", style: .body, weight: .medium,
+                                    color: row.isFavorite ? DSColor.textPrimary : DSColor.textTertiary,
+                                    label: row.isFavorite ? "Remove \(row.name) from Favorites"
+                                                          : "Add \(row.name) to Favorites") {
                               actions.favorite(row.id)
-                          } label: {
-                              Image(systemName: row.isFavorite ? "heart.fill" : "heart")
-                                  .dsText(.body, weight: .medium)
-                                  .dynamicTypeSize(.large)
-                                  .foregroundStyle(row.isFavorite ? DSColor.textPrimary : DSColor.textTertiary)
-                                  .frame(width: DSSize.iconTile, height: DSSize.iconTile)
-                                  .dsTouchTarget(width: DSSize.iconTile, height: DSSize.iconTile)
                           }
-                          .buttonStyle(DSPlainButtonStyle())
-                          .accessibilityLabel(row.isFavorite ? "Remove \(row.name) from Favorites"
-                                                             : "Add \(row.name) to Favorites")
-                          Button {
+                          rowButton("chevron.right", style: .footnote, weight: .semibold, color: DSColor.textTertiary,
+                                    label: "Edit \(row.name)") {
                               actions.edit(row.id)
-                          } label: {
-                              Image(systemName: "chevron.right")
-                                  .dsText(.footnote, weight: .semibold)
-                                  .dynamicTypeSize(.large)
-                                  .foregroundStyle(DSColor.textTertiary)
-                                  .frame(width: DSSize.iconTile, height: DSSize.iconTile)
-                                  .dsTouchTarget(width: DSSize.iconTile, height: DSSize.iconTile)
                           }
-                          .buttonStyle(DSPlainButtonStyle())
                           .guideHighlight(highlightsCalories, radius: DSRadius.inner)
-                          .accessibilityLabel("Edit \(row.name)")
                       }
                   })
             .contentShape(Rectangle())
@@ -143,5 +128,20 @@ struct DrinksContent: View {
                     Label(row.isPreset ? "Reset to Default" : "Delete", systemImage: "trash")
                 }
             }
+    }
+
+    /// A glyph at the end of a row that does one thing; it keeps its size at every text size.
+    private func rowButton(_ systemName: String, style: DSTextStyle, weight: Font.Weight, color: Color,
+                           label: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: systemName)
+                .dsText(style, weight: weight)
+                .dynamicTypeSize(.large)
+                .foregroundStyle(color)
+                .frame(width: DSSize.iconTile, height: DSSize.iconTile)
+                .dsTouchTarget(width: DSSize.iconTile, height: DSSize.iconTile)
+        }
+        .buttonStyle(DSPlainButtonStyle())
+        .accessibilityLabel(label)
     }
 }
