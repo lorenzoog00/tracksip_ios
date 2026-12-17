@@ -1,0 +1,563 @@
+import Foundation
+import Testing
+@testable import siptrack
+
+/// What the night does today, pinned before its data moves out of `AppState`: logging,
+/// editing and removing a drink, water or food, the running night, its totals, the BAC with
+/// the gulp rule, the check before a drink, and the files saved nights are read from.
+///
+/// Each test builds an `AppState`, puts its own nights and logs in memory (whatever this
+/// simulator has stored) and removes what it saved to the app's files. Serialized: the tests
+/// share those files with the host app.
+@Suite(.serialized)
+@MainActor
+struct NightCharacterizationTests {
+    private static let prefix = "nightchar-"
+
+    private var beer: DrinkType { DrinkType.presets.first { $0.id == "beer" }! }
+
+    private static var profile: UserProfile {
+        var p = UserProfile()
+        p.weightKg = 80
+        p.sex = .male
+        p.birthYear = 1990
+        return p
+    }
+
+    private func newId() -> String { Self.prefix + UUID().uuidString }
+
+    private func night(
+        start: Date = Date().addingTimeInterval(-3600), end: Date? = nil, userId: String? = nil,
+        drivingMode: Bool = false, bacLimit: Double? = nil, targetBAC: Double? = nil,
+        stomach: StomachState? = nil, stomachAt: Date? = nil
+    ) -> NightEvent {
+        NightEvent(
+            id: newId(), userId: userId, name: nil, startTime: start, endTime: end,
+            drivingMode: drivingMode, bacLimit: bacLimit, targetBAC: targetBAC, notes: nil,
+            aiReport: nil, createdAt: start, stomachState: stomach, stomachStateTimestamp: stomachAt
+        )
+    }
+
+    private func drink(on eventId: String, at time: Date, quantity: Int = 1,
+                       volume: Double? = nil) -> DrinkEntry {
+        DrinkEntry(id: newId(), eventId: eventId, drinkTypeId: "beer", timestamp: time,
+                   quantity: quantity, comment: nil, volumeOverrideMl: volume, abvOverride: nil)
+    }
+
+    /// An app holding only these nights and logs, signed out, with a fixed profile.
+    private func app(nights: [NightEvent], entries: [DrinkEntry] = [], water: [WaterEntry] = [],
+                     food: [FoodEntry] = []) -> AppState {
+        let state = AppState()
+        state.currentUserId = nil
+        state.events = nights
+        state.entries = entries
+        state.waterEntries = water
+        state.foodEntries = food
+        state.customDrinkTypes = []
+        state.userProfile = Self.profile
+        state.activeWarnings = []
+        state.undoEntry = nil
+        state.undoWaterEntry = nil
+        return state
+    }
+
+    /// Takes this suite's logs back out of the app's files.
+    private func removeSaved() {
+        let ds = DataStore.shared
+        ds.saveEntries(ds.loadEntries().filter { !$0.eventId.hasPrefix(Self.prefix) })
+        ds.saveWaterEntries(ds.loadWaterEntries().filter { !$0.eventId.hasPrefix(Self.prefix) })
+        ds.saveFoodEntries(ds.loadFoodEntries().filter { !$0.eventId.hasPrefix(Self.prefix) })
+    }
+
+    private func savedDrink(_ id: String) -> DrinkEntry? {
+        DataStore.shared.loadEntries().first { $0.id == id }
+    }
+
+    // MARK: - Drinks
+
+    @Test func addingADrinkKeepsItSavesItAndOffersUndo() throws {
+        defer { removeSaved() }
+        let n = night()
+        let state = app(nights: [n])
+        state.bacTick = .distantPast
+
+        let id = state.addDrink(eventId: n.id, drinkTypeId: "beer", quantity: 2, comment: "c",
+                                volumeOverride: 500, abvOverride: 6, servingSizeLabel: "Pint")
+
+        let entry = try #require(state.entries.first { $0.id == id })
+        #expect(state.entries.count == 1)
+        #expect(entry.eventId == n.id)
+        #expect(entry.drinkTypeId == "beer")
+        #expect(entry.quantity == 2)
+        #expect(entry.comment == "c")
+        #expect(entry.volumeOverrideMl == 500)
+        #expect(entry.abvOverride == 6)
+        #expect(entry.servingSizeLabel == "Pint")
+        #expect(abs(entry.timestamp.timeIntervalSinceNow) < 60)
+        #expect(state.undoEntry?.id == id)
+        #expect(state.bacTick > .distantPast)
+        let saved = try #require(savedDrink(id))
+        #expect(saved.quantity == 2)
+        #expect(saved.servingSizeLabel == "Pint")
+    }
+
+    @Test func editingADrinkReplacesItInMemoryAndOnDisk() throws {
+        defer { removeSaved() }
+        let n = night()
+        let state = app(nights: [n])
+        let id = state.addDrink(eventId: n.id, drinkTypeId: "beer")
+        var edited = try #require(state.entries.first { $0.id == id })
+        edited.quantity = 3
+        edited.volumeOverrideMl = 710
+
+        state.updateEntry(edited)
+
+        #expect(state.entries.count == 1)
+        #expect(state.entries.first?.quantity == 3)
+        #expect(state.entries.first?.volumeOverrideMl == 710)
+        #expect(savedDrink(id)?.quantity == 3)
+        #expect(savedDrink(id)?.volumeOverrideMl == 710)
+    }
+
+    @Test func deletingADrinkRemovesItAndClearsItsUndoAndWarnings() {
+        defer { removeSaved() }
+        let n = night()
+        let state = app(nights: [n])
+        let id = state.addDrink(eventId: n.id, drinkTypeId: "beer")
+        state.activeWarnings = [DrinkWarning(kind: .pace, title: "t", message: "m", severity: .warn)]
+
+        state.deleteEntry(id)
+
+        #expect(state.entries.isEmpty)
+        #expect(state.undoEntry == nil)
+        #expect(state.activeWarnings.isEmpty)
+        #expect(savedDrink(id) == nil)
+    }
+
+    @Test func deletingAnotherDrinkKeepsTheUndoOfTheLastOne() {
+        defer { removeSaved() }
+        let n = night()
+        let state = app(nights: [n])
+        let first = state.addDrink(eventId: n.id, drinkTypeId: "beer")
+        let second = state.addDrink(eventId: n.id, drinkTypeId: "beer")
+
+        state.deleteEntry(first)
+
+        #expect(state.entries.map(\.id) == [second])
+        #expect(state.undoEntry?.id == second)
+    }
+
+    @Test func undoTakesTheLastDrinkBackOut() {
+        defer { removeSaved() }
+        let n = night()
+        let state = app(nights: [n])
+        let kept = state.addDrink(eventId: n.id, drinkTypeId: "beer")
+        let undone = state.addDrink(eventId: n.id, drinkTypeId: "beer")
+
+        state.undoLastEntry()
+
+        #expect(state.entries.map(\.id) == [kept])
+        #expect(state.undoEntry == nil)
+        #expect(savedDrink(undone) == nil)
+        #expect(savedDrink(kept) != nil)
+    }
+
+    @Test func restoringADrinkPutsItBackOnceAndOnlyOnAKnownNight() throws {
+        defer { removeSaved() }
+        let n = night()
+        let state = app(nights: [n])
+        let id = state.addDrink(eventId: n.id, drinkTypeId: "beer")
+        let entry = try #require(state.entries.first { $0.id == id })
+        state.deleteEntry(id)
+        state.bacTick = .distantPast
+
+        state.restoreEntry(entry)
+        state.restoreEntry(entry)
+
+        #expect(state.entries.filter { $0.id == id }.count == 1)
+        #expect(savedDrink(id) != nil)
+        // A restore is not a new drink: no undo toast.
+        #expect(state.undoEntry == nil)
+        // The running night's clock moves to the restored drink.
+        #expect(state.bacTick > .distantPast)
+
+        let stray = drink(on: newId(), at: Date())
+        state.restoreEntry(stray)
+        #expect(!state.entries.contains { $0.id == stray.id })
+        #expect(savedDrink(stray.id) == nil)
+    }
+
+    // MARK: - Water
+
+    @Test func addingWaterKeepsItSavesItAndOffersUndo() throws {
+        defer { removeSaved() }
+        let n = night()
+        let state = app(nights: [n])
+
+        state.addWater(eventId: n.id, volumeMl: 330)
+
+        let water = try #require(state.waterEntries.first)
+        #expect(state.waterEntries.count == 1)
+        #expect(water.eventId == n.id)
+        #expect(water.volumeMl == 330)
+        #expect(abs(water.timestamp.timeIntervalSinceNow) < 60)
+        #expect(state.undoWaterEntry?.id == water.id)
+        #expect(DataStore.shared.loadWaterEntries().contains { $0.id == water.id && $0.volumeMl == 330 })
+    }
+
+    @Test func waterDefaultsToAGlass() {
+        defer { removeSaved() }
+        let n = night()
+        let state = app(nights: [n])
+
+        state.addWater(eventId: n.id)
+
+        #expect(state.waterEntries.first?.volumeMl == 250)
+    }
+
+    @Test func deletingWaterRemovesItAndItsUndo() throws {
+        defer { removeSaved() }
+        let n = night()
+        let state = app(nights: [n])
+        state.addWater(eventId: n.id)
+        let id = try #require(state.waterEntries.first?.id)
+
+        state.deleteWaterEntry(id)
+
+        #expect(state.waterEntries.isEmpty)
+        #expect(state.undoWaterEntry == nil)
+        #expect(!DataStore.shared.loadWaterEntries().contains { $0.id == id })
+    }
+
+    @Test func undoTakesTheLastWaterBackOut() throws {
+        defer { removeSaved() }
+        let n = night()
+        let state = app(nights: [n])
+        state.addWater(eventId: n.id)
+        let id = try #require(state.waterEntries.first?.id)
+
+        state.undoLastWaterEntry()
+
+        #expect(state.waterEntries.isEmpty)
+        #expect(state.undoWaterEntry == nil)
+        #expect(!DataStore.shared.loadWaterEntries().contains { $0.id == id })
+    }
+
+    @Test func restoringWaterPutsItBackOnceAndOnlyOnAKnownNight() throws {
+        defer { removeSaved() }
+        let n = night()
+        let state = app(nights: [n])
+        state.addWater(eventId: n.id)
+        let water = try #require(state.waterEntries.first)
+        state.deleteWaterEntry(water.id)
+
+        state.restoreWaterEntry(water)
+        state.restoreWaterEntry(water)
+
+        #expect(state.waterEntries.map(\.id) == [water.id])
+        #expect(DataStore.shared.loadWaterEntries().contains { $0.id == water.id })
+
+        let stray = WaterEntry(id: newId(), eventId: newId(), timestamp: Date(), volumeMl: 250)
+        state.restoreWaterEntry(stray)
+        #expect(!state.waterEntries.contains { $0.id == stray.id })
+    }
+
+    // MARK: - Food
+
+    @Test func foodIsLoggedListedRemovedAndRestored() throws {
+        defer { removeSaved() }
+        let n = night()
+        let other = night()
+        let otherFood = FoodEntry(id: newId(), eventId: other.id, type: .fullMeal, timestamp: Date())
+        let state = app(nights: [n, other], food: [otherFood])
+
+        state.addFoodEntry(eventId: n.id, type: .snack)
+
+        let food = try #require(state.foodList(for: n.id).first)
+        #expect(state.foodList(for: n.id).count == 1)
+        #expect(food.type == .snack)
+        #expect(abs(food.timestamp.timeIntervalSinceNow) < 60)
+        #expect(state.foodList(for: other.id).map(\.id) == [otherFood.id])
+        #expect(DataStore.shared.loadFoodEntries().contains { $0.id == food.id && $0.type == .snack })
+
+        state.deleteFoodEntry(food.id)
+        #expect(state.foodList(for: n.id).isEmpty)
+        #expect(!DataStore.shared.loadFoodEntries().contains { $0.id == food.id })
+
+        state.restoreFoodEntry(food)
+        state.restoreFoodEntry(food)
+        #expect(state.foodList(for: n.id).map(\.id) == [food.id])
+        #expect(DataStore.shared.loadFoodEntries().contains { $0.id == food.id })
+
+        let stray = FoodEntry(id: newId(), eventId: newId(), type: .snack, timestamp: Date())
+        state.restoreFoodEntry(stray)
+        #expect(!state.foodEntries.contains { $0.id == stray.id })
+    }
+
+    // MARK: - A night's removal
+
+    @Test func deletingANightTakesItsLogsWithIt() {
+        defer { removeSaved() }
+        let gone = night(start: Date().addingTimeInterval(-86_400), end: Date().addingTimeInterval(-80_000))
+        let kept = night(start: Date().addingTimeInterval(-3600))
+        let state = app(
+            nights: [gone, kept],
+            entries: [drink(on: gone.id, at: gone.startTime), drink(on: kept.id, at: kept.startTime)],
+            water: [WaterEntry(id: newId(), eventId: gone.id, timestamp: gone.startTime, volumeMl: 250),
+                    WaterEntry(id: newId(), eventId: kept.id, timestamp: kept.startTime, volumeMl: 250)],
+            food: [FoodEntry(id: newId(), eventId: gone.id, type: .snack, timestamp: gone.startTime),
+                   FoodEntry(id: newId(), eventId: kept.id, type: .snack, timestamp: kept.startTime)]
+        )
+
+        state.deleteEvent(gone.id)
+
+        #expect(state.events.map(\.id) == [kept.id])
+        #expect(state.entries.map(\.eventId) == [kept.id])
+        #expect(state.waterEntries.map(\.eventId) == [kept.id])
+        #expect(state.foodEntries.map(\.eventId) == [kept.id])
+    }
+
+    // MARK: - The running night and its totals
+
+    @Test func theActiveNightIsMyRunningOne() {
+        let ended = night(start: Date().addingTimeInterval(-86_400), end: Date().addingTimeInterval(-80_000))
+        let someoneElses = night(userId: "nightchar-someone-else")
+        let mine = night()
+        let state = app(nights: [ended, someoneElses, mine])
+
+        #expect(state.activeEvent?.id == mine.id)
+
+        state.events = [ended, someoneElses]
+        #expect(state.activeEvent == nil)
+    }
+
+    @Test func totalsCountOnlyTheNightsOwnDrinks() {
+        let n = night()
+        let other = night()
+        let state = app(nights: [n, other], entries: [
+            drink(on: n.id, at: n.startTime, quantity: 2),
+            drink(on: n.id, at: n.startTime.addingTimeInterval(600), volume: 710),
+            drink(on: other.id, at: other.startTime, quantity: 5),
+        ])
+
+        #expect(state.totalDrinks(for: n.id) == 3)
+        // 153 kcal per 355 ml beer: two of them, then one twice the size.
+        #expect(abs(state.totalCalories(for: n.id) - 612) < 1e-9)
+        #expect(state.totalDrinks(for: newId()) == 0)
+        #expect(state.totalCalories(for: newId()) == 0)
+    }
+
+    @Test func peakAndCurrentBACReadTheNightAsTheCalculatorDoes() {
+        let start = Date().addingTimeInterval(-90 * 60)
+        let n = night(start: start, stomach: .snack, stomachAt: start.addingTimeInterval(-1800))
+        let other = night()
+        let entries = [
+            drink(on: n.id, at: start, quantity: 2),
+            drink(on: n.id, at: start.addingTimeInterval(40 * 60)),
+            drink(on: other.id, at: other.startTime, quantity: 4),
+        ]
+        let food = [FoodEntry(id: newId(), eventId: n.id, type: .fullMeal, timestamp: start.addingTimeInterval(20 * 60))]
+        let water = [WaterEntry(id: newId(), eventId: n.id, timestamp: start.addingTimeInterval(30 * 60), volumeMl: 250)]
+        let state = app(nights: [n, other], entries: entries, water: water, food: food)
+        let mine = entries.filter { $0.eventId == n.id }
+        let types = DrinkType.mergedWith(custom: [])
+
+        let expectedPeak = BACCalculator.estimatePeakBAC(
+            entries: mine, drinkTypes: types, weightKg: 80, sex: .male, eventStart: start,
+            r: BACCalculator.profileR(profile: Self.profile),
+            beta: BACCalculator.eliminationRate(profile: Self.profile)
+        )
+        #expect(abs(state.peakBAC(for: n) - expectedPeak) < 1e-12)
+        #expect(expectedPeak > 0)
+
+        let now = state.currentBAC(for: n.id)
+        let expectedNow = BACCalculator.currentBAC(
+            entries: mine, waterEntries: water, drinkTypes: types, profile: Self.profile,
+            eventStart: start, stomachState: .snack,
+            stomachStateTimestamp: start.addingTimeInterval(-1800), foodEntries: food
+        )
+        #expect(abs(now - expectedNow) < 1e-6)
+        #expect(now > 0)
+        #expect(state.currentBAC(for: newId()) == 0)
+    }
+
+    @Test func aNightWithoutAStomachStateReadsAsEmptyFromItsStart() {
+        let start = Date().addingTimeInterval(-60 * 60)
+        let n = night(start: start)
+        let entries = [drink(on: n.id, at: start.addingTimeInterval(5 * 60))]
+        let state = app(nights: [n], entries: entries)
+
+        let expected = BACCalculator.currentBAC(
+            entries: entries, waterEntries: [], drinkTypes: DrinkType.mergedWith(custom: []),
+            profile: Self.profile, eventStart: start, stomachState: .empty,
+            stomachStateTimestamp: start, foodEntries: []
+        )
+        #expect(abs(state.currentBAC(for: n.id) - expected) < 1e-6)
+    }
+
+    // MARK: - BAC and the gulp rule
+
+    @Test func aDrinkFinishedInOneGoIsAbsorbedAtOnce() {
+        // The owner's rule: a drink followed by another inside its drinking time was
+        // gulped, and all of it is in the blood at once.
+        let now = Date()
+        let gulped = night(start: now.addingTimeInterval(-600))
+        let sipped = night(start: now.addingTimeInterval(-600))
+        let state = app(nights: [gulped, sipped], entries: [
+            drink(on: gulped.id, at: now.addingTimeInterval(-180)),
+            drink(on: gulped.id, at: now.addingTimeInterval(-120)),
+            drink(on: sipped.id, at: now.addingTimeInterval(-180)),
+        ])
+
+        #expect(state.currentBAC(for: gulped.id) > 0.02)
+        #expect(state.currentBAC(for: sipped.id) < 0.01)
+    }
+
+    // MARK: - Before a drink
+
+    @Test func theProjectedPeakLooksAheadWithTheNextDrink() {
+        let now = Date()
+        let n = night(start: now.addingTimeInterval(-3600))
+        let state = app(nights: [n], entries: [drink(on: n.id, at: now.addingTimeInterval(-50 * 60))])
+
+        let without = state.projectedPeakBAC(forEventId: n.id, now: now)
+        let with = state.projectedPeakBAC(forEventId: n.id, addingDrinkTypeId: "beer", now: now)
+
+        #expect(without > 0)
+        #expect(with > without)
+        #expect(state.projectedPeakBAC(forEventId: newId(), addingDrinkTypeId: "beer") == 0)
+        #expect(state.projectedBAC(forEventId: newId(), addingDrinkTypeId: "beer") == 0)
+        #expect(state.projectedBAC(forEventId: n.id, addingDrinkTypeId: "beer")
+                >= state.currentBAC(for: n.id) - 1e-6)
+    }
+
+    @Test func aDriverIsWarnedBeforeAnyDrinkOverTheLine() throws {
+        let n = night(drivingMode: true, bacLimit: 0)
+        let state = app(nights: [n])
+
+        let warning = try #require(state.drinkWarning(for: beer, size: nil, event: n))
+
+        #expect(warning.thresholdLabel == "driving limit")
+        #expect(abs(warning.threshold - BACCalculator.bacFloor) < 1e-12)
+        #expect(warning.projectedBAC > warning.threshold)
+        #expect(warning.currentBAC < 1e-9)
+        #expect(warning.waitMinutes >= 1)
+    }
+
+    @Test func aDrinkThatCrossesTheCeilingIsWarned() throws {
+        let n = night(targetBAC: 0.01)
+        let state = app(nights: [n])
+
+        let warning = try #require(state.drinkWarning(for: beer, size: nil, event: n))
+
+        #expect(warning.thresholdLabel == "your ceiling")
+        #expect(warning.threshold == 0.01)
+    }
+
+    @Test func aDrinkUnderEveryLineIsNotWarned() {
+        let n = night()
+        let state = app(nights: [n])
+
+        #expect(state.drinkWarning(for: beer, size: nil, event: n) == nil)
+    }
+
+    // MARK: - The night as the Nights and Summary screens read it
+
+    @Test func aNightsReviewHoldsOnlyItsOwnLogs() {
+        let start = Date().addingTimeInterval(-6 * 3600)
+        let n = night(start: start, end: start.addingTimeInterval(4 * 3600))
+        let other = night()
+        let state = app(
+            nights: [n, other],
+            entries: [drink(on: n.id, at: start, quantity: 2),
+                      drink(on: n.id, at: start.addingTimeInterval(3600)),
+                      drink(on: other.id, at: other.startTime, quantity: 6)],
+            water: [WaterEntry(id: newId(), eventId: n.id, timestamp: start, volumeMl: 250),
+                    WaterEntry(id: newId(), eventId: other.id, timestamp: other.startTime, volumeMl: 250)],
+            food: [FoodEntry(id: newId(), eventId: other.id, type: .snack, timestamp: other.startTime)]
+        )
+
+        let review = state.nightReview(for: n)
+
+        #expect(review.drinkCount == 3)
+        #expect(review.waters.count == 1)
+        #expect(review.foods.isEmpty)
+        #expect(abs(review.calories - 459) < 1e-9)
+        #expect((review.peak?.bac ?? 0) > 0)
+    }
+
+    // MARK: - Saved nights, in today's file format
+
+    @Test func savedNightsAreReadFromTodaysFiles() throws {
+        let folder = FileManager.default.temporaryDirectory
+            .appendingPathComponent("nightchar-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let files = [
+            "siptrack_events": """
+            [{"id":"n1","userId":"u1","name":"Friday","startTime":"2026-12-12T21:00:00Z",\
+            "endTime":"2026-12-13T02:00:00Z","drivingMode":false,"createdAt":"2026-12-12T21:00:00Z",\
+            "stomachState":"snack","stomachStateTimestamp":"2026-12-12T20:30:00Z"}]
+            """,
+            "siptrack_entries": """
+            [{"id":"d1","eventId":"n1","drinkTypeId":"beer","timestamp":"2026-12-12T21:10:00Z","quantity":2},\
+            {"id":"d2","eventId":"n1","drinkTypeId":"wine","timestamp":"2026-12-12T22:00:00Z","quantity":1,\
+            "comment":"rosé","volumeOverrideMl":200,"abvOverride":13,"servingSizeLabel":"Large"}]
+            """,
+            "siptrack_water": """
+            [{"id":"w1","eventId":"n1","timestamp":"2026-12-12T22:30:00Z","volumeMl":250}]
+            """,
+            "siptrack_food": """
+            [{"id":"f1","eventId":"n1","type":"fullMeal","timestamp":"2026-12-12T21:30:00Z"}]
+            """,
+        ]
+        for (key, json) in files {
+            try Data(json.utf8).write(to: folder.appendingPathComponent("\(key).json"))
+        }
+        let store = DataStore(directory: folder)
+        let iso = ISO8601DateFormatter()
+
+        let events = store.loadEvents()
+        #expect(events.count == 1)
+        #expect(events.first?.name == "Friday")
+        #expect(events.first?.stomachState == .snack)
+        #expect(events.first?.endTime == iso.date(from: "2026-12-13T02:00:00Z"))
+        #expect(events.first?.incognito == nil)
+
+        let entries = store.loadEntries()
+        #expect(entries.map(\.id) == ["d1", "d2"])
+        #expect(entries.first?.quantity == 2)
+        #expect(entries.first?.timestamp == iso.date(from: "2026-12-12T21:10:00Z"))
+        #expect(entries.first?.servingSizeLabel == nil)
+        #expect(entries.last?.comment == "rosé")
+        #expect(entries.last?.volumeOverrideMl == 200)
+        #expect(entries.last?.abvOverride == 13)
+        #expect(entries.last?.servingSizeLabel == "Large")
+
+        #expect(store.loadWaterEntries().map(\.volumeMl) == [250])
+        #expect(store.loadFoodEntries().map(\.type) == [.fullMeal])
+    }
+
+    @Test func drinksAreSavedInTodaysFileFormat() throws {
+        let folder = FileManager.default.temporaryDirectory
+            .appendingPathComponent("nightchar-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let store = DataStore(directory: folder)
+        let at = try #require(ISO8601DateFormatter().date(from: "2026-12-12T21:10:00Z"))
+
+        store.addEntry(DrinkEntry(id: "d1", eventId: "n1", drinkTypeId: "beer", timestamp: at,
+                                  quantity: 2, comment: nil, volumeOverrideMl: nil, abvOverride: nil))
+        store.addWaterEntry(WaterEntry(id: "w1", eventId: "n1", timestamp: at, volumeMl: 250))
+        store.addFoodEntry(FoodEntry(id: "f1", eventId: "n1", type: .snack, timestamp: at))
+
+        let entries = try String(contentsOf: folder.appendingPathComponent("siptrack_entries.json"), encoding: .utf8)
+        #expect(entries.contains("\"timestamp\":\"2026-12-12T21:10:00Z\""))
+        #expect(entries.contains("\"drinkTypeId\":\"beer\""))
+        #expect(entries.contains("\"quantity\":2"))
+        let water = try String(contentsOf: folder.appendingPathComponent("siptrack_water.json"), encoding: .utf8)
+        #expect(water.contains("\"volumeMl\":250"))
+        let food = try String(contentsOf: folder.appendingPathComponent("siptrack_food.json"), encoding: .utf8)
+        #expect(food.contains("\"type\":\"snack\""))
+    }
+}
