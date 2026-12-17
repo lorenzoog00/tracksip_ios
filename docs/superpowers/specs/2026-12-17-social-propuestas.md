@@ -1,6 +1,6 @@
 # Social: three proposals for the owner to choose from
 
-Date: 2026-12-17 · Status: the owner chose A, without location and with a small stamp (next section). No app code.
+Date: 2026-12-17 · Status: the owner chose A, without location, with the final stamp below. No app code.
 
 The owner wants the Social tab to feel like "BeReal, but for a night out drinking". The three
 directions below are three different ideas: A is about **now**, B about **the place** you share,
@@ -21,6 +21,25 @@ It always reads as "my night", never "who drank most".
 
 - Mockups: [`2026-12-17-social-propuestas.html`](2026-12-17-social-propuestas.html) (open with `?d=A`, `?d=B` or `?d=C` for one direction).
 - Images for the owner: `pantallas/social-propuesta-A.png`, `-B.png`, `-C.png` (2400 px wide, 5 screens each).
+
+## Final stamp (2026-12-17): stamp 3, with the drink number and what they are drinking
+
+The owner picked stamp 3 (data under the photo, photo untouched) and added: "I want to see the drink number and what they're drinking too, but something like 3. Something marketable."
+
+- Image: `pantallas/social-A-sello-final.png` (2400 px wide). Mockup: [`2026-12-17-social-A-sello.html?v=final`](2026-12-17-social-A-sello.html).
+- **One card:** the photo and a panel under it (surface colour, same rounded corners), so a screenshot of the post already reads like a share card.
+- **Top line:** the latest drink's icon in a small rounded tile, its name in headline type ("Margarita"), and under it "Bebiendo ahora · sáb 14 dic, 23:48" in grey. "Tracksip" sits small at the right end of that line.
+- **Values row:** three equal columns, a 20 pt bold value over a small grey caps label: `3ª` COPA · `2 h 08` FUERA · `0,04 %` BAC.
+  - Amber appears only on the BAC.
+  - Without "Show BAC on my photos" the row has two columns and no gap.
+  - The ordinal keeps the same size and colour from 1ª to 9ª and beyond: it reads as "my night", never as a score.
+- **Close-ups in the image:** with BAC, without BAC, first drink (`1ª`, Cerveza, 15 min), and a long night (`9ª`, "Vino tinto de la casa", 5 h 40).
+- **Long names:** the drink name has its own line, so only a very long name gets "…".
+- **Data, no backend:**
+  - The ordinal and the drink come from the friend's `shared_nights` drinks at or before the photo's `taken_at`: the count, and the last drink's name and icon.
+  - The posts already store `drink_number`, `drink_name` and `drink_icon`.
+  - The time out comes from the night's start, and the BAC from the post's `bac`.
+- **Wordmark:** text in the app's type, no new logo. If the owner prefers, it can show only in the posted photo screen and not in the feed.
 
 ## The owner's choice (2026-12-17): A, with no location and a small stamp
 

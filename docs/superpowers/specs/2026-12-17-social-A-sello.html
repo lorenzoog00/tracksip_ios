@@ -120,6 +120,26 @@
   .zoom .tile { position:relative; height:150px; border-radius:18px; overflow:hidden; }
   .zoom .tile svg.scene { position:absolute; inset:0; width:100%; height:100%; }
   .zoom .note { font-size:13px; color:var(--ter); margin-top:8px; line-height:1.45; }
+
+
+  /* ---------- final: stamp 3 as one card, photo + stats panel ---------- */
+  .card3 { border-radius:22px; overflow:hidden; background:var(--surface); }
+  .card3 .ph { border-radius:0; }
+  .hd { display:flex; align-items:center; gap:11px; padding:13px 16px 12px; border-bottom:1px solid var(--sep); }
+  .hd .ic { width:36px; height:36px; border-radius:10px; background:var(--raised); display:flex; align-items:center; justify-content:center; flex:none; }
+  .hd .ic svg.g { width:20px; height:20px; }
+  .hd .nm { font-size:17px; font-weight:700; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .hd .sb2 { font-size:12px; color:var(--sec); margin-top:2px; }
+  .hd .wm { margin-left:auto; align-self:flex-start; margin-top:2px; }
+  .wm { font-size:13px; font-weight:800; letter-spacing:-.02em; color:var(--text); opacity:.85; flex:none; }
+  .sx { display:grid; grid-auto-flow:column; grid-auto-columns:1fr; padding:12px 16px 14px; }
+  .sx .c { padding-left:14px; border-left:1px solid var(--sep); }
+  .sx .c:first-child { padding-left:0; border-left:0; }
+  .sx .v { font-size:20px; font-weight:700; line-height:26px; white-space:nowrap; font-variant-numeric:tabular-nums; }
+  .sx .k { font-size:11px; font-weight:600; letter-spacing:.06em; text-transform:uppercase; color:var(--sec); margin-top:3px; }
+  .zoom.auto { height:auto; }
+  .zoom .slice { height:56px; position:relative; }
+  .zoom .slice svg.scene { position:absolute; inset:0; width:100%; height:100%; }
 </style>
 </head>
 <body>
@@ -451,6 +471,87 @@
     Nike Run Club, tres datos en fila con su etiqueta debajo: <a href="https://mobbin.com/screens/6f110ce2-a76d-4984-a428-ca5500be1078">6f110ce2</a> ·
     Strava, etiqueta pequeña sobre valor en negrita: <a href="https://mobbin.com/screens/f157cfb3-2d58-4acd-a8f6-994d973fb678">f157cfb3</a> ·
     Oura, el número con su etiqueta en mayúsculas pequeñas: <a href="https://mobbin.com/screens/0fedbd2c-bfc1-442a-b554-1c768e9dfa55">0fedbd2c</a>
+  </div>
+</section>
+
+<!-- ======================= final ======================= -->
+<section class="var" id="vfinal">
+  <header><span class="vnum">3</span><h2>Final: tu copa, lo que bebes y el BAC, debajo de la foto</h2></header>
+  <p class="line">La foto y los datos forman una sola tarjeta, lista para captura. Arriba lo que bebe ahora y la marca; debajo, tres valores con su etiqueta.</p>
+  <div class="row">
+    <div class="col">
+      <div class="phone">
+        <div class="island"></div><div class="sb"><span>23:53</span><span>●●●● 82%</span></div>
+        <div class="scroll">
+          <div class="card3" style="position:absolute;top:0;left:0;right:0;border-radius:0 0 28px 28px">
+            <div class="ph" style="height:450px">
+              <svg class="scene"><use href="#sc-bar"/></svg>
+              <div class="inset" style="top:58px;left:14px;width:110px;height:146px"><svg style="color:#C2577A"><use href="#sc-face"/></svg></div>
+              <div style="position:absolute;top:10px;left:14px;right:14px;display:flex;align-items:center;gap:10px">
+                <div class="av c1" style="width:34px;height:34px;font-size:13px">A</div>
+                <div><div style="font-size:15px;font-weight:700">Ana</div><div style="font-size:12px;color:var(--live)">● En vivo · hace 5 min</div></div>
+                <div class="glass" style="margin-left:auto;width:36px;height:36px;border-radius:18px;display:flex;align-items:center;justify-content:center"><svg class="i" style="width:18px"><use href="#i-x"/></svg></div>
+              </div>
+            </div>
+            <div class="hd"><div class="ic"><svg class="g"><use href="#g-cocktail"/></svg></div><div style="min-width:0"><div class="nm">Margarita</div><div class="sb2">Bebiendo ahora · sáb 14 dic, 23:48</div></div><span class="wm">Tracksip</span></div><div class="sx"><div class="c"><div class="v">3ª</div><div class="k">Copa</div></div><div class="c"><div class="v">2 h 08</div><div class="k">Fuera</div></div><div class="c"><div class="v amber">0,04 %</div><div class="k">BAC</div></div></div>
+          </div>
+          <div style="position:absolute;top:592px;left:16px;right:16px"><div class="reacts" style="margin-top:0"><div class="rp"><span class="e">🍻</span>13</div><div class="rp"><span class="e">💧</span>2</div><div class="rp cm"><svg class="i" style="width:18px;height:18px"><use href="#i-chat"/></svg>3</div></div></div>
+          <div style="position:absolute;top:646px;left:0;right:0">
+            <div class="cmt"><div class="av c2">L</div><div class="w"><b>leo</b><span class="tm">3 min</span><br>¿esa es la mesa del fondo? 😂</div></div>
+          </div>
+        </div>
+        <div class="composer">Comenta la foto…</div>
+      </div>
+      <div class="cap"><b>La foto publicada</b>La foto queda limpia. Debajo, en la misma tarjeta: qué copa es, qué bebe ahora, el tiempo fuera y el BAC, con "Tracksip" pequeño en la esquina.</div>
+    </div>
+    <div class="col">
+      <div class="phone">
+        <div class="island"></div><div class="sb"><span>23:52</span><span>●●●● 82%</span></div>
+        <div class="scroll">
+          <div class="top"><div class="nightpill glass"><span class="dot"></span>Tu noche · 1 h 12 min</div><div class="bell"><svg class="i"><use href="#i-bell"/></svg></div></div>
+          <div class="lbl">Fuera esta noche · 4</div>
+          <div class="strip">
+            <div class="bub"><div class="av c1">A</div><div class="n">Ana</div><div class="s">2 h</div></div>
+            <div class="bub"><div class="av c2">L</div><div class="n">Leo</div><div class="s">1 h</div></div>
+            <div class="bub"><div class="av c3">S</div><div class="n">Sofi</div><div class="s">40 min</div></div>
+            <div class="bub"><div class="av c5">D</div><div class="n">Dani</div><div class="s">15 min</div></div>
+            <div class="bub"><div class="av c7 off">M</div><div class="n" style="color:var(--sec)">Marcos</div><div class="s">terminó</div></div>
+          </div>
+          <div class="post">
+            <div class="ph-head"><div class="av c1">A</div><div><div class="nm">Ana</div><div class="sub"><span style="color:var(--live)">● En vivo</span> · hace 4 min</div></div><div class="more">···</div></div>
+            <div class="card3">
+              <div class="ph" style="height:320px">
+                <svg class="scene"><use href="#sc-bar"/></svg>
+                <div class="inset"><svg style="color:#C2577A"><use href="#sc-face"/></svg></div>
+              </div>
+              <div class="hd"><div class="ic"><svg class="g"><use href="#g-cocktail"/></svg></div><div style="min-width:0"><div class="nm">Margarita</div><div class="sb2">Bebiendo ahora · sáb 14 dic, 23:48</div></div><span class="wm">Tracksip</span></div><div class="sx"><div class="c"><div class="v">3ª</div><div class="k">Copa</div></div><div class="c"><div class="v">2 h 08</div><div class="k">Fuera</div></div><div class="c"><div class="v amber">0,04 %</div><div class="k">BAC</div></div></div>
+            </div>
+            <div class="reacts"><div class="rp"><span class="e">🍻</span>12</div><div class="rp"><span class="e">💧</span>2</div><div class="rp cm"><svg class="i" style="width:18px;height:18px"><use href="#i-chat"/></svg>3</div></div>
+          </div>
+        </div>
+        <div class="fade-bottom"></div>
+        <div class="tabbar glass"><div class="tab on"><svg class="i"><use href="#i-social"/></svg>Social</div><div class="tab"><svg class="i"><use href="#i-moon"/></svg>Noches</div><div class="centre"><svg class="i"><use href="#i-cam"/></svg></div><div class="tab"><svg class="i"><use href="#i-search"/></svg>Buscar</div><div class="tab"><svg class="i"><use href="#i-gear"/></svg>Ajustes</div></div>
+      </div>
+      <div class="cap"><b>En el feed</b>La misma tarjeta, al mismo tamaño de texto: se lee al pasar y una captura del post ya sale como tarjeta para compartir.</div>
+    </div>
+    <div class="col">
+      <div class="zoom auto">
+        <h3>Con BAC</h3>
+        <div class="st"><div class="card3"><div class="slice"><svg class="scene"><use href="#sc-street"/></svg></div><div class="hd"><div class="ic"><svg class="g"><use href="#g-cocktail"/></svg></div><div style="min-width:0"><div class="nm">Margarita</div><div class="sb2">Bebiendo ahora · sáb 14 dic, 23:48</div></div><span class="wm">Tracksip</span></div><div class="sx"><div class="c"><div class="v">3ª</div><div class="k">Copa</div></div><div class="c"><div class="v">2 h 08</div><div class="k">Fuera</div></div><div class="c"><div class="v amber">0,04 %</div><div class="k">BAC</div></div></div></div></div>
+        <h3>Sin "Mostrar BAC en mis fotos"</h3>
+        <div class="st"><div class="card3"><div class="slice"><svg class="scene"><use href="#sc-neon"/></svg></div><div class="hd"><div class="ic"><svg class="g"><use href="#g-cocktail"/></svg></div><div style="min-width:0"><div class="nm">Margarita</div><div class="sb2">Bebiendo ahora · sáb 14 dic, 23:48</div></div><span class="wm">Tracksip</span></div><div class="sx"><div class="c"><div class="v">3ª</div><div class="k">Copa</div></div><div class="c"><div class="v">2 h 08</div><div class="k">Fuera</div></div></div></div><div class="note">Sin BAC quedan dos valores, sin hueco vacío.</div></div>
+        <h3>Primera copa</h3>
+        <div class="st"><div class="card3"><div class="slice"><svg class="scene"><use href="#sc-light"/></svg></div><div class="hd"><div class="ic"><svg class="g"><use href="#g-mug"/></svg></div><div style="min-width:0"><div class="nm">Cerveza</div><div class="sb2">Bebiendo ahora · sáb 14 dic, 23:48</div></div><span class="wm">Tracksip</span></div><div class="sx"><div class="c"><div class="v">1ª</div><div class="k">Copa</div></div><div class="c"><div class="v">15 min</div><div class="k">Fuera</div></div><div class="c"><div class="v amber">0,01 %</div><div class="k">BAC</div></div></div></div></div>
+        <h3>Una noche larga</h3>
+        <div class="st"><div class="card3"><div class="slice"><svg class="scene"><use href="#sc-bar"/></svg></div><div class="hd"><div class="ic"><svg class="g"><use href="#g-wine"/></svg></div><div style="min-width:0"><div class="nm">Vino tinto de la casa</div><div class="sb2">Bebiendo ahora · sáb 14 dic, 23:48</div></div><span class="wm">Tracksip</span></div><div class="sx"><div class="c"><div class="v">9ª</div><div class="k">Copa</div></div><div class="c"><div class="v">5 h 40</div><div class="k">Fuera</div></div><div class="c"><div class="v amber">0,09 %</div><div class="k">BAC</div></div></div></div><div class="note">La 9ª tiene el mismo tamaño y el mismo color que la 1ª. El nombre tiene su propia línea: solo uno muy largo se corta con "…".</div></div>
+      </div>
+      <div class="cap"><b>De cerca</b>El número de copa no crece ni cambia de color: se lee como "mi noche". El ámbar solo está en el BAC.</div>
+    </div>
+  </div>
+  <div class="refs"><b>Mobbin.</b>
+    Strava, etiqueta pequeña y valor en negrita en una actividad compartida: <a href="https://mobbin.com/screens/f157cfb3-2d58-4acd-a8f6-994d973fb678">f157cfb3</a> ·
+    Strava, tarjeta de resumen para compartir: <a href="https://mobbin.com/screens/02cd5c88">02cd5c88</a> ·
+    Nike Run Club, tres datos en fila con su etiqueta debajo: <a href="https://mobbin.com/screens/6f110ce2-a76d-4984-a428-ca5500be1078">6f110ce2</a>
   </div>
 </section>
 
