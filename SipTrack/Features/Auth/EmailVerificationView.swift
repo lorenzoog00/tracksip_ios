@@ -154,15 +154,8 @@ struct EmailVerificationView: View {
     /// `pollInterval` for a while. Backgrounded: remember to check on the way back.
     private func watch() async {
         guard checksForTheLink else { return }
-        switch scenePhase {
-        case .background:
-            wentToBackground = true
-            return
-        case .active:
-            break
-        default:
-            return
-        }
+        if scenePhase == .background { wentToBackground = true }
+        guard scenePhase == .active else { return }
         if wentToBackground {
             wentToBackground = false
             // A quiet check that left with the app may still be out: let it land first.
