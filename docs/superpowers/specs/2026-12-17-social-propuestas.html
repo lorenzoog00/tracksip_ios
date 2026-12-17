@@ -21,7 +21,7 @@
          font-family:-apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
          -webkit-font-smoothing:antialiased; }
   a { color:#9CC8FF; }
-  .page { width:1800px; margin:0 auto; padding:48px; }
+  .page { width:2200px; margin:0 auto; padding:48px; }
   .intro h1 { font-size:34px; margin:0 0 8px; letter-spacing:-.01em; }
   .intro p { color:var(--sec); font-size:17px; line-height:1.5; max-width:1200px; margin:0 0 10px; }
   .legend { display:flex; gap:22px; margin:18px 0 6px; font-size:15px; color:var(--sec); align-items:center; }
@@ -31,7 +31,51 @@
   .dir .letter { font-size:64px; font-weight:900; line-height:1; color:var(--text); }
   .dir h2 { font-size:46px; font-weight:800; margin:0; letter-spacing:-.02em; }
   .dir .line { font-size:22px; color:var(--sec); margin:6px 0 30px 0; max-width:1500px; }
-  .row { display:flex; justify-content:center; gap:48px; align-items:flex-start; }
+  .row { display:flex; justify-content:center; gap:40px; align-items:flex-start; }
+  .col.star .phone { box-shadow:0 0 0 10px #1d1d22, 0 0 0 11px #34343c, 0 0 0 16px rgba(255,255,255,.07), 0 30px 60px rgba(0,0,0,.6); }
+
+  /* A: the bar tab */
+  .rcpt { position:absolute; background:#F3EFE6; color:#1B1B1B; font-family:ui-monospace,"SF Mono",Menlo,Consolas,monospace;
+          padding:12px 12px 18px; box-shadow:0 10px 24px rgba(0,0,0,.5); z-index:5;
+          -webkit-mask:linear-gradient(#000,#000) top/100% calc(100% - 8px) no-repeat, radial-gradient(circle at 6px 0,transparent 5px,#000 5.5px) bottom/12px 8px repeat-x;
+                  mask:linear-gradient(#000,#000) top/100% calc(100% - 8px) no-repeat, radial-gradient(circle at 6px 0,transparent 5px,#000 5.5px) bottom/12px 8px repeat-x; }
+  .rcpt .h { font-weight:800; font-size:13px; letter-spacing:.06em; text-align:center; }
+  .rcpt .s { font-size:11px; text-align:center; color:#5b5750; margin-top:2px; }
+  .rcpt .dash { border-top:1.5px dashed #b9b2a4; margin:8px 0; }
+  .rcpt .l { display:flex; justify-content:space-between; font-size:12.5px; line-height:1.7; }
+  .rcpt .l .e { font-family:"Segoe UI Emoji","Apple Color Emoji",sans-serif; margin-right:5px; font-size:16px; vertical-align:-2px; }
+  .rcpt .bac { color:#B9700A; font-weight:800; }
+  .rcpt .ft { font-size:11px; text-align:center; color:#5b5750; }
+  .rcpt.mini { padding:7px 8px 12px; }
+  .rcpt.mini .l { font-size:11px; line-height:1.55; }
+  .rcpt.mini .h { font-size:10px; }
+  .thumbs { position:absolute; z-index:4; }
+  .thumbs .ph { position:absolute; border-radius:8px; border:2px solid #fff; box-shadow:0 6px 14px rgba(0,0,0,.5); }
+  .thumbs .ph b { position:absolute; left:3px; bottom:3px; font-size:9px; background:rgba(0,0,0,.6); border-radius:5px; padding:1px 4px; }
+
+  /* B: polaroid with stickers */
+  .pola { position:absolute; background:#FAFAF6; padding:12px 12px 0; border-radius:6px; box-shadow:0 16px 34px rgba(0,0,0,.6); color:#151515; }
+  .pola .ph { border-radius:3px; }
+  .pola .cap2 { padding:12px 4px 14px; }
+  .pola .cap2 .t1 { font-size:21px; font-weight:900; letter-spacing:-.01em; }
+  .pola .cap2 .t2 { font-size:13px; color:#5f5f5a; margin-top:2px; }
+  .stk { position:absolute; width:52px; height:52px; border-radius:50%; background:#fff; display:flex; align-items:center; justify-content:center;
+         font-size:30px; box-shadow:0 6px 14px rgba(0,0,0,.35), inset 0 0 0 3px #fff; z-index:6; }
+  .stk.sm { width:34px; height:34px; font-size:19px; }
+  .stk.bac { width:auto; height:40px; padding:0 14px; border-radius:20px; background:#141414; color:var(--accent); font-size:16px; font-weight:800; box-shadow:0 6px 14px rgba(0,0,0,.35), 0 0 0 3px #fff; }
+
+  /* C: film strip */
+  .reel { background:#0E0E0E; border-radius:10px; padding:16px 10px; position:relative; display:flex; gap:8px; }
+  .reel::before, .reel::after { content:""; position:absolute; left:6px; right:6px; height:7px;
+         background:radial-gradient(circle,transparent 0,transparent 0) , repeating-linear-gradient(90deg,#3a3a3a 0 9px,transparent 9px 16px); border-radius:2px; }
+  .reel::before { top:4px; } .reel::after { bottom:4px; }
+  .reel .fr { flex:none; position:relative; }
+  .reel .fr .ph { border-radius:4px; }
+  .reel .fr .tm { font-size:11px; color:#cfcfcf; text-align:center; margin-top:5px; font-variant-numeric:tabular-nums; font-weight:600; }
+  .reel .dr { flex:none; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:3px; font-size:26px; padding:0 1px; }
+  .reel .dr i { font-style:normal; font-size:10px; color:#9a9a9a; font-variant-numeric:tabular-nums; }
+  .band { position:absolute; left:0; right:0; bottom:0; height:32px; background:#0E0E0E; display:flex; align-items:center; justify-content:center; gap:3px; font-size:20px; padding-top:5px; }
+  .band::before { content:""; position:absolute; left:4px; right:4px; top:3px; height:4px; background:repeating-linear-gradient(90deg,#3a3a3a 0 6px,transparent 6px 11px); }
   .col { width:390px; }
   .cap { margin-top:16px; font-size:15px; line-height:1.45; color:var(--sec); }
   .cap b { color:var(--text); font-size:17px; display:block; margin-bottom:6px; }
@@ -175,6 +219,7 @@
   .film { display:flex; gap:8px; padding:0 16px; }
   .film .ph { width:150px; height:200px; border-radius:16px; flex:none; }
   .film .tm { position:absolute; left:8px; bottom:8px; font-size:12px; font-weight:700; background:rgba(0,0,0,.55); padding:3px 7px; border-radius:8px; }
+  .film .band ~ .tm { bottom:38px; }
 </style>
 </head>
 <body>
@@ -285,7 +330,7 @@
 
 <section class="intro">
   <h1>Social de Tracksip: tres propuestas para elegir</h1>
-  <p>"BeReal, pero para una noche de copas." Tres ideas distintas, no tres colores de la misma: <b>A</b> gira alrededor de lo que pasa <b>ahora</b>, <b>B</b> alrededor del <b>sitio</b> donde estáis juntos, <b>C</b> alrededor de la <b>mañana después</b>. Cada una enseña el feed, una foto abierta, cómo se sube una foto y su momento propio.</p>
+  <p>"BeReal, pero para una noche de copas." Tres ideas distintas, no tres colores de la misma: <b>A</b> gira alrededor de lo que pasa <b>ahora</b>, <b>B</b> alrededor del <b>sitio</b> donde estáis juntos, <b>C</b> alrededor de la <b>mañana después</b>. Cada una enseña el feed, una foto abierta, cómo se sube una foto, su momento propio y, en la quinta pantalla, la foto publicada: cómo ve un amigo tu noche (las copas, el tiempo fuera, el BAC si lo permites y las fotos de antes), de forma divertida y sin comparar a nadie.</p>
   <p>Las tres respetan las reglas fijas: cuenta para registrar, reacciones y comentarios solo en fotos, doble toque 🍻 que salta y se desvanece, fotos de amigos que caducan a las 24 h, sin usuario no se publica, el aviso tras una copa solo en el botón de cámara, la barra Social · Noches · centro · Buscar · Ajustes, gratis y sin anuncios. Nada ordena a la gente por alcohol ni por copas, nada premia beber más, y el BAC solo sale si la persona lo deja ("Mostrar BAC en mis fotos").</p>
   <div class="legend"><span><i class="t ok">Hoy</i> funciona con el backend de hoy</span><span><i class="t be">Backend</i> necesita un cambio en el backend (decide el dueño)</span><span>Nombres, sitios y fotos son inventados.</span></div>
 </section>
@@ -326,7 +371,19 @@
             <div class="ph" style="height:316px">
               <svg class="scene"><use href="#sc-bar"/></svg>
               <div class="inset" style="width:84px;height:112px"><svg style="color:#C2577A"><use href="#sc-face"/></svg></div>
-              <div class="stamp"><span>23:48</span><span class="sep">·</span><span>Bar El Faro</span><span class="sep">·</span><span class="amber">0,04 %</span></div>
+              <div class="thumbs" style="top:12px;right:14px;width:80px;height:70px">
+                <div class="ph" style="width:44px;height:58px;right:0;top:4px;transform:rotate(8deg)"><svg class="scene"><use href="#sc-street"/></svg></div>
+                <div class="ph" style="width:44px;height:58px;right:22px;top:0;transform:rotate(-6deg)"><svg class="scene"><use href="#sc-table"/></svg><b>+4</b></div>
+              </div>
+              <div class="rcpt mini" style="right:12px;bottom:10px;width:142px;transform:rotate(-3deg)">
+                <div class="h">LA CUENTA · ANA</div>
+                <div class="dash" style="margin:5px 0"></div>
+                <div class="l"><span><span class="e">🍺</span>Cerveza</span><span>×2</span></div>
+                <div class="l"><span><span class="e">🍹</span>Margarita</span><span>×1</span></div>
+                <div class="l"><span>Fuera</span><span>2 h 08</span></div>
+                <div class="l"><span>BAC</span><span class="bac">0,04 %</span></div>
+              </div>
+              <div class="stamp" style="bottom:12px"><span>23:48</span><span class="sep">·</span><span>Bar El Faro</span></div>
             </div>
             <div class="reacts"><div class="rp on"><span class="e">🍻</span>12</div><div class="rp"><span class="e">💧</span>2</div><div class="rp cm"><svg class="i" style="width:18px;height:18px"><use href="#i-chat"/></svg>3</div></div>
             <div class="lc"><b>leo</b>¿esa es la mesa del fondo? 😂</div>
@@ -343,7 +400,8 @@
       </div>
       <div class="cap"><b>1 · Feed</b><ul>
         <li><i class="t ok">Hoy</i>"Fuera esta noche": punto verde y cuánto lleva fuera; ya sin BAC en las burbujas</li>
-        <li><i class="t be">Backend</i>El sello dice hora · sitio · BAC (si lo permite); el sitio es un campo nuevo</li>
+        <li><i class="t ok">Hoy</i>Cada foto lleva "la cuenta" de la noche y las fotos de antes (ver 5)</li>
+        <li><i class="t be">Backend</i>El sitio en la foto es un campo nuevo</li>
         <li><i class="t ok">Hoy</i>Aviso tras una copa solo en el botón de cámara</li>
       </ul></div>
     </div>
@@ -364,7 +422,15 @@
             </div>
             <span class="ghost" style="left:236px;top:150px">🍻</span>
             <div class="pop" style="top:300px;left:230px">🍻</div>
-            <div class="stamp"><span>23:48</span><span class="sep">·</span><span>Bar El Faro</span><span class="sep">·</span><span class="amber">0,04 %</span></div>
+            <div class="stamp"><span>23:48</span><span class="sep">·</span><span>Bar El Faro</span></div>
+            <div class="rcpt mini" style="right:14px;bottom:12px;width:142px;transform:rotate(-3deg)">
+              <div class="h">LA CUENTA · ANA</div>
+              <div class="dash" style="margin:5px 0"></div>
+              <div class="l"><span><span class="e">🍺</span>Cerveza</span><span>×2</span></div>
+              <div class="l"><span><span class="e">🍹</span>Margarita</span><span>×1</span></div>
+              <div class="l"><span>Fuera</span><span>2 h 08</span></div>
+              <div class="l"><span>BAC</span><span class="bac">0,04 %</span></div>
+            </div>
           </div>
           <div style="position:absolute;top:532px;left:16px;right:16px">
             <div class="reacts" style="margin-top:0"><div class="rp on"><span class="e">🍻</span>13</div><div class="rp"><span class="e">💧</span>2</div>
@@ -416,7 +482,7 @@
       <div class="cap"><b>3 · Subir una foto</b><ul>
         <li><i class="t ok">Hoy</i>Dos cámaras a la vez, se publica al disparar</li>
         <li><i class="t be">Backend</i>Sitio elegido de los cercanos (en el móvil), o quitarlo</li>
-        <li><i class="t ok">Hoy</i>El sello deja de decir "copa 3": hora, sitio y BAC opcional</li>
+        <li><i class="t ok">Hoy</i>Al disparar, la foto se publica ya con su cuenta (ver 5)</li>
       </ul></div>
     </div>
 
@@ -459,8 +525,55 @@
         <li><i class="t be">Backend</i>Opcional: push "Leo acaba de subir foto, brindad" (hoy no hay push por foto)</li>
       </ul></div>
     </div>
+
+    <!-- A5 the posted photo: the bar tab -->
+    <div class="col star">
+      <div class="phone">
+        <div class="island"></div>
+        <div class="sb"><span>23:49</span><span class="r">●●●● 82%</span></div>
+        <div class="scroll">
+          <div style="text-align:center;margin-top:6px"><div style="font-size:13px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--sec)">La foto que ven tus amigos</div></div>
+          <div class="ph-head" style="padding:0 16px;margin:12px 0 10px"><div class="av c1">A</div><div><div class="nm">Ana</div><div class="sub"><span class="greentx">● En vivo</span> · ahora</div></div></div>
+          <div class="ph" style="position:absolute;top:96px;left:16px;right:16px;height:520px">
+            <svg class="scene"><use href="#sc-bar"/></svg>
+            <div class="inset" style="width:104px;height:138px"><svg style="color:#C2577A"><use href="#sc-face"/></svg></div>
+            <div class="thumbs" style="top:14px;right:16px;width:130px;height:100px">
+              <div class="ph" style="width:54px;height:72px;right:0;top:8px;transform:rotate(9deg)"><svg class="scene"><use href="#sc-street"/></svg><b>23:02</b></div>
+              <div class="ph" style="width:54px;height:72px;right:34px;top:2px;transform:rotate(-2deg)"><svg class="scene"><use href="#sc-table"/></svg><b>22:15</b></div>
+              <div class="ph" style="width:54px;height:72px;right:68px;top:10px;transform:rotate(-10deg)"><svg class="scene"><use href="#sc-home"/></svg><b>21:52</b></div>
+            </div>
+            <div class="stamp"><span>23:48</span><span class="sep">·</span><span>Bar El Faro</span></div>
+          </div>
+          <div class="rcpt" style="right:24px;top:388px;width:200px;transform:rotate(-4deg)">
+            <div class="h">LA CUENTA DE ANA</div>
+            <div class="s">Bar El Faro · sáb 23:48</div>
+            <div class="dash"></div>
+            <div class="l"><span><span class="e">🍺</span>Cerveza</span><span>×2</span></div>
+            <div class="l"><span><span class="e">🍹</span>Margarita</span><span>×1</span></div>
+            <div class="dash"></div>
+            <div class="l"><span>Fuera desde 21:40</span></div>
+            <div class="l"><span>Llevas</span><span>2 h 08 min</span></div>
+            <div class="l"><span>BAC</span><span class="bac">0,04 %</span></div>
+            <div class="dash"></div>
+            <div class="ft">💧 El agua, invita la casa</div>
+          </div>
+          <div style="position:absolute;top:636px;left:16px;right:16px">
+            <div class="reacts" style="margin-top:0"><div class="rp"><span class="e">🍻</span>12</div><div class="rp"><span class="e">💧</span>2</div><div class="rp cm"><svg class="i" style="width:18px;height:18px"><use href="#i-chat"/></svg>3</div></div>
+            <div style="font-size:12.5px;color:var(--ter);margin-top:14px;line-height:1.45">Sin "Mostrar BAC en mis fotos", la línea de BAC no sale. La cuenta no suma un total ni crece de tamaño con más copas.</div>
+          </div>
+        </div>
+      </div>
+      <div class="cap"><b>5 · La foto publicada: "La cuenta"</b><ul>
+        <li><i class="t ok">Hoy</i>Copas de la noche con su icono y nombre: ya se comparten con amigos (solo nombre, icono y hora)</li>
+        <li><i class="t ok">Hoy</i>Fotos de antes de esa misma noche, apiladas arriba</li>
+        <li><i class="t ok">Hoy</i>Tiempo fuera; BAC solo si la persona lo permite</li>
+        <li><i class="t be">Backend</i>Solo el sitio de la cabecera</li>
+      </ul></div>
+    </div>
   </div>
   <div class="refs"><b>Mobbin.</b>
+    Depop, resumen en forma de ticket con líneas discontinuas: <a href="https://mobbin.com/screens/c9246591-b72e-4fcd-84ac-3a2a4e24c420">c9246591</a> ·
+    Live Nation, entrada en papel sobre un collage de fotos: <a href="https://mobbin.com/screens/7cf82174-5a41-4e58-a78c-e0992a54df85">7cf82174</a> ·
     BeReal, feed con foto doble y fila de reacciones: <a href="https://mobbin.com/screens/0e7060ff-4559-43e2-9a51-31d26e18a59f">0e7060ff</a> ·
     BeReal, tu propia foto arriba del feed: <a href="https://mobbin.com/screens/d759adc7-e44a-4b3b-9f94-b587c1dfef1a">d759adc7</a> ·
     Locket, cámara en tarjeta redonda con gran disparador: <a href="https://mobbin.com/screens/27fad399-91d7-41d9-a100-e2dc6bb21f85">27fad399</a> ·
@@ -493,7 +606,7 @@
                 <div style="flex:1"><div style="font-size:17px;font-weight:800">Bar El Faro</div><div style="font-size:13px;color:var(--sec)"><span class="greentx">● 4 amigos aquí</span> · desde las 22:10</div></div>
                 <svg class="i" style="color:var(--sec);width:18px"><use href="#i-chev"/></svg>
               </div>
-              <div class="mosaic">
+              <div class="mosaic" style="height:190px">
                 <div class="ph"><svg class="scene"><use href="#sc-bar"/></svg><div class="inset md"><svg style="color:#C2577A"><use href="#sc-face"/></svg></div></div>
                 <div class="ph"><svg class="scene"><use href="#sc-neon"/></svg><div class="inset sm"><svg style="color:#3F7FD0"><use href="#sc-face2"/></svg></div></div>
                 <div class="ph"><svg class="scene"><use href="#sc-table"/></svg><div style="position:absolute;inset:0;background:rgba(0,0,0,.5);display:flex;align-items:center;justify-content:center;font-size:20px;font-weight:800">+6</div></div>
@@ -506,10 +619,13 @@
           </div>
           <div class="post" style="margin-top:16px">
             <div class="ph-head"><div class="av c5">D</div><div><div class="nm">Dani <span style="font-weight:400;color:var(--sec)">en</span> Casa de Vale</div><div class="sub"><span class="greentx">● En vivo</span> · hace 9 min</div></div><div class="more">···</div></div>
-            <div class="ph" style="height:250px">
-              <svg class="scene"><use href="#sc-home"/></svg>
-              <div class="inset md"><svg style="color:#8C6BD0"><use href="#sc-face"/></svg></div>
-              <div class="stamp"><span>23:43</span><span class="sep">·</span><span>Casa de Vale</span></div>
+            <div style="position:relative;height:300px">
+              <div class="pola" style="left:8px;right:8px;top:6px;transform:rotate(-1.5deg)">
+                <div class="ph" style="height:160px"><svg class="scene"><use href="#sc-home"/></svg><div class="inset md"><svg style="color:#8C6BD0"><use href="#sc-face"/></svg></div></div>
+                <div class="cap2" style="padding:9px 4px 11px"><div class="t1" style="font-size:18px">Casa de Vale</div><div class="t2">1 h fuera · 23:43</div></div>
+              </div>
+              <div class="stk sm" style="right:6px;top:0;transform:rotate(12deg)">🍷</div>
+              <div class="stk sm" style="right:36px;top:-6px;transform:rotate(-8deg)">🍷</div>
             </div>
             <div class="reacts"><div class="rp"><span class="e">🍻</span>4</div><div class="rp"><span class="e">💧</span></div><div class="rp cm"><svg class="i" style="width:18px;height:18px"><use href="#i-chat"/></svg>1</div></div>
           </div>
@@ -527,7 +643,7 @@
       <div class="cap"><b>1 · Feed por sitios</b><ul>
         <li><i class="t be">Backend</i>Agrupar por sitio necesita el sitio en cada foto</li>
         <li><i class="t ok">Hoy</i>Se agrupa en el móvil: mismo sitio en las últimas horas; nada de ubicación en vivo</li>
-        <li><i class="t ok">Hoy</i>Quien está solo sale como foto normal</li>
+        <li><i class="t ok">Hoy</i>Quien está solo sale como su Polaroid, con sus copas en pegatinas (ver 5)</li>
       </ul></div>
     </div>
 
@@ -635,8 +751,43 @@
         <li><i class="t be">Backend</i>Necesita el sitio en cada foto; vive 24 h como sus fotos</li>
       </ul></div>
     </div>
+
+    <!-- B5 the posted photo: polaroid with stickers -->
+    <div class="col star">
+      <div class="phone">
+        <div class="island"></div>
+        <div class="sb"><span>23:49</span><span class="r">●●●● 82%</span></div>
+        <div class="scroll">
+          <div style="text-align:center;margin-top:6px"><div style="font-size:13px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--sec)">La foto que ven tus amigos</div></div>
+          <div class="ph-head" style="padding:0 16px;margin:12px 0 10px"><div class="av c2">L</div><div><div class="nm">Leo <span style="font-weight:400;color:var(--sec)">en</span> Bar El Faro</div><div class="sub"><span class="greentx">● En vivo</span> · ahora</div></div></div>
+          <div class="pola" style="left:8px;right:70px;top:120px;transform:rotate(-11deg);opacity:.9"><div class="ph" style="height:390px"><svg class="scene"><use href="#sc-bar"/></svg></div><div class="cap2"><div class="t1" style="color:#999">·</div></div></div>
+          <div class="pola" style="left:70px;right:6px;top:100px;transform:rotate(10deg);opacity:.95"><div class="ph" style="height:390px"><svg class="scene"><use href="#sc-street"/></svg></div><div class="cap2"><div class="t1" style="color:#999">·</div></div></div>
+          <div class="pola" style="left:26px;right:26px;top:108px;transform:rotate(-1deg)">
+            <div class="ph" style="height:390px"><svg class="scene"><use href="#sc-neon"/></svg><div class="inset" style="width:96px;height:128px"><svg style="color:#3F7FD0"><use href="#sc-face2"/></svg></div></div>
+            <div class="cap2"><div class="t1">Bar El Faro</div><div class="t2">2 h 08 min fuera · con Ana y Sofi · 23:49</div></div>
+          </div>
+          <div class="stk" style="right:16px;top:96px;transform:rotate(14deg)">🍺</div>
+          <div class="stk" style="right:62px;top:84px;transform:rotate(-10deg)">🍺</div>
+          <div class="stk" style="right:24px;top:146px;transform:rotate(-4deg)">🍹</div>
+          <div class="stk bac" style="left:44px;top:452px;transform:rotate(-6deg)">BAC 0,04 %</div>
+          <div style="position:absolute;top:96px;left:10px;font-size:12px;font-weight:800;background:#fff;color:#111;border-radius:10px;padding:3px 8px;transform:rotate(-8deg);box-shadow:0 4px 10px rgba(0,0,0,.4);z-index:7">+2 de antes</div>
+          <div style="position:absolute;top:648px;left:16px;right:16px">
+            <div class="reacts" style="margin-top:0"><div class="rp"><span class="e">🍻</span>7</div><div class="rp"><span class="e">💧</span>1</div><div class="rp cm"><svg class="i" style="width:18px;height:18px"><use href="#i-chat"/></svg>2</div></div>
+            <div style="font-size:12.5px;color:var(--ter);margin-top:14px;line-height:1.45">Una pegatina por copa, todas del mismo tamaño. El BAC solo si Leo lo permite.</div>
+          </div>
+        </div>
+      </div>
+      <div class="cap"><b>5 · La foto publicada: Polaroid con pegatinas</b><ul>
+        <li><i class="t ok">Hoy</i>Una pegatina por copa de la noche, con su icono</li>
+        <li><i class="t ok">Hoy</i>Detrás, las Polaroids de antes de esa noche</li>
+        <li><i class="t ok">Hoy</i>Tiempo fuera; pegatina de BAC solo si lo permite</li>
+        <li><i class="t be">Backend</i>Sitio y "con Ana y Sofi" salen del sitio en cada foto</li>
+      </ul></div>
+    </div>
   </div>
   <div class="refs"><b>Mobbin.</b>
+    Instagram, foto tipo Polaroid sobre la historia: <a href="https://mobbin.com/screens/010a2013-7d1e-4954-8f47-261b1f5e7e43">010a2013</a> ·
+    Givingli, foto en un marco con decoración: <a href="https://mobbin.com/screens/f860aae3-e071-43ae-9585-2964baf402af">f860aae3</a> ·
     Bump, "9 friends gathered here" con avatares en un sitio: <a href="https://mobbin.com/screens/fd413f2e-dd6d-48ed-856a-55c404b4a74e">fd413f2e</a> ·
     Once, página de una fiesta con momentos, tiempo y gente: <a href="https://mobbin.com/screens/0a45f9a3-8463-4541-990d-d2443047d311">0a45f9a3</a> ·
     Swarm, check-in "en Sitio — con Alex": <a href="https://mobbin.com/screens/19cddd28-cbf7-4366-8ba1-4a972151323c">19cddd28</a> ·
@@ -665,24 +816,24 @@
             <div class="ph-head"><div class="av c1">A</div><div><div class="nm">Ana</div><div class="sub"><span class="greentx">● En vivo</span> · 6 fotos · desde las 21:40</div></div></div>
           </div>
           <div class="film">
-            <div class="ph" style="box-shadow:0 0 0 2.5px var(--accent)"><svg class="scene"><use href="#sc-bar"/></svg><div class="inset sm"><svg style="color:#C2577A"><use href="#sc-face"/></svg></div><span class="tm">23:48</span></div>
-            <div class="ph"><svg class="scene"><use href="#sc-street"/></svg><span class="tm">23:02</span></div>
-            <div class="ph"><svg class="scene"><use href="#sc-table"/></svg><span class="tm">22:15</span></div>
+            <div class="ph" style="box-shadow:0 0 0 2.5px var(--accent)"><svg class="scene"><use href="#sc-bar"/></svg><div class="inset sm"><svg style="color:#C2577A"><use href="#sc-face"/></svg></div><div class="band">🍹</div><span class="tm">23:48</span></div>
+            <div class="ph"><svg class="scene"><use href="#sc-street"/></svg><div class="band">🍺</div><span class="tm">23:02</span></div>
+            <div class="ph"><svg class="scene"><use href="#sc-table"/></svg><div class="band">🍺</div><span class="tm">22:15</span></div>
           </div>
           <div class="post" style="margin-top:18px">
             <div class="ph-head"><div class="av c2">L</div><div><div class="nm">Leo</div><div class="sub"><span class="greentx">● En vivo</span> · 3 fotos · desde las 22:30</div></div></div>
           </div>
           <div class="film">
-            <div class="ph" style="box-shadow:0 0 0 2.5px var(--accent)"><svg class="scene"><use href="#sc-neon"/></svg><div class="inset sm"><svg style="color:#3F7FD0"><use href="#sc-face2"/></svg></div><span class="tm">23:49</span></div>
-            <div class="ph"><svg class="scene"><use href="#sc-dance"/></svg><span class="tm">23:20</span></div>
-            <div class="ph"><svg class="scene"><use href="#sc-bar"/></svg><span class="tm">22:41</span></div>
+            <div class="ph" style="box-shadow:0 0 0 2.5px var(--accent)"><svg class="scene"><use href="#sc-neon"/></svg><div class="inset sm"><svg style="color:#3F7FD0"><use href="#sc-face2"/></svg></div><div class="band">🍺</div><span class="tm">23:49</span></div>
+            <div class="ph"><svg class="scene"><use href="#sc-dance"/></svg><div class="band">🍸</div><span class="tm">23:20</span></div>
+            <div class="ph"><svg class="scene"><use href="#sc-bar"/></svg><div class="band">🍺</div><span class="tm">22:41</span></div>
           </div>
           <div class="post" style="margin-top:18px">
             <div class="ph-head"><div class="av c7">M</div><div><div class="nm">Marcos</div><div class="sub">Terminó hace 1 h · 2 fotos</div></div></div>
           </div>
           <div class="film">
-            <div class="ph" style="opacity:.8"><svg class="scene"><use href="#sc-home"/></svg><span class="tm">21:55</span></div>
-            <div class="ph" style="opacity:.8"><svg class="scene"><use href="#sc-street"/></svg><span class="tm">21:10</span></div>
+            <div class="ph" style="opacity:.8"><svg class="scene"><use href="#sc-home"/></svg><div class="band">🍷</div><span class="tm">21:55</span></div>
+            <div class="ph" style="opacity:.8"><svg class="scene"><use href="#sc-street"/></svg><div class="band">🍷</div><span class="tm">21:10</span></div>
           </div>
         </div>
         <div class="fade-bottom"></div>
@@ -697,7 +848,7 @@
       <div class="cap"><b>1 · Feed de rollos</b><ul>
         <li><i class="t ok">Hoy</i>Una fila por amigo con sus fotos de esta noche, la más nueva primero</li>
         <li><i class="t ok">Hoy</i>Borde ámbar = foto que aún no has visto; verde = en vivo</li>
-        <li><i class="t ok">Hoy</i>Cuenta fotos, nunca copas</li>
+        <li><i class="t ok">Hoy</i>Bajo cada foto, como en un carrete, las copas desde la foto anterior (ver 5)</li>
       </ul></div>
     </div>
 
@@ -811,8 +962,48 @@
         <li><i class="t be">Backend</i>Solo la fila de sitios necesita el sitio en cada foto</li>
       </ul></div>
     </div>
+
+    <!-- C5 the posted photo: the night's film strip -->
+    <div class="col star">
+      <div class="phone">
+        <div class="island"></div>
+        <div class="sb"><span>23:49</span><span class="r">●●●● 82%</span></div>
+        <div class="scroll">
+          <div style="text-align:center;margin-top:6px"><div style="font-size:13px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--sec)">La foto que ven tus amigos</div></div>
+          <div class="ph-head" style="padding:0 16px;margin:12px 0 10px"><div class="av c1">A</div><div><div class="nm">Ana</div><div class="sub"><span class="greentx">● En vivo</span> · foto 6 de su rollo</div></div></div>
+          <div class="ph" style="position:absolute;top:96px;left:16px;right:16px;height:400px;border-radius:22px 22px 6px 6px">
+            <svg class="scene"><use href="#sc-bar"/></svg>
+            <div class="inset" style="width:100px;height:132px"><svg style="color:#C2577A"><use href="#sc-face"/></svg></div>
+            <div class="stamp"><span>23:48</span><span class="sep">·</span><span>Bar El Faro</span><span class="sep">·</span><span class="amber">BAC 0,04 %</span></div>
+          </div>
+          <div style="position:absolute;top:500px;left:16px;right:16px">
+            <div class="reel" style="border-radius:6px 6px 16px 16px">
+              <div class="fr"><div class="ph" style="width:46px;height:62px"><svg class="scene"><use href="#sc-home"/></svg></div><div class="tm">21:52</div></div>
+              <div class="dr">🍺<i>22:05</i></div>
+              <div class="fr"><div class="ph" style="width:46px;height:62px"><svg class="scene"><use href="#sc-table"/></svg></div><div class="tm">22:15</div></div>
+              <div class="dr">🍺<i>22:40</i></div>
+              <div class="fr"><div class="ph" style="width:46px;height:62px"><svg class="scene"><use href="#sc-street"/></svg></div><div class="tm">23:02</div></div>
+              <div class="dr">🍹<i>23:30</i></div>
+              <div class="fr"><div class="ph" style="width:46px;height:62px;box-shadow:0 0 0 2px #fff"><svg class="scene"><use href="#sc-bar"/></svg></div><div class="tm" style="color:#fff">ahora</div></div>
+            </div>
+            <div style="display:flex;justify-content:space-between;font-size:13px;color:var(--sec);margin-top:8px;padding:0 4px"><span>Salió a las 21:40</span><span>2 h 08 min fuera</span></div>
+          </div>
+          <div style="position:absolute;top:660px;left:16px;right:16px">
+            <div class="reacts" style="margin-top:0"><div class="rp"><span class="e">🍻</span>12</div><div class="rp"><span class="e">💧</span>2</div><div class="rp cm"><svg class="i" style="width:18px;height:18px"><use href="#i-chat"/></svg>3</div></div>
+          </div>
+        </div>
+      </div>
+      <div class="cap"><b>5 · La foto publicada: el carrete de la noche</b><ul>
+        <li><i class="t ok">Hoy</i>Debajo, la noche en un carrete: fotos y copas en orden, con su hora</li>
+        <li><i class="t ok">Hoy</i>Es una línea de tiempo, no un marcador: sin total ni récord</li>
+        <li><i class="t ok">Hoy</i>BAC solo si lo permite</li>
+        <li><i class="t be">Backend</i>Solo el sitio del sello</li>
+      </ul></div>
+    </div>
   </div>
   <div class="refs"><b>Mobbin.</b>
+    Retro, fila de fotos de la semana con el día en cada una: <a href="https://mobbin.com/screens/605655a6-fdce-420d-ac60-2643474e2401">605655a6</a> ·
+    Locket, tira de miniaturas con la hora: <a href="https://mobbin.com/screens/242fb46e-4d78-4fb9-b332-54406e86d80e">242fb46e</a> ·
     Dispo, las fotos "se revelan" a una hora fija: <a href="https://mobbin.com/screens/f4be3236-2760-4668-a737-ca51fed780ce">f4be3236</a> ·
     Locket Rollcall, resumen de fotos con amigos que caduca: <a href="https://mobbin.com/screens/b7af62b7-9fba-4b47-bfe7-45b02d024d93">b7af62b7</a> ·
     Locket, foto abierta con quién, cuándo, dónde y un comentario: <a href="https://mobbin.com/screens/c80cbd3b-ceeb-436d-a029-c4b50526bff1">c80cbd3b</a> ·

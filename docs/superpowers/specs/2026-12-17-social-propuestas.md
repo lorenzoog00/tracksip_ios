@@ -4,49 +4,72 @@ Date: 2026-12-17 · Status: proposals, waiting for the owner's choice. No app co
 
 The owner wants the Social tab to feel like "BeReal, but for a night out drinking". The three
 directions below are three different ideas: A is about **now**, B about **the place** you share,
-C about **the morning after**. Each shows the feed, a photo open, posting a photo and its own moment.
+C about **the morning after**. Each shows five screens:
+1. the feed;
+2. a photo open;
+3. posting a photo;
+4. the direction's own moment;
+5. **the posted photo**: what friends see.
+
+The fifth screen answers the owner's ask: "the image we show should show how much you've had and the photos,
+but in a fun way". Each direction draws it differently:
+- A: a bar tab.
+- B: a Polaroid with stickers.
+- C: a film strip.
+
+It always reads as "my night", never "who drank most".
 
 - Mockups: [`2026-12-17-social-propuestas.html`](2026-12-17-social-propuestas.html) (open with `?d=A`, `?d=B` or `?d=C` for one direction).
-- Images for the owner: `pantallas/social-propuesta-A.png`, `-B.png`, `-C.png` (2400 px wide, 4 screens each).
+- Images for the owner: `pantallas/social-propuesta-A.png`, `-B.png`, `-C.png` (2400 px wide, 5 screens each).
 
 ## What Social has today (origin/dev, 59deca8)
 
-- Feed of friends' and my photos, newest first, under a "Live now" row built from `shared_nights` (green ring, current BAC under each bubble).
-- Each post is dual camera (`main_url` + `inset_url`), stamped "Margarita · drink 3 · 0.061%". No time and no place on the stamp. No place is stored anywhere.
-- Reactions are only 🍻 and 💧 (server whitelist in `functions/interactions.js`); double-tap gives 🍻 with a pop. Comments live in a sheet per photo.
-- A post is readable while its night is visible: night end (or last drink) + 24 h.
-- Pushes: friend started a night (once per 12 h), reactions, comments, replies, mentions. **No push when a friend posts a photo.**
-- The only recap is your own night's story (`Views/Summary/`). There is no group recap and no co-location data.
+- **Feed:** friends' photos and mine, newest first, under a "Live now" row built from `shared_nights`. The row shows a green ring and the friend's current BAC under each bubble.
+- **Posts:** each post is dual camera (`main_url` + `inset_url`), stamped "Margarita · drink 3 · 0.061%". The stamp has no time and no place, and no place is stored anywhere.
+- **Reactions and comments:** only 🍻 and 💧 exist (server whitelist in `functions/interactions.js`). Double-tap gives 🍻 with a pop. Comments live in a sheet per photo.
+- **What friends can already read:** `shared_nights/{uid}` (start, end, BAC samples, and each drink's name, icon and time) and the night's photos under `night_photos/{uid}/nights/{startedAt}/photos`.
+- **Lifetime:** a post is readable while its night is visible, which is night end (or last drink) + 24 h.
+- **Pushes:** a friend started a night (once per 12 h), reactions, comments, replies, mentions. **There is no push when a friend posts a photo.**
+- **Recaps:** the only recap is your own night's story (`Views/Summary/`). There is no group recap and no co-location data.
 
 ## Rules every direction keeps
 
-Account required to track; reactions and comments only on photos, never on a night; double-tap 🍻 pops and fades;
-friends' posts expire after 24 h; no username = no posting; the post-drink nudge only on the camera button;
-bottom bar Social · Nights · centre · Search · Settings; free, no paywall, no ads. Nothing ranks people by BAC or by
-drinks, nothing rewards drinking more, no drinking streaks, and BAC shows only when the person allows it
-("Show BAC on my photos").
+**Owner's fixed rules:**
+- An account is required to track.
+- Reactions and comments only on photos, never on a night.
+- Double-tap 🍻 pops and fades.
+- Friends' posts expire after 24 h.
+- No username = no posting.
+- The post-drink nudge appears only on the camera button.
+- The bottom bar is Social · Nights · centre · Search · Settings.
+- Free, with no paywall and no ads.
 
-Two client-only changes are common to all three and need no backend:
+**Responsible drinking:**
+- Nothing ranks people by BAC or by drinks.
+- Nothing rewards drinking more, and there are no drinking streaks.
+- BAC shows only when the person allows it ("Show BAC on my photos").
+- On the posted photo, every drink takes the same space: no total in big type, no "record", nothing grows or lights up with a higher number.
 
-- The "out tonight" bubbles drop the BAC number: a green dot and how long the friend has been out. Today a friend's BAC shows there whether or not they allow BAC on their photos.
-- The photo stamp drops "drink 3". It shows time, place and the BAC only if the person allows it.
+Two client-only changes are common to all three:
+- The "out tonight" bubbles drop the BAC number and show a green dot and how long the friend has been out. Today a friend's BAC shows there whether or not they allow BAC on their photos.
+- The "drink · drink 3 · BAC" stamp is replaced by the direction's posted-photo design (screen 5). It shows the drinks of the night up to that photo, the time out, the earlier photos of that night, and the BAC only if allowed.
 
 ## A · En vivo (Live)
 
-What happens now: who is out, the dual photo stamped with time and place, and a "Cheers" when two friends post at the same time.
+What happens now: who is out, the dual photo with its "bar tab", and a "Cheers" when two friends post at the same time.
 
 New:
-- Feed: "Out tonight" strip (green dot, time out), a small "Leo is out too: post at the same time and you cheers" card, BeReal-style dual posts with the new stamp, 🍻 / 💧 / comments, latest comment line.
-- Photo open: full photo, double-tap 🍻 pops with a ring and fades, who reacted, comments of the photo.
-- Posting: both cameras, chips for time, place (picked from nearby places on the phone, removable) and BAC only if allowed; "posts at once, gone in 24 h".
-- Signature, "¡Salud!": when your photo and a friend's are a few minutes apart, a full screen pairs the two photos; the button puts a 🍻 on the friend's photo. The pair shows together in the feed. It rewards posting at the same time, not drinking.
+- **Feed:**
+  - an "Out tonight" strip (green dot, time out);
+  - a small card, "Leo is out too: post at the same time and you cheers";
+  - dual posts with a small bar tab on the photo and the earlier photos stacked in a corner;
+  - 🍻 / 💧 / comments.
+- **Photo open:** the full photo with its tab. Double-tap 🍻 pops with a ring and fades. Below: who reacted and the photo's comments.
+- **Posting:** both cameras; chips for time, place (picked from nearby places on the phone, removable) and BAC only if allowed; "posts at once, gone in 24 h".
+- **Signature, "¡Salud!":** when your photo and a friend's are a few minutes apart, a full screen pairs the two photos. Its button puts a 🍻 on the friend's photo, and the pair shows together in the feed. It rewards posting at the same time, not drinking.
+- **Posted photo, "La cuenta" (the tab):** a paper bar-tab sticker on the photo reads "LA CUENTA DE ANA". It lists each drink with its icon and "×2", then "out since 21:40", "2 h 08 min" and the BAC line only if allowed. It closes with "💧 water's on the house" (a wellbeing line, not a count). The earlier photos of the night are pinned at the top. There is no total line.
 
-Backend:
-| Element | Today's backend? |
-|---|---|
-| Out-tonight strip without BAC, Cheers detection, pairing in the feed, 🍻 on the friend's photo | Works today (client) |
-| Place name on the stamp | **Needs** an optional `place` string in `postNightPhoto` and the rules. ~$0/month (one field) |
-| Push "Leo just posted, cheers" | **Needs** a push on photo post (optional). Under $1/month at today's volume (function calls; FCM is free) |
+Backend: only the place (backend item 1). The tab, the earlier photos, the time out and the Cheers detection all work today. The Cheers push is optional (backend item 2).
 
 Mobbin:
 - BeReal feed, dual photo and reaction row: https://mobbin.com/screens/0e7060ff-4559-43e2-9a51-31d26e18a59f
@@ -54,24 +77,25 @@ Mobbin:
 - Locket camera in a rounded card with a big shutter: https://mobbin.com/screens/27fad399-91d7-41d9-a100-e2dc6bb21f85
 - Swarm, place and time in the post header: https://mobbin.com/screens/19cddd28-cbf7-4366-8ba1-4a972151323c
 - Luma, a short emoji row over content: https://mobbin.com/screens/41cfb1fe-da3f-41c7-a3a0-c3d86788d430
+- Depop, a summary shaped like a ticket with dashed rules (the tab): https://mobbin.com/screens/c9246591-b72e-4fcd-84ac-3a2a4e24c420
+- Live Nation, a paper ticket over a photo collage: https://mobbin.com/screens/7cf82174-5a41-4e58-a78c-e0992a54df85
 
 ## B · Juntos (Together)
 
 The feed is grouped by place: when several friends post from the same bar, their photos form one "night together".
 
 New:
-- Feed: a card per place ("Bar El Faro · 4 friends here · since 22:10") with a photo mosaic and the avatars; a friend alone shows as a normal post with "at Casa de Vale".
-- Photo open: the photo with its reactions and comments, and a strip of the place's other photos by time.
-- Posting: a place chip on top, and "Ana, Leo and Sofi are here too: your photo joins the night together".
-- Signature, "Night together": the place, the time span, who is there (green dots), and a timeline of photos only. No drinks, no BAC, no ranking, no reactions on the night (each photo opens for that). It lives as long as its photos.
+- **Feed:** a card per place ("Bar El Faro · 4 friends here · since 22:10") with a photo mosaic and the avatars. A friend alone shows as their Polaroid.
+- **Photo open:** the photo with its reactions and comments, and a strip of the place's other photos by time.
+- **Posting:** a place chip on top, and "Ana, Leo and Sofi are here too: your photo joins the night together".
+- **Signature, "Night together":** the place, the time span, who is there (green dots), and a timeline of photos only. It has no drinks, no BAC, no ranking and no reactions on the night: each photo opens for that. It lives as long as its photos.
+- **Posted photo, Polaroid with stickers:**
+  - The photo sits in a white Polaroid frame, captioned with the place and "2 h 08 min out · with Ana and Sofi".
+  - One round sticker per drink (🍺 🍺 🍹), all the same size.
+  - A "BAC 0.04 %" sticker only if allowed.
+  - The night's earlier Polaroids fan out behind it.
 
-Backend:
-| Element | Today's backend? |
-|---|---|
-| Everything grouped by place (feed cards, strip, "night together", "also here") | **Needs** the same `place` field as A. ~$0/month |
-| Grouping itself | Works today on the phone once posts carry a place: same place name in the last hours. No live location is tracked or shared |
-
-Risk: with few friends, places rarely have two people, so the feed falls back to single posts.
+Backend: the place (backend item 1) drives everything grouped here. The grouping runs on the phone: same place name in the last hours. No live location is tracked or shared. Risk: with few friends, places rarely have two people, so the feed falls back to single Polaroids.
 
 Mobbin:
 - Bump, "9 friends gathered here" around a place: https://mobbin.com/screens/fd413f2e-dd6d-48ed-856a-55c404b4a74e
@@ -79,41 +103,113 @@ Mobbin:
 - Swarm, "at Place — with Alex": https://mobbin.com/screens/19cddd28-cbf7-4366-8ba1-4a972151323c
 - Swarm timeline by time: https://mobbin.com/screens/dfd98b64-ff9e-44be-a762-bf2fe201a588
 - Strava, the avatars of who gave kudos: https://mobbin.com/screens/6e2c17e8-835b-4102-a7df-d2d386423539
+- Instagram, a Polaroid-style photo on a story (the frame): https://mobbin.com/screens/010a2013-7d1e-4954-8f47-261b1f5e7e43
+- Givingli, a photo in a decorated frame (stickers on the frame): https://mobbin.com/screens/f860aae3-e071-43ae-9585-2964baf402af
 
 ## C · El rollo de anoche (Last night's roll)
 
 At night everyone fills their roll of photos; in the morning the group's roll is revealed as a memory, not a scoreboard.
 
 New:
-- Feed: one row per friend with tonight's photos side by side ("6 photos · since 21:40"); amber border = not seen yet, green = live. It counts photos, never drinks.
-- Photo open: full screen, tap the sides to move between a friend's photos like stories; double-tap 🍻, 💧 and comments on each photo.
-- Posting: "Photo 6 of your roll tonight", your photos of the night beside the shutter, "the group's roll is revealed tomorrow at 12:00". Posting stays instant.
-- Signature, "Last night": at 12:00 the next day, a recap of the friends whose nights overlapped with yours: collage, the group's favourite photo (most reactions), the time span, number of places and photos, the route of places, and "Good morning. A glass of water first." Save and share as an image. No drinks, no BAC, no reactions (it is a night); it disappears with its photos.
+- **Feed:** one row per friend with tonight's photos side by side ("6 photos · since 21:40"). Under each photo, a strip of film shows the drinks since the previous photo. An amber border marks a photo not seen yet; green marks live.
+- **Photo open:** full screen. Tap the sides to move between a friend's photos like stories. Double-tap 🍻, 💧 and comments on each photo.
+- **Posting:** "Photo 6 of your roll tonight", with your photos of the night beside the shutter and "the group's roll is revealed tomorrow at 12:00". Posting stays instant.
+- **Signature, "Last night":** at 12:00 the next day, a recap of the friends whose nights overlapped with yours:
+  - a collage and the group's favourite photo (most reactions);
+  - the time span, the number of places and photos, and the route of places;
+  - "Good morning. A glass of water first.";
+  - Save and share as an image.
 
-Backend:
-| Element | Today's backend? |
-|---|---|
-| Roll feed, story viewer, roll counter | Works today (client) |
-| "Last night" recap, its 12:00 notification | Works today: built on the phone from friends' photos still readable, local notification |
-| Places row in the recap and place on the stamp | **Needs** the same `place` field. ~$0/month |
+  It has no drinks, no BAC and no reactions (it is a night), and it disappears with its photos.
+- **Posted photo, the night's film strip:** under the photo runs a film strip of the night in order: photo, 🍺 22:05, photo, 🍺 22:40, photo, 🍹 23:30, now. Below it: "left at 21:40 · 2 h 08 min out". It is a timeline, not a scoreboard: no total and no record. BAC sits on the stamp only if allowed.
+
+Backend: only the place, for the stamp and the recap's route of places (backend item 1). The rolls, the film strip, the story viewer and the recap (built on the phone, with a local notification at 12:00) all work today.
 
 Mobbin:
 - Dispo, photos "develop" at a fixed hour: https://mobbin.com/screens/f4be3236-2760-4668-a737-ca51fed780ce
 - Locket Rollcall, a photo recap with friends that expires: https://mobbin.com/screens/b7af62b7-9fba-4b47-bfe7-45b02d024d93
 - Locket, a photo open with who, when, where and a comment: https://mobbin.com/screens/c80cbd3b-ceeb-436d-a029-c4b50526bff1
 - Lapse, a shared roll with "Recap": https://mobbin.com/screens/b4ab3e94-3c91-4419-b26b-489f41e597d1
+- Retro, a row of photos with the day on each (the strip): https://mobbin.com/screens/605655a6-fdce-420d-ac60-2643474e2401
+- Locket, a strip of thumbnails with the time: https://mobbin.com/screens/242fb46e-4d78-4fb9-b332-54406e86d80e
 
-## Backend changes, all directions (the owner's call)
+## Backend items and how they hold a Saturday night (the owner's call)
 
-1. **Place name on a photo** (A, B, C): optional `place` string, at most 60 characters, picked on the phone from nearby places (MapKit, free) and sent with `postNightPhoto`; rules allow the field. No coordinates are stored. ~$0/month.
-2. **Push when a friend posts** (A, optional): one push per friend post or only for a Cheers pair, throttled like reactions. Under $1/month at today's volume. Serverless, no always-on server.
+All of it stays on Firebase: Functions, Firestore and Storage, with no always-on server. Nothing below writes once per friend per post when a read can do the job.
 
-Nothing else in the three directions needs the backend.
+**Assumptions behind the numbers:**
+- Users are monthly active users.
+- Each one goes out 4 nights a month, posts 6 photos a night, has 15 friends and opens the feed 30 times a night out.
+- The spike is 30% of users out within the same 4 hours on a Saturday. At 100,000 users that is about 180,000 posts in 4 hours, or 12–13 posts per second.
+- Prices are Firestore at $0.06 per 100k reads and $0.18 per 100k writes, and Functions at $0.40 per million invocations after the free 2 million.
+- Costs are only what each item adds on top of today's bill.
+
+### 0. The posted-photo designs (A's tab, B's Polaroid, C's film strip): works today
+
+- **Per post:** nothing new is written. The design is drawn on the phone from data friends already read:
+  - the friend's `shared_nights` doc (drinks with icon, name and time; start time; BAC samples), filtered to drinks at or before the photo's `taken_at`;
+  - the same night's photo list;
+  - the post's own `bac`, which is stored only when "Show BAC on my photos" is on.
+- **Per feed open:** 0 extra reads. The feed already listens to `shared_nights` for the live strip and lists the night's photos.
+- **Hot documents:** none.
+- **Cached on the phone:** Firestore's local cache holds the nights and photo lists. The existing 32 px `preview` and the `_feed` image variants serve the thumbnails of earlier photos.
+- **Not recommended:** baking the design into an extra uploaded JPEG. That doubles Storage writes and egress at the peak and adds nothing.
+- **Cost:** $0 at 1k, 10k and 100k users.
+
+### 1. Place name on a photo (needed by B; used for the stamp in A and C): backend change
+
+- **What changes:** `postNightPhoto` accepts an optional `place` string of at most 60 characters, and the rules allow it.
+  - The name is picked on the phone from nearby places (MapKit, free, runs on the device).
+  - No coordinates are stored.
+- **Per post:** the same single write the callable already does, about 40 bytes larger. No extra function call.
+- **Per feed open:** 0 extra reads. B's grouping by place, the "also here" list and "night together" are computed on the phone from posts it already loaded.
+- **Hot documents:** none.
+- **Not recommended:** a document per venue ("who is at Bar El Faro"). Every friend in a busy bar would write it at once on Saturday night (a hot document), and it would be location data the app does not keep today.
+- **Cost:** about $0 at 1k, 10k and 100k users (a few MB of Firestore storage).
+
+### 2. Push when a friend posts (optional, A only): backend change
+
+- **Recommended shape:** inside the existing post flow, one Firestore trigger per post.
+  - It reads the poster's friends' push tokens (about 15 reads) and sends one FCM multicast. FCM is free.
+  - It is throttled to one "Ana posted" push per poster every 30 minutes, and receivers can turn it off with the existing `friend_nights` preference.
+  - The fan-out happens once per post, at write time, because a push cannot come from a read-time query.
+- **At the peak:** at 100,000 users and 12–13 posts per second, the trigger does at most about 190 token reads per second (fewer after the throttle). Firestore and Functions absorb that without a server.
+- **Hot documents:** none, because each poster reads their own friends.
+- **Not recommended:**
+  - a server-side "Cheers" push, which would query every friend's recent photos on each post (reads that grow per friend per post). The Cheers moment stays in the app, computed from the feed.
+  - FCM topics per user, where anyone who guessed a topic name could subscribe to another person's activity.
+- **Cost, with about 2 pushes per poster per night after the throttle:**
+  - 1k users: about $0;
+  - 10k users: about $1 a month;
+  - 100k users: about $8–10 a month (12M reads ≈ $7, plus trigger invocations beyond the free tier).
+
+### 3. Group recap "Last night" (C): works today
+
+- **What it uses:** no new backend. At 12:00 a local notification opens the app, which builds the recap from friends' photos that are still readable.
+- **Per open:** the same reads as one feed open.
+- **When it runs:** late morning, so it is outside the Saturday-night peak.
+- **Not recommended:** a scheduled function that builds recaps for everyone at 12:00. That would create a self-made spike and a write per user.
+- **Cost:** $0 at every size.
+
+### Cost summary (added monthly cost)
+
+| Item | Directions | 1,000 users | 10,000 users | 100,000 users | Holds a Saturday spike? |
+|---|---|---|---|---|---|
+| 0. Posted-photo designs, drawn on the phone | A, B, C | $0 | $0 | $0 | Yes: no new reads or writes |
+| 1. Place name on a photo | A, B, C | ~$0 | ~$0 | ~$0 | Yes: same single write per post |
+| 2. Push when a friend posts (throttled, multicast) | A (optional) | ~$0 | ~$1 | ~$8–10 | Yes: ~15 reads per post, no hot document |
+| 3. Group recap, built on the phone | C | $0 | $0 | $0 | Yes: runs in the morning, like a feed open |
+| Per-venue "who's here" document | — | — | — | — | **Not recommended**: hot document on Saturday night |
+| Server-side Cheers push | — | — | — | — | **Not recommended**: reads grow per friend per post |
+| Recaps built by a scheduled function | — | — | — | — | **Not recommended**: makes its own spike |
+| Design baked into an extra uploaded image | — | — | — | — | **Not recommended**: doubles Storage at the peak |
 
 ## Recommendation
 
-**A "En vivo", then add C's "Last night" recap on top.** A is the closest to "BeReal for a night out": the dual
-photo leads, you see who is out now, and the Cheers moment pushes people to post (what the owner wants) without
-rewarding drinking. Almost all of it runs on today's backend; the only new thing is the place name on a photo.
-B depends entirely on places and on several friends being in the same bar, so with small friend groups it stays
-empty. C's recap needs no backend and can follow A as its own piece.
+**A "En vivo", then add C's "Last night" recap on top.**
+
+- **Why A:** it is the closest to "BeReal for a night out". The dual photo leads, you see who is out now, and the Cheers moment pushes people to post (what the owner wants) without rewarding drinking.
+- **The posted photo:** A's bar tab says "how much I've had" the most playfully, as a list of what you ordered rather than a score.
+- **Backend:** almost all of A runs on today's backend. The only new thing is the place name on a photo, at about $0. The push is optional.
+- **Why not B:** it depends entirely on places and on several friends being in the same bar, so with small friend groups it stays empty.
+- **C next:** its recap needs no backend and can follow A as its own piece.
