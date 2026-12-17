@@ -45,36 +45,19 @@ struct CompareSection: View {
 }
 
 /// Which side of the comparison a control or a number belongs to.
-enum CompareSlot {
+enum CompareSlot: String {
     /// The period measured against.
-    case a
+    case a = "A"
     /// The period the number is about.
-    case b
+    case b = "B"
 
-    var letter: String {
-        switch self {
-        case .a: "A"
-        case .b: "B"
-        }
-    }
+    var letter: String { rawValue }
 
     var color: Color {
         switch self {
         case .a: DSColor.textTertiary
         case .b: DSColor.textPrimary
         }
-    }
-}
-
-/// The dot that marks a slot in the pickers, the table and the chart's key.
-struct CompareSlotDot: View {
-    let slot: CompareSlot
-
-    var body: some View {
-        Circle()
-            .fill(slot.color)
-            .frame(width: DSSpacing.xs, height: DSSpacing.xs)
-            .accessibilityHidden(true)
     }
 }
 
@@ -92,7 +75,7 @@ struct ComparePeriodPicker: View {
             }
         } label: {
             HStack(spacing: DSSpacing.xs) {
-                CompareSlotDot(slot: slot)
+                StatsDot(color: slot.color)
                 Text(slot.letter)
                     .dsText(.footnote, weight: .semibold)
                     .foregroundStyle(DSColor.textSecondary)
@@ -156,7 +139,7 @@ struct CompareTableView: View {
 
     private func headerCell(_ slot: CompareSlot) -> some View {
         HStack(spacing: DSSpacing.xxs) {
-            CompareSlotDot(slot: slot)
+            StatsDot(color: slot.color)
             Text(slot.letter)
                 .dsText(.footnote, weight: .semibold)
                 .foregroundStyle(DSColor.textSecondary)
@@ -250,8 +233,7 @@ struct CompareWeekdayCard: View {
     var body: some View {
         StatsCard {
             Text("Average drinks per night")
-                .dsText(.footnote)
-                .foregroundStyle(DSColor.textSecondary)
+                .statsCaption()
             Chart(bars) { bar in
                 BarMark(x: .value("Day", bar.day), y: .value("Drinks", bar.value))
                     .foregroundStyle(by: .value("Period", bar.slot))
@@ -260,28 +242,7 @@ struct CompareWeekdayCard: View {
             }
             .chartForegroundStyleScale(["A": CompareSlot.a.color, "B": CompareSlot.b.color])
             .chartLegend(.hidden)
-            .chartXAxis {
-                AxisMarks { value in
-                    AxisValueLabel {
-                        if let day = value.as(String.self) {
-                            Text(day)
-                                .statsAxisLabel()
-                        }
-                    }
-                }
-            }
-            .chartYAxis {
-                AxisMarks(position: .leading, values: .automatic(desiredCount: 4)) { value in
-                    AxisGridLine().foregroundStyle(DSColor.separator)
-                    AxisValueLabel {
-                        if let number = value.as(Double.self) {
-                            Text(StatsFormat.decimal(number))
-                                .statsAxisLabel()
-                        }
-                    }
-                }
-            }
-            .frame(height: DSSize.chart)
+            .statsChartAxes { $0.as(Double.self).map { StatsFormat.decimal($0) } }
             .accessibilityLabel("Average drinks per night by day of week, \(a.label) against \(b.label)")
             VStack(alignment: .leading, spacing: DSSpacing.xxs) {
                 key(.a, a.label)
@@ -292,10 +253,9 @@ struct CompareWeekdayCard: View {
 
     private func key(_ slot: CompareSlot, _ label: String) -> some View {
         HStack(spacing: DSSpacing.xs) {
-            CompareSlotDot(slot: slot)
+            StatsDot(color: slot.color)
             Text("\(slot.letter) · \(label)")
-                .dsText(.footnote)
-                .foregroundStyle(DSColor.textSecondary)
+                .statsCaption()
         }
     }
 }

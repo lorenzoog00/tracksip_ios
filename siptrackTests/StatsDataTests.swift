@@ -149,6 +149,7 @@ struct StatsDataTests {
         #expect(days.first { $0.number == "11" }?.hasNights == true)
         #expect(days.first { $0.number == "5" }?.hasNights == false)
         #expect(days.first { $0.number == "16" }?.isToday == true)
+        #expect(days.filter(\.isSelected).map(\.number) == ["4"])
         #expect(CalendarSnapshot.stats([], facts: facts, showsCalories: true).isEmpty)
     }
 }

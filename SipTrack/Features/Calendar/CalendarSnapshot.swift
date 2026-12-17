@@ -10,6 +10,8 @@ struct CalendarSnapshot {
         let date: Date
         let number: String
         let isToday: Bool
+        /// Whether it is the open day.
+        let isSelected: Bool
         /// The highest peak of the day's nights; nil on a day without one.
         let peakBAC: Double?
 
@@ -61,16 +63,13 @@ extension CalendarSnapshot {
     static func make(month: Date, selectedDay: Date?, events: [NightEvent], facts: CalendarNightFacts,
                      showsCalories: Bool, today: Date = Date(),
                      calendar cal: Calendar = .current) -> CalendarSnapshot {
-        let comps = cal.dateComponents([.year, .month], from: month)
-        let monthEvents = events.filter {
-            let c = cal.dateComponents([.year, .month], from: $0.startTime)
-            return c.year == comps.year && c.month == comps.month
-        }
+        let monthEvents = events.filter { cal.isDate($0.startTime, equalTo: month, toGranularity: .month) }
         let cells = grid(month: month, calendar: cal).enumerated().map { index, date -> Day? in
             guard let date else { return nil }
-            let dayEvents = events.filter { cal.isDate($0.startTime, inSameDayAs: date) }
+            let dayEvents = monthEvents.filter { cal.isDate($0.startTime, inSameDayAs: date) }
             return Day(id: index, date: date, number: "\(cal.component(.day, from: date))",
                        isToday: cal.isDate(date, inSameDayAs: today),
+                       isSelected: selectedDay.map { cal.isDate($0, inSameDayAs: date) } ?? false,
                        peakBAC: dayEvents.isEmpty ? nil : dayEvents.map { facts.peakBAC($0) }.max())
         }
         let nights = selectedDay.map { day in
@@ -89,7 +88,7 @@ extension CalendarSnapshot {
 
     /// The month's days from Monday, padded with nil to whole weeks.
     static func grid(month: Date, calendar cal: Calendar = .current) -> [Date?] {
-        guard let monthStart = cal.date(from: cal.dateComponents([.year, .month], from: month)),
+        guard let monthStart = cal.dateInterval(of: .month, for: month)?.start,
               let range = cal.range(of: .day, in: .month, for: monthStart) else { return [] }
         var leading = cal.component(.weekday, from: monthStart) - 2
         if leading < 0 { leading += 7 }

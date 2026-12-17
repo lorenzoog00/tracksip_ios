@@ -11,23 +11,14 @@ enum ComparePeriod: String, CaseIterable, Identifiable {
     var id: String { rawValue }
 
     func dateRange(now: Date = Date(), calendar cal: Calendar = .current) -> (from: Date, to: Date) {
+        let week = cal.dateInterval(of: .weekOfYear, for: now)?.start ?? now
+        let month = cal.dateInterval(of: .month, for: now)?.start ?? now
         switch self {
-        case .thisWeek:
-            let s = cal.date(from: cal.dateComponents([.yearForWeekOfYear, .weekOfYear], from: now)) ?? now
-            return (s, now)
-        case .lastWeek:
-            let s0 = cal.date(from: cal.dateComponents([.yearForWeekOfYear, .weekOfYear], from: now)) ?? now
-            let s1 = cal.date(byAdding: .weekOfYear, value: -1, to: s0) ?? now
-            return (s1, s0)
-        case .thisMonth:
-            let s = cal.date(from: cal.dateComponents([.year, .month], from: now)) ?? now
-            return (s, now)
-        case .lastMonth:
-            let s0 = cal.date(from: cal.dateComponents([.year, .month], from: now)) ?? now
-            let s1 = cal.date(byAdding: .month, value: -1, to: s0) ?? now
-            return (s1, s0)
-        case .last3M:
-            return (cal.date(byAdding: .month, value: -3, to: now) ?? now, now)
+        case .thisWeek: return (week, now)
+        case .lastWeek: return (cal.date(byAdding: .weekOfYear, value: -1, to: week) ?? now, week)
+        case .thisMonth: return (month, now)
+        case .lastMonth: return (cal.date(byAdding: .month, value: -1, to: month) ?? now, month)
+        case .last3M: return (cal.date(byAdding: .month, value: -3, to: now) ?? now, now)
         }
     }
 }
@@ -43,16 +34,21 @@ struct StatsBar: Identifiable, Equatable {
 
 /// The charts of All time, worked out from the finished nights.
 enum StatsTrends {
+    /// The days of the week, Monday first: short name, full name and `Calendar` weekday.
+    static let weekdays: [(short: String, name: String, number: Int)] = [
+        ("Mon", "Monday", 2), ("Tue", "Tuesday", 3), ("Wed", "Wednesday", 4), ("Thu", "Thursday", 5),
+        ("Fri", "Friday", 6), ("Sat", "Saturday", 7), ("Sun", "Sunday", 1),
+    ]
+
     /// Drinks per week over the last eight weeks, oldest first, labelled by the week's
     /// first day ("12/7"). A night counts in the week it started.
     static func weekly(events: [NightEvent], entries: [DrinkEntry], now: Date = Date(),
                        calendar cal: Calendar = .current) -> [StatsBar] {
         let drinks = drinksByNight(entries)
-        let fmt = DateFormatter()
-        fmt.dateFormat = "M/d"
+        let fmt = AppDates.formatter("M/d")
         return (0..<8).map { offset in
             let ref = cal.date(byAdding: .weekOfYear, value: offset - 7, to: now) ?? now
-            guard let weekStart = cal.date(from: cal.dateComponents([.yearForWeekOfYear, .weekOfYear], from: ref)),
+            guard let weekStart = cal.dateInterval(of: .weekOfYear, for: ref)?.start,
                   let weekEnd = cal.date(byAdding: .day, value: 6, to: weekStart) else {
                 return StatsBar(id: "week-\(offset)", label: "", value: 0, nights: 0)
             }
@@ -69,17 +65,13 @@ enum StatsTrends {
     static func dayOfWeek(events: [NightEvent], entries: [DrinkEntry],
                           calendar cal: Calendar = .current) -> [StatsBar] {
         let drinks = drinksByNight(entries)
-        let days: [(String, Int)] = [
-            ("Mon", 2), ("Tue", 3), ("Wed", 4), ("Thu", 5),
-            ("Fri", 6), ("Sat", 7), ("Sun", 1),
-        ]
-        return days.map { label, weekday in
+        return weekdays.map { day in
             let nights = events.filter {
-                $0.endTime != nil && cal.component(.weekday, from: $0.startTime) == weekday
+                $0.endTime != nil && cal.component(.weekday, from: $0.startTime) == day.number
             }
             let total = nights.reduce(0) { $0 + (drinks[$1.id] ?? 0) }
             let average = nights.isEmpty ? 0.0 : Double(total) / Double(nights.count)
-            return StatsBar(id: label, label: label, value: average, nights: nights.count)
+            return StatsBar(id: day.short, label: day.short, value: average, nights: nights.count)
         }
     }
 
@@ -112,34 +104,26 @@ struct CompareRow: Identifiable, Equatable {
 
 enum CompareTable {
     static func rows(a: PeriodStats, b: PeriodStats, showsCalories: Bool) -> [CompareRow] {
-        var rows = [
-            CompareRow(id: "nights", label: "Nights", a: "\(a.totalEvents)", b: "\(b.totalEvents)",
-                       change: StatsFormat.change(Double(b.totalEvents - a.totalEvents))),
-            CompareRow(id: "drinks", label: "Total drinks", a: "\(a.totalDrinks)", b: "\(b.totalDrinks)",
-                       change: StatsFormat.change(Double(b.totalDrinks - a.totalDrinks))),
-            CompareRow(id: "average", label: "Drinks per night",
-                       a: StatsFormat.perNight(a), b: StatsFormat.perNight(b),
-                       change: StatsFormat.change(b.avgDrinksPerNight - a.avgDrinksPerNight)),
-        ]
-        if showsCalories {
-            rows.append(CompareRow(id: "calories", label: "Calories",
-                                   a: "\(Int(a.totalCalories))", b: "\(Int(b.totalCalories))",
-                                   change: StatsFormat.change(b.totalCalories - a.totalCalories)))
+        /// A line: how a period's number is written, and the number B's change is taken from.
+        func row(_ id: String, _ label: String, _ text: (PeriodStats) -> String,
+                 _ number: (PeriodStats) -> Double) -> CompareRow {
+            CompareRow(id: id, label: label, a: text(a), b: text(b), change: StatsFormat.change(number(b) - number(a)))
         }
-        rows.append(CompareRow(id: "alcohol", label: "Alcohol",
-                               a: "\(Int(a.totalAlcoholG))g", b: "\(Int(b.totalAlcoholG))g",
-                               change: StatsFormat.change(b.totalAlcoholG - a.totalAlcoholG)))
-        rows.append(CompareRow(id: "bac", label: "Avg mean BAC",
-                               a: a.avgMeanBAC > 0 ? StatsFormat.bac(a.avgMeanBAC) : "—",
-                               b: b.avgMeanBAC > 0 ? StatsFormat.bac(b.avgMeanBAC) : "—",
-                               change: StatsFormat.change(b.avgMeanBAC - a.avgMeanBAC)))
-        return rows
+        let rows: [CompareRow?] = [
+            row("nights", "Nights", { "\($0.totalEvents)" }, { Double($0.totalEvents) }),
+            row("drinks", "Total drinks", { "\($0.totalDrinks)" }, { Double($0.totalDrinks) }),
+            row("average", "Drinks per night", { StatsFormat.perNight($0) }, { $0.avgDrinksPerNight }),
+            showsCalories ? row("calories", "Calories", { "\(Int($0.totalCalories))" }, { $0.totalCalories }) : nil,
+            row("alcohol", "Alcohol", { "\(Int($0.totalAlcoholG))g" }, { $0.totalAlcoholG }),
+            row("bac", "Avg mean BAC", { $0.avgMeanBAC > 0 ? StatsFormat.bac($0.avgMeanBAC) : "—" }, { $0.avgMeanBAC }),
+        ]
+        return rows.compactMap { $0 }
     }
 
-    /// The weekday bars of both periods, Monday first.
+    /// The weekday bars of a period, Monday first.
     static func weekdays(_ stats: PeriodStats) -> [StatsBar] {
-        ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map {
-            StatsBar(id: $0, label: $0, value: stats.dayOfWeekAvg[$0] ?? 0, nights: 0)
+        StatsTrends.weekdays.map {
+            StatsBar(id: $0.short, label: $0.short, value: stats.dayOfWeekAvg[$0.short] ?? 0, nights: 0)
         }
     }
 }
@@ -188,9 +172,7 @@ enum StatsFormat {
 
     /// "Friday" for "Fri".
     static func dayName(_ short: String) -> String {
-        let names = ["Mon": "Monday", "Tue": "Tuesday", "Wed": "Wednesday", "Thu": "Thursday",
-                     "Fri": "Friday", "Sat": "Saturday", "Sun": "Sunday"]
-        return names[short] ?? short
+        StatsTrends.weekdays.first { $0.short == short }?.name ?? short
     }
 
     /// "9 drinks".

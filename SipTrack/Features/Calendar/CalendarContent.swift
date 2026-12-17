@@ -6,7 +6,7 @@ import SwiftUI
 struct CalendarContent: View {
     let snapshot: CalendarSnapshot
     let onStepMonth: (Int) -> Void
-    let onSelectDay: (Date) -> Void
+    let onSelectDay: (CalendarSnapshot.Day) -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -20,7 +20,7 @@ struct CalendarContent: View {
                 }
                 .padding(.bottom, DSSpacing.m)
             }
-            CalendarGrid(cells: snapshot.cells, selectedDay: snapshot.selectedDay, onSelect: onSelectDay)
+            CalendarGrid(cells: snapshot.cells, onSelect: onSelectDay)
             if let day = snapshot.selectedDay {
                 DSSectionLabel(CalendarSnapshot.dayTitle(day, nights: snapshot.selectedNights.count))
                 CalendarDayNights(nights: snapshot.selectedNights)
@@ -34,8 +34,7 @@ struct CalendarContent: View {
 /// The month's days under the weekdays' letters.
 struct CalendarGrid: View {
     let cells: [CalendarSnapshot.Day?]
-    let selectedDay: Date?
-    let onSelect: (Date) -> Void
+    let onSelect: (CalendarSnapshot.Day) -> Void
 
     var body: some View {
         VStack(spacing: DSSpacing.xs) {
@@ -54,7 +53,7 @@ struct CalendarGrid: View {
                     ForEach(start..<min(start + 7, cells.count), id: \.self) { index in
                         Group {
                             if let day = cells[index] {
-                                CalendarDayCell(day: day, isSelected: isSelected(day)) { onSelect(day.date) }
+                                CalendarDayCell(day: day) { onSelect(day) }
                             } else {
                                 Color.clear.frame(height: DSSize.calendarDay)
                             }
@@ -68,17 +67,12 @@ struct CalendarGrid: View {
         .padding(.horizontal, DSSpacing.xs)
         .background(DSColor.surface, in: RoundedRectangle(cornerRadius: DSRadius.card, style: .continuous))
     }
-
-    private func isSelected(_ day: CalendarSnapshot.Day) -> Bool {
-        selectedDay.map { Calendar.current.isDate($0, inSameDayAs: day.date) } ?? false
-    }
 }
 
 /// One day: white when open, in its peak's colour when it had a night, ringed when it is
 /// today.
 struct CalendarDayCell: View {
     let day: CalendarSnapshot.Day
-    let isSelected: Bool
     let action: () -> Void
 
     /// How strongly a night's day is filled with its stage's colour.
@@ -87,7 +81,7 @@ struct CalendarDayCell: View {
     var body: some View {
         Button(action: action) {
             Text(day.number)
-                .dsText(.body, weight: isSelected || day.isToday || day.hasNights ? .semibold : .regular)
+                .dsText(.body, weight: day.isSelected || day.isToday || day.hasNights ? .semibold : .regular)
                 .monospacedDigit()
                 .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                 .lineLimit(1)
@@ -96,7 +90,7 @@ struct CalendarDayCell: View {
                 .frame(width: DSSize.calendarDay, height: DSSize.calendarDay)
                 .background(fill, in: Circle())
                 .overlay {
-                    if day.isToday && !isSelected {
+                    if day.isToday && !day.isSelected {
                         Circle().strokeBorder(DSColor.textPrimary, lineWidth: DSSize.hairline)
                     }
                 }
@@ -105,7 +99,7 @@ struct CalendarDayCell: View {
         .buttonStyle(DSPlainButtonStyle())
         .accessibilityLabel(day.date.formatted(date: .complete, time: .omitted))
         .accessibilityValue(accessibilityValue)
-        .accessibilityAddTraits(isSelected ? .isSelected : [])
+        .accessibilityAddTraits(day.isSelected ? .isSelected : [])
     }
 
     private var stageColor: Color? {
@@ -114,13 +108,13 @@ struct CalendarDayCell: View {
     }
 
     private var fill: Color {
-        if isSelected { return DSColor.primaryFill }
+        if day.isSelected { return DSColor.primaryFill }
         guard day.hasNights else { return .clear }
         return stageColor?.opacity(Self.nightFill) ?? DSColor.surfaceRaised
     }
 
     private var numberColor: Color {
-        if isSelected { return DSColor.onPrimary }
+        if day.isSelected { return DSColor.onPrimary }
         if day.hasNights { return stageColor ?? DSColor.textPrimary }
         return day.isToday ? DSColor.textPrimary : DSColor.textSecondary
     }
@@ -195,26 +189,23 @@ struct CalendarLegend: View {
 
     var body: some View {
         let columns = dynamicTypeSize.isAccessibilitySize ? 1 : 3
-        VStack(alignment: .leading, spacing: DSSpacing.xs) {
-            ForEach(DSStatGridLayout.rows(count: Self.stages.count, columns: columns), id: \.self) { row in
-                HStack(spacing: DSSpacing.s) {
-                    ForEach(row, id: \.self) { index in
-                        HStack(spacing: DSSpacing.xs) {
-                            Circle()
-                                .fill(Self.stages[index].color)
-                                .frame(width: DSSpacing.xs, height: DSSpacing.xs)
-                            Text(Self.stages[index].name)
-                                .dsText(.footnote)
-                                .foregroundStyle(DSColor.textSecondary)
+        StatsCard {
+            VStack(alignment: .leading, spacing: DSSpacing.xs) {
+                ForEach(DSStatGridLayout.rows(count: Self.stages.count, columns: columns), id: \.self) { row in
+                    HStack(spacing: DSSpacing.s) {
+                        ForEach(row, id: \.self) { index in
+                            HStack(spacing: DSSpacing.xs) {
+                                StatsDot(color: Self.stages[index].color)
+                                Text(Self.stages[index].name)
+                                    .dsText(.footnote)
+                                    .foregroundStyle(DSColor.textSecondary)
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
                         }
-                        .frame(maxWidth: .infinity, alignment: .leading)
                     }
                 }
             }
         }
-        .padding(DSSpacing.m)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(DSColor.surface, in: RoundedRectangle(cornerRadius: DSRadius.card, style: .continuous))
         .accessibilityElement(children: .combine)
     }
 }

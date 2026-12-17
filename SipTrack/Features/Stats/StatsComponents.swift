@@ -1,3 +1,4 @@
+import Charts
 import SwiftUI
 
 /// A block of Stats that is not a list or a table: a chart and the words round it, on a
@@ -130,26 +131,81 @@ extension View {
             .dynamicTypeSize(...DynamicTypeSize.xLarge)
             .foregroundStyle(DSColor.textTertiary)
     }
+
+    /// A small grey line round a chart or a list of bars: what it shows, or how to read it.
+    func statsCaption() -> some View {
+        dsText(.footnote)
+            .foregroundStyle(DSColor.textSecondary)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
+    /// A Stats bar chart's height and axes: the categories under the bars, and the values at
+    /// the leading edge over light lines.
+    /// - Parameters:
+    ///   - showsCategory: Whether a category's name is written; all of them by default.
+    ///   - value: How a value of the vertical axis is written, or nil to leave it out.
+    func statsChartAxes(showsCategory: @escaping (String) -> Bool = { _ in true },
+                        value: @escaping (AxisValue) -> String?) -> some View {
+        chartXAxis {
+            AxisMarks { mark in
+                AxisValueLabel {
+                    if let category = mark.as(String.self), showsCategory(category) {
+                        Text(category)
+                            .statsAxisLabel()
+                    }
+                }
+            }
+        }
+        .chartYAxis {
+            AxisMarks(position: .leading, values: .automatic(desiredCount: 4)) { mark in
+                AxisGridLine().foregroundStyle(DSColor.separator)
+                AxisValueLabel {
+                    if let text = value(mark) {
+                        Text(text)
+                            .statsAxisLabel()
+                    }
+                }
+            }
+        }
+        .frame(height: DSSize.chart)
+    }
+}
+
+/// The dot that marks what a colour stands for: a period of Compare, a stage of the Calendar.
+struct StatsDot: View {
+    let color: Color
+
+    var body: some View {
+        Circle()
+            .fill(color)
+            .frame(width: DSSpacing.xs, height: DSSpacing.xs)
+            .accessibilityHidden(true)
+    }
+}
+
+/// The average level over the nights shown, when they had one.
+struct StatsAverageHero: View {
+    let bac: Double
+    let nights: Int
+
+    var body: some View {
+        if bac > 0 {
+            DSStatHero(label: "Average BAC", value: StatsFormat.bac(bac),
+                       detail: Text(StatsFormat.averageDetail(bac: bac, nights: nights)))
+                .padding(.bottom, DSSpacing.m)
+        }
+    }
 }
 
 /// The month at the top of Monthly and the Calendar, between the buttons that step it.
 struct MonthStepper: View {
-    private let title: String
-    private let canGoBack: Bool
-    private let canGoForward: Bool
-    private let onStep: (Int) -> Void
-
-    init(title: String, canGoBack: Bool = true, canGoForward: Bool = true, onStep: @escaping (Int) -> Void) {
-        self.title = title
-        self.canGoBack = canGoBack
-        self.canGoForward = canGoForward
-        self.onStep = onStep
-    }
+    let title: String
+    var canGoForward = true
+    let onStep: (Int) -> Void
 
     var body: some View {
         HStack(spacing: DSSpacing.s) {
             DSIconButton(systemName: "chevron.left", label: "Previous month") { onStep(-1) }
-                .disabled(!canGoBack)
             Text(title)
                 .dsText(.headline)
                 .foregroundStyle(DSColor.textPrimary)
@@ -166,15 +222,9 @@ struct MonthStepper: View {
 /// A night that stands out, with its date and its drinks: the record of all time, the best
 /// of a month.
 struct StatsNightRow: View {
-    private let name: String
-    private let date: Date
-    private let drinks: Int
-
-    init(name: String, date: Date, drinks: Int) {
-        self.name = name
-        self.date = date
-        self.drinks = drinks
-    }
+    let name: String
+    let date: Date
+    let drinks: Int
 
     var body: some View {
         DSListGroup {

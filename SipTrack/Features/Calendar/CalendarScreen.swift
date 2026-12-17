@@ -45,10 +45,9 @@ struct CalendarScreen: View {
     }
 
     /// Opens the day, or closes it when it is already open.
-    private func toggle(_ day: Date) {
-        let isOpen = selectedDay.map { Calendar.current.isDate($0, inSameDayAs: day) } ?? false
+    private func toggle(_ day: CalendarSnapshot.Day) {
         withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) {
-            selectedDay = isOpen ? nil : day
+            selectedDay = day.isSelected ? nil : day.date
         }
     }
 }

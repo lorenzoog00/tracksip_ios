@@ -1,18 +1,10 @@
 import SwiftUI
 
 /// The three views of Stats.
-enum StatsTab: Hashable, CaseIterable {
-    case allTime
-    case monthly
-    case compare
-
-    var title: String {
-        switch self {
-        case .allTime: "All time"
-        case .monthly: "Monthly"
-        case .compare: "Compare"
-        }
-    }
+enum StatsTab: String, CaseIterable {
+    case allTime = "All time"
+    case monthly = "Monthly"
+    case compare = "Compare"
 }
 
 /// Stats: every night, one month, or two periods side by side. It reads the nights from
@@ -34,7 +26,7 @@ struct StatsScreen: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                DSSegmentedControl(selection: $tab, segments: StatsTab.allCases.map { (value: $0, title: $0.title) })
+                DSSegmentedControl(selection: $tab, segments: StatsTab.allCases.map { (value: $0, title: $0.rawValue) })
                     .padding(.bottom, DSSpacing.m)
                 switch tab {
                 case .allTime:
@@ -74,15 +66,10 @@ struct StatsScreen: View {
     }
 
     private var monthly: MonthlyStats {
-        let ref = shownMonth
-        let comps = Calendar.current.dateComponents([.year, .month], from: ref)
+        let month = Calendar.current.dateComponents([.year, .month], from: shownMonth)
         return AnalyticsEngine.monthly(
-            year: comps.year ?? Calendar.current.component(.year, from: ref),
-            month: comps.month ?? Calendar.current.component(.month, from: ref),
-            events: appState.events,
-            entries: appState.entries,
-            drinkTypes: appState.allDrinkTypes,
-            profile: appState.userProfile
+            year: month.year ?? 0, month: month.month ?? 0, events: appState.events, entries: appState.entries,
+            drinkTypes: appState.allDrinkTypes, profile: appState.userProfile
         )
     }
 

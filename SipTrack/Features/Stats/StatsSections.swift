@@ -11,11 +11,7 @@ struct AllTimeSection: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            if stats.avgMeanBAC > 0 {
-                DSStatHero(label: "Average BAC", value: StatsFormat.bac(stats.avgMeanBAC),
-                           detail: Text(StatsFormat.averageDetail(bac: stats.avgMeanBAC, nights: stats.totalEvents)))
-                    .padding(.bottom, DSSpacing.m)
-            }
+            StatsAverageHero(bac: stats.avgMeanBAC, nights: stats.totalEvents)
             DSStatGrid {
                 DSStatCell(value: "\(stats.totalEvents)", label: "Nights")
                 DSStatCell(value: "\(stats.totalDrinks)", label: "Drinks")
@@ -74,10 +70,10 @@ struct WeeklyActivityCard: View {
 
     var body: some View {
         let average = StatsTrends.activeAverage(weeks)
+        let labelled = Set(labelledWeeks)
         StatsCard {
             Text("Drinks per week · last 8 weeks")
-                .dsText(.footnote)
-                .foregroundStyle(DSColor.textSecondary)
+                .statsCaption()
             Chart {
                 if average > 0 {
                     RuleMark(y: .value("Average", average))
@@ -95,28 +91,7 @@ struct WeeklyActivityCard: View {
                         .cornerRadius(DSRadius.inner / 2)
                 }
             }
-            .chartXAxis {
-                AxisMarks { value in
-                    AxisValueLabel {
-                        if let label = value.as(String.self), labelledWeeks.contains(label) {
-                            Text(label)
-                                .statsAxisLabel()
-                        }
-                    }
-                }
-            }
-            .chartYAxis {
-                AxisMarks(position: .leading, values: .automatic(desiredCount: 4)) { value in
-                    AxisGridLine().foregroundStyle(DSColor.separator)
-                    AxisValueLabel {
-                        if let count = value.as(Int.self) {
-                            Text("\(count)")
-                                .statsAxisLabel()
-                        }
-                    }
-                }
-            }
-            .frame(height: DSSize.chart)
+            .statsChartAxes(showsCategory: { labelled.contains($0) }) { $0.as(Int.self).map { "\($0)" } }
             .accessibilityLabel("Drinks per week over the last 8 weeks")
         }
     }
@@ -148,9 +123,7 @@ struct TypicalWeekCard: View {
                 labelWidth: DSSize.touchTarget
             )
             Text("Average drinks per night, by the day it started")
-                .dsText(.footnote)
-                .foregroundStyle(DSColor.textSecondary)
-                .fixedSize(horizontal: false, vertical: true)
+                .statsCaption()
         }
     }
 }
@@ -190,11 +163,7 @@ struct MonthlySection: View {
             if stats.totalEvents == 0 {
                 DSEmptyState(systemImage: "moon.zzz", title: "No nights this month")
             } else {
-                if stats.avgMeanBAC > 0 {
-                    DSStatHero(label: "Average BAC", value: StatsFormat.bac(stats.avgMeanBAC),
-                               detail: Text(StatsFormat.averageDetail(bac: stats.avgMeanBAC, nights: stats.totalEvents)))
-                        .padding(.bottom, DSSpacing.m)
-                }
+                StatsAverageHero(bac: stats.avgMeanBAC, nights: stats.totalEvents)
                 DSStatGrid {
                     DSStatCell(value: "\(stats.totalEvents)", label: "Nights")
                     DSStatCell(value: "\(stats.totalDrinks)", label: "Drinks")
