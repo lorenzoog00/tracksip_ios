@@ -29,6 +29,8 @@ struct EmailVerificationView: View {
     @State private var resendReadyAt: Date
     /// Left for another app (Mail, Safari): check as soon as it's back.
     @State private var wentToBackground = false
+    /// False only in the screenshot tests: the page is drawn without asking Firebase.
+    private let checksForTheLink: Bool
 
     private enum Status: Equatable {
         case waiting
@@ -45,12 +47,15 @@ struct EmailVerificationView: View {
     private static let pollInterval: Duration = .seconds(15)
 
     /// `justSent`: the sign-up has just sent the email, so Resend waits a little first.
+    /// `checksForTheLink` is given only by the screenshot tests, to draw the page offline.
     init(email: String, password: String, justSent: Bool,
-         onVerified: @escaping () -> Void, onChangeEmail: @escaping () -> Void) {
+         onVerified: @escaping () -> Void, onChangeEmail: @escaping () -> Void,
+         checksForTheLink: Bool = true) {
         self.email = email
         self.password = password
         self.onVerified = onVerified
         self.onChangeEmail = onChangeEmail
+        self.checksForTheLink = checksForTheLink
         _resendReadyAt = State(initialValue: justSent
                                ? Date().addingTimeInterval(Self.resendDelay)
                                : .distantPast)
@@ -203,6 +208,7 @@ struct EmailVerificationView: View {
     /// In front: check at once if it's a return from another app, then every
     /// `pollInterval` for a while. Backgrounded: remember to check on the way back.
     private func watch() async {
+        guard checksForTheLink else { return }
         switch scenePhase {
         case .background:
             wentToBackground = true
