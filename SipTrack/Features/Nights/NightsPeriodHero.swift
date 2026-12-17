@@ -128,8 +128,9 @@ struct NightsPeriodHero: View {
                     .minimumScaleFactor(0.6)
             }
             .lineLimit(1)
-            // The ring stops growing with its number; past this the lines would leave it.
-            .dynamicTypeSize(...DynamicTypeSize.accessibility3)
+            // The ring grows with the text, but less than its two small lines do: past
+            // this size they would push the number into the ring.
+            .dynamicTypeSize(...DynamicTypeSize.accessibility1)
             .contentShape(Rectangle())
         }
         .menuStyle(.button)

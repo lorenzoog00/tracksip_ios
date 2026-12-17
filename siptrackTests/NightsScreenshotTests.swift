@@ -237,9 +237,19 @@ struct NightsScreenshotTests {
         override var safeAreaInsets: UIEdgeInsets { .zero }
     }
 
-    /// The page at its own height, on the app's background. It is measured bare and drawn
-    /// inside a navigation stack that knows the app's routes, as on the Nights tab: a link
-    /// with nowhere to go draws as a disabled one.
+    /// Where the page ended up inside the navigation stack.
+    private final class Placed {
+        var frame: CGRect = .zero
+    }
+
+    /// What the window has past the page's own height: the stack keeps some for itself.
+    private static let slack: CGFloat = 400
+
+    /// The page at its own height, on the app's background. It is drawn inside a navigation
+    /// stack that knows the app's routes, as on the Nights tab: a link with nowhere to go
+    /// draws as a disabled one. The stack does not give the page the whole window, so the
+    /// window is taller than the page, the page keeps its own height, and the picture is
+    /// the part of the window the page says it is in.
     private static func render(_ page: AnyView, text: DynamicTypeSize,
                                in scene: UIWindowScene) async throws -> UIImage {
         let content = page
@@ -251,11 +261,18 @@ struct NightsScreenshotTests {
         measuring.safeAreaRegions = []
         let fitted = measuring.sizeThatFits(in: CGSize(width: width, height: 10_000)).height
         let height = fitted.isFinite && fitted >= 1 ? min(fitted.rounded(.up), maxHeight) : maxHeight
-        // Pinned to the top, so a page taller than the picture loses its end, not its title.
+        let placed = Placed()
         let hosting = UIHostingController(rootView: NavigationStack {
             content
-                .frame(maxHeight: .infinity, alignment: .top)
+                .fixedSize(horizontal: false, vertical: true)
+                .onGeometryChange(for: CGRect.self) { proxy in
+                    proxy.frame(in: .global)
+                } action: { frame in
+                    placed.frame = frame
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                 .background(DSColor.background)
+                .ignoresSafeArea()
                 .toolbar(.hidden, for: .navigationBar)
                 .navigationDestination(for: Route.self) { _ in EmptyView() }
         }
@@ -265,10 +282,10 @@ struct NightsScreenshotTests {
         .preferredColorScheme(.dark))
         hosting.safeAreaRegions = []
         hosting.view.backgroundColor = .black
-        let bounds = CGRect(x: 0, y: 0, width: width, height: height)
+        let windowBounds = CGRect(x: 0, y: 0, width: width, height: height + slack)
 
         let window = FlatWindow(windowScene: scene)
-        window.frame = bounds
+        window.frame = windowBounds
         window.backgroundColor = .black
         window.overrideUserInterfaceStyle = .dark
         window.windowLevel = UIWindow.Level(rawValue: UIWindow.Level.alert.rawValue + 1)
@@ -283,11 +300,18 @@ struct NightsScreenshotTests {
         try await Task.sleep(for: .milliseconds(1_500))
         window.layoutIfNeeded()
 
+        // The page's own word on where it is; the bare measure if it never said.
+        let reported = placed.frame.height >= 1
+        let top = reported ? placed.frame.minY : 0
+        let drawn = reported ? min(placed.frame.height.rounded(.up), maxHeight) : height
+        print("NIGHTS-PLACED top \(top) height \(drawn) measured \(height) reported \(reported)")
+        let bounds = CGRect(x: 0, y: 0, width: width, height: drawn)
+
         let format = UIGraphicsImageRendererFormat()
         format.scale = min(scene.screen.scale, 2)
         format.preferredRange = .standard
         return UIGraphicsImageRenderer(bounds: bounds, format: format).image { _ in
-            _ = window.drawHierarchy(in: bounds, afterScreenUpdates: true)
+            _ = window.drawHierarchy(in: windowBounds.offsetBy(dx: 0, dy: -top), afterScreenUpdates: true)
         }
     }
 

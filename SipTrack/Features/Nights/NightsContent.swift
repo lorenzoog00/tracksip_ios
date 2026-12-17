@@ -92,10 +92,16 @@ struct NightsContent<Header: View, Notices: View, Hero: View, Card: View>: View 
             }
             VStack(alignment: .leading, spacing: DSSpacing.xs) {
                 nightsLabel
-                HStack(spacing: DSSpacing.s) {
-                    modeSwitch
-                    Spacer(minLength: 0)
-                    calendarLink
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: DSSpacing.s) {
+                        modeSwitch
+                        Spacer(minLength: 0)
+                        calendarLink
+                    }
+                    VStack(alignment: .leading, spacing: DSSpacing.xs) {
+                        modeSwitch
+                        calendarLink
+                    }
                 }
             }
         }
@@ -107,6 +113,7 @@ struct NightsContent<Header: View, Notices: View, Hero: View, Card: View>: View 
             .dsText(.caption)
             .foregroundStyle(DSColor.textSecondary)
             .lineLimit(1)
+            .fixedSize()
             .accessibilityAddTraits(.isHeader)
     }
 
@@ -124,6 +131,7 @@ struct NightsContent<Header: View, Notices: View, Hero: View, Card: View>: View 
                 .dsText(.footnote, weight: .medium)
                 .foregroundStyle(DSColor.textSecondary)
                 .lineLimit(1)
+                .fixedSize()
                 .dsTouchTarget(height: DSTextStyle.footnote.size)
         }
         .buttonStyle(DSPlainButtonStyle())

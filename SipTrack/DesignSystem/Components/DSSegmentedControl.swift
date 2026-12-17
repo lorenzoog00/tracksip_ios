@@ -25,6 +25,9 @@ struct DSSegmentedControl<Value: Hashable>: View {
         }
         .padding(DSSpacing.xxs)
         .background(DSColor.surface, in: RoundedRectangle(cornerRadius: DSRadius.control, style: .continuous))
+        // As wide as its titles, whatever a row offers: beside a spacer it would
+        // otherwise be given less and cut them.
+        .fixedSize(horizontal: fitsContent, vertical: false)
         .accessibilityElement(children: .contain)
     }
 
