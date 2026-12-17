@@ -1,6 +1,6 @@
 # Social: three proposals for the owner to choose from
 
-Date: 2026-12-17 · Status: proposals, waiting for the owner's choice. No app code.
+Date: 2026-12-17 · Status: the owner chose A, without location and with a small stamp (next section). No app code.
 
 The owner wants the Social tab to feel like "BeReal, but for a night out drinking". The three
 directions below are three different ideas: A is about **now**, B about **the place** you share,
@@ -21,6 +21,39 @@ It always reads as "my night", never "who drank most".
 
 - Mockups: [`2026-12-17-social-propuestas.html`](2026-12-17-social-propuestas.html) (open with `?d=A`, `?d=B` or `?d=C` for one direction).
 - Images for the owner: `pantallas/social-propuesta-A.png`, `-B.png`, `-C.png` (2400 px wide, 5 screens each).
+
+## The owner's choice (2026-12-17): A, with no location and a small stamp
+
+His words: "I like A without location, and I want it to show the BAC and the drinks, but in a less vibecoded way than today. I didn't like A's because what it takes up is too invasive."
+
+So A is built with these changes:
+- **No location anywhere.** No place chip when posting, no place on the photo or in the header, no place stored. Backend item 1 is dropped, so A needs no backend change at all. The Cheers push (item 2) stays optional.
+- **"La cuenta" is out.** The paper ticket covered too much of the photo. Instead, a small and clean stamp: system type, the design-system tokens, one accent colour (amber, which in Tracksip already means the alcohol level), no paper, no stickers, no emoji.
+- **What the stamp shows:** one single-colour icon per drink, in the order of the night and all the same size; the time out; the BAC only when "Show BAC on my photos" is on. No total in big type: from 6 drinks on, a plain number replaces the icons, in the same size as the rest.
+
+Three stamps to choose from, each drawn as the posted photo full size, the feed, and the stamp up close (with BAC, without BAC, a night just started):
+- Mockup: [`2026-12-17-social-A-sello.html`](2026-12-17-social-A-sello.html) (open with `?v=1`, `?v=2` or `?v=3`).
+- Images: `pantallas/social-A-sello-1.png`, `-2.png`, `-3.png` (2400 px wide).
+
+| | Stamp | On the photo | Taps |
+|---|---|---|---|
+| 1 | **One line on the photo.** No box: a soft shadow along the bottom edge and one line of white text, drinks and time out on the left, "BAC 0,04 %" on the right. | A strip about 40 pt tall at the bottom edge | None |
+| 2 | **A pill in the corner.** A small dark glass capsule, bottom left: an icon per kind of drink with how many ("🍺 2 · 🍹 1", drawn as icons), then the BAC. A tap opens the night: each drink with its time, the time out, the BAC. | The size of today's stamp, with less text | One, to open the night |
+| 3 | **The stats under the photo.** The photo is untouched. Between the photo and the reactions, a row of three values with small grey labels, like a run in a sports app: COPAS (the icons), FUERA (2 h 08), BAC (0,04 %, amber). Without BAC the row has two values. | Nothing | None |
+
+**My pick: 3.** It is the only one that leaves the photo alone, which is exactly what the owner disliked about "La cuenta", and a row of values with small labels is the calm way sports apps show numbers people care about. It costs about 44 pt of height per post in the feed. If he wants the data on the photo, 1 is second: one line, no box. 2 is the most compact but hides the night behind a tap.
+
+Backend for all three: none. Everything comes from data friends already read (item 0 below): the drinks of the friend's `shared_nights` up to the photo's `taken_at`, the night's start, and the post's own `bac`, which exists only when the setting is on. Today's `PhotoStampChip` in `Views/Social/PhotoPostCard.swift` is what gets replaced.
+
+Mobbin for the stamps:
+- Strava, small label over a bold value on a shared activity: https://mobbin.com/screens/f157cfb3-2d58-4acd-a8f6-994d973fb678
+- Nike Run Club, three values in a row with their label below: https://mobbin.com/screens/6f110ce2-a76d-4984-a428-ca5500be1078
+- Nike Run Club, the run's stats in one black bar: https://mobbin.com/screens/60bc028c-c377-4962-b23a-4da37c9ee2a7
+- Oura, a black capsule with three values and small caps labels: https://mobbin.com/screens/0fedbd2c-bfc1-442a-b554-1c768e9dfa55
+- Oura, small numbers with their icon in round bubbles: https://mobbin.com/screens/03958157-6ab8-4046-9a49-ebf639baa348
+- Reddit, white text on a soft shadow at the photo's edge, no box: https://mobbin.com/screens/4dcf88bb-e89f-46c0-b9ec-b7fe65d76ad5
+
+The sections below are the first round, kept as they were shown to the owner.
 
 ## What Social has today (origin/dev, 59deca8)
 
@@ -65,11 +98,11 @@ New:
   - dual posts with a small bar tab on the photo and the earlier photos stacked in a corner;
   - 🍻 / 💧 / comments.
 - **Photo open:** the full photo with its tab. Double-tap 🍻 pops with a ring and fades. Below: who reacted and the photo's comments.
-- **Posting:** both cameras; chips for time, place (picked from nearby places on the phone, removable) and BAC only if allowed; "posts at once, gone in 24 h".
+- **Posting:** both cameras; chips for time and BAC only if allowed; "posts at once, gone in 24 h". (The first round also had a place chip; the owner dropped location.)
 - **Signature, "¡Salud!":** when your photo and a friend's are a few minutes apart, a full screen pairs the two photos. Its button puts a 🍻 on the friend's photo, and the pair shows together in the feed. It rewards posting at the same time, not drinking.
-- **Posted photo, "La cuenta" (the tab):** a paper bar-tab sticker on the photo reads "LA CUENTA DE ANA". It lists each drink with its icon and "×2", then "out since 21:40", "2 h 08 min" and the BAC line only if allowed. It closes with "💧 water's on the house" (a wellbeing line, not a count). The earlier photos of the night are pinned at the top. There is no total line.
+- **Posted photo, "La cuenta" (the tab), replaced by a small stamp after the owner's choice:** a paper bar-tab sticker on the photo reads "LA CUENTA DE ANA". It lists each drink with its icon and "×2", then "out since 21:40", "2 h 08 min" and the BAC line only if allowed. It closes with "💧 water's on the house" (a wellbeing line, not a count). The earlier photos of the night are pinned at the top. There is no total line.
 
-Backend: only the place (backend item 1). The tab, the earlier photos, the time out and the Cheers detection all work today. The Cheers push is optional (backend item 2).
+Backend: none since the owner dropped location (it was backend item 1). The stamp, the earlier photos, the time out and the Cheers detection all work today. The Cheers push is optional (backend item 2).
 
 Mobbin:
 - BeReal feed, dual photo and reaction row: https://mobbin.com/screens/0e7060ff-4559-43e2-9a51-31d26e18a59f
@@ -156,7 +189,7 @@ All of it stays on Firebase: Functions, Firestore and Storage, with no always-on
 - **Not recommended:** baking the design into an extra uploaded JPEG. That doubles Storage writes and egress at the peak and adds nothing.
 - **Cost:** $0 at 1k, 10k and 100k users.
 
-### 1. Place name on a photo (needed by B; used for the stamp in A and C): backend change
+### 1. Place name on a photo (needed by B; used for the stamp in A and C): dropped, the owner wants no location
 
 - **What changes:** `postNightPhoto` accepts an optional `place` string of at most 60 characters, and the rules allow it.
   - The name is picked on the phone from nearby places (MapKit, free, runs on the device).
@@ -196,7 +229,7 @@ All of it stays on Firebase: Functions, Firestore and Storage, with no always-on
 | Item | Directions | 1,000 users | 10,000 users | 100,000 users | Holds a Saturday spike? |
 |---|---|---|---|---|---|
 | 0. Posted-photo designs, drawn on the phone | A, B, C | $0 | $0 | $0 | Yes: no new reads or writes |
-| 1. Place name on a photo | A, B, C | ~$0 | ~$0 | ~$0 | Yes: same single write per post |
+| 1. Place name on a photo (dropped: no location) | B, C | ~$0 | ~$0 | ~$0 | Yes: same single write per post |
 | 2. Push when a friend posts (throttled, multicast) | A (optional) | ~$0 | ~$1 | ~$8–10 | Yes: ~15 reads per post, no hot document |
 | 3. Group recap, built on the phone | C | $0 | $0 | $0 | Yes: runs in the morning, like a feed open |
 | Per-venue "who's here" document | — | — | — | — | **Not recommended**: hot document on Saturday night |
@@ -204,12 +237,12 @@ All of it stays on Firebase: Functions, Firestore and Storage, with no always-on
 | Recaps built by a scheduled function | — | — | — | — | **Not recommended**: makes its own spike |
 | Design baked into an extra uploaded image | — | — | — | — | **Not recommended**: doubles Storage at the peak |
 
-## Recommendation
+## Recommendation (first round; the owner chose A, see the top)
 
 **A "En vivo", then add C's "Last night" recap on top.**
 
 - **Why A:** it is the closest to "BeReal for a night out". The dual photo leads, you see who is out now, and the Cheers moment pushes people to post (what the owner wants) without rewarding drinking.
 - **The posted photo:** A's bar tab says "how much I've had" the most playfully, as a list of what you ordered rather than a score.
-- **Backend:** almost all of A runs on today's backend. The only new thing is the place name on a photo, at about $0. The push is optional.
+- **Backend:** A without location runs entirely on today's backend. The push is optional.
 - **Why not B:** it depends entirely on places and on several friends being in the same bar, so with small friend groups it stays empty.
 - **C next:** its recap needs no backend and can follow A as its own piece.

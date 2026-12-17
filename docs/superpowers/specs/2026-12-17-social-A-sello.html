@@ -1,0 +1,464 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dirección A: tres sellos para las copas y el BAC</title>
+<!--
+  Three variants of the drinks + BAC stamp for direction A, after the owner's choice:
+  A without location, stamp small and clean. Each variant: the posted photo full size, the feed, and the
+  stamp up close in its states. Render one with ?v=1, ?v=2 or ?v=3.
+  Tokens from SipTrack/DesignSystem: black background, #1C1C1E surface, amber only for the alcohol level,
+  green only for live. Type sizes from DSTextStyle (body 15, footnote 13, caption 12 semibold uppercase).
+-->
+<style>
+  :root { --bg:#000; --surface:#1C1C1E; --raised:#2C2C2E; --sep:rgba(255,255,255,.08);
+          --text:#fff; --sec:rgba(235,235,245,.62); --ter:rgba(235,235,245,.32);
+          --accent:#F0A830; --live:#30D158; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:#0B0B0E; color:var(--text);
+         font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif; -webkit-font-smoothing:antialiased; }
+  a { color:#9CC8FF; }
+  .page { width:1400px; margin:0 auto; padding:44px 48px; }
+  .intro h1 { font-size:32px; margin:0 0 8px; }
+  .intro p { color:var(--sec); font-size:17px; line-height:1.5; margin:0 0 8px; max-width:1200px; }
+  .var { margin:48px 0 24px; }
+  .var header { display:flex; align-items:baseline; gap:18px; }
+  .var .vnum { font-size:56px; font-weight:900; line-height:1; }
+  .var h2 { font-size:40px; font-weight:800; margin:0; letter-spacing:-.02em; }
+  .var .line { font-size:20px; color:var(--sec); margin:8px 0 28px; }
+  .row { display:flex; gap:40px; justify-content:center; align-items:flex-start; }
+  .col { width:390px; }
+  .cap { margin-top:16px; font-size:15px; line-height:1.45; color:var(--sec); }
+  .cap b { color:var(--text); font-size:17px; display:block; margin-bottom:6px; }
+  .refs { margin-top:22px; font-size:14px; color:var(--sec); line-height:1.7; }
+  .refs b { color:var(--text); }
+  body.render .intro, body.render .refs, body.render .foot { display:none; }
+  body.render .var { margin-top:0; }
+  .foot { color:var(--sec); font-size:16px; line-height:1.6; margin-top:36px; }
+
+  .phone { width:390px; height:844px; border-radius:56px; background:var(--bg); position:relative; overflow:hidden;
+           box-shadow:0 0 0 10px #1d1d22, 0 0 0 11px #34343c, 0 30px 60px rgba(0,0,0,.6); }
+  .sb { position:absolute; top:0; left:0; right:0; height:54px; display:flex; align-items:center; justify-content:space-between;
+        padding:6px 34px 0 40px; font-size:16px; font-weight:600; z-index:20; }
+  .island { position:absolute; top:11px; left:50%; transform:translateX(-50%); width:124px; height:36px; border-radius:20px; background:#000; z-index:21; }
+  .scroll { position:absolute; top:54px; left:0; right:0; bottom:0; overflow:hidden; }
+  svg.i { width:22px; height:22px; fill:none; stroke:currentColor; stroke-width:1.9; stroke-linecap:round; stroke-linejoin:round; display:block; }
+  svg.g { width:15px; height:15px; fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; display:block; flex:none; }
+  .glass { background:rgba(36,36,40,.78); backdrop-filter:blur(18px); border:1px solid rgba(255,255,255,.1); }
+  .top { height:48px; display:flex; align-items:center; justify-content:center; position:relative; }
+  .top .bell { position:absolute; right:16px; }
+  .nightpill { height:36px; border-radius:18px; padding:0 14px; display:flex; align-items:center; gap:8px; font-size:14px; font-weight:600; }
+  .dot { width:8px; height:8px; border-radius:4px; background:var(--live); flex:none; }
+  .lbl { font-size:12px; font-weight:600; letter-spacing:.06em; text-transform:uppercase; color:var(--sec); padding:0 16px; margin:10px 0; }
+  .av { border-radius:50%; display:flex; align-items:center; justify-content:center; font-weight:700; color:#fff; flex:none; position:relative; }
+  .c1{background:linear-gradient(135deg,#E2557B,#B23A60)} .c2{background:linear-gradient(135deg,#3E8EDE,#2A5FA8)}
+  .c3{background:linear-gradient(135deg,#4F9A72,#2F6B4D)} .c5{background:linear-gradient(135deg,#9B6BE0,#6A43B0)} .c7{background:linear-gradient(135deg,#D9653B,#A1431F)}
+  .strip { display:flex; gap:14px; padding:0 16px; }
+  .bub { width:58px; text-align:center; }
+  .bub .av { width:58px; height:58px; font-size:19px; box-shadow:0 0 0 3px var(--live), inset 0 0 0 3px #000; }
+  .bub .av.off { box-shadow:0 0 0 2px #3A3A3E, inset 0 0 0 3px #000; opacity:.55; }
+  .bub .n { font-size:12px; margin-top:7px; } .bub .s { font-size:11px; color:var(--sec); }
+  .ph { position:relative; border-radius:22px; overflow:hidden; background:#222; }
+  .ph > svg.scene { position:absolute; inset:0; width:100%; height:100%; }
+  .inset { position:absolute; top:12px; left:12px; width:96px; height:128px; border-radius:14px; overflow:hidden; border:2px solid #000; box-shadow:0 4px 14px rgba(0,0,0,.45); }
+  .inset > svg { width:100%; height:100%; display:block; }
+  .post { padding:0 16px; margin-top:14px; }
+  .ph-head { display:flex; align-items:center; gap:10px; margin-bottom:10px; }
+  .ph-head .av { width:36px; height:36px; font-size:14px; }
+  .ph-head .nm { font-size:15px; font-weight:700; }
+  .ph-head .sub { font-size:13px; color:var(--sec); }
+  .ph-head .more { margin-left:auto; color:var(--sec); font-size:20px; }
+  .reacts { display:flex; gap:8px; margin-top:10px; align-items:center; }
+  .rp { height:36px; border-radius:18px; padding:0 13px; display:flex; align-items:center; gap:6px; background:var(--surface); font-size:15px; font-weight:600; }
+  .rp .e { font-size:17px; } .rp.cm { margin-left:auto; color:var(--sec); }
+  .lc { font-size:14px; margin-top:9px; } .lc b { margin-right:6px; }
+  .tabbar { position:absolute; left:12px; right:12px; bottom:22px; height:68px; border-radius:34px; display:flex; align-items:center; justify-content:space-around; z-index:30; }
+  .tab { width:58px; display:flex; flex-direction:column; align-items:center; gap:3px; font-size:10px; color:var(--sec); font-weight:600; }
+  .tab.on { color:var(--text); }
+  .centre { width:58px; height:58px; border-radius:29px; background:#fff; color:#000; display:flex; align-items:center; justify-content:center; }
+  .centre svg.i { width:26px; height:26px; }
+  .fade-bottom { position:absolute; left:0; right:0; bottom:0; height:130px; background:linear-gradient(transparent,#000 70%); z-index:25; }
+  .cmt { display:flex; gap:10px; padding:8px 16px; } .cmt .av { width:32px; height:32px; font-size:12px; }
+  .cmt .w { font-size:14px; line-height:1.35; } .cmt .w .tm { color:var(--sec); font-size:12px; margin-left:6px; }
+  .composer { position:absolute; left:12px; right:12px; bottom:30px; height:50px; border-radius:25px; background:var(--surface); display:flex; align-items:center; padding:0 18px; color:var(--sec); font-size:15px; }
+  .num { font-variant-numeric:tabular-nums; }
+  .amber { color:var(--accent); }
+
+  /* ---------- stamp 1: one line on a soft scrim, no box ---------- */
+  .s1 { position:absolute; left:0; right:0; bottom:0; height:84px; background:linear-gradient(transparent, rgba(0,0,0,.62)); display:flex; align-items:flex-end; padding:0 14px 12px; gap:10px; }
+  .s1 .glyphs { display:flex; gap:4px; color:#fff; }
+  .s1 .t { font-size:15px; font-weight:600; color:#fff; }
+  .s1 .t.dim { color:rgba(255,255,255,.72); font-weight:500; }
+  .s1 .r { margin-left:auto; font-size:15px; font-weight:700; }
+  .s1 .r small { font-size:11px; font-weight:600; color:rgba(255,255,255,.6); letter-spacing:.06em; margin-right:5px; }
+
+  /* ---------- stamp 2: corner pill, opens on tap ---------- */
+  .s2 { position:absolute; left:12px; bottom:12px; height:30px; border-radius:15px; padding:0 11px; display:flex; align-items:center; gap:7px;
+        background:rgba(20,20,22,.62); backdrop-filter:blur(14px); border:1px solid rgba(255,255,255,.12); font-size:13px; font-weight:600; }
+  .s2 .k { display:flex; align-items:center; gap:3px; }
+  .s2 .bar { width:1px; height:14px; background:rgba(255,255,255,.22); }
+  .s2open { position:absolute; left:12px; bottom:12px; width:230px; border-radius:18px; padding:12px 14px;
+            background:rgba(20,20,22,.72); backdrop-filter:blur(18px); border:1px solid rgba(255,255,255,.12); }
+  .s2open .rowi { display:flex; align-items:center; gap:8px; font-size:14px; line-height:1.9; }
+  .s2open .rowi .tm { color:var(--sec); width:40px; font-size:13px; }
+  .s2open .sep { height:1px; background:rgba(255,255,255,.12); margin:7px 0; }
+  .s2open .kv { display:flex; justify-content:space-between; font-size:14px; line-height:1.8; }
+  .s2open .kv span:first-child { color:var(--sec); }
+
+  /* ---------- stamp 3: a stats row under the photo ---------- */
+  .s3 { display:flex; align-items:stretch; margin-top:10px; }
+  .s3 .c { flex:1; padding:2px 0; }
+  .s3 .c + .c { border-left:1px solid var(--sep); padding-left:14px; }
+  .s3 .v { font-size:17px; font-weight:700; display:flex; align-items:center; gap:4px; height:24px; }
+  .s3 .k { font-size:12px; font-weight:600; letter-spacing:.06em; text-transform:uppercase; color:var(--ter); margin-top:3px; }
+
+  /* close-up panel */
+  .zoom { width:390px; height:844px; border-radius:28px; background:#141417; border:1px solid rgba(255,255,255,.06); padding:26px 22px; }
+  .zoom h3 { margin:0 0 4px; font-size:13px; font-weight:600; letter-spacing:.06em; text-transform:uppercase; color:var(--sec); }
+  .zoom .st { margin:6px 0 26px; }
+  .zoom .tile { position:relative; height:150px; border-radius:18px; overflow:hidden; }
+  .zoom .tile svg.scene { position:absolute; inset:0; width:100%; height:100%; }
+  .zoom .note { font-size:13px; color:var(--ter); margin-top:8px; line-height:1.45; }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute">
+  <defs>
+    <symbol id="i-social" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.2"/><path d="M3 19c0-3.3 2.7-5.5 6-5.5s6 2.2 6 5.5"/><circle cx="17" cy="9" r="2.5"/><path d="M16 13.6c2.9.2 5 2.1 5 4.9"/></symbol>
+    <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></symbol>
+    <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2.8v2.4M12 18.8v2.4M2.8 12h2.4M18.8 12h2.4M5.5 5.5l1.7 1.7M16.8 16.8l1.7 1.7M5.5 18.5l1.7-1.7M16.8 7.2l1.7-1.7"/></symbol>
+    <symbol id="i-cam" viewBox="0 0 24 24"><path d="M3.5 8.5A2 2 0 0 1 5.5 6.5h2l1.5-2h6l1.5 2h2a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/><circle cx="12" cy="12.8" r="3.6"/></symbol>
+    <symbol id="i-bell" viewBox="0 0 24 24"><path d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 2h-15z"/><path d="M10 20.5a2 2 0 0 0 4 0"/></symbol>
+    <symbol id="i-chat" viewBox="0 0 24 24"><path d="M4 12a8 7 0 1 1 3.5 5.8L4 19.5l1-3.6A6.5 6.5 0 0 1 4 12z"/></symbol>
+    <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
+    <symbol id="i-chev-d" viewBox="0 0 24 24"><path d="M7 10l5 5 5-5"/></symbol>
+    <!-- drink glyphs, one colour, like SF Symbols -->
+    <symbol id="g-mug" viewBox="0 0 24 24"><path d="M5 5h10v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2z"/><path d="M15 9h2a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2h-2"/><path d="M5 9h10"/></symbol>
+    <symbol id="g-cocktail" viewBox="0 0 24 24"><path d="M4 4h16l-8 9z"/><path d="M12 13v7M8 20h8"/><path d="M7.5 8h9"/></symbol>
+    <symbol id="g-wine" viewBox="0 0 24 24"><path d="M7.5 3h9c0 5.5-1.8 8.5-4.5 8.5S7.5 8.5 7.5 3z"/><path d="M12 11.5V20M8.5 20h7"/></symbol>
+    <symbol id="g-moon" viewBox="0 0 24 24"><path d="M19 14A7 7 0 1 1 10 5a5.5 5.5 0 0 0 9 9z"/></symbol>
+
+    <radialGradient id="bk1"><stop offset="0" stop-color="#FFC56B" stop-opacity=".9"/><stop offset="1" stop-color="#FFC56B" stop-opacity="0"/></radialGradient>
+    <radialGradient id="bk2"><stop offset="0" stop-color="#FF6B9A" stop-opacity=".8"/><stop offset="1" stop-color="#FF6B9A" stop-opacity="0"/></radialGradient>
+    <radialGradient id="bk3"><stop offset="0" stop-color="#7FD3FF" stop-opacity=".8"/><stop offset="1" stop-color="#7FD3FF" stop-opacity="0"/></radialGradient>
+    <linearGradient id="beer" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FFC94D"/><stop offset="1" stop-color="#D9821C"/></linearGradient>
+    <linearGradient id="glass" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#fff" stop-opacity=".22"/><stop offset=".5" stop-color="#fff" stop-opacity=".05"/><stop offset="1" stop-color="#fff" stop-opacity=".2"/></linearGradient>
+    <symbol id="sc-bar" viewBox="0 0 300 400" preserveAspectRatio="xMidYMid slice">
+      <rect width="300" height="400" fill="#1A0B05"/><rect width="300" height="400" fill="url(#bk1)" opacity=".25"/>
+      <circle cx="40" cy="60" r="34" fill="url(#bk1)"/><circle cx="120" cy="40" r="22" fill="url(#bk1)"/><circle cx="250" cy="80" r="40" fill="url(#bk2)"/>
+      <circle cx="200" cy="30" r="18" fill="url(#bk1)"/><circle cx="80" cy="130" r="26" fill="url(#bk3)" opacity=".6"/><circle cx="280" cy="170" r="24" fill="url(#bk1)"/><circle cx="170" cy="120" r="14" fill="url(#bk1)"/>
+      <rect x="0" y="300" width="300" height="100" fill="#3B1D0C"/><rect x="0" y="296" width="300" height="6" fill="#5A2E14"/>
+      <g transform="translate(70 170)"><path d="M0 0h56l-6 130H6z" fill="url(#glass)" stroke="rgba(255,255,255,.35)"/><path d="M3 28h50l-4.6 100H7.6z" fill="url(#beer)"/><path d="M2 10h52v20H3z" fill="#FFF4DC" opacity=".9"/></g>
+      <g transform="translate(160 160)"><path d="M0 0h60l-6 140H6z" fill="url(#glass)" stroke="rgba(255,255,255,.35)"/><path d="M3 34h54l-5 104H8z" fill="url(#beer)"/><path d="M2 14h56v22H3z" fill="#FFF4DC" opacity=".9"/></g>
+    </symbol>
+    <symbol id="sc-neon" viewBox="0 0 300 400" preserveAspectRatio="xMidYMid slice">
+      <rect width="300" height="400" fill="#12041F"/><circle cx="150" cy="150" r="190" fill="#3A0D52" opacity=".7"/>
+      <g fill="none" stroke-linecap="round"><circle cx="150" cy="140" r="70" stroke="#FF4FA3" stroke-width="14" opacity=".25"/><circle cx="150" cy="140" r="70" stroke="#FF8CC6" stroke-width="5"/>
+        <path d="M95 250h110" stroke="#5EE6FF" stroke-width="14" opacity=".25"/><path d="M95 250h110" stroke="#B8F4FF" stroke-width="4"/><path d="M120 140l18 18 36-40" stroke="#FFE36B" stroke-width="5"/></g>
+      <rect x="0" y="320" width="300" height="80" fill="#0A0212"/><circle cx="60" cy="330" r="30" fill="url(#bk2)" opacity=".6"/><circle cx="250" cy="320" r="34" fill="url(#bk3)" opacity=".5"/>
+    </symbol>
+    <symbol id="sc-street" viewBox="0 0 300 400" preserveAspectRatio="xMidYMid slice">
+      <rect width="300" height="400" fill="#050C1F"/><rect y="150" width="300" height="250" fill="#0E1E36"/><path d="M0 400L120 220h60L300 400z" fill="#1A2B44"/>
+      <g fill="#FFD27A" opacity=".85"><rect x="20" y="90" width="12" height="16"/><rect x="44" y="90" width="12" height="16"/><rect x="250" y="70" width="12" height="16"/><rect x="230" y="110" width="12" height="16"/></g>
+      <circle cx="140" cy="210" r="16" fill="url(#bk1)"/><circle cx="100" cy="170" r="40" fill="url(#bk1)" opacity=".5"/><path d="M150 60v140" stroke="#2A3A55" stroke-width="4"/><circle cx="150" cy="60" r="26" fill="url(#bk1)"/>
+    </symbol>
+    <symbol id="sc-light" viewBox="0 0 300 400" preserveAspectRatio="xMidYMid slice">
+      <rect width="300" height="400" fill="#E9DCC6"/><circle cx="220" cy="80" r="120" fill="#fff" opacity=".7"/>
+      <rect x="0" y="280" width="300" height="120" fill="#C9AE86"/>
+      <g transform="translate(110 170)"><path d="M0 0h56l-6 120H6z" fill="#fff" opacity=".5" stroke="rgba(0,0,0,.15)"/><path d="M3 30h50l-4.6 88H7.6z" fill="url(#beer)"/></g>
+    </symbol>
+    <symbol id="sc-face" viewBox="0 0 100 130" preserveAspectRatio="xMidYMid slice">
+      <rect width="100" height="130" fill="currentColor"/><circle cx="80" cy="20" r="30" fill="#fff" opacity=".12"/>
+      <ellipse cx="50" cy="56" rx="21" ry="25" fill="#000" opacity=".38"/><path d="M8 130c2-30 20-42 42-42s40 12 42 42z" fill="#000" opacity=".38"/>
+    </symbol>
+  </defs>
+</svg>
+
+<div class="page">
+<section class="intro">
+  <h1>Dirección A, sin ubicación: tres sellos para las copas y el BAC</h1>
+  <p>El dueño eligió A sin ubicación y quiere ver el BAC y las copas, pero pequeño y limpio: "La cuenta" tapaba demasiado. Aquí van tres sellos tranquilos, solo tipografía del sistema y los tokens del diseño, con un único color de acento (ámbar, que en Tracksip es el nivel de alcohol). Cada uno se ve en tres paneles: la foto publicada a tamaño completo, cómo queda en el feed y el sello de cerca en sus estados.</p>
+  <p>En los tres: las copas son iconos de un solo color, uno por copa y en el orden de la noche, sin número grande ni total destacado. El BAC sale solo con "Mostrar BAC en mis fotos". No hay sitio en ninguna parte.</p>
+</section>
+
+<!-- ======================= 1 ======================= -->
+<section class="var" id="v1">
+  <header><span class="vnum">1</span><h2>Una línea sobre la foto</h2></header>
+  <p class="line">Sin caja: una sombra suave en el borde de abajo y una sola línea de texto blanco. Copas a la izquierda, BAC a la derecha.</p>
+  <div class="row">
+    <div class="col">
+      <div class="phone">
+        <div class="island"></div><div class="sb"><span>23:53</span><span>●●●● 82%</span></div>
+        <div class="scroll">
+          <div class="ph" style="position:absolute;top:0;left:0;right:0;height:540px;border-radius:0 0 28px 28px">
+            <svg class="scene"><use href="#sc-bar"/></svg>
+            <div class="inset" style="top:58px;left:14px;width:110px;height:146px"><svg style="color:#C2577A"><use href="#sc-face"/></svg></div>
+            <div style="position:absolute;top:10px;left:14px;right:14px;display:flex;align-items:center;gap:10px">
+              <div class="av c1" style="width:34px;height:34px;font-size:13px">A</div>
+              <div><div style="font-size:15px;font-weight:700">Ana</div><div style="font-size:12px;color:var(--live)">● En vivo · hace 5 min</div></div>
+              <div class="glass" style="margin-left:auto;width:36px;height:36px;border-radius:18px;display:flex;align-items:center;justify-content:center"><svg class="i" style="width:18px"><use href="#i-x"/></svg></div>
+            </div>
+            <div class="s1" style="height:96px;padding-bottom:16px">
+              <div class="glyphs"><svg class="g" style="width:17px;height:17px"><use href="#g-mug"/></svg><svg class="g" style="width:17px;height:17px"><use href="#g-mug"/></svg><svg class="g" style="width:17px;height:17px"><use href="#g-cocktail"/></svg></div>
+              <span class="t dim num">23:48 · 2 h 08 min fuera</span>
+              <span class="r num"><small>BAC</small><span class="amber">0,04 %</span></span>
+            </div>
+          </div>
+          <div style="position:absolute;top:552px;left:16px;right:16px"><div class="reacts" style="margin-top:0"><div class="rp"><span class="e">🍻</span>13</div><div class="rp"><span class="e">💧</span>2</div><div class="rp cm"><svg class="i" style="width:18px;height:18px"><use href="#i-chat"/></svg>3</div></div></div>
+          <div style="position:absolute;top:606px;left:0;right:0">
+            <div class="cmt"><div class="av c2">L</div><div class="w"><b>leo</b><span class="tm">3 min</span><br>¿esa es la mesa del fondo? 😂</div></div>
+            <div class="cmt"><div class="av c3">S</div><div class="w"><b>sofi</b><span class="tm">1 min</span><br>vamos para allá en 10</div></div>
+          </div>
+        </div>
+        <div class="composer">Comenta la foto…</div>
+      </div>
+      <div class="cap"><b>La foto publicada</b>La línea ocupa el borde de abajo; el resto de la foto queda libre. Hora y tiempo fuera en blanco suave, el BAC en ámbar.</div>
+    </div>
+    <div class="col">
+      <div class="phone">
+        <div class="island"></div><div class="sb"><span>23:52</span><span>●●●● 82%</span></div>
+        <div class="scroll">
+          <div class="top"><div class="nightpill glass"><span class="dot"></span>Tu noche · 1 h 12 min</div><div class="bell"><svg class="i"><use href="#i-bell"/></svg></div></div>
+          <div class="lbl">Fuera esta noche · 4</div>
+          <div class="strip">
+            <div class="bub"><div class="av c1">A</div><div class="n">Ana</div><div class="s">2 h</div></div>
+            <div class="bub"><div class="av c2">L</div><div class="n">Leo</div><div class="s">1 h</div></div>
+            <div class="bub"><div class="av c3">S</div><div class="n">Sofi</div><div class="s">40 min</div></div>
+            <div class="bub"><div class="av c5">D</div><div class="n">Dani</div><div class="s">15 min</div></div>
+            <div class="bub"><div class="av c7 off">M</div><div class="n" style="color:var(--sec)">Marcos</div><div class="s">terminó</div></div>
+          </div>
+          <div class="post">
+            <div class="ph-head"><div class="av c1">A</div><div><div class="nm">Ana</div><div class="sub"><span style="color:var(--live)">● En vivo</span> · hace 4 min</div></div><div class="more">···</div></div>
+            <div class="ph" style="height:430px">
+              <svg class="scene"><use href="#sc-bar"/></svg>
+              <div class="inset"><svg style="color:#C2577A"><use href="#sc-face"/></svg></div>
+              <div class="s1">
+                <div class="glyphs"><svg class="g"><use href="#g-mug"/></svg><svg class="g"><use href="#g-mug"/></svg><svg class="g"><use href="#g-cocktail"/></svg></div>
+                <span class="t dim num" style="font-size:13px">2 h 08 min fuera</span>
+                <span class="r num" style="font-size:13px"><small>BAC</small><span class="amber">0,04 %</span></span>
+              </div>
+            </div>
+            <div class="reacts"><div class="rp"><span class="e">🍻</span>12</div><div class="rp"><span class="e">💧</span>2</div><div class="rp cm"><svg class="i" style="width:18px;height:18px"><use href="#i-chat"/></svg>3</div></div>
+          </div>
+        </div>
+        <div class="fade-bottom"></div>
+        <div class="tabbar glass"><div class="tab on"><svg class="i"><use href="#i-social"/></svg>Social</div><div class="tab"><svg class="i"><use href="#i-moon"/></svg>Noches</div><div class="centre"><svg class="i"><use href="#i-cam"/></svg></div><div class="tab"><svg class="i"><use href="#i-search"/></svg>Buscar</div><div class="tab"><svg class="i"><use href="#i-gear"/></svg>Ajustes</div></div>
+      </div>
+      <div class="cap"><b>En el feed</b>La misma línea, un punto más pequeña. Se lee de un vistazo al pasar.</div>
+    </div>
+    <div class="col">
+      <div class="zoom">
+        <h3>Con BAC</h3>
+        <div class="st"><div class="tile"><svg class="scene"><use href="#sc-street"/></svg>
+          <div class="s1"><div class="glyphs"><svg class="g"><use href="#g-mug"/></svg><svg class="g"><use href="#g-mug"/></svg><svg class="g"><use href="#g-cocktail"/></svg></div><span class="t dim num" style="font-size:13px">2 h 08 min fuera</span><span class="r num" style="font-size:13px"><small>BAC</small><span class="amber">0,04 %</span></span></div></div></div>
+        <h3>Sin "Mostrar BAC en mis fotos"</h3>
+        <div class="st"><div class="tile"><svg class="scene" viewBox="0 40 300 160" preserveAspectRatio="xMidYMid slice"><use href="#sc-neon" width="300" height="400"/></svg>
+          <div class="s1"><div class="glyphs"><svg class="g"><use href="#g-wine"/></svg><svg class="g"><use href="#g-wine"/></svg></div><span class="t dim num" style="font-size:13px">1 h 20 min fuera</span></div></div></div>
+        <h3>Recién empezada, sin copas</h3>
+        <div class="st"><div class="tile"><svg class="scene"><use href="#sc-light"/></svg>
+          <div class="s1"><div class="glyphs"><svg class="g"><use href="#g-moon"/></svg></div><span class="t dim num" style="font-size:13px">La noche empieza · 5 min</span></div></div>
+          <div class="note">Sobre una foto clara, la sombra de abajo mantiene el texto legible.</div></div>
+      </div>
+      <div class="cap"><b>De cerca</b>Con muchas copas los iconos no crecen: a partir de 6 se lee "6 copas" en texto del mismo tamaño.</div>
+    </div>
+  </div>
+  <div class="refs"><b>Mobbin.</b>
+    Reddit, texto blanco sobre una sombra suave en el borde de la foto, sin caja: <a href="https://mobbin.com/screens/4dcf88bb-e89f-46c0-b9ec-b7fe65d76ad5">4dcf88bb</a> ·
+    BeReal, la hora como dato pequeño y discreto en el post: <a href="https://mobbin.com/screens/0e7060ff-4559-43e2-9a51-31d26e18a59f">0e7060ff</a>
+  </div>
+</section>
+
+<!-- ======================= 2 ======================= -->
+<section class="var" id="v2">
+  <header><span class="vnum">2</span><h2>Una píldora en la esquina</h2></header>
+  <p class="line">Una cápsula pequeña abajo a la izquierda, del tamaño del sello de hoy pero sin texto largo. Al tocarla se abre la noche entera.</p>
+  <div class="row">
+    <div class="col">
+      <div class="phone">
+        <div class="island"></div><div class="sb"><span>23:53</span><span>●●●● 82%</span></div>
+        <div class="scroll">
+          <div class="ph" style="position:absolute;top:0;left:0;right:0;height:540px;border-radius:0 0 28px 28px">
+            <svg class="scene"><use href="#sc-bar"/></svg>
+            <div class="inset" style="top:58px;left:14px;width:110px;height:146px"><svg style="color:#C2577A"><use href="#sc-face"/></svg></div>
+            <div style="position:absolute;top:10px;left:14px;right:14px;display:flex;align-items:center;gap:10px">
+              <div class="av c1" style="width:34px;height:34px;font-size:13px">A</div>
+              <div><div style="font-size:15px;font-weight:700">Ana</div><div style="font-size:12px;color:var(--live)">● En vivo · hace 5 min</div></div>
+              <div class="glass" style="margin-left:auto;width:36px;height:36px;border-radius:18px;display:flex;align-items:center;justify-content:center"><svg class="i" style="width:18px"><use href="#i-x"/></svg></div>
+            </div>
+            <div class="s2open" style="left:14px;bottom:16px">
+              <div class="rowi"><span class="tm num">22:05</span><svg class="g"><use href="#g-mug"/></svg>Cerveza</div>
+              <div class="rowi"><span class="tm num">22:40</span><svg class="g"><use href="#g-mug"/></svg>Cerveza</div>
+              <div class="rowi"><span class="tm num">23:30</span><svg class="g"><use href="#g-cocktail"/></svg>Margarita</div>
+              <div class="sep"></div>
+              <div class="kv num"><span>Fuera</span><span>2 h 08 min</span></div>
+              <div class="kv num"><span>BAC</span><span class="amber" style="font-weight:700">0,04 %</span></div>
+            </div>
+          </div>
+          <div style="position:absolute;top:552px;left:16px;right:16px"><div class="reacts" style="margin-top:0"><div class="rp"><span class="e">🍻</span>13</div><div class="rp"><span class="e">💧</span>2</div><div class="rp cm"><svg class="i" style="width:18px;height:18px"><use href="#i-chat"/></svg>3</div></div></div>
+          <div style="position:absolute;top:606px;left:0;right:0">
+            <div class="cmt"><div class="av c2">L</div><div class="w"><b>leo</b><span class="tm">3 min</span><br>¿esa es la mesa del fondo? 😂</div></div>
+            <div class="cmt"><div class="av c3">S</div><div class="w"><b>sofi</b><span class="tm">1 min</span><br>vamos para allá en 10</div></div>
+          </div>
+        </div>
+        <div class="composer">Comenta la foto…</div>
+      </div>
+      <div class="cap"><b>La foto publicada, con la píldora abierta</b>Un toque la abre y enseña la noche con su hora; otro toque la cierra. Cerrada, es como en el feed.</div>
+    </div>
+    <div class="col">
+      <div class="phone">
+        <div class="island"></div><div class="sb"><span>23:52</span><span>●●●● 82%</span></div>
+        <div class="scroll">
+          <div class="top"><div class="nightpill glass"><span class="dot"></span>Tu noche · 1 h 12 min</div><div class="bell"><svg class="i"><use href="#i-bell"/></svg></div></div>
+          <div class="lbl">Fuera esta noche · 4</div>
+          <div class="strip">
+            <div class="bub"><div class="av c1">A</div><div class="n">Ana</div><div class="s">2 h</div></div>
+            <div class="bub"><div class="av c2">L</div><div class="n">Leo</div><div class="s">1 h</div></div>
+            <div class="bub"><div class="av c3">S</div><div class="n">Sofi</div><div class="s">40 min</div></div>
+            <div class="bub"><div class="av c5">D</div><div class="n">Dani</div><div class="s">15 min</div></div>
+            <div class="bub"><div class="av c7 off">M</div><div class="n" style="color:var(--sec)">Marcos</div><div class="s">terminó</div></div>
+          </div>
+          <div class="post">
+            <div class="ph-head"><div class="av c1">A</div><div><div class="nm">Ana</div><div class="sub"><span style="color:var(--live)">● En vivo</span> · hace 4 min</div></div><div class="more">···</div></div>
+            <div class="ph" style="height:430px">
+              <svg class="scene"><use href="#sc-bar"/></svg>
+              <div class="inset"><svg style="color:#C2577A"><use href="#sc-face"/></svg></div>
+              <div class="s2 num">
+                <span class="k"><svg class="g" style="width:14px;height:14px"><use href="#g-mug"/></svg>2</span>
+                <span class="k"><svg class="g" style="width:14px;height:14px"><use href="#g-cocktail"/></svg>1</span>
+                <span class="bar"></span><span class="amber">0,04 %</span>
+              </div>
+            </div>
+            <div class="reacts"><div class="rp"><span class="e">🍻</span>12</div><div class="rp"><span class="e">💧</span>2</div><div class="rp cm"><svg class="i" style="width:18px;height:18px"><use href="#i-chat"/></svg>3</div></div>
+          </div>
+        </div>
+        <div class="fade-bottom"></div>
+        <div class="tabbar glass"><div class="tab on"><svg class="i"><use href="#i-social"/></svg>Social</div><div class="tab"><svg class="i"><use href="#i-moon"/></svg>Noches</div><div class="centre"><svg class="i"><use href="#i-cam"/></svg></div><div class="tab"><svg class="i"><use href="#i-search"/></svg>Buscar</div><div class="tab"><svg class="i"><use href="#i-gear"/></svg>Ajustes</div></div>
+      </div>
+      <div class="cap"><b>En el feed</b>Cerrada: un icono por tipo de copa con cuántas, y el BAC. Ocupa lo mismo que el sello de hoy, con menos texto.</div>
+    </div>
+    <div class="col">
+      <div class="zoom">
+        <h3>Con BAC</h3>
+        <div class="st"><div class="tile"><svg class="scene"><use href="#sc-street"/></svg>
+          <div class="s2 num"><span class="k"><svg class="g" style="width:14px;height:14px"><use href="#g-mug"/></svg>2</span><span class="k"><svg class="g" style="width:14px;height:14px"><use href="#g-cocktail"/></svg>1</span><span class="bar"></span><span class="amber">0,04 %</span></div></div></div>
+        <h3>Sin "Mostrar BAC en mis fotos"</h3>
+        <div class="st"><div class="tile"><svg class="scene" viewBox="0 40 300 160" preserveAspectRatio="xMidYMid slice"><use href="#sc-neon" width="300" height="400"/></svg>
+          <div class="s2 num"><span class="k"><svg class="g" style="width:14px;height:14px"><use href="#g-wine"/></svg>2</span><span class="bar"></span><span style="color:rgba(255,255,255,.78)">1 h 20 min</span></div></div></div>
+        <h3>Recién empezada, sin copas</h3>
+        <div class="st"><div class="tile"><svg class="scene"><use href="#sc-light"/></svg>
+          <div class="s2"><svg class="g" style="width:14px;height:14px"><use href="#g-moon"/></svg>La noche empieza</div></div>
+          <div class="note">Sobre una foto clara, la cápsula oscura se sigue leyendo.</div></div>
+      </div>
+      <div class="cap"><b>De cerca</b>Sin BAC, su hueco lo ocupa el tiempo fuera. Con muchos tipos de copa, salen los dos más recientes y "+1".</div>
+    </div>
+  </div>
+  <div class="refs"><b>Mobbin.</b>
+    Oura, cápsula negra con tres datos y su etiqueta: <a href="https://mobbin.com/screens/0fedbd2c-bfc1-442a-b554-1c768e9dfa55">0fedbd2c</a> ·
+    Oura, números pequeños con su icono en burbujas redondas: <a href="https://mobbin.com/screens/03958157-6ab8-4046-9a49-ebf639baa348">03958157</a> ·
+    Nike Run Club, barra negra con los datos de la carrera: <a href="https://mobbin.com/screens/60bc028c-c377-4962-b23a-4da37c9ee2a7">60bc028c</a>
+  </div>
+</section>
+
+<!-- ======================= 3 ======================= -->
+<section class="var" id="v3">
+  <header><span class="vnum">3</span><h2>Los datos debajo, fuera de la foto</h2></header>
+  <p class="line">La foto queda intacta. Debajo, una fila de tres datos como en una app de deporte: copas, tiempo fuera y BAC.</p>
+  <div class="row">
+    <div class="col">
+      <div class="phone">
+        <div class="island"></div><div class="sb"><span>23:53</span><span>●●●● 82%</span></div>
+        <div class="scroll">
+          <div class="ph" style="position:absolute;top:0;left:0;right:0;height:520px;border-radius:0 0 28px 28px">
+            <svg class="scene"><use href="#sc-bar"/></svg>
+            <div class="inset" style="top:58px;left:14px;width:110px;height:146px"><svg style="color:#C2577A"><use href="#sc-face"/></svg></div>
+            <div style="position:absolute;top:10px;left:14px;right:14px;display:flex;align-items:center;gap:10px">
+              <div class="av c1" style="width:34px;height:34px;font-size:13px">A</div>
+              <div><div style="font-size:15px;font-weight:700">Ana</div><div style="font-size:12px;color:var(--live)">● En vivo · hace 5 min</div></div>
+              <div class="glass" style="margin-left:auto;width:36px;height:36px;border-radius:18px;display:flex;align-items:center;justify-content:center"><svg class="i" style="width:18px"><use href="#i-x"/></svg></div>
+            </div>
+          </div>
+          <div style="position:absolute;top:532px;left:20px;right:20px">
+            <div class="s3 num" style="margin-top:0">
+              <div class="c"><div class="v"><svg class="g" style="width:17px;height:17px"><use href="#g-mug"/></svg><svg class="g" style="width:17px;height:17px"><use href="#g-mug"/></svg><svg class="g" style="width:17px;height:17px"><use href="#g-cocktail"/></svg></div><div class="k">Copas</div></div>
+              <div class="c"><div class="v">2 h 08</div><div class="k">Fuera</div></div>
+              <div class="c"><div class="v amber">0,04 %</div><div class="k">BAC</div></div>
+            </div>
+          </div>
+          <div style="position:absolute;top:604px;left:16px;right:16px"><div class="reacts" style="margin-top:0"><div class="rp"><span class="e">🍻</span>13</div><div class="rp"><span class="e">💧</span>2</div><div class="rp cm"><svg class="i" style="width:18px;height:18px"><use href="#i-chat"/></svg>3</div></div></div>
+          <div style="position:absolute;top:656px;left:0;right:0">
+            <div class="cmt"><div class="av c2">L</div><div class="w"><b>leo</b><span class="tm">3 min</span><br>¿esa es la mesa del fondo? 😂</div></div>
+          </div>
+        </div>
+        <div class="composer">Comenta la foto…</div>
+      </div>
+      <div class="cap"><b>La foto publicada</b>Nada encima de la foto salvo la cámara pequeña. Los datos van entre la foto y las reacciones.</div>
+    </div>
+    <div class="col">
+      <div class="phone">
+        <div class="island"></div><div class="sb"><span>23:52</span><span>●●●● 82%</span></div>
+        <div class="scroll">
+          <div class="top"><div class="nightpill glass"><span class="dot"></span>Tu noche · 1 h 12 min</div><div class="bell"><svg class="i"><use href="#i-bell"/></svg></div></div>
+          <div class="lbl">Fuera esta noche · 4</div>
+          <div class="strip">
+            <div class="bub"><div class="av c1">A</div><div class="n">Ana</div><div class="s">2 h</div></div>
+            <div class="bub"><div class="av c2">L</div><div class="n">Leo</div><div class="s">1 h</div></div>
+            <div class="bub"><div class="av c3">S</div><div class="n">Sofi</div><div class="s">40 min</div></div>
+            <div class="bub"><div class="av c5">D</div><div class="n">Dani</div><div class="s">15 min</div></div>
+            <div class="bub"><div class="av c7 off">M</div><div class="n" style="color:var(--sec)">Marcos</div><div class="s">terminó</div></div>
+          </div>
+          <div class="post">
+            <div class="ph-head"><div class="av c1">A</div><div><div class="nm">Ana</div><div class="sub"><span style="color:var(--live)">● En vivo</span> · hace 4 min</div></div><div class="more">···</div></div>
+            <div class="ph" style="height:390px">
+              <svg class="scene"><use href="#sc-bar"/></svg>
+              <div class="inset"><svg style="color:#C2577A"><use href="#sc-face"/></svg></div>
+            </div>
+            <div class="s3 num" style="padding:0 4px">
+              <div class="c"><div class="v"><svg class="g"><use href="#g-mug"/></svg><svg class="g"><use href="#g-mug"/></svg><svg class="g"><use href="#g-cocktail"/></svg></div><div class="k">Copas</div></div>
+              <div class="c"><div class="v">2 h 08</div><div class="k">Fuera</div></div>
+              <div class="c"><div class="v amber">0,04 %</div><div class="k">BAC</div></div>
+            </div>
+            <div class="reacts"><div class="rp"><span class="e">🍻</span>12</div><div class="rp"><span class="e">💧</span>2</div><div class="rp cm"><svg class="i" style="width:18px;height:18px"><use href="#i-chat"/></svg>3</div></div>
+          </div>
+        </div>
+        <div class="fade-bottom"></div>
+        <div class="tabbar glass"><div class="tab on"><svg class="i"><use href="#i-social"/></svg>Social</div><div class="tab"><svg class="i"><use href="#i-moon"/></svg>Noches</div><div class="centre"><svg class="i"><use href="#i-cam"/></svg></div><div class="tab"><svg class="i"><use href="#i-search"/></svg>Buscar</div><div class="tab"><svg class="i"><use href="#i-gear"/></svg>Ajustes</div></div>
+      </div>
+      <div class="cap"><b>En el feed</b>La foto se ve limpia, como en BeReal; la fila suma unos 44 puntos de alto a cada post.</div>
+    </div>
+    <div class="col">
+      <div class="zoom">
+        <h3>Con BAC</h3>
+        <div class="st"><div class="card" style="background:#000;border-radius:16px;padding:16px 14px">
+          <div class="s3 num" style="margin-top:0"><div class="c"><div class="v"><svg class="g"><use href="#g-mug"/></svg><svg class="g"><use href="#g-mug"/></svg><svg class="g"><use href="#g-cocktail"/></svg></div><div class="k">Copas</div></div><div class="c"><div class="v">2 h 08</div><div class="k">Fuera</div></div><div class="c"><div class="v amber">0,04 %</div><div class="k">BAC</div></div></div></div></div>
+        <h3>Sin "Mostrar BAC en mis fotos"</h3>
+        <div class="st"><div class="card" style="background:#000;border-radius:16px;padding:16px 14px">
+          <div class="s3 num" style="margin-top:0"><div class="c"><div class="v"><svg class="g"><use href="#g-wine"/></svg><svg class="g"><use href="#g-wine"/></svg></div><div class="k">Copas</div></div><div class="c"><div class="v">1 h 20</div><div class="k">Fuera</div></div></div></div>
+          <div class="note">Sin BAC la fila se queda en dos datos, sin un hueco vacío que llame la atención.</div></div>
+        <h3>Recién empezada, sin copas</h3>
+        <div class="st"><div class="card" style="background:#000;border-radius:16px;padding:16px 14px">
+          <div class="s3 num" style="margin-top:0"><div class="c"><div class="v" style="color:var(--sec);font-weight:600;font-size:15px">Aún ninguna</div><div class="k">Copas</div></div><div class="c"><div class="v">5 min</div><div class="k">Fuera</div></div><div class="c"><div class="v amber">0,00 %</div><div class="k">BAC</div></div></div></div></div>
+        <h3>Una noche larga</h3>
+        <div class="st"><div class="card" style="background:#000;border-radius:16px;padding:16px 14px">
+          <div class="s3 num" style="margin-top:0"><div class="c"><div class="v">7</div><div class="k">Copas</div></div><div class="c"><div class="v">4 h 30</div><div class="k">Fuera</div></div><div class="c"><div class="v amber">0,09 %</div><div class="k">BAC</div></div></div>
+          <div class="note">A partir de 6, texto del mismo tamaño en lugar de iconos: no crece ni se colorea.</div></div></div>
+      </div>
+      <div class="cap"><b>De cerca</b>Etiquetas pequeñas en mayúsculas grises, valores en blanco; el ámbar solo en el BAC.</div>
+    </div>
+  </div>
+  <div class="refs"><b>Mobbin.</b>
+    Nike Run Club, tres datos en fila con su etiqueta debajo: <a href="https://mobbin.com/screens/6f110ce2-a76d-4984-a428-ca5500be1078">6f110ce2</a> ·
+    Strava, etiqueta pequeña sobre valor en negrita: <a href="https://mobbin.com/screens/f157cfb3-2d58-4acd-a8f6-994d973fb678">f157cfb3</a> ·
+    Oura, el número con su etiqueta en mayúsculas pequeñas: <a href="https://mobbin.com/screens/0fedbd2c-bfc1-442a-b554-1c768e9dfa55">0fedbd2c</a>
+  </div>
+</section>
+
+<section class="foot"><p><b>Mi elección: la 3, los datos debajo de la foto.</b> Es la única que no toca la foto. El BAC y las copas se leen tan claros como en Strava o Nike Run Club, que son la referencia de "datos con buen gusto". Si el dueño quiere que algo viva dentro de la foto, la 1 es la segunda opción: una sola línea sin caja. La 2 es la más compacta, pero esconde la noche detrás de un toque.</p></section>
+</div>
+<script>
+  const v = new URLSearchParams(location.search).get('v');
+  if (v) { document.body.classList.add('render'); document.querySelectorAll('.var').forEach(s => { if (s.id !== 'v' + v) s.remove(); }); }
+</script>
+</body>
+</html>
