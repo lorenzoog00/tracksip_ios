@@ -8,6 +8,8 @@ import SwiftUI
 /// `onFinish` runs exactly once: `true` after the number is verified (and the
 /// check has played), `false` for "Not now". The presenter closes the screen.
 struct AddPhoneView: View {
+    @EnvironmentObject private var firebase: FirebaseManager
+    @Environment(\.playHaptic) private var playHaptic
     private let onFinish: (_ added: Bool) -> Void
 
     init(onFinish: @escaping (_ added: Bool) -> Void) {
@@ -16,9 +18,6 @@ struct AddPhoneView: View {
 
     private enum Step { case number, code, done }
     private enum Field { case number, code }
-
-    /// "Resend code" stays locked this long after each code goes out.
-    private static let resendDelay: TimeInterval = 30
 
     @State private var step: Step = .number
     @State private var region = PhoneNumbers.defaultRegion
@@ -55,23 +54,17 @@ struct AddPhoneView: View {
         PhoneNumbers.e164(national: national, region: region)
     }
 
-    var body: some View {
-        ZStack {
-            DSColor.background.ignoresSafeArea()
+    private var resendWait: Int {
+        ResendCountdown.seconds(until: resendAt, now: Date())
+    }
 
-            ScrollView {
-                Group {
-                    switch step {
-                    case .number: numberStep
-                    case .code: codeStep
-                    case .done: doneStep
-                    }
-                }
-                .padding(.horizontal, DSSpacing.l)
-                .padding(.top, DSSpacing.m)
-                .padding(.bottom, DSSpacing.l)
+    var body: some View {
+        OnboardingScrollingLayout {
+            switch step {
+            case .number: numberStep
+            case .code: codeStep
+            case .done: doneStep
             }
-            .scrollDismissesKeyboard(.interactively)
         }
         .animation(.easeInOut(duration: 0.2), value: step)
         .onAppear { restorePendingCode() }
@@ -80,101 +73,96 @@ struct AddPhoneView: View {
                 region = picked.region
             }
         }
-        .onChange(of: national) { _, newValue in numberChanged(newValue) }
+        .onChange(of: national) { _, typed in
+            errorMessage = nil
+            let entry = PhoneEntry.entry(typed, region: region)
+            if entry.region != region { region = entry.region }
+            if entry.national != typed { national = entry.national }
+        }
         .onChange(of: region) { _, newRegion in
-            let digits = Self.digits(national)
-            let formatted = digits.isEmpty ? "" : PhoneNumbers.formattedPartial(digits, region: newRegion)
+            let formatted = PhoneEntry.formatted(national, region: newRegion)
             if formatted != national { national = formatted }
         }
-        .onChange(of: code) { _, newValue in codeChanged(newValue) }
+        .onChange(of: code) { _, typed in codeChanged(typed) }
     }
 
     // MARK: - Steps
 
+    @ViewBuilder
     private var numberStep: some View {
-        VStack(alignment: .leading, spacing: DSSpacing.l) {
-            OnboardingHeading(title: "Find your friends",
-                              message: "Tracksip has a social side: see friends' nights, react and comment. Add your number to find friends from your contacts. It's never shown to anyone.")
+        OnboardingHeading(title: "Find your friends",
+                          message: "Tracksip has a social side: see friends' nights, react and comment. Add your number to find friends from your contacts. It's never shown to anyone.")
 
-            HStack(spacing: DSSpacing.xs) {
-                Button { showCountryPicker = true } label: {
-                    HStack(spacing: DSSpacing.xs) {
-                        Text(verbatim: "\(country?.flag ?? "") +\(country?.dialCode ?? 0)")
-                        Image(systemName: "chevron.down")
-                            .dsText(.caption)
-                            .foregroundStyle(DSColor.textSecondary)
-                    }
-                    .onboardingField()
-                    .fixedSize(horizontal: true, vertical: false)
+        HStack(spacing: DSSpacing.xs) {
+            Button { showCountryPicker = true } label: {
+                HStack(spacing: DSSpacing.xs) {
+                    Text(verbatim: "\(country?.flag ?? "") +\(country?.dialCode ?? 0)")
+                    Image(systemName: "chevron.down")
+                        .dsText(.caption)
+                        .foregroundStyle(DSColor.textSecondary)
                 }
-                .buttonStyle(DSPlainButtonStyle())
-                .accessibilityLabel("Country: \(country?.name ?? region), plus \(country?.dialCode ?? 0)")
-                .disabled(isWorking)
-
-                TextField("Phone number", text: $national)
-                    .keyboardType(.numberPad)
-                    .textContentType(.telephoneNumber)
-                    .focused($focus, equals: .number)
-                    .onboardingField()
-                    .disabled(isWorking)
+                .onboardingField()
+                .fixedSize(horizontal: true, vertical: false)
             }
+            .buttonStyle(DSPlainButtonStyle())
+            .accessibilityLabel("Country: \(country?.name ?? region), plus \(country?.dialCode ?? 0)")
 
-            messages
+            TextField("Phone number", text: $national)
+                .keyboardType(.numberPad)
+                .textContentType(.telephoneNumber)
+                .focused($focus, equals: .number)
+                .onboardingField()
+        }
+        .disabled(isWorking)
 
-            VStack(spacing: DSSpacing.xs) {
-                primaryButton("Send code", enabled: e164 != nil) { sendCode() }
+        messages
 
-                Text("We'll text you a code. Carrier rates may apply.")
-                    .dsText(.footnote)
-                    .foregroundStyle(DSColor.textTertiary)
-                    .multilineTextAlignment(.center)
-                    .fixedSize(horizontal: false, vertical: true)
-
-                notNowButton
-            }
+        VStack(spacing: DSSpacing.xs) {
+            OnboardingPrimaryButton("Send code", isLoading: isWorking) { sendCode() }
+                .disabled(e164 == nil || isWorking)
+            OnboardingFieldNote("We'll text you a code. Carrier rates may apply.", color: DSColor.textTertiary)
+                .multilineTextAlignment(.center)
+            notNowButton
         }
     }
 
+    @ViewBuilder
     private var codeStep: some View {
-        VStack(alignment: .leading, spacing: DSSpacing.l) {
-            OnboardingHeading(title: "Enter the code",
-                              message: "We texted a 6-digit code to \(PhoneNumbers.formatted(sentTo ?? "")).")
+        OnboardingHeading(title: "Enter the code",
+                          message: "We texted a 6-digit code to \(PhoneNumbers.formatted(sentTo ?? "")).")
 
-            TextField("000000", text: $code)
-                .keyboardType(.numberPad)
-                .textContentType(.oneTimeCode)
-                .focused($focus, equals: .code)
-                .multilineTextAlignment(.center)
-                .dsText(.title)
-                .monospacedDigit()
-                .onboardingField()
+        TextField("000000", text: $code)
+            .keyboardType(.numberPad)
+            .textContentType(.oneTimeCode)
+            .focused($focus, equals: .code)
+            .multilineTextAlignment(.center)
+            .dsText(.title)
+            .monospacedDigit()
+            .onboardingField()
+            .disabled(isWorking)
+            .accessibilityLabel("6-digit code")
+            .onAppear { focus = .code }
+
+        if isWorking {
+            ProgressView()
+                .tint(DSColor.textSecondary)
+                .frame(maxWidth: .infinity)
+        }
+
+        messages
+
+        VStack(spacing: DSSpacing.xs) {
+            // Re-rendered every second for the countdown; nothing else polls.
+            TimelineView(.periodic(from: .now, by: 1)) { context in
+                let remaining = ResendCountdown.seconds(until: resendAt, now: context.date)
+                Button(remaining > 0 ? "Resend code in \(remaining)s" : "Resend code") { resendCode() }
+                    .buttonStyle(.dsSecondary)
+                    .monospacedDigit()
+                    .disabled(remaining > 0 || isWorking)
+            }
+            OnboardingTextButton("Change number") { changeNumber() }
                 .disabled(isWorking)
-                .accessibilityLabel("6-digit code")
-                .onAppear { focus = .code }
-
-            if isWorking {
-                ProgressView()
-                    .tint(DSColor.textSecondary)
-                    .frame(maxWidth: .infinity)
-            }
-
-            messages
-
-            VStack(spacing: DSSpacing.xs) {
-                // Re-rendered every second for the countdown; nothing else polls.
-                TimelineView(.periodic(from: .now, by: 1)) { context in
-                    let remaining = secondsUntilResend(at: context.date)
-                    Button(remaining > 0 ? "Resend code in \(remaining)s" : "Resend code") { resendCode() }
-                        .buttonStyle(.dsSecondary)
-                        .monospacedDigit()
-                        .disabled(remaining > 0 || isWorking)
-                }
-
-                textButton("Change number") { changeNumber() }
-                    .disabled(isWorking)
-
-                notNowButton
-            }
+            notNowButton
         }
     }
 
@@ -191,7 +179,7 @@ struct AddPhoneView: View {
                 .opacity(checkShown ? 1 : 0)
         }
         .frame(maxWidth: .infinity)
-        .padding(.top, DSSpacing.xl * 2)
+        .padding(.top, DSSpacing.xl + DSSpacing.xl)
         .accessibilityElement(children: .combine)
         // Started once the step is on screen, so the check animates from small
         // and clear instead of arriving already in place.
@@ -208,27 +196,8 @@ struct AddPhoneView: View {
         if let errorMessage {
             OnboardingFieldError(errorMessage)
         } else if let notice {
-            Text(notice)
-                .dsText(.footnote)
-                .foregroundStyle(DSColor.textSecondary)
-                .fixedSize(horizontal: false, vertical: true)
+            OnboardingFieldNote(notice)
         }
-    }
-
-    private func primaryButton(_ title: String, enabled: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            if isWorking {
-                ProgressView().tint(DSColor.onPrimary)
-            } else {
-                Text(title)
-            }
-        }
-        .buttonStyle(.dsPrimary)
-        .disabled(!enabled || isWorking)
-    }
-
-    private func textButton(_ title: String, action: @escaping () -> Void) -> some View {
-        OnboardingTextButton(title, action: action)
     }
 
     /// Off only while a code is being confirmed, so leaving can't race a number
@@ -237,139 +206,99 @@ struct AddPhoneView: View {
     /// onboarding this is the only way on. A send that lands after "Not now"
     /// is ignored (see `finished`).
     private var notNowButton: some View {
-        textButton("Not now") { finish(false) }
+        OnboardingTextButton("Not now") { finish(false) }
             .disabled(isConfirming)
     }
 
-    // MARK: - Input
-
-    private static func digits(_ text: String) -> String {
-        text.filter { character in character.isASCII && character.isWholeNumber }
-    }
-
-    /// The country and national digits of an E.164 number, when the country is
-    /// one the picker offers: "+525512345678" → ("MX", "5512345678").
-    private static func parts(ofE164 number: String) -> (region: String, digits: String)? {
-        guard let detected = PhoneNumbers.region(ofE164: number),
-              let match = PhoneNumbers.countries.first(where: { $0.region == detected }) else { return nil }
-        return (detected, String(number.dropFirst(1 + String(match.dialCode).count)))
-    }
-
-    /// Formats as typed. A pasted or autofilled number that carries its country
-    /// code ("+52 55 1234 5678") switches the country to match.
-    private func numberChanged(_ newValue: String) {
-        errorMessage = nil
-        if newValue.hasPrefix("+"),
-           let full = PhoneNumbers.normalize(newValue, defaultRegion: region),
-           let parts = Self.parts(ofE164: full) {
-            region = parts.region
-            national = PhoneNumbers.formattedPartial(parts.digits, region: parts.region)
-            return
-        }
-        let digits = Self.digits(newValue)
-        let formatted = digits.isEmpty ? "" : PhoneNumbers.formattedPartial(digits, region: region)
-        if formatted != newValue { national = formatted }
-    }
-
     /// Digits only, at most six, and the sixth submits.
-    private func codeChanged(_ newValue: String) {
-        let digits = String(Self.digits(newValue).prefix(6))
-        if digits != newValue {
+    private func codeChanged(_ typed: String) {
+        let digits = PhoneEntry.code(typed)
+        if digits != typed {
             code = digits   // comes back through here, and submits then if complete
             return
         }
         if !digits.isEmpty { errorMessage = nil }
-        if digits.count == 6 { confirmCode() }
-    }
-
-    private func secondsUntilResend(at date: Date) -> Int {
-        max(0, Int(resendAt.timeIntervalSince(date).rounded(.up)))
+        if digits.count == PhoneEntry.codeLength { confirmCode() }
     }
 
     // MARK: - Actions
 
-    /// Every code is a billed SMS, so none goes out for the number the account
-    /// already has, nor again for the number whose code was just sent.
     private func sendCode() {
         guard let number = e164, !isWorking else { return }
         errorMessage = nil
         notice = nil
-        if number == FirebaseManager.shared.phoneNumber {
+        switch PhoneEntry.codeRequest(for: number, accountPhone: firebase.phoneNumber,
+                                      codeSentTo: verificationID == nil ? nil : sentTo,
+                                      resendWait: resendWait) {
+        case .alreadyYours:
             errorMessage = "That's already your number."
-            return
-        }
-        focus = nil
-        if number == sentTo, verificationID != nil, secondsUntilResend(at: Date()) > 0 {
+        case .reuseSentCode:
+            focus = nil
             code = ""
             step = .code
-            return
-        }
-        isWorking = true
-        Task {
-            do {
-                let id = try await FirebaseManager.shared.sendPhoneCode(to: number)
-                // "Not now" while the code was on its way: the screen is closing.
-                guard !finished else { return }
-                let sentAt = Date()
-                sentTo = number
-                verificationID = id
-                code = ""
-                resendAt = sentAt.addingTimeInterval(Self.resendDelay)
-                step = .code
-                savePending(e164: number, verificationID: id, sentAt: sentAt)
-            } catch {
-                guard !finished else { return }
-                errorMessage = FirebaseManager.phoneErrorText(error)
+        case .send:
+            focus = nil
+            isWorking = true
+            Task {
+                if await deliverCode(to: number) { step = .code }
+                if !finished { isWorking = false }
             }
-            isWorking = false
         }
     }
 
     private func resendCode() {
-        guard let number = sentTo, !isWorking, secondsUntilResend(at: Date()) == 0 else { return }
+        guard let number = sentTo, !isWorking, resendWait == 0 else { return }
         isWorking = true
         errorMessage = nil
         notice = nil
         Task {
-            do {
-                let id = try await FirebaseManager.shared.sendPhoneCode(to: number)
-                guard !finished else { return }
-                let sentAt = Date()
-                verificationID = id
-                code = ""
-                resendAt = sentAt.addingTimeInterval(Self.resendDelay)
-                notice = "We sent you a new code."
-                savePending(e164: number, verificationID: id, sentAt: sentAt)
-            } catch {
-                guard !finished else { return }
-                errorMessage = FirebaseManager.phoneErrorText(error)
-            }
+            if await deliverCode(to: number) { notice = "We sent you a new code." }
+            guard !finished else { return }
             isWorking = false
             focus = .code
         }
     }
 
+    /// Texts a code to `number`; false when it failed, or "Not now" came first and the
+    /// screen is closing.
+    private func deliverCode(to number: String) async -> Bool {
+        do {
+            let id = try await firebase.sendPhoneCode(to: number)
+            guard !finished else { return false }
+            let sentAt = Date()
+            sentTo = number
+            verificationID = id
+            code = ""
+            resendAt = sentAt.addingTimeInterval(ResendCountdown.delay)
+            savePending(e164: number, verificationID: id, sentAt: sentAt)
+            return true
+        } catch {
+            if !finished { errorMessage = FirebaseManager.phoneErrorText(error) }
+            return false
+        }
+    }
+
     private func confirmCode() {
-        guard code.count == 6, let id = verificationID, !isWorking else { return }
+        guard code.count == PhoneEntry.codeLength, let id = verificationID, !isWorking else { return }
         let entered = code
         isWorking = true
         isConfirming = true
         errorMessage = nil
         notice = nil
         Task {
+            let confirmed: Bool
             do {
-                try await FirebaseManager.shared.confirmPhoneCode(entered, verificationID: id)
+                try await firebase.confirmPhoneCode(entered, verificationID: id)
+                confirmed = true
             } catch {
                 errorMessage = FirebaseManager.phoneErrorText(error)
                 code = ""
-                isWorking = false
-                isConfirming = false
                 focus = .code
-                return
+                confirmed = false
             }
             isWorking = false
             isConfirming = false
-            await showSuccess()
+            if confirmed { await showSuccess() }
         }
     }
 
@@ -383,13 +312,12 @@ struct AddPhoneView: View {
         focus = .number
     }
 
-    /// The check scales and fades in (about 0.6 s, with the success haptic),
-    /// then the screen reports back.
+    /// The check plays, then the screen reports back.
     private func showSuccess() async {
         focus = nil
         step = .done
-        Haptics.shared.play(.success)
-        try? await Task.sleep(for: .milliseconds(650))
+        playHaptic(.success)
+        await PhoneEntry.holdTheCheck()
         finish(true)
     }
 
@@ -405,7 +333,7 @@ struct AddPhoneView: View {
     /// Kept on the phone so the code survives iOS closing the app while the
     /// user fetches the SMS (see `restorePendingCode`).
     private func savePending(e164 number: String, verificationID id: String, sentAt: Date) {
-        guard let uid = FirebaseManager.shared.currentUserId() else { return }
+        guard let uid = firebase.currentUserId() else { return }
         PendingPhoneVerification.save(
             PendingPhoneVerification(uid: uid, e164: number, verificationID: id, sentAt: sentAt)
         )
@@ -418,7 +346,6 @@ struct AddPhoneView: View {
         guard !restoreChecked else { return }
         restoreChecked = true
         guard step == .number, national.isEmpty, sentTo == nil else { return }
-        let firebase = FirebaseManager.shared
         guard let pending = PendingPhoneVerification.load(),
               PendingPhoneVerification.isRestorable(pending, uid: firebase.currentUserId(),
                                                     accountPhone: firebase.phoneNumber, now: Date()) else {
@@ -427,14 +354,14 @@ struct AddPhoneView: View {
         }
         // The field shows the number again, for "Change number". A country the
         // picker doesn't offer leaves it empty; the code step works without it.
-        if let parts = Self.parts(ofE164: pending.e164) {
+        if let parts = PhoneEntry.parts(ofE164: pending.e164) {
             region = parts.region
             national = PhoneNumbers.formattedPartial(parts.digits, region: parts.region)
         }
         sentTo = pending.e164
         verificationID = pending.verificationID
         code = ""
-        resendAt = pending.sentAt.addingTimeInterval(Self.resendDelay)
+        resendAt = pending.sentAt.addingTimeInterval(ResendCountdown.delay)
         step = .code
     }
 }
