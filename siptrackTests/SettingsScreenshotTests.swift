@@ -21,8 +21,10 @@ struct SettingsScreenshotTests {
     private static let width: CGFloat = 375
     /// An iPhone's height: the least a picture is.
     private static let minHeight: CGFloat = 667
-    /// Taller than any page; a page that reports more is drawn cut.
-    private static let maxHeight: CGFloat = 6000
+    /// The tallest picture. Lock Screen drinks lists every drink and is drawn cut here: a
+    /// window near 4,000 points drew nothing at all (all of `settings/before` and the first
+    /// `settings/after` came out empty for that page), and 1,667 points drew fine.
+    private static let maxHeight: CGFloat = 2000
 
     private static let sizes: [(name: String, text: DynamicTypeSize, category: UIContentSizeCategory)] = [
         ("default", .large, .large),

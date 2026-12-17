@@ -257,7 +257,10 @@ struct SettingsActionRow: View {
                 Text(title)
                     .dsText(.body, weight: .medium)
                     .foregroundStyle(isDestructive ? DSColor.danger : DSColor.textPrimary)
+                    .multilineTextAlignment(.center)
             }
+            // Room above and below once the text is larger than the row.
+            .padding(.vertical, DSSpacing.xs)
             .frame(maxWidth: .infinity, minHeight: DSSize.rowCompact)
             .padding(.horizontal, DSSpacing.m)
         }

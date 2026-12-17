@@ -154,6 +154,7 @@ struct AccountProfileGroups: View {
                 }
             }
             .padding(.horizontal, DSSpacing.m)
+            .padding(.vertical, DSSpacing.xs)
             .frame(minHeight: DSSize.rowCompact)
         } footer: {
             if let nameError {
