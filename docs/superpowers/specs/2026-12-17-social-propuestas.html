@@ -1,0 +1,836 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Social de Tracksip: tres propuestas para elegir</title>
+<!--
+  Mockups only. Each direction renders alone with ?d=A, ?d=B or ?d=C (used for the PNGs in pantallas/).
+  Colours follow SipTrack/DesignSystem/Tokens/DSColor.swift: black background, #1C1C1E surface,
+  green = live, amber = alcohol level or something new, blue = water. No serif. Names and places are invented.
+-->
+<style>
+  :root {
+    --bg:#000; --surface:#1C1C1E; --raised:#2C2C2E; --sep:rgba(255,255,255,.08);
+    --text:#fff; --sec:rgba(235,235,245,.62); --ter:rgba(235,235,245,.32);
+    --accent:#F0A830; --live:#30D158; --danger:#FF453A; --water:#40AAFF;
+    --be:#A78BFA;
+  }
+  * { box-sizing: border-box; }
+  body { margin:0; background:#0B0B0E; color:var(--text);
+         font-family:-apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+         -webkit-font-smoothing:antialiased; }
+  a { color:#9CC8FF; }
+  .page { width:1800px; margin:0 auto; padding:48px; }
+  .intro h1 { font-size:34px; margin:0 0 8px; letter-spacing:-.01em; }
+  .intro p { color:var(--sec); font-size:17px; line-height:1.5; max-width:1200px; margin:0 0 10px; }
+  .legend { display:flex; gap:22px; margin:18px 0 6px; font-size:15px; color:var(--sec); align-items:center; }
+
+  .dir { margin:56px 0 30px; }
+  .dir header { display:flex; align-items:baseline; gap:22px; margin-bottom:6px; }
+  .dir .letter { font-size:64px; font-weight:900; line-height:1; color:var(--text); }
+  .dir h2 { font-size:46px; font-weight:800; margin:0; letter-spacing:-.02em; }
+  .dir .line { font-size:22px; color:var(--sec); margin:6px 0 30px 0; max-width:1500px; }
+  .row { display:flex; justify-content:center; gap:48px; align-items:flex-start; }
+  .col { width:390px; }
+  .cap { margin-top:16px; font-size:15px; line-height:1.45; color:var(--sec); }
+  .cap b { color:var(--text); font-size:17px; display:block; margin-bottom:6px; }
+  .cap ul { list-style:none; padding:0; margin:0; }
+  .cap li { margin:0 0 5px; display:flex; gap:8px; align-items:flex-start; }
+  .t { font-style:normal; font-size:11px; font-weight:800; letter-spacing:.04em; text-transform:uppercase;
+       padding:2px 7px; border-radius:6px; flex:none; margin-top:2px; }
+  .t.ok { background:rgba(48,209,88,.16); color:var(--live); }
+  .t.be { background:rgba(167,139,250,.18); color:var(--be); }
+  .refs { margin-top:26px; font-size:14px; color:var(--sec); line-height:1.7; }
+  .refs b { color:var(--text); }
+  body.render .intro, body.render .refs, body.render .foot { display:none; }
+  body.render .dir { margin-top:0; }
+  .foot { color:var(--sec); font-size:15px; line-height:1.6; max-width:1300px; margin-top:40px; }
+
+  /* ---------- phone ---------- */
+  .phone { width:390px; height:844px; border-radius:56px; background:var(--bg); position:relative; overflow:hidden;
+           box-shadow:0 0 0 10px #1d1d22, 0 0 0 11px #34343c, 0 30px 60px rgba(0,0,0,.6); }
+  .sb { position:absolute; top:0; left:0; right:0; height:54px; display:flex; align-items:center; justify-content:space-between;
+        padding:6px 34px 0 40px; font-size:16px; font-weight:600; z-index:20; }
+  .sb .r { display:flex; gap:6px; align-items:center; }
+  .island { position:absolute; top:11px; left:50%; transform:translateX(-50%); width:124px; height:36px; border-radius:20px;
+            background:#000; z-index:21; }
+  .scroll { position:absolute; top:54px; left:0; right:0; bottom:0; overflow:hidden; }
+  svg.i { width:22px; height:22px; fill:none; stroke:currentColor; stroke-width:1.9; stroke-linecap:round; stroke-linejoin:round; display:block; }
+  .glass { background:rgba(36,36,40,.78); backdrop-filter:blur(18px); border:1px solid rgba(255,255,255,.1); }
+
+  /* top row */
+  .top { height:48px; display:flex; align-items:center; justify-content:center; position:relative; padding:0 16px; }
+  .top .bell { position:absolute; right:16px; width:40px; height:40px; border-radius:20px; display:flex; align-items:center; justify-content:center; }
+  .top .bell .nd { position:absolute; top:8px; right:9px; width:9px; height:9px; border-radius:5px; background:var(--accent); border:2px solid #000; }
+  .nightpill { height:36px; border-radius:18px; padding:0 14px; display:flex; align-items:center; gap:8px; font-size:14px; font-weight:600; }
+  .dot { width:8px; height:8px; border-radius:4px; background:var(--live); box-shadow:0 0 0 4px rgba(48,209,88,.2); flex:none; }
+  .amber { color:var(--accent); }
+  .greentx { color:var(--live); }
+
+  /* section label */
+  .lbl { font-size:12px; font-weight:600; letter-spacing:.06em; text-transform:uppercase; color:var(--sec); padding:0 16px; margin:10px 0 10px; display:flex; justify-content:space-between; }
+
+  /* avatars */
+  .av { border-radius:50%; display:flex; align-items:center; justify-content:center; font-weight:700; color:#fff; flex:none; position:relative; }
+  .c1{background:linear-gradient(135deg,#E2557B,#B23A60)} .c2{background:linear-gradient(135deg,#3E8EDE,#2A5FA8)}
+  .c3{background:linear-gradient(135deg,#4F9A72,#2F6B4D)} .c4{background:linear-gradient(135deg,#C98A2E,#8B5E1A)}
+  .c5{background:linear-gradient(135deg,#9B6BE0,#6A43B0)} .c6{background:linear-gradient(135deg,#2BA39B,#1B6F69)}
+  .c7{background:linear-gradient(135deg,#D9653B,#A1431F)} .cme{background:linear-gradient(135deg,#6B7280,#3F4450)}
+  .strip { display:flex; gap:14px; padding:0 16px; }
+  .bub { width:62px; text-align:center; }
+  .bub .av { width:62px; height:62px; font-size:20px; box-shadow:0 0 0 3px var(--live), inset 0 0 0 3px #000; }
+  .bub .av.off { box-shadow:0 0 0 2px #3A3A3E, inset 0 0 0 3px #000; opacity:.55; }
+  .bub .av .ld { position:absolute; right:-1px; bottom:-1px; width:16px; height:16px; border-radius:8px; background:var(--live); border:3px solid #000; }
+  .bub .n { font-size:12px; margin-top:7px; color:var(--text); white-space:nowrap; }
+  .bub .s { font-size:11px; color:var(--sec); white-space:nowrap; }
+
+  /* photos */
+  .ph { position:relative; border-radius:22px; overflow:hidden; background:#222; }
+  .ph > svg.scene { position:absolute; inset:0; width:100%; height:100%; }
+  .inset { position:absolute; top:12px; left:12px; width:96px; height:128px; border-radius:14px; overflow:hidden; border:2px solid #000;
+           box-shadow:0 4px 14px rgba(0,0,0,.45); }
+  .inset > svg { width:100%; height:100%; display:block; }
+  .inset.sm { width:44px; height:58px; border-radius:9px; top:7px; left:7px; border-width:1.5px; }
+  .inset.md { width:64px; height:84px; border-radius:11px; top:9px; left:9px; }
+  .stamp { position:absolute; left:12px; bottom:12px; height:32px; border-radius:16px; padding:0 12px; display:flex; align-items:center; gap:7px;
+           font-size:13px; font-weight:600; background:rgba(0,0,0,.55); backdrop-filter:blur(10px); border:1px solid rgba(255,255,255,.12); white-space:nowrap; }
+  .stamp .sep { color:var(--ter); }
+  .stamp svg.i { width:14px; height:14px; }
+
+  /* post */
+  .post { padding:0 16px; margin-top:14px; }
+  .ph-head { display:flex; align-items:center; gap:10px; margin-bottom:10px; }
+  .ph-head .av { width:36px; height:36px; font-size:14px; }
+  .ph-head .nm { font-size:15px; font-weight:700; }
+  .ph-head .sub { font-size:13px; color:var(--sec); display:flex; align-items:center; gap:6px; }
+  .ph-head .more { margin-left:auto; color:var(--sec); font-size:20px; letter-spacing:1px; }
+  .reacts { display:flex; gap:8px; margin-top:10px; align-items:center; }
+  .rp { height:36px; border-radius:18px; padding:0 13px; display:flex; align-items:center; gap:6px; background:var(--surface); font-size:15px; font-weight:600; }
+  .rp.on { background:rgba(255,255,255,.14); box-shadow:inset 0 0 0 1.5px rgba(255,255,255,.55); }
+  .rp .e { font-size:17px; }
+  .rp.cm { margin-left:auto; color:var(--sec); }
+  .lc { font-size:14px; margin-top:9px; color:var(--text); }
+  .lc b { margin-right:6px; }
+  .lc .more { color:var(--sec); display:block; margin-top:3px; font-size:13px; }
+
+  /* bottom bar */
+  .tabbar { position:absolute; left:12px; right:12px; bottom:22px; height:68px; border-radius:34px; display:flex; align-items:center; justify-content:space-around; z-index:30; }
+  .tab { width:58px; display:flex; flex-direction:column; align-items:center; gap:3px; font-size:10px; color:var(--sec); font-weight:600; }
+  .tab.on { color:var(--text); }
+  .centre { width:58px; height:58px; border-radius:29px; background:#fff; color:#000; display:flex; align-items:center; justify-content:center; position:relative; }
+  .centre svg.i { width:26px; height:26px; stroke-width:2.1; }
+  .centre.nudge::before { content:""; position:absolute; inset:-6px; border-radius:50%; border:3px solid var(--accent); box-shadow:0 0 18px rgba(240,168,48,.55); }
+  .centre .nl { position:absolute; top:-30px; left:50%; transform:translateX(-50%); white-space:nowrap; background:var(--accent); color:#000;
+                font-size:11px; font-weight:800; padding:4px 9px; border-radius:10px; }
+  .fade-bottom { position:absolute; left:0; right:0; bottom:0; height:150px; background:linear-gradient(transparent,#000 70%); z-index:25; }
+
+  /* cards */
+  .card { background:var(--surface); border-radius:20px; }
+  .btn { height:52px; border-radius:26px; display:flex; align-items:center; justify-content:center; gap:8px; font-size:17px; font-weight:700; }
+  .btn.pri { background:#fff; color:#000; }
+  .btn.sec { background:var(--raised); color:#fff; }
+  .chip { height:34px; border-radius:17px; padding:0 12px; display:inline-flex; align-items:center; gap:6px; font-size:14px; font-weight:600; background:var(--raised); white-space:nowrap; }
+  .chip svg.i { width:15px; height:15px; }
+  .chip.off { background:transparent; box-shadow:inset 0 0 0 1.5px rgba(255,255,255,.2); color:var(--sec); }
+
+  /* camera */
+  .vf { position:absolute; left:10px; right:10px; top:100px; height:520px; border-radius:30px; overflow:hidden; }
+  .vf > svg.scene { position:absolute; inset:0; width:100%; height:100%; }
+  .shutter { width:84px; height:84px; border-radius:42px; border:5px solid #fff; display:flex; align-items:center; justify-content:center; }
+  .shutter i { width:66px; height:66px; border-radius:33px; background:#fff; display:block; }
+  .roundbtn { width:48px; height:48px; border-radius:24px; background:var(--raised); display:flex; align-items:center; justify-content:center; }
+
+  /* comments */
+  .cmt { display:flex; gap:10px; padding:9px 16px; }
+  .cmt .av { width:32px; height:32px; font-size:12px; }
+  .cmt .w { font-size:14px; line-height:1.35; }
+  .cmt .w b { font-size:14px; } .cmt .w .tm { color:var(--sec); font-size:12px; margin-left:6px; font-weight:400; }
+  .composer { position:absolute; left:12px; right:12px; bottom:30px; height:50px; border-radius:25px; background:var(--surface); display:flex; align-items:center; padding:0 6px 0 18px; color:var(--sec); font-size:15px; }
+  .composer .send { margin-left:auto; width:38px; height:38px; border-radius:19px; background:var(--raised); display:flex; align-items:center; justify-content:center; color:var(--sec); }
+
+  /* pop */
+  .pop { position:absolute; left:50%; top:50%; transform:translate(-50%,-50%); font-size:120px; filter:drop-shadow(0 8px 24px rgba(0,0,0,.5)); }
+  .pop::after { content:""; position:absolute; left:50%; top:50%; width:230px; height:230px; transform:translate(-50%,-50%); border-radius:50%;
+                border:3px solid rgba(255,255,255,.35); }
+  .ghost { position:absolute; font-size:44px; opacity:.35; }
+
+  /* story */
+  .prog { position:absolute; top:58px; left:12px; right:12px; display:flex; gap:4px; z-index:12; }
+  .prog i { flex:1; height:3px; border-radius:2px; background:rgba(255,255,255,.3); display:block; }
+  .prog i.f { background:#fff; }
+  .prog i.h { background:linear-gradient(90deg,#fff 55%,rgba(255,255,255,.3) 55%); }
+
+  .mosaic { display:grid; grid-template-columns:2fr 1fr; grid-template-rows:1fr 1fr; gap:4px; height:300px; border-radius:20px; overflow:hidden; }
+  .mosaic .ph { border-radius:0; }
+  .mosaic .ph:first-child { grid-row:1 / span 2; }
+  .stack { display:flex; }
+  .stack .av { width:28px; height:28px; font-size:11px; border:2px solid var(--surface); margin-left:-8px; }
+  .stack .av:first-child { margin-left:0; }
+  .tl { display:flex; gap:12px; padding:0 16px; margin-bottom:14px; }
+  .tl .tm { width:46px; font-size:13px; color:var(--sec); padding-top:4px; text-align:right; flex:none; font-variant-numeric:tabular-nums; }
+  .tl .rail { width:2px; background:var(--sep); position:relative; flex:none; }
+  .tl .rail::before { content:""; position:absolute; top:8px; left:-4px; width:10px; height:10px; border-radius:5px; background:#3A3A3E; }
+  .tl .rail.live::before { background:var(--live); }
+  .film { display:flex; gap:8px; padding:0 16px; }
+  .film .ph { width:150px; height:200px; border-radius:16px; flex:none; }
+  .film .tm { position:absolute; left:8px; bottom:8px; font-size:12px; font-weight:700; background:rgba(0,0,0,.55); padding:3px 7px; border-radius:8px; }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute">
+  <defs>
+    <!-- icons -->
+    <symbol id="i-social" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.2"/><path d="M3 19c0-3.3 2.7-5.5 6-5.5s6 2.2 6 5.5"/><circle cx="17" cy="9" r="2.5"/><path d="M16 13.6c2.9.2 5 2.1 5 4.9"/></symbol>
+    <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></symbol>
+    <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2.8v2.4M12 18.8v2.4M2.8 12h2.4M18.8 12h2.4M5.5 5.5l1.7 1.7M16.8 16.8l1.7 1.7M5.5 18.5l1.7-1.7M16.8 7.2l1.7-1.7"/></symbol>
+    <symbol id="i-cam" viewBox="0 0 24 24"><path d="M3.5 8.5A2 2 0 0 1 5.5 6.5h2l1.5-2h6l1.5 2h2a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/><circle cx="12" cy="12.8" r="3.6"/></symbol>
+    <symbol id="i-bell" viewBox="0 0 24 24"><path d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 2h-15z"/><path d="M10 20.5a2 2 0 0 0 4 0"/></symbol>
+    <symbol id="i-chat" viewBox="0 0 24 24"><path d="M4 12a8 7 0 1 1 3.5 5.8L4 19.5l1-3.6A6.5 6.5 0 0 1 4 12z"/></symbol>
+    <symbol id="i-flip" viewBox="0 0 24 24"><path d="M4 12a8 8 0 0 1 14-5.3M20 12a8 8 0 0 1-14 5.3"/><path d="M18 3v4h-4M6 21v-4h4"/></symbol>
+    <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
+    <symbol id="i-pin" viewBox="0 0 24 24"><path d="M12 21s-6.5-6-6.5-11a6.5 6.5 0 0 1 13 0c0 5-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.3"/></symbol>
+    <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></symbol>
+    <symbol id="i-back" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></symbol>
+    <symbol id="i-chev" viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></symbol>
+    <symbol id="i-down" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></symbol>
+    <symbol id="i-share" viewBox="0 0 24 24"><path d="M12 3v12M7.5 7.5L12 3l4.5 4.5"/><path d="M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7"/></symbol>
+    <symbol id="i-save" viewBox="0 0 24 24"><path d="M12 4v11M7.5 10.5L12 15l4.5-4.5"/><path d="M5 19h14"/></symbol>
+    <symbol id="i-send" viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></symbol>
+    <symbol id="i-bolt" viewBox="0 0 24 24"><path d="M13 3L5 13.5h6L10 21l8-10.5h-6z"/></symbol>
+    <symbol id="i-eye-off" viewBox="0 0 24 24"><path d="M3 3l18 18"/><path d="M10.6 6.1A10 10 0 0 1 12 6c5 0 9 6 9 6a17 17 0 0 1-3 3.6M6.6 7.6A17 17 0 0 0 3 12s4 6 9 6a9 9 0 0 0 3.4-.7"/></symbol>
+
+    <!-- photo scenes: abstract night shapes, no people -->
+    <radialGradient id="bk1"><stop offset="0" stop-color="#FFC56B" stop-opacity=".9"/><stop offset="1" stop-color="#FFC56B" stop-opacity="0"/></radialGradient>
+    <radialGradient id="bk2"><stop offset="0" stop-color="#FF6B9A" stop-opacity=".8"/><stop offset="1" stop-color="#FF6B9A" stop-opacity="0"/></radialGradient>
+    <radialGradient id="bk3"><stop offset="0" stop-color="#7FD3FF" stop-opacity=".8"/><stop offset="1" stop-color="#7FD3FF" stop-opacity="0"/></radialGradient>
+    <linearGradient id="beer" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FFC94D"/><stop offset="1" stop-color="#D9821C"/></linearGradient>
+    <linearGradient id="wine" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#C4335A"/><stop offset="1" stop-color="#6E1230"/></linearGradient>
+    <linearGradient id="glass" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#fff" stop-opacity=".22"/><stop offset=".5" stop-color="#fff" stop-opacity=".05"/><stop offset="1" stop-color="#fff" stop-opacity=".2"/></linearGradient>
+
+    <symbol id="sc-bar" viewBox="0 0 300 400" preserveAspectRatio="xMidYMid slice">
+      <rect width="300" height="400" fill="#1A0B05"/>
+      <rect width="300" height="400" fill="url(#bk1)" opacity=".25"/>
+      <circle cx="40" cy="60" r="34" fill="url(#bk1)"/><circle cx="120" cy="40" r="22" fill="url(#bk1)"/><circle cx="250" cy="80" r="40" fill="url(#bk2)"/>
+      <circle cx="200" cy="30" r="18" fill="url(#bk1)"/><circle cx="80" cy="130" r="26" fill="url(#bk3)" opacity=".6"/><circle cx="280" cy="170" r="24" fill="url(#bk1)"/>
+      <circle cx="170" cy="120" r="14" fill="url(#bk1)"/>
+      <rect x="0" y="300" width="300" height="100" fill="#3B1D0C"/><rect x="0" y="296" width="300" height="6" fill="#5A2E14"/>
+      <g transform="translate(70 170)"><path d="M0 0h56l-6 130H6z" fill="url(#glass)" stroke="rgba(255,255,255,.35)"/><path d="M3 28h50l-4.6 100H7.6z" fill="url(#beer)"/><path d="M2 10h52v20H3z" fill="#FFF4DC" opacity=".9"/></g>
+      <g transform="translate(160 160)"><path d="M0 0h60l-6 140H6z" fill="url(#glass)" stroke="rgba(255,255,255,.35)"/><path d="M3 34h54l-5 104H8z" fill="url(#beer)"/><path d="M2 14h56v22H3z" fill="#FFF4DC" opacity=".9"/></g>
+      <circle cx="140" cy="175" r="10" fill="#fff" opacity=".7"/><path d="M128 160l-8-8M152 160l8-8M140 152v-10" stroke="#fff" stroke-width="3" stroke-linecap="round" opacity=".7"/>
+    </symbol>
+    <symbol id="sc-neon" viewBox="0 0 300 400" preserveAspectRatio="xMidYMid slice">
+      <rect width="300" height="400" fill="#12041F"/>
+      <circle cx="150" cy="150" r="190" fill="#3A0D52" opacity=".7"/>
+      <g fill="none" stroke-linecap="round">
+        <circle cx="150" cy="140" r="70" stroke="#FF4FA3" stroke-width="14" opacity=".25"/><circle cx="150" cy="140" r="70" stroke="#FF8CC6" stroke-width="5"/>
+        <path d="M95 250h110" stroke="#5EE6FF" stroke-width="14" opacity=".25"/><path d="M95 250h110" stroke="#B8F4FF" stroke-width="4"/>
+        <path d="M120 140l18 18 36-40" stroke="#FFE36B" stroke-width="5" opacity=".9"/>
+      </g>
+      <rect x="0" y="320" width="300" height="80" fill="#0A0212"/>
+      <circle cx="60" cy="330" r="30" fill="url(#bk2)" opacity=".6"/><circle cx="250" cy="320" r="34" fill="url(#bk3)" opacity=".5"/>
+    </symbol>
+    <symbol id="sc-street" viewBox="0 0 300 400" preserveAspectRatio="xMidYMid slice">
+      <rect width="300" height="400" fill="#050C1F"/>
+      <rect y="150" width="300" height="250" fill="#0E1E36"/>
+      <path d="M0 400L120 220h60L300 400z" fill="#1A2B44"/>
+      <g fill="#FFD27A" opacity=".85"><rect x="20" y="90" width="12" height="16"/><rect x="44" y="90" width="12" height="16"/><rect x="20" y="120" width="12" height="16"/><rect x="250" y="70" width="12" height="16"/><rect x="230" y="110" width="12" height="16"/><rect x="268" y="110" width="12" height="16"/></g>
+      <rect x="0" y="60" width="80" height="160" fill="#0B1528" opacity=".6"/><rect x="220" y="40" width="80" height="180" fill="#0B1528" opacity=".6"/>
+      <circle cx="140" cy="210" r="16" fill="url(#bk1)"/><circle cx="165" cy="215" r="10" fill="url(#bk2)"/><circle cx="100" cy="170" r="40" fill="url(#bk1)" opacity=".5"/>
+      <path d="M150 60v140" stroke="#2A3A55" stroke-width="4"/><circle cx="150" cy="60" r="26" fill="url(#bk1)"/>
+    </symbol>
+    <symbol id="sc-table" viewBox="0 0 300 400" preserveAspectRatio="xMidYMid slice">
+      <rect width="300" height="400" fill="#2A1608"/>
+      <rect width="300" height="400" fill="#4A2810" opacity=".6"/>
+      <g opacity=".25" stroke="#1A0C03" stroke-width="3"><path d="M0 70h300M0 150h300M0 230h300M0 310h300"/></g>
+      <circle cx="90" cy="110" r="46" fill="url(#wine)" stroke="rgba(255,255,255,.4)" stroke-width="4"/>
+      <circle cx="205" cy="150" r="42" fill="url(#beer)" stroke="rgba(255,255,255,.4)" stroke-width="4"/><circle cx="205" cy="150" r="30" fill="#FFF2D0" opacity=".55"/>
+      <circle cx="120" cy="250" r="38" fill="#7FD3FF" opacity=".55" stroke="rgba(255,255,255,.45)" stroke-width="4"/>
+      <circle cx="230" cy="285" r="34" fill="url(#beer)" stroke="rgba(255,255,255,.4)" stroke-width="4"/>
+      <path d="M40 330q40-20 80 0" stroke="#E9C46A" stroke-width="10" fill="none" stroke-linecap="round" opacity=".7"/>
+      <circle cx="270" cy="40" r="60" fill="url(#bk1)" opacity=".5"/>
+    </symbol>
+    <symbol id="sc-dance" viewBox="0 0 300 400" preserveAspectRatio="xMidYMid slice">
+      <rect width="300" height="400" fill="#07030F"/>
+      <path d="M150 -10L40 400h50z" fill="#FF2E88" opacity=".35"/><path d="M150 -10L200 400h60z" fill="#00E0FF" opacity=".28"/><path d="M150 -10L120 400h40z" fill="#9B6BFF" opacity=".3"/>
+      <circle cx="150" cy="0" r="40" fill="#fff" opacity=".6"/>
+      <g fill="#05020A"><ellipse cx="60" cy="380" rx="40" ry="70"/><circle cx="60" cy="300" r="22"/><ellipse cx="160" cy="390" rx="46" ry="74"/><circle cx="160" cy="305" r="25"/><ellipse cx="255" cy="385" rx="40" ry="66"/><circle cx="255" cy="308" r="21"/></g>
+      <path d="M140 285l-22-40M180 285l20-45" stroke="#05020A" stroke-width="14" stroke-linecap="round"/>
+    </symbol>
+    <symbol id="sc-home" viewBox="0 0 300 400" preserveAspectRatio="xMidYMid slice">
+      <rect width="300" height="400" fill="#1C1208"/>
+      <circle cx="230" cy="90" r="120" fill="url(#bk1)" opacity=".45"/>
+      <path d="M210 40h40l-8 40h-24z" fill="#F7D9A0"/><path d="M230 80v90" stroke="#5A4128" stroke-width="5"/>
+      <rect x="20" y="230" width="200" height="90" rx="22" fill="#5A3B2A"/><rect x="30" y="200" width="70" height="50" rx="14" fill="#8C5A3C"/><rect x="110" y="200" width="70" height="50" rx="14" fill="#7A4E36"/>
+      <rect x="0" y="330" width="300" height="70" fill="#2A1A0E"/>
+      <g transform="translate(225 255)"><path d="M0 0h30l-3 60H3z" fill="url(#glass)" stroke="rgba(255,255,255,.35)"/><path d="M2 22h26l-2 36H4z" fill="url(#wine)"/></g>
+    </symbol>
+    <!-- front camera: head and shoulders silhouette, no face -->
+    <symbol id="sc-face" viewBox="0 0 100 130" preserveAspectRatio="xMidYMid slice">
+      <rect width="100" height="130" fill="currentColor"/>
+      <circle cx="80" cy="20" r="30" fill="#fff" opacity=".12"/>
+      <ellipse cx="50" cy="56" rx="21" ry="25" fill="#000" opacity=".38"/>
+      <path d="M8 130c2-30 20-42 42-42s40 12 42 42z" fill="#000" opacity=".38"/>
+    </symbol>
+    <symbol id="sc-face2" viewBox="0 0 100 130" preserveAspectRatio="xMidYMid slice">
+      <rect width="100" height="130" fill="currentColor"/>
+      <ellipse cx="36" cy="58" rx="17" ry="21" fill="#000" opacity=".38"/><ellipse cx="68" cy="62" rx="16" ry="20" fill="#000" opacity=".3"/>
+      <path d="M0 130c2-26 16-38 36-38s28 8 32 18c4-10 14-14 22-14 10 0 10 10 10 34z" fill="#000" opacity=".38"/>
+    </symbol>
+  </defs>
+</svg>
+
+<div class="page">
+
+<section class="intro">
+  <h1>Social de Tracksip: tres propuestas para elegir</h1>
+  <p>"BeReal, pero para una noche de copas." Tres ideas distintas, no tres colores de la misma: <b>A</b> gira alrededor de lo que pasa <b>ahora</b>, <b>B</b> alrededor del <b>sitio</b> donde estáis juntos, <b>C</b> alrededor de la <b>mañana después</b>. Cada una enseña el feed, una foto abierta, cómo se sube una foto y su momento propio.</p>
+  <p>Las tres respetan las reglas fijas: cuenta para registrar, reacciones y comentarios solo en fotos, doble toque 🍻 que salta y se desvanece, fotos de amigos que caducan a las 24 h, sin usuario no se publica, el aviso tras una copa solo en el botón de cámara, la barra Social · Noches · centro · Buscar · Ajustes, gratis y sin anuncios. Nada ordena a la gente por alcohol ni por copas, nada premia beber más, y el BAC solo sale si la persona lo deja ("Mostrar BAC en mis fotos").</p>
+  <div class="legend"><span><i class="t ok">Hoy</i> funciona con el backend de hoy</span><span><i class="t be">Backend</i> necesita un cambio en el backend (decide el dueño)</span><span>Nombres, sitios y fotos son inventados.</span></div>
+</section>
+
+<!-- =========================================================== A =========================================================== -->
+<section class="dir" id="A">
+  <header><span class="letter">A</span><h2>En vivo</h2></header>
+  <p class="line">Lo que está pasando ahora: quién está fuera, la foto doble con hora y sitio, y un brindis cuando dos amigos suben foto a la vez.</p>
+  <div class="row">
+
+    <!-- A1 feed -->
+    <div class="col">
+      <div class="phone">
+        <div class="island"></div>
+        <div class="sb"><span>23:52</span><span class="r">●●●● 82%</span></div>
+        <div class="scroll">
+          <div class="top">
+            <div class="nightpill glass"><span class="dot"></span>Tu noche · 1 h 12 min</div>
+            <div class="bell"><svg class="i"><use href="#i-bell"/></svg><span class="nd"></span></div>
+          </div>
+          <div class="lbl"><span>Fuera esta noche · 4</span></div>
+          <div class="strip">
+            <div class="bub"><div class="av c1">A<span class="ld"></span></div><div class="n">Ana</div><div class="s">2 h</div></div>
+            <div class="bub"><div class="av c2">L<span class="ld"></span></div><div class="n">Leo</div><div class="s">1 h</div></div>
+            <div class="bub"><div class="av c3">S<span class="ld"></span></div><div class="n">Sofi</div><div class="s">40 min</div></div>
+            <div class="bub"><div class="av c5">D<span class="ld"></span></div><div class="n">Dani</div><div class="s">15 min</div></div>
+            <div class="bub"><div class="av c7 off">M</div><div class="n" style="color:var(--sec)">Marcos</div><div class="s">terminó</div></div>
+          </div>
+          <div style="padding:0 16px;margin-top:16px">
+            <div class="card" style="padding:12px 14px;display:flex;align-items:center;gap:12px">
+              <div style="font-size:26px">🍻</div>
+              <div style="flex:1"><div style="font-size:15px;font-weight:700">Leo también está fuera</div><div style="font-size:13px;color:var(--sec)">Si subís foto a la vez, brindáis</div></div>
+              <svg class="i" style="color:var(--sec);width:18px"><use href="#i-chev"/></svg>
+            </div>
+          </div>
+          <div class="post">
+            <div class="ph-head"><div class="av c1">A</div><div><div class="nm">Ana</div><div class="sub"><span class="dot" style="width:7px;height:7px;box-shadow:none"></span><span class="greentx">En vivo</span> · hace 4 min</div></div><div class="more">···</div></div>
+            <div class="ph" style="height:316px">
+              <svg class="scene"><use href="#sc-bar"/></svg>
+              <div class="inset" style="width:84px;height:112px"><svg style="color:#C2577A"><use href="#sc-face"/></svg></div>
+              <div class="stamp"><span>23:48</span><span class="sep">·</span><span>Bar El Faro</span><span class="sep">·</span><span class="amber">0,04 %</span></div>
+            </div>
+            <div class="reacts"><div class="rp on"><span class="e">🍻</span>12</div><div class="rp"><span class="e">💧</span>2</div><div class="rp cm"><svg class="i" style="width:18px;height:18px"><use href="#i-chat"/></svg>3</div></div>
+            <div class="lc"><b>leo</b>¿esa es la mesa del fondo? 😂</div>
+          </div>
+        </div>
+        <div class="fade-bottom"></div>
+        <div class="tabbar glass">
+          <div class="tab on"><svg class="i"><use href="#i-social"/></svg>Social</div>
+          <div class="tab"><svg class="i"><use href="#i-moon"/></svg>Noches</div>
+          <div class="centre nudge"><span class="nl">Añadir foto</span><svg class="i"><use href="#i-cam"/></svg></div>
+          <div class="tab"><svg class="i"><use href="#i-search"/></svg>Buscar</div>
+          <div class="tab"><svg class="i"><use href="#i-gear"/></svg>Ajustes</div>
+        </div>
+      </div>
+      <div class="cap"><b>1 · Feed</b><ul>
+        <li><i class="t ok">Hoy</i>"Fuera esta noche": punto verde y cuánto lleva fuera; ya sin BAC en las burbujas</li>
+        <li><i class="t be">Backend</i>El sello dice hora · sitio · BAC (si lo permite); el sitio es un campo nuevo</li>
+        <li><i class="t ok">Hoy</i>Aviso tras una copa solo en el botón de cámara</li>
+      </ul></div>
+    </div>
+
+    <!-- A2 post open -->
+    <div class="col">
+      <div class="phone">
+        <div class="island"></div>
+        <div class="sb"><span>23:53</span><span class="r">●●●● 82%</span></div>
+        <div class="scroll">
+          <div class="ph" style="position:absolute;top:0;left:0;right:0;height:520px;border-radius:0 0 28px 28px">
+            <svg class="scene"><use href="#sc-bar"/></svg>
+            <div class="inset" style="top:58px;left:14px;width:110px;height:146px"><svg style="color:#C2577A"><use href="#sc-face"/></svg></div>
+            <div style="position:absolute;top:10px;left:14px;right:14px;display:flex;align-items:center;gap:10px">
+              <div class="av c1" style="width:34px;height:34px;font-size:13px">A</div>
+              <div><div style="font-size:15px;font-weight:700">Ana</div><div style="font-size:12px" class="greentx">● En vivo · hace 5 min</div></div>
+              <div class="glass" style="margin-left:auto;width:36px;height:36px;border-radius:18px;display:flex;align-items:center;justify-content:center"><svg class="i" style="width:18px"><use href="#i-x"/></svg></div>
+            </div>
+            <span class="ghost" style="left:236px;top:150px">🍻</span>
+            <div class="pop" style="top:300px;left:230px">🍻</div>
+            <div class="stamp"><span>23:48</span><span class="sep">·</span><span>Bar El Faro</span><span class="sep">·</span><span class="amber">0,04 %</span></div>
+          </div>
+          <div style="position:absolute;top:532px;left:16px;right:16px">
+            <div class="reacts" style="margin-top:0"><div class="rp on"><span class="e">🍻</span>13</div><div class="rp"><span class="e">💧</span>2</div>
+              <div class="stack" style="margin-left:auto"><div class="av c2">L</div><div class="av c3">S</div><div class="av c5">D</div></div><span style="font-size:13px;color:var(--sec);margin-left:6px">y 10 más</span></div>
+          </div>
+          <div style="position:absolute;top:590px;left:0;right:0">
+            <div class="cmt"><div class="av c2">L</div><div class="w"><b>leo</b><span class="tm">3 min</span><br>¿esa es la mesa del fondo? 😂</div></div>
+            <div class="cmt"><div class="av c3">S</div><div class="w"><b>sofi</b><span class="tm">1 min</span><br>vamos para allá en 10</div></div>
+          </div>
+        </div>
+        <div class="composer">Comenta la foto…<div class="send"><svg class="i" style="width:18px"><use href="#i-send"/></svg></div></div>
+      </div>
+      <div class="cap"><b>2 · Foto abierta</b><ul>
+        <li><i class="t ok">Hoy</i>Doble toque: el 🍻 salta, deja una onda y se desvanece</li>
+        <li><i class="t ok">Hoy</i>Solo 🍻 y 💧, como hoy; quién reaccionó, sin contar copas</li>
+        <li><i class="t ok">Hoy</i>Comentarios de la foto (nunca de la noche)</li>
+      </ul></div>
+    </div>
+
+    <!-- A3 posting -->
+    <div class="col">
+      <div class="phone">
+        <div class="island"></div>
+        <div class="sb"><span>23:50</span><span class="r">●●●● 82%</span></div>
+        <div class="scroll" style="top:0">
+          <div style="position:absolute;top:56px;left:16px;right:16px;display:flex;align-items:center;justify-content:space-between">
+            <div class="roundbtn" style="width:40px;height:40px"><svg class="i" style="width:18px"><use href="#i-x"/></svg></div>
+            <div style="font-size:16px;font-weight:700">Foto para tus amigos</div>
+            <div class="roundbtn" style="width:40px;height:40px"><svg class="i" style="width:18px"><use href="#i-bolt"/></svg></div>
+          </div>
+          <div class="vf">
+            <svg class="scene"><use href="#sc-table"/></svg>
+            <div class="inset" style="width:118px;height:156px;top:14px;left:14px;border-radius:18px"><svg style="color:#5B7FB8"><use href="#sc-face"/></svg></div>
+            <div style="position:absolute;bottom:14px;left:14px;right:14px;display:flex;gap:8px;flex-wrap:wrap">
+              <span class="chip glass"><svg class="i"><use href="#i-clock"/></svg>23:50</span>
+              <span class="chip glass"><svg class="i"><use href="#i-pin"/></svg>Bar El Faro<svg class="i" style="width:13px;opacity:.6"><use href="#i-down"/></svg></span>
+              <span class="chip glass"><span class="amber">BAC 0,05 %</span></span>
+            </div>
+          </div>
+          <div style="position:absolute;top:636px;left:0;right:0;text-align:center;font-size:13px;color:var(--sec)">Se publica al momento · desaparece en 24 h</div>
+          <div style="position:absolute;top:676px;left:0;right:0;display:flex;align-items:center;justify-content:space-around;padding:0 40px">
+            <div class="roundbtn"><svg class="i"><use href="#i-pin"/></svg></div>
+            <div class="shutter"><i></i></div>
+            <div class="roundbtn"><svg class="i"><use href="#i-flip"/></svg></div>
+          </div>
+          <div style="position:absolute;bottom:26px;left:0;right:0;text-align:center;font-size:12px;color:var(--ter)">El BAC sale porque tienes activo "Mostrar BAC en mis fotos"</div>
+        </div>
+      </div>
+      <div class="cap"><b>3 · Subir una foto</b><ul>
+        <li><i class="t ok">Hoy</i>Dos cámaras a la vez, se publica al disparar</li>
+        <li><i class="t be">Backend</i>Sitio elegido de los cercanos (en el móvil), o quitarlo</li>
+        <li><i class="t ok">Hoy</i>El sello deja de decir "copa 3": hora, sitio y BAC opcional</li>
+      </ul></div>
+    </div>
+
+    <!-- A4 signature: cheers -->
+    <div class="col">
+      <div class="phone">
+        <div class="island"></div>
+        <div class="sb"><span>23:51</span><span class="r">●●●● 82%</span></div>
+        <div class="scroll" style="background:radial-gradient(circle at 50% 38%, #3A2A08 0, #000 62%)">
+          <div style="position:absolute;top:30px;left:0;right:0;text-align:center">
+            <div style="font-size:13px;font-weight:600;letter-spacing:.08em;color:var(--sec);text-transform:uppercase">Brindis</div>
+          </div>
+          <div class="ph" style="position:absolute;top:90px;left:34px;width:180px;height:240px;transform:rotate(-8deg);box-shadow:0 18px 40px rgba(0,0,0,.6)">
+            <svg class="scene"><use href="#sc-table"/></svg><div class="inset md"><svg style="color:#5B7FB8"><use href="#sc-face"/></svg></div>
+            <div style="position:absolute;bottom:10px;left:10px;font-size:13px;font-weight:700">Tú · 23:50</div>
+          </div>
+          <div class="ph" style="position:absolute;top:110px;right:34px;width:180px;height:240px;transform:rotate(8deg);box-shadow:0 18px 40px rgba(0,0,0,.6)">
+            <svg class="scene"><use href="#sc-neon"/></svg><div class="inset md"><svg style="color:#3F7FD0"><use href="#sc-face2"/></svg></div>
+            <div style="position:absolute;bottom:10px;left:10px;font-size:13px;font-weight:700">Leo · 23:49</div>
+          </div>
+          <div style="position:absolute;top:262px;left:50%;transform:translateX(-50%);font-size:92px;filter:drop-shadow(0 6px 20px rgba(240,168,48,.5))">🍻</div>
+          <div style="position:absolute;top:408px;left:24px;right:24px;text-align:center">
+            <div style="font-size:30px;font-weight:900;letter-spacing:-.01em">¡Salud con Leo!</div>
+            <div style="font-size:16px;color:var(--sec);margin-top:8px;line-height:1.4">Habéis subido foto con un minuto de diferencia. Vuestras dos fotos salen juntas en el feed.</div>
+          </div>
+          <div style="position:absolute;top:560px;left:24px;right:24px">
+            <div class="card" style="padding:12px 14px;display:flex;align-items:center;gap:10px">
+              <div class="stack"><div class="av cme">T</div><div class="av c2">L</div></div>
+              <div style="font-size:14px;flex:1">Tú y Leo · brindis de las 23:50</div>
+              <span style="font-size:13px;color:var(--sec)">en el feed</span>
+            </div>
+          </div>
+          <div style="position:absolute;bottom:110px;left:24px;right:24px" class="btn pri"><span style="font-size:20px">🍻</span>Brindar en la foto de Leo</div>
+          <div style="position:absolute;bottom:48px;left:24px;right:24px" class="btn sec">Seguir</div>
+        </div>
+      </div>
+      <div class="cap"><b>4 · Momento propio: "¡Salud!"</b><ul>
+        <li><i class="t ok">Hoy</i>Se detecta en el móvil: dos fotos de amigos con pocos minutos de diferencia</li>
+        <li><i class="t ok">Hoy</i>El 🍻 va a la foto de Leo, no a su noche</li>
+        <li><i class="t be">Backend</i>Opcional: push "Leo acaba de subir foto, brindad" (hoy no hay push por foto)</li>
+      </ul></div>
+    </div>
+  </div>
+  <div class="refs"><b>Mobbin.</b>
+    BeReal, feed con foto doble y fila de reacciones: <a href="https://mobbin.com/screens/0e7060ff-4559-43e2-9a51-31d26e18a59f">0e7060ff</a> ·
+    BeReal, tu propia foto arriba del feed: <a href="https://mobbin.com/screens/d759adc7-e44a-4b3b-9f94-b587c1dfef1a">d759adc7</a> ·
+    Locket, cámara en tarjeta redonda con gran disparador: <a href="https://mobbin.com/screens/27fad399-91d7-41d9-a100-e2dc6bb21f85">27fad399</a> ·
+    Swarm, sitio en negrita y hora en la cabecera del post: <a href="https://mobbin.com/screens/19cddd28-cbf7-4366-8ba1-4a972151323c">19cddd28</a> ·
+    Luma, fila corta de emojis sobre el contenido: <a href="https://mobbin.com/screens/41cfb1fe-da3f-41c7-a3a0-c3d86788d430">41cfb1fe</a>
+  </div>
+</section>
+
+<!-- =========================================================== B =========================================================== -->
+<section class="dir" id="B">
+  <header><span class="letter">B</span><h2>Juntos</h2></header>
+  <p class="line">El feed se ordena por sitio: cuando varios amigos suben fotos desde el mismo bar, sus fotos forman una sola "noche juntos".</p>
+  <div class="row">
+
+    <!-- B1 feed -->
+    <div class="col">
+      <div class="phone">
+        <div class="island"></div>
+        <div class="sb"><span>23:52</span><span class="r">●●●● 82%</span></div>
+        <div class="scroll">
+          <div class="top">
+            <div class="nightpill glass"><span class="dot"></span>Tu noche · 1 h 12 min</div>
+            <div class="bell"><svg class="i"><use href="#i-bell"/></svg></div>
+          </div>
+          <div class="lbl"><span>Ahora</span></div>
+          <div style="padding:0 16px">
+            <div class="card" style="padding:12px;">
+              <div style="display:flex;align-items:center;gap:10px;margin-bottom:10px">
+                <div style="width:38px;height:38px;border-radius:12px;background:var(--raised);display:flex;align-items:center;justify-content:center"><svg class="i" style="width:20px"><use href="#i-pin"/></svg></div>
+                <div style="flex:1"><div style="font-size:17px;font-weight:800">Bar El Faro</div><div style="font-size:13px;color:var(--sec)"><span class="greentx">● 4 amigos aquí</span> · desde las 22:10</div></div>
+                <svg class="i" style="color:var(--sec);width:18px"><use href="#i-chev"/></svg>
+              </div>
+              <div class="mosaic">
+                <div class="ph"><svg class="scene"><use href="#sc-bar"/></svg><div class="inset md"><svg style="color:#C2577A"><use href="#sc-face"/></svg></div></div>
+                <div class="ph"><svg class="scene"><use href="#sc-neon"/></svg><div class="inset sm"><svg style="color:#3F7FD0"><use href="#sc-face2"/></svg></div></div>
+                <div class="ph"><svg class="scene"><use href="#sc-table"/></svg><div style="position:absolute;inset:0;background:rgba(0,0,0,.5);display:flex;align-items:center;justify-content:center;font-size:20px;font-weight:800">+6</div></div>
+              </div>
+              <div style="display:flex;align-items:center;gap:10px;margin-top:10px">
+                <div class="stack"><div class="av c1">A</div><div class="av c2">L</div><div class="av c3">S</div><div class="av cme">T</div></div>
+                <div style="font-size:13px;color:var(--sec)">Ana, Leo, Sofi y tú · 9 fotos</div>
+              </div>
+            </div>
+          </div>
+          <div class="post" style="margin-top:16px">
+            <div class="ph-head"><div class="av c5">D</div><div><div class="nm">Dani <span style="font-weight:400;color:var(--sec)">en</span> Casa de Vale</div><div class="sub"><span class="greentx">● En vivo</span> · hace 9 min</div></div><div class="more">···</div></div>
+            <div class="ph" style="height:250px">
+              <svg class="scene"><use href="#sc-home"/></svg>
+              <div class="inset md"><svg style="color:#8C6BD0"><use href="#sc-face"/></svg></div>
+              <div class="stamp"><span>23:43</span><span class="sep">·</span><span>Casa de Vale</span></div>
+            </div>
+            <div class="reacts"><div class="rp"><span class="e">🍻</span>4</div><div class="rp"><span class="e">💧</span></div><div class="rp cm"><svg class="i" style="width:18px;height:18px"><use href="#i-chat"/></svg>1</div></div>
+          </div>
+          <div class="lbl" style="margin-top:18px"><span>Antes, esta noche</span></div>
+        </div>
+        <div class="fade-bottom"></div>
+        <div class="tabbar glass">
+          <div class="tab on"><svg class="i"><use href="#i-social"/></svg>Social</div>
+          <div class="tab"><svg class="i"><use href="#i-moon"/></svg>Noches</div>
+          <div class="centre"><svg class="i"><use href="#i-cam"/></svg></div>
+          <div class="tab"><svg class="i"><use href="#i-search"/></svg>Buscar</div>
+          <div class="tab"><svg class="i"><use href="#i-gear"/></svg>Ajustes</div>
+        </div>
+      </div>
+      <div class="cap"><b>1 · Feed por sitios</b><ul>
+        <li><i class="t be">Backend</i>Agrupar por sitio necesita el sitio en cada foto</li>
+        <li><i class="t ok">Hoy</i>Se agrupa en el móvil: mismo sitio en las últimas horas; nada de ubicación en vivo</li>
+        <li><i class="t ok">Hoy</i>Quien está solo sale como foto normal</li>
+      </ul></div>
+    </div>
+
+    <!-- B2 post open -->
+    <div class="col">
+      <div class="phone">
+        <div class="island"></div>
+        <div class="sb"><span>23:53</span><span class="r">●●●● 82%</span></div>
+        <div class="scroll">
+          <div style="height:48px;display:flex;align-items:center;padding:0 12px;gap:8px">
+            <svg class="i"><use href="#i-back"/></svg>
+            <div style="flex:1;text-align:center;margin-right:30px"><div style="font-size:16px;font-weight:700">Bar El Faro</div><div style="font-size:12px;color:var(--sec)">4 amigos · 9 fotos</div></div>
+          </div>
+          <div class="post" style="margin-top:6px">
+            <div class="ph-head"><div class="av c2">L</div><div><div class="nm">Leo</div><div class="sub">23:49 · <span class="greentx">● En vivo</span></div></div><div class="more">···</div></div>
+            <div class="ph" style="height:420px">
+              <svg class="scene"><use href="#sc-neon"/></svg>
+              <div class="inset"><svg style="color:#3F7FD0"><use href="#sc-face2"/></svg></div>
+              <div class="stamp"><span>23:49</span><span class="sep">·</span><span>Bar El Faro</span></div>
+            </div>
+            <div class="reacts"><div class="rp"><span class="e">🍻</span>7</div><div class="rp on"><span class="e">💧</span>1</div><div class="rp cm"><svg class="i" style="width:18px;height:18px"><use href="#i-chat"/></svg>2</div></div>
+          </div>
+          <div class="lbl" style="margin-top:16px"><span>Más fotos de aquí</span></div>
+          <div class="film">
+            <div class="ph" style="width:74px;height:98px;border-radius:12px"><svg class="scene"><use href="#sc-bar"/></svg><span class="tm" style="font-size:10px;left:5px;bottom:5px">22:31</span></div>
+            <div class="ph" style="width:74px;height:98px;border-radius:12px;box-shadow:0 0 0 2.5px #fff"><svg class="scene"><use href="#sc-neon"/></svg><span class="tm" style="font-size:10px;left:5px;bottom:5px">23:49</span></div>
+            <div class="ph" style="width:74px;height:98px;border-radius:12px"><svg class="scene"><use href="#sc-table"/></svg><span class="tm" style="font-size:10px;left:5px;bottom:5px">23:50</span></div>
+            <div class="ph" style="width:74px;height:98px;border-radius:12px"><svg class="scene"><use href="#sc-dance"/></svg><span class="tm" style="font-size:10px;left:5px;bottom:5px">23:51</span></div>
+          </div>
+        </div>
+      </div>
+      <div class="cap"><b>2 · Foto abierta, dentro del sitio</b><ul>
+        <li><i class="t ok">Hoy</i>Reacciones y comentarios en esta foto, como hoy</li>
+        <li><i class="t ok">Hoy</i>Debajo, las demás fotos del sitio por hora</li>
+        <li><i class="t be">Backend</i>La tira depende del sitio en cada foto</li>
+      </ul></div>
+    </div>
+
+    <!-- B3 posting -->
+    <div class="col">
+      <div class="phone">
+        <div class="island"></div>
+        <div class="sb"><span>23:50</span><span class="r">●●●● 82%</span></div>
+        <div class="scroll" style="top:0">
+          <div style="position:absolute;top:56px;left:16px;right:16px;display:flex;align-items:center;justify-content:space-between">
+            <div class="roundbtn" style="width:40px;height:40px"><svg class="i" style="width:18px"><use href="#i-x"/></svg></div>
+            <div class="chip glass" style="height:40px;border-radius:20px;font-size:15px"><svg class="i"><use href="#i-pin"/></svg>Bar El Faro<svg class="i" style="width:13px;opacity:.6"><use href="#i-down"/></svg></div>
+            <div class="roundbtn" style="width:40px;height:40px"><svg class="i" style="width:18px"><use href="#i-bolt"/></svg></div>
+          </div>
+          <div class="vf" style="height:480px;top:108px">
+            <svg class="scene"><use href="#sc-dance"/></svg>
+            <div class="inset" style="width:110px;height:146px;top:14px;left:14px;border-radius:18px"><svg style="color:#5B7FB8"><use href="#sc-face"/></svg></div>
+          </div>
+          <div style="position:absolute;top:600px;left:16px;right:16px" class="card">
+            <div style="padding:12px 14px;display:flex;align-items:center;gap:10px">
+              <div class="stack"><div class="av c1">A</div><div class="av c2">L</div><div class="av c3">S</div></div>
+              <div style="font-size:14px;line-height:1.3;flex:1"><b>Ana, Leo y Sofi</b> también están aquí<br><span style="color:var(--sec)">Tu foto se suma a la noche juntos</span></div>
+            </div>
+          </div>
+          <div style="position:absolute;top:690px;left:0;right:0;display:flex;align-items:center;justify-content:space-around;padding:0 40px">
+            <div class="roundbtn" style="background:transparent"></div>
+            <div class="shutter"><i></i></div>
+            <div class="roundbtn"><svg class="i"><use href="#i-flip"/></svg></div>
+          </div>
+        </div>
+      </div>
+      <div class="cap"><b>3 · Subir una foto</b><ul>
+        <li><i class="t be">Backend</i>El sitio se elige de los cercanos en el móvil y se guarda con la foto</li>
+        <li><i class="t ok">Hoy</i>Ver quién más subió desde ese sitio esta noche: se lee del feed</li>
+        <li><i class="t ok">Hoy</i>Sin sitio, la foto va al feed como siempre</li>
+      </ul></div>
+    </div>
+
+    <!-- B4 signature -->
+    <div class="col">
+      <div class="phone">
+        <div class="island"></div>
+        <div class="sb"><span>00:40</span><span class="r">●●●● 74%</span></div>
+        <div class="scroll">
+          <div style="height:44px;display:flex;align-items:center;padding:0 12px"><svg class="i"><use href="#i-back"/></svg></div>
+          <div style="padding:0 16px">
+            <div style="font-size:13px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--sec)">Noche juntos</div>
+            <div style="font-size:32px;font-weight:900;letter-spacing:-.02em;margin-top:2px">Bar El Faro</div>
+            <div style="font-size:15px;color:var(--sec);margin-top:4px">22:10 – ahora · <span class="greentx">● 4 aquí</span></div>
+            <div style="display:flex;gap:12px;margin:16px 0 20px">
+              <div class="bub" style="width:54px"><div class="av c1" style="width:54px;height:54px;font-size:18px">A<span class="ld"></span></div><div class="n">Ana</div></div>
+              <div class="bub" style="width:54px"><div class="av c2" style="width:54px;height:54px;font-size:18px">L<span class="ld"></span></div><div class="n">Leo</div></div>
+              <div class="bub" style="width:54px"><div class="av c3" style="width:54px;height:54px;font-size:18px">S<span class="ld"></span></div><div class="n">Sofi</div></div>
+              <div class="bub" style="width:54px"><div class="av cme" style="width:54px;height:54px;font-size:18px">T<span class="ld"></span></div><div class="n">Tú</div></div>
+              <div class="bub" style="width:54px"><div class="av c6 off" style="width:54px;height:54px;font-size:18px">V</div><div class="n" style="color:var(--sec)">Vale</div></div>
+            </div>
+          </div>
+          <div class="tl"><div class="tm">00:31</div><div class="rail live"></div>
+            <div style="flex:1"><div style="font-size:13px;margin-bottom:6px"><b>Sofi</b></div><div class="ph" style="height:130px;border-radius:16px"><svg class="scene"><use href="#sc-dance"/></svg><div class="inset sm"><svg style="color:#4F9A72"><use href="#sc-face"/></svg></div></div></div></div>
+          <div class="tl"><div class="tm">23:50</div><div class="rail"></div>
+            <div style="flex:1;display:flex;gap:6px"><div style="flex:1"><div style="font-size:13px;margin-bottom:6px"><b>Tú</b> y <b>Leo</b></div><div style="display:flex;gap:6px"><div class="ph" style="flex:1;height:120px;border-radius:14px"><svg class="scene"><use href="#sc-table"/></svg></div><div class="ph" style="flex:1;height:120px;border-radius:14px"><svg class="scene"><use href="#sc-neon"/></svg></div></div></div></div></div>
+          <div class="tl"><div class="tm">22:31</div><div class="rail"></div>
+            <div style="flex:1"><div style="font-size:13px;margin-bottom:6px"><b>Ana</b></div><div class="ph" style="height:120px;border-radius:16px"><svg class="scene"><use href="#sc-bar"/></svg></div></div></div>
+        </div>
+        <div class="fade-bottom" style="height:110px"></div>
+      </div>
+      <div class="cap"><b>4 · Momento propio: "Noche juntos"</b><ul>
+        <li><i class="t ok">Hoy</i>Solo fotos por hora: sin copas, sin BAC, sin ranking</li>
+        <li><i class="t ok">Hoy</i>Es una noche: aquí no se reacciona; se abre cada foto para eso</li>
+        <li><i class="t be">Backend</i>Necesita el sitio en cada foto; vive 24 h como sus fotos</li>
+      </ul></div>
+    </div>
+  </div>
+  <div class="refs"><b>Mobbin.</b>
+    Bump, "9 friends gathered here" con avatares en un sitio: <a href="https://mobbin.com/screens/fd413f2e-dd6d-48ed-856a-55c404b4a74e">fd413f2e</a> ·
+    Once, página de una fiesta con momentos, tiempo y gente: <a href="https://mobbin.com/screens/0a45f9a3-8463-4541-990d-d2443047d311">0a45f9a3</a> ·
+    Swarm, check-in "en Sitio — con Alex": <a href="https://mobbin.com/screens/19cddd28-cbf7-4366-8ba1-4a972151323c">19cddd28</a> ·
+    Swarm, línea de tiempo por hora: <a href="https://mobbin.com/screens/dfd98b64-ff9e-44be-a762-bf2fe201a588">dfd98b64</a> ·
+    Strava, actividad con la fila de avatares de quien dio kudos: <a href="https://mobbin.com/screens/6e2c17e8-835b-4102-a7df-d2d386423539">6e2c17e8</a>
+  </div>
+</section>
+
+<!-- =========================================================== C =========================================================== -->
+<section class="dir" id="C">
+  <header><span class="letter">C</span><h2>El rollo de anoche</h2></header>
+  <p class="line">De noche cada uno llena su rollo de fotos; por la mañana se revela el rollo del grupo como un recuerdo, no como un marcador.</p>
+  <div class="row">
+
+    <!-- C1 feed -->
+    <div class="col">
+      <div class="phone">
+        <div class="island"></div>
+        <div class="sb"><span>23:52</span><span class="r">●●●● 82%</span></div>
+        <div class="scroll">
+          <div class="top">
+            <div class="nightpill glass"><span class="dot"></span>Tu rollo · 5 fotos</div>
+            <div class="bell"><svg class="i"><use href="#i-bell"/></svg><span class="nd"></span></div>
+          </div>
+          <div class="post" style="margin-top:8px">
+            <div class="ph-head"><div class="av c1">A</div><div><div class="nm">Ana</div><div class="sub"><span class="greentx">● En vivo</span> · 6 fotos · desde las 21:40</div></div></div>
+          </div>
+          <div class="film">
+            <div class="ph" style="box-shadow:0 0 0 2.5px var(--accent)"><svg class="scene"><use href="#sc-bar"/></svg><div class="inset sm"><svg style="color:#C2577A"><use href="#sc-face"/></svg></div><span class="tm">23:48</span></div>
+            <div class="ph"><svg class="scene"><use href="#sc-street"/></svg><span class="tm">23:02</span></div>
+            <div class="ph"><svg class="scene"><use href="#sc-table"/></svg><span class="tm">22:15</span></div>
+          </div>
+          <div class="post" style="margin-top:18px">
+            <div class="ph-head"><div class="av c2">L</div><div><div class="nm">Leo</div><div class="sub"><span class="greentx">● En vivo</span> · 3 fotos · desde las 22:30</div></div></div>
+          </div>
+          <div class="film">
+            <div class="ph" style="box-shadow:0 0 0 2.5px var(--accent)"><svg class="scene"><use href="#sc-neon"/></svg><div class="inset sm"><svg style="color:#3F7FD0"><use href="#sc-face2"/></svg></div><span class="tm">23:49</span></div>
+            <div class="ph"><svg class="scene"><use href="#sc-dance"/></svg><span class="tm">23:20</span></div>
+            <div class="ph"><svg class="scene"><use href="#sc-bar"/></svg><span class="tm">22:41</span></div>
+          </div>
+          <div class="post" style="margin-top:18px">
+            <div class="ph-head"><div class="av c7">M</div><div><div class="nm">Marcos</div><div class="sub">Terminó hace 1 h · 2 fotos</div></div></div>
+          </div>
+          <div class="film">
+            <div class="ph" style="opacity:.8"><svg class="scene"><use href="#sc-home"/></svg><span class="tm">21:55</span></div>
+            <div class="ph" style="opacity:.8"><svg class="scene"><use href="#sc-street"/></svg><span class="tm">21:10</span></div>
+          </div>
+        </div>
+        <div class="fade-bottom"></div>
+        <div class="tabbar glass">
+          <div class="tab on"><svg class="i"><use href="#i-social"/></svg>Social</div>
+          <div class="tab"><svg class="i"><use href="#i-moon"/></svg>Noches</div>
+          <div class="centre"><svg class="i"><use href="#i-cam"/></svg></div>
+          <div class="tab"><svg class="i"><use href="#i-search"/></svg>Buscar</div>
+          <div class="tab"><svg class="i"><use href="#i-gear"/></svg>Ajustes</div>
+        </div>
+      </div>
+      <div class="cap"><b>1 · Feed de rollos</b><ul>
+        <li><i class="t ok">Hoy</i>Una fila por amigo con sus fotos de esta noche, la más nueva primero</li>
+        <li><i class="t ok">Hoy</i>Borde ámbar = foto que aún no has visto; verde = en vivo</li>
+        <li><i class="t ok">Hoy</i>Cuenta fotos, nunca copas</li>
+      </ul></div>
+    </div>
+
+    <!-- C2 post open (story) -->
+    <div class="col">
+      <div class="phone">
+        <div class="island"></div>
+        <div class="sb"><span>23:53</span><span class="r">●●●● 82%</span></div>
+        <div class="ph" style="position:absolute;inset:0;border-radius:0"><svg class="scene"><use href="#sc-bar"/></svg>
+          <div style="position:absolute;inset:0;background:linear-gradient(rgba(0,0,0,.45),transparent 22%,transparent 60%,rgba(0,0,0,.85))"></div>
+        </div>
+        <div class="prog"><i class="f"></i><i class="f"></i><i class="f"></i><i class="f"></i><i class="f"></i><i class="h"></i></div>
+        <div style="position:absolute;top:72px;left:14px;right:14px;display:flex;align-items:center;gap:10px;z-index:12">
+          <div class="av c1" style="width:34px;height:34px;font-size:13px">A</div>
+          <div><div style="font-size:15px;font-weight:700">Ana</div><div style="font-size:12px;color:rgba(255,255,255,.75)">Foto 6 de 6 · 23:48</div></div>
+          <div style="margin-left:auto"><svg class="i"><use href="#i-x"/></svg></div>
+        </div>
+        <div class="inset" style="top:124px;left:14px;width:104px;height:138px;z-index:12"><svg style="color:#C2577A"><use href="#sc-face"/></svg></div>
+        <div class="pop" style="top:420px;left:195px;font-size:110px;opacity:.95">🍻</div>
+        <div class="stamp" style="bottom:150px;left:14px"><span>23:48</span><span class="sep">·</span><span>Bar El Faro</span><span class="sep">·</span><span class="amber">0,04 %</span></div>
+        <div style="position:absolute;bottom:92px;left:14px;right:14px;font-size:14px;z-index:12"><b>leo</b> ¿esa es la mesa del fondo? 😂 <span style="color:rgba(255,255,255,.6)">· 3 comentarios</span></div>
+        <div style="position:absolute;bottom:30px;left:12px;right:12px;display:flex;gap:8px;align-items:center;z-index:12">
+          <div style="flex:1;height:48px;border-radius:24px;border:1.5px solid rgba(255,255,255,.35);display:flex;align-items:center;padding:0 16px;font-size:15px;color:rgba(255,255,255,.75)">Comenta la foto…</div>
+          <div class="rp on" style="height:48px;border-radius:24px;padding:0 14px"><span class="e">🍻</span>13</div>
+          <div class="rp glass" style="height:48px;border-radius:24px;padding:0 14px"><span class="e">💧</span></div>
+        </div>
+      </div>
+      <div class="cap"><b>2 · Foto abierta, a pantalla completa</b><ul>
+        <li><i class="t ok">Hoy</i>Se pasa de foto en foto tocando los lados, como historias</li>
+        <li><i class="t ok">Hoy</i>Doble toque 🍻 y comentarios en cada foto</li>
+        <li><i class="t be">Backend</i>Sitio en el sello (igual que A)</li>
+      </ul></div>
+    </div>
+
+    <!-- C3 posting -->
+    <div class="col">
+      <div class="phone">
+        <div class="island"></div>
+        <div class="sb"><span>23:50</span><span class="r">●●●● 82%</span></div>
+        <div class="scroll" style="top:0">
+          <div style="position:absolute;top:56px;left:16px;right:16px;display:flex;align-items:center;justify-content:space-between">
+            <div class="roundbtn" style="width:40px;height:40px"><svg class="i" style="width:18px"><use href="#i-x"/></svg></div>
+            <div style="text-align:center"><div style="font-size:16px;font-weight:800">Foto 6</div><div style="font-size:12px;color:var(--sec)">de tu rollo de esta noche</div></div>
+            <div class="roundbtn" style="width:40px;height:40px"><svg class="i" style="width:18px"><use href="#i-bolt"/></svg></div>
+          </div>
+          <div class="vf" style="top:108px;height:500px">
+            <svg class="scene"><use href="#sc-street"/></svg>
+            <div class="inset" style="width:110px;height:146px;top:14px;left:14px;border-radius:18px"><svg style="color:#5B7FB8"><use href="#sc-face"/></svg></div>
+            <div style="position:absolute;bottom:14px;left:14px" class="chip glass"><svg class="i"><use href="#i-clock"/></svg>23:50</div>
+          </div>
+          <div style="position:absolute;top:628px;left:0;right:0;display:flex;align-items:center;justify-content:space-around;padding:0 40px">
+            <div style="width:48px;height:62px;position:relative">
+              <div class="ph" style="position:absolute;width:42px;height:56px;border-radius:9px;transform:rotate(-8deg);left:0;top:2px"><svg class="scene"><use href="#sc-table"/></svg></div>
+              <div class="ph" style="position:absolute;width:42px;height:56px;border-radius:9px;transform:rotate(5deg);left:6px;top:4px;box-shadow:0 0 0 2px #000"><svg class="scene"><use href="#sc-bar"/></svg></div>
+              <div style="position:absolute;right:-8px;top:-8px;background:#fff;color:#000;font-size:11px;font-weight:800;border-radius:9px;padding:1px 6px">5</div>
+            </div>
+            <div class="shutter"><i></i></div>
+            <div class="roundbtn"><svg class="i"><use href="#i-flip"/></svg></div>
+          </div>
+          <div style="position:absolute;bottom:40px;left:24px;right:24px;text-align:center;font-size:13px;color:var(--sec);line-height:1.4">Se publica al momento para tus amigos.<br>Mañana a las 12:00 se revela el rollo del grupo.</div>
+        </div>
+      </div>
+      <div class="cap"><b>3 · Subir una foto</b><ul>
+        <li><i class="t ok">Hoy</i>Contador de fotos del rollo, nunca de copas</li>
+        <li><i class="t ok">Hoy</i>A la izquierda, tus fotos de esta noche</li>
+        <li><i class="t ok">Hoy</i>Se publica al disparar, igual que ahora</li>
+      </ul></div>
+    </div>
+
+    <!-- C4 signature: morning recap -->
+    <div class="col">
+      <div class="phone">
+        <div class="island"></div>
+        <div class="sb"><span>12:04</span><span class="r">●●●● 96%</span></div>
+        <div class="scroll" style="background:linear-gradient(180deg,#14100A 0,#000 55%)">
+          <div style="height:44px;display:flex;align-items:center;justify-content:space-between;padding:0 14px">
+            <svg class="i"><use href="#i-x"/></svg>
+            <div style="display:flex;gap:16px"><svg class="i"><use href="#i-save"/></svg><svg class="i"><use href="#i-share"/></svg></div>
+          </div>
+          <div style="padding:4px 20px 0">
+            <div style="font-size:13px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--sec)">Sábado 13 → domingo 14</div>
+            <div style="font-size:34px;font-weight:900;letter-spacing:-.02em;margin-top:2px">Anoche</div>
+            <div style="display:flex;align-items:center;gap:10px;margin-top:8px">
+              <div class="stack"><div class="av c1">A</div><div class="av c2">L</div><div class="av c3">S</div><div class="av c5">D</div><div class="av cme">T</div></div>
+              <div style="font-size:14px;color:var(--sec)">Ana, Leo, Sofi, Dani y tú</div>
+            </div>
+          </div>
+          <div style="position:relative;height:300px;margin:18px 16px 0">
+            <div class="ph" style="position:absolute;left:0;top:18px;width:150px;height:200px;transform:rotate(-6deg);box-shadow:0 10px 30px rgba(0,0,0,.6)"><svg class="scene"><use href="#sc-table"/></svg></div>
+            <div class="ph" style="position:absolute;right:0;top:6px;width:150px;height:200px;transform:rotate(7deg);box-shadow:0 10px 30px rgba(0,0,0,.6)"><svg class="scene"><use href="#sc-dance"/></svg></div>
+            <div class="ph" style="position:absolute;left:96px;top:60px;width:170px;height:226px;box-shadow:0 14px 34px rgba(0,0,0,.7);z-index:2"><svg class="scene"><use href="#sc-neon"/></svg><div class="inset md"><svg style="color:#3F7FD0"><use href="#sc-face2"/></svg></div>
+              <div style="position:absolute;bottom:8px;left:8px;right:8px;font-size:12px;font-weight:700;background:rgba(0,0,0,.55);border-radius:8px;padding:4px 7px">La favorita del grupo · Leo</div></div>
+          </div>
+          <div style="padding:0 16px;margin-top:14px;display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px">
+            <div class="card" style="padding:12px"><div style="font-size:22px;font-weight:800">22:10</div><div style="font-size:12px;color:var(--sec)">a las 03:40</div></div>
+            <div class="card" style="padding:12px"><div style="font-size:22px;font-weight:800">3</div><div style="font-size:12px;color:var(--sec)">sitios</div></div>
+            <div class="card" style="padding:12px"><div style="font-size:22px;font-weight:800">21</div><div style="font-size:12px;color:var(--sec)">fotos</div></div>
+          </div>
+          <div style="padding:0 16px;margin-top:8px">
+            <div class="card" style="padding:12px 14px;font-size:14px;color:var(--sec)">La Terraza → Bar El Faro → Casa de Vale</div>
+          </div>
+          <div style="padding:0 16px;margin-top:8px">
+            <div class="card" style="padding:12px 14px;display:flex;gap:10px;align-items:center"><span style="font-size:20px">💧</span><span style="font-size:14px">Buenos días. Un vaso de agua antes que nada.</span></div>
+          </div>
+          <div style="position:absolute;bottom:34px;left:16px;right:16px" class="btn pri">Ver las 21 fotos</div>
+        </div>
+      </div>
+      <div class="cap"><b>4 · Momento propio: "Anoche"</b><ul>
+        <li><i class="t ok">Hoy</i>Se arma en el móvil con las fotos de amigos cuyas noches coincidieron; aviso local a las 12:00</li>
+        <li><i class="t ok">Hoy</i>Sin copas ni BAC; es una noche: sin reacciones; caduca con sus fotos</li>
+        <li><i class="t be">Backend</i>Solo la fila de sitios necesita el sitio en cada foto</li>
+      </ul></div>
+    </div>
+  </div>
+  <div class="refs"><b>Mobbin.</b>
+    Dispo, las fotos "se revelan" a una hora fija: <a href="https://mobbin.com/screens/f4be3236-2760-4668-a737-ca51fed780ce">f4be3236</a> ·
+    Locket Rollcall, resumen de fotos con amigos que caduca: <a href="https://mobbin.com/screens/b7af62b7-9fba-4b47-bfe7-45b02d024d93">b7af62b7</a> ·
+    Locket, foto abierta con quién, cuándo, dónde y un comentario: <a href="https://mobbin.com/screens/c80cbd3b-ceeb-436d-a029-c4b50526bff1">c80cbd3b</a> ·
+    Lapse, rollo compartido con "Recap": <a href="https://mobbin.com/screens/b4ab3e94-3c91-4419-b26b-489f41e597d1">b4ab3e94</a> ·
+    Locket, cámara en tarjeta redonda: <a href="https://mobbin.com/screens/27fad399-91d7-41d9-a100-e2dc6bb21f85">27fad399</a>
+  </div>
+</section>
+
+<section class="foot">
+  <p><b>Recomendación: A "En vivo", y después la mañana de C como añadido.</b> A es lo más cercano a "BeReal para salir de copas": la foto doble manda, se ve quién está fuera ahora y el "¡Salud!" anima a subir fotos, que es lo que el dueño quiere, sin premiar beber. Casi todo funciona con el backend de hoy; lo único nuevo es guardar el nombre del sitio con la foto (y, si se quiere, un push cuando un amigo sube foto). B depende entera del sitio y de que haya varios amigos en el mismo bar, así que con pocos amigos se queda vacía. El "Anoche" de C se puede añadir encima de A sin backend.</p>
+</section>
+</div>
+<script>
+  const d = new URLSearchParams(location.search).get('d');
+  if (d) {
+    document.body.classList.add('render');
+    document.querySelectorAll('.dir').forEach(s => { if (s.id !== d) s.remove(); });
+  }
+</script>
+</body>
+</html>
