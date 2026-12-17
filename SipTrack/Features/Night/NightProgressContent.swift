@@ -18,7 +18,6 @@ struct NightProgressContent: View {
 
     private let snapshot: NightProgressSnapshot
     private let actions: NightProgressActions
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     init(snapshot: NightProgressSnapshot, actions: NightProgressActions) {
         self.snapshot = snapshot
@@ -51,38 +50,13 @@ struct NightProgressContent: View {
 
     // MARK: The level now
 
-    /// The level now over the curve, in one card. With a curve, the whole card opens the
-    /// full chart.
-    @ViewBuilder
+    /// The level now over the curve (`NightCurveCard`), as the Summary draws its peak.
     private var hero: some View {
-        if let curve = snapshot.curve {
-            Button(action: actions.openChart) {
-                heroCard(curve)
-                    .contentShape(RoundedRectangle(cornerRadius: DSRadius.card, style: .continuous))
-            }
-            .buttonStyle(DSPlainButtonStyle())
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(heroAccessibilityLabel(curve))
-            .accessibilityHint("Opens the full chart")
-            .accessibilityAddTraits(.isButton)
-        } else {
-            heroCard(nil)
-        }
-    }
-
-    private func heroCard(_ curve: SummarySnapshot.Curve?) -> some View {
-        VStack(alignment: .leading, spacing: DSSpacing.s) {
-            DSStatHero(label: "BAC now", value: snapshot.bac, detail: detail)
-            if let curve {
-                VStack(spacing: DSSpacing.xxs) {
-                    DSSparkline(values: curve.values, marks: curve.drinks, from: curve.start, to: curve.end)
-                    curveFooter(curve)
-                }
-            }
-        }
-        .padding(DSSpacing.m)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(DSColor.surface, in: RoundedRectangle(cornerRadius: DSRadius.card, style: .continuous))
+        NightCurveCard(
+            headline: NightCurveCard.Headline(label: "BAC now", value: snapshot.bac, detail: detail,
+                                              spoken: "BAC now \(snapshot.bac), \(snapshot.phase.line)"),
+            curve: snapshot.curve, open: actions.openChart
+        )
     }
 
     /// "● Live · Still rising" while the night is on; the phase alone after it.
@@ -90,31 +64,6 @@ struct NightProgressContent: View {
         guard snapshot.canRemove else { return Text(snapshot.phase.line) }
         let live = Text("● Live").fontWeight(.semibold).foregroundStyle(DSColor.success)
         return Text("\(live) · \(snapshot.phase.line)")
-    }
-
-    /// When the night started and where the curve ends, under it, with what touching it does.
-    private func curveFooter(_ curve: SummarySnapshot.Curve) -> some View {
-        HStack(spacing: DSSpacing.xs) {
-            if !dynamicTypeSize.isAccessibilitySize {
-                Text(NightReview.time(curve.start))
-                    .foregroundStyle(DSColor.textTertiary)
-            }
-            Spacer(minLength: 0)
-            Label("Full chart", systemImage: "arrow.up.left.and.arrow.down.right")
-                .foregroundStyle(DSColor.textSecondary)
-            Spacer(minLength: 0)
-            if !dynamicTypeSize.isAccessibilitySize {
-                Text(NightReview.time(curve.end))
-                    .foregroundStyle(DSColor.textTertiary)
-            }
-        }
-        .dsText(.footnote)
-        .lineLimit(1)
-    }
-
-    private func heroAccessibilityLabel(_ curve: SummarySnapshot.Curve) -> String {
-        "BAC now \(snapshot.bac), \(snapshot.phase.line). "
-            + "Alcohol curve, \(NightReview.time(curve.start)) to \(NightReview.time(curve.end))"
     }
 
     // MARK: The timeline

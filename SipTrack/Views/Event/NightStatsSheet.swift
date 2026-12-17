@@ -110,31 +110,3 @@ struct NightStatsSheet: View {
         return "Remove \(pending.drinkName) (\(time))?"
     }
 }
-
-// MARK: - Full chart
-
-/// The night's full chart, which can be touched and turned, over the sheet.
-private struct NightChartSheet: View {
-    let data: NightBACChartData
-    @Environment(\.dismiss) private var dismiss
-
-    var body: some View {
-        NavigationStack {
-            ScrollView {
-                NightBACChartCard(data: data)
-                    .padding(.horizontal, DSSpacing.m)
-                    .padding(.vertical, DSSpacing.s)
-            }
-            .background(DSColor.background)
-            .navigationTitle("BAC timeline")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button { dismiss() } label: {
-                        Label("Close", systemImage: "xmark")
-                    }
-                }
-            }
-        }
-    }
-}

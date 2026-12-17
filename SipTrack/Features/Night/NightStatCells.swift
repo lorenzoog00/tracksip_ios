@@ -26,7 +26,7 @@ enum NightStatCells {
             cells.append(NightStatCell(id: "calories", value: "\(Int(review.calories))", label: "Calories"))
         }
         if drinks > 0 {
-            cells.append(NightStatCell(id: "standard", value: String(format: "%.1f", review.standardDrinks),
+            cells.append(NightStatCell(id: "standard", value: NightFormat.decimal(review.standardDrinks),
                                        label: "Standard drinks"))
         }
         if let minutes = review.minutesPerDrink {

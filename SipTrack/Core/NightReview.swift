@@ -158,6 +158,12 @@ struct NightReview {
 
     static func time(_ date: Date) -> String { date.formatted(.dateTime.hour().minute()) }
 
+    /// "Margarita", or "Tequila ×2" for more than one.
+    static func label(_ entry: DrinkEntry, drinkTypes: [DrinkType]) -> String {
+        let name = drinkTypes.first { $0.id == entry.drinkTypeId }?.name ?? "Drink"
+        return entry.quantity > 1 ? "\(name) ×\(entry.quantity)" : name
+    }
+
     static func duration(_ minutes: Int) -> String {
         minutes >= 60 ? "\(minutes / 60)h \(minutes % 60)m" : "\(minutes) min"
     }

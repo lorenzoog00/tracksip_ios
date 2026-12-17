@@ -48,7 +48,7 @@ struct NightProgressSnapshot {
     /// The peak first, then the Summary's cells, then the driving ones.
     let cells: [NightStatCell]
     /// The Summary's curve, to now or to the peak still ahead.
-    let curve: SummarySnapshot.Curve?
+    let curve: NightCurve?
     /// The full chart its card opens.
     let chart: NightBACChartData
     let timeline: [Row]
@@ -82,7 +82,7 @@ extension NightProgressSnapshot {
             bac: NightFormat.bac(currentBAC),
             phase: phase(current: currentBAC, projection: chart.projection, peak: peak, now: now),
             cells: cells,
-            curve: SummarySnapshot.Curve.of(review),
+            curve: NightCurve.of(review),
             chart: chart,
             timeline: timeline(review: review, drinkTypes: drinkTypes, profile: profile),
             canRemove: event.isActive
@@ -157,14 +157,12 @@ extension NightProgressSnapshot {
 
     private static func drinkRow(_ entry: DrinkEntry, gap: String?, added: Double, showsCalories: Bool,
                                  drinkTypes: [DrinkType]) -> Row {
-        let type = drinkTypes.first { $0.id == entry.drinkTypeId }
-        let name = type?.name ?? "Drink"
         let calories = Int(NightStats.totalCalories([entry], drinkTypes: drinkTypes))
         return Row(id: "drink-\(entry.id)", kind: .drink(entryId: entry.id),
-                   symbol: type?.sfSymbol ?? "wineglass.fill",
-                   title: entry.quantity > 1 ? "\(name) ×\(entry.quantity)" : name,
+                   symbol: drinkTypes.first { $0.id == entry.drinkTypeId }?.sfSymbol ?? "wineglass.fill",
+                   title: NightReview.label(entry, drinkTypes: drinkTypes),
                    subtitle: subtitle(entry.timestamp, gap: gap, calories: showsCalories && calories > 0 ? calories : nil),
-                   value: String(format: "+%.3f%%", added),
+                   value: "+" + NightFormat.bac(added),
                    time: entry.timestamp)
     }
 

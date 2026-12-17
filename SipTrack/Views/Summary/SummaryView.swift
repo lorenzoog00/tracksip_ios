@@ -51,7 +51,8 @@ struct SummaryView: View {
                         onShareCard: { shareCard(event: event, review: review) },
                         onExportReport: { exportReport(event: event, review: review) })
         .sheet(item: $chartFocus) { focus in
-            SummaryChartSheet(data: chartData(event: event, review: review), focus: focus)
+            NightChartSheet(data: chartData(event: event, review: review), at: focus.time,
+                            relatedTime: focus.relatedTime)
         }
         .navigationDestination(item: $destination) { destination in
             destinationView(destination, log: snapshot.log)
@@ -262,50 +263,6 @@ struct SummaryChartFocus: Identifiable {
     let id = UUID()
     let time: Date?
     let relatedTime: Date?
-}
-
-/// The night's full chart, the same one the night screen shows, with its landscape view.
-private struct SummaryChartSheet: View {
-    let data: NightBACChartData
-    @State private var selection: Date?
-    @State private var relatedTime: Date?
-    @Environment(\.dismiss) private var dismiss
-
-    init(data: NightBACChartData, focus: SummaryChartFocus) {
-        self.data = data
-        _selection = State(initialValue: focus.time)
-        _relatedTime = State(initialValue: focus.relatedTime)
-    }
-
-    var body: some View {
-        NavigationStack {
-            ScrollView {
-                NightBACChartCard(
-                    data: data,
-                    externalSelection: Binding(
-                        get: { selection },
-                        set: {
-                            selection = $0
-                            relatedTime = nil
-                        }
-                    ),
-                    relatedTime: relatedTime
-                )
-                .padding(.horizontal, DSSpacing.m)
-                .padding(.vertical, DSSpacing.s)
-            }
-            .background(DSColor.background)
-            .navigationTitle("BAC timeline")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button { dismiss() } label: {
-                        Label("Close", systemImage: "xmark")
-                    }
-                }
-            }
-        }
-    }
 }
 
 // MARK: - Share Card
@@ -578,30 +535,5 @@ private struct ShareMiniStat: View {
                 .foregroundStyle(.white.opacity(0.38))
         }
         .frame(maxWidth: .infinity)
-    }
-}
-
-// MARK: - Drinking Pace helper + card
-
-/// Per-drink sipping duration: min(effectiveDrinkingMinutes, gap to next drink).
-struct DrinkSipResult {
-    let entry: DrinkEntry
-    let drinkType: DrinkType?
-    let sipMinutes: Int
-}
-
-func drinkSipDurations(entries: [DrinkEntry], drinkTypes: [DrinkType]) -> [DrinkSipResult] {
-    let sorted = entries.sorted { $0.timestamp < $1.timestamp }
-    return sorted.enumerated().map { i, entry in
-        let dt      = drinkTypes.first { $0.id == entry.drinkTypeId }
-        let natural = dt?.effectiveDrinkingMinutes ?? 20
-        let sipMin: Int
-        if i + 1 < sorted.count {
-            let gap = Int(sorted[i + 1].timestamp.timeIntervalSince(entry.timestamp) / 60)
-            sipMin = gap > 0 ? min(natural, gap) : natural
-        } else {
-            sipMin = natural
-        }
-        return DrinkSipResult(entry: entry, drinkType: dt, sipMinutes: sipMin)
     }
 }

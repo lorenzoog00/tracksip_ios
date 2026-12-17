@@ -145,8 +145,10 @@ struct NightProgressTests {
         #expect(!ended.canRemove)
     }
 
-    @Test func writesTheSameLengthsAsTheSummary() {
-        #expect(NightFormat.duration(5.5 * 3600) == SummaryFormat.duration(5.5 * 3600))
+    @Test func writesTheNumbersOnce() {
         #expect(NightFormat.bac(0.0941) == "0.094%")
+        #expect(NightFormat.decimal(2.44) == "2.4")
+        #expect(NightReview.label(Self.drinks[2], drinkTypes: DrinkType.presets) == "Tequila ×2")
+        #expect(NightReview.label(Self.drinks[0], drinkTypes: []) == "Drink")
     }
 }

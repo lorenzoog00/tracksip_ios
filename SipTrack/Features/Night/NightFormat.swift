@@ -7,6 +7,11 @@ nonisolated enum NightFormat {
         String(format: "%.3f%%", value)
     }
 
+    /// "2.4": standard drinks, glasses, a pace.
+    static func decimal(_ value: Double) -> String {
+        String(format: "%.1f", value)
+    }
+
     /// "5h 30m", or "45m" under an hour. Never less than a minute.
     static func duration(_ seconds: TimeInterval) -> String {
         let minutes = max(1, Int((seconds / 60).rounded()))
