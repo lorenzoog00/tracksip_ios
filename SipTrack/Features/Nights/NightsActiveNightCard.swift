@@ -49,6 +49,7 @@ struct NightsActiveNightCard: View {
             level
             footer
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .dsCard()
         .contentShape(shape)
         .accessibilityElement(children: .ignore)

@@ -30,6 +30,7 @@ struct NightsUpdateBanner: View {
             Link("Update", destination: storeURL)
                 .buttonStyle(.dsPill(.primary))
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .dsCard()
     }
 }

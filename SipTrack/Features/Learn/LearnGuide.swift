@@ -6,10 +6,7 @@ extension LearnContent.Model {
         Topic(
             title: "What is BAC?", summary: "Blood alcohol, in grams per 100 mL", systemImage: "drop.fill", tint: DSColor.accent,
             body: "Blood Alcohol Concentration (BAC) measures the percentage of alcohol by weight in your bloodstream. A BAC of 0.08% means there are 0.08 grams of alcohol per 100 mL of blood.\n\nAlcohol enters the bloodstream through the stomach and small intestine. Peak BAC typically occurs 30–90 minutes after drinking, depending on whether you've eaten and how quickly you drank.",
-            sources: [
-                source("NIAAA", "https://www.niaaa.nih.gov/publications/brochures-and-fact-sheets/drinking-levels-defined"),
-                source("CDC", "https://www.cdc.gov/alcohol/fact-sheets/alcohol-use.htm"),
-            ]
+            sources: [source("NIAAA", "https://www.niaaa.nih.gov/publications/brochures-and-fact-sheets/drinking-levels-defined"), source("CDC", "https://www.cdc.gov/alcohol/fact-sheets/alcohol-use.htm")]
         ),
         Topic(
             title: "How Tracksip estimates it", summary: "The Widmark formula, refined", systemImage: "function", tint: DSColor.accent,
@@ -66,18 +63,12 @@ extension LearnContent.Model {
         Topic(
             title: "Legal limits", summary: "Driving limits around the world", systemImage: "car.fill",
             body: "Most countries set the legal driving limit at 0.05–0.08% BAC. The US, Canada, and UK use 0.08%. Most of Europe and Australia use 0.05%. Some countries (Sweden, Norway, Japan) use 0.02% — effectively zero tolerance.\n\nThese limits exist because research consistently shows that driving ability begins to degrade at even low BAC levels. At 0.05%, reaction time and steering control are measurably impaired even if you feel fine.",
-            sources: [
-                source("NHTSA", "https://www.nhtsa.gov/risky-driving/drunk-driving"),
-                source("WHO Road Safety", "https://www.who.int/publications/i/item/9789241564397"),
-            ]
+            sources: [source("NHTSA", "https://www.nhtsa.gov/risky-driving/drunk-driving"), source("WHO Road Safety", "https://www.who.int/publications/i/item/9789241564397")]
         ),
         Topic(
             title: "What else affects BAC", summary: "Weight, food, pace, medication", systemImage: "slider.horizontal.3",
             body: "Many variables influence your BAC beyond just the number of drinks:\n\n• Body weight — more mass dilutes alcohol in a larger volume of water\n• Biological sex — women typically reach higher BAC from the same amount\n• Food — a full stomach slows alcohol absorption significantly (peak BAC can drop 30–50%)\n• Rate of drinking — faster consumption overwhelms your liver's elimination rate\n• Hydration — dehydration doesn't raise your BAC but intensifies the physical effects\n• Medications — many common drugs interact with alcohol; always check with your doctor\n• Fatigue — a tired body feels the effects more intensely at any BAC level",
-            sources: [
-                source("NIAAA", "https://www.niaaa.nih.gov/alcohols-effects-health/alcohol-topics/alcohol-facts-and-statistics"),
-                source("Mayo Clinic", "https://www.mayoclinic.org/healthy-lifestyle/nutrition-and-healthy-eating/in-depth/alcohol/art-20044551"),
-            ]
+            sources: [source("NIAAA", "https://www.niaaa.nih.gov/alcohols-effects-health/alcohol-topics/alcohol-facts-and-statistics"), source("Mayo Clinic", "https://www.mayoclinic.org/healthy-lifestyle/nutrition-and-healthy-eating/in-depth/alcohol/art-20044551")]
         ),
         Topic(
             title: "Low-risk drinking", summary: "The NIAAA and WHO guidelines", systemImage: "heart.fill",

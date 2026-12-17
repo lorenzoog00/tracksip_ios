@@ -93,7 +93,7 @@ Components (`DesignSystem/Components/`):
 | Component | Use it for |
 |---|---|
 | `.dsScreenColumn(top: DSSpacing.xs)` | the content's column inside the screen's `ScrollView` |
-| `.dsCard()` | one block that stands alone: a notice, a number with its chart |
+| `.dsCard()` | one block that stands alone: a notice, a number with its chart; it is as wide as its content, so put `.frame(maxWidth: .infinity, alignment: .leading)` before it to fill the column |
 | `DSListGroup { … }` + `DSListRow(_ title, subtitle: Text?, size: .regular/.compact, titleWeight:, subtitleLineLimit:, accessory: .none/.chevron/.symbol(_), leading: {…}, trailing: {…})` | every list; pass `leading:` and `trailing:` inside the parentheses, never as trailing closures (they are ambiguous); `.semibold` for a person |
 | `DSIconTile(systemName:, style: .standard/.inverted, tint:)`, `DSListValue("72 kg")` | a row's leading icon / trailing value |
 | `Button { } label: { DSListRow(…) }.buttonStyle(.dsListRow)` | a row that opens something |

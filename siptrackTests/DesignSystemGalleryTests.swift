@@ -382,6 +382,7 @@ private struct GalleryCards: View {
                 Text("A card holds one block that stands on its own.")
                     .dsText(.footnote, color: DSColor.textSecondary)
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
             .dsCard()
             GalleryNote(".dsCard()")
             VStack(alignment: .leading, spacing: 0) {

@@ -136,6 +136,7 @@ struct SummaryContent: View {
                 }
             }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .dsCard()
     }
 
