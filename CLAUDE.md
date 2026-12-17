@@ -28,6 +28,10 @@
 - There is no Swift compiler outside CI, and the Build step compiles this file with everything else: a mistake in it fails the build for the whole pull request.
 - The unit-test step keeps `-skip-testing:siptrackUITests`, so its test count does not include the walk.
 
+## New screens
+
+A new or rebuilt screen follows the `new-screen` skill (`.claude/skills/new-screen/SKILL.md`): Mobbin references first, then `python3 scripts/new-screen.py <Name> [--section Folder]`, which writes the screen, its content view and its screenshot test on the design system.
+
 ## Architecture lock
 
 `scripts/architecture-lock.py` runs in the Ubuntu job of `ci.yml`. It counts what the refactor is removing and compares each count with `scripts/architecture-lock.json`, which the script writes itself:
@@ -35,6 +39,7 @@
 - In every Swift file of `SipTrack/` and `Firebase/`: `Font.system(size:)`, `Color(hex:`, a corner radius written as a number, a padding written as a number.
 - In `SipTrack/Views/`: `.shared` and `Task.sleep`.
 - The line count of `SipTrack/State/AppState.swift`.
+- The lines of Swift under `SipTrack/` (`swift_lines`): the app may only get smaller. A screen pays for its lines by using the design system and by deleting the view it replaces.
 
 A count may only go down. One that rises fails the pull request. One that falls fails it too, until the baseline is lowered in the same pull request:
 

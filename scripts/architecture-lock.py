@@ -10,6 +10,10 @@ A count above the baseline means the change added what the refactor removes. A c
 it means the change removed some: lower the baseline in the same pull request, so the gain
 is locked in. --update never raises a number.
 
+It also counts every line of Swift under SipTrack/ (swift_lines): the refactor makes the
+app smaller, so that total may only go down as well. A new screen pays for its lines by
+using the design system and by deleting the old view it replaces.
+
 Inside SipTrack/DesignSystem and SipTrack/Features nothing is counted: the limit there is
 zero. SipTrack/DesignSystem/Tokens is left out of everything, since it is where the
 literal values live.
@@ -27,6 +31,7 @@ TOKENS = 'SipTrack/DesignSystem/Tokens/'
 STRICT = ('SipTrack/DesignSystem/', 'SipTrack/Features/')
 VIEWS = 'SipTrack/Views/'
 APP_STATE = 'SipTrack/State/AppState.swift'
+APP = 'SipTrack/'
 
 # What is written by hand instead of taken from a token, in any file.
 STYLE = {
@@ -66,9 +71,11 @@ def measure(files):
     styles and `.shared` are refused in every file, and `Task.sleep` in the files that
     import SwiftUI: a store there may wait, a view may not.
     """
-    counts = dict.fromkeys([*STYLE, *VIEW, 'app_state_lines'], 0)
+    counts = dict.fromkeys([*STYLE, *VIEW, 'app_state_lines', 'swift_lines'], 0)
     offences = []
     for path, text in sorted(files.items()):
+        if path.startswith(APP):
+            counts['swift_lines'] += len(text.splitlines())
         if path.startswith(TOKENS):
             continue
         if path == APP_STATE:

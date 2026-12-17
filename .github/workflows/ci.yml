@@ -35,9 +35,13 @@ jobs:
       - run: python3 scripts/check-production.py
       # The architecture lock: the counts of what the refactor removes (hand-written
       # font sizes, colours, radii and paddings, singletons and sleeps in views, the
-      # size of AppState) may only go down, and the new folders start at zero.
+      # size of AppState, the app's lines of Swift) may only go down, and the new
+      # folders start at zero.
       - run: python3 scripts/architecture-lock.test.py
       - run: python3 scripts/architecture-lock.py
+      # The screen generator (the new-screen skill): what it writes passes the lock and
+      # uses only design-system names that exist. The macOS job compiles one.
+      - run: python3 scripts/new-screen.test.py
       # Revoking a certificate cannot be undone, so the rule deciding which
       # ones the release workflow may remove is pinned here.
       - run: node --test scripts/revoke-ci-certificates.test.mjs
@@ -177,6 +181,14 @@ jobs:
             ~/Library/Caches/org.swift.swiftpm
             ~/Library/Developer/Xcode/DerivedData/**/SourcePackages
           key: ${{ steps.spm-cache.outputs.cache-primary-key }}
+
+      # A screen fresh from scripts/new-screen.py, so the build proves the generator still
+      # writes code that compiles against today's design system, and the Test step draws
+      # it into screenshots/generator-sample/after/. Pull requests only: a release's
+      # checks build the app as it is.
+      - name: Generate a sample screen
+        if: github.event_name == 'pull_request'
+        run: python3 scripts/new-screen.py GeneratorSample
 
       # Simulator builds need no signing, so CI stays free of certificates entirely.
       - name: Build

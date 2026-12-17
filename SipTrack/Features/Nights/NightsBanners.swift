@@ -18,11 +18,9 @@ struct NightsUpdateBanner: View {
             HStack(alignment: .top, spacing: DSSpacing.s) {
                 VStack(alignment: .leading, spacing: DSSpacing.xxs) {
                     Text("Update available")
-                        .dsText(.body, weight: .semibold)
-                        .foregroundStyle(DSColor.textPrimary)
+                        .dsText(.body, weight: .semibold, color: DSColor.textPrimary)
                     Text("Tracksip \(version) is available on the App Store.")
-                        .dsText(.footnote)
-                        .foregroundStyle(DSColor.textSecondary)
+                        .dsText(.footnote, color: DSColor.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -32,9 +30,7 @@ struct NightsUpdateBanner: View {
             Link("Update", destination: storeURL)
                 .buttonStyle(.dsPill(.primary))
         }
-        .padding(DSSpacing.m)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(DSColor.surface, in: RoundedRectangle(cornerRadius: DSRadius.card, style: .continuous))
+        .dsCard()
     }
 }
 
@@ -49,12 +45,10 @@ struct NightsSyncBanner: View {
     var body: some View {
         HStack(spacing: DSSpacing.s) {
             Image(systemName: "exclamationmark.icloud.fill")
-                .dsText(.body)
-                .foregroundStyle(DSColor.danger)
+                .dsText(.body, color: DSColor.danger)
                 .accessibilityHidden(true)
             Text("Sync failed")
-                .dsText(.body, weight: .medium)
-                .foregroundStyle(DSColor.textPrimary)
+                .dsText(.body, weight: .medium, color: DSColor.textPrimary)
                 .frame(maxWidth: .infinity, alignment: .leading)
             Button("Retry", action: onRetry)
                 .buttonStyle(.dsPill)

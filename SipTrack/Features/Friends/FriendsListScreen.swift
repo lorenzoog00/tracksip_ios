@@ -65,8 +65,7 @@ struct FriendsListContent: View {
 
     private func header(_ title: String) -> some View {
         Text(title)
-            .dsText(.caption)
-            .foregroundStyle(DSColor.textSecondary)
+            .dsText(.caption, color: DSColor.textSecondary)
     }
 
     private func blockedRow(_ person: FriendProfile) -> some View {

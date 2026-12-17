@@ -17,32 +17,14 @@ import UIKit
 @Suite(.serialized)
 @MainActor
 struct DesignSystemGalleryTests {
-    private static let width: CGFloat = 375
-    /// Taller than any page; a page that reports more is drawn cut.
-    private static let maxHeight: CGFloat = 6000
-
-    private static let sizes: [(name: String, text: DynamicTypeSize)] = [
-        ("default", .large),
-        ("ax3", .accessibility3),
-    ]
-
     @Test func rendersTheGallery() async throws {
-        let connected = await Self.windowScene()
-        let scene = try #require(connected, "Tests must run hosted in the app")
-        let directory = try Self.outputDirectory()
-        for page in Self.pages {
-            for size in Self.sizes {
-                let image = try await Self.render(page.view, text: size.text, in: scene)
-                try Self.save(image, as: "\(page.name)-\(size.name).png", in: directory)
-            }
-        }
+        try await ScreenshotRig.shoot(Self.pages, into: "design-system")
     }
 
     /// A pill draws 30 pt tall and takes touches over 44: that extra must not make its row
     /// any taller than a row without one.
     @Test func aPillDoesNotMakeItsRowTaller() async throws {
-        let connected = await Self.windowScene()
-        let scene = try #require(connected, "Tests must run hosted in the app")
+        let scene = try await ScreenshotRig.windowScene()
         let plain = SizeProbe()
         let withPill = SizeProbe()
         let pill = SizeProbe()
@@ -60,7 +42,7 @@ struct DesignSystemGalleryTests {
             }
             .onGeometryChange(for: CGSize.self) { $0.size } action: { withPill.size = $0 }
         }
-        _ = try await Self.render(AnyView(rows), text: .large, in: scene)
+        _ = try await ScreenshotRig.render(AnyView(rows), text: .large, in: scene)
         #expect(plain.size.height >= DSSize.row)
         #expect(abs(withPill.size.height - plain.size.height) < 0.5,
                 "A row with a pill is \(withPill.size.height) tall, one without is \(plain.size.height)")
@@ -83,6 +65,7 @@ struct DesignSystemGalleryTests {
             ("search-field", AnyView(GalleryPage("Search field") { GallerySearchFields() })),
             ("avatar", AnyView(GalleryPage("Avatar") { GalleryAvatars() })),
             ("empty-state", AnyView(GalleryPage("Empty state") { GalleryEmptyStates() })),
+            ("card", AnyView(GalleryPage("Card, screen column, coloured text") { GalleryCards() })),
             ("screen-friends", AnyView(GalleryPage("Mockup: Friends") { GalleryFriendsScreen() })),
             ("screen-stats", AnyView(GalleryPage("Mockup: Stats") { GalleryStatsScreen() })),
             ("screen-settings", AnyView(GalleryPage("Mockup: Settings and buttons") { GallerySettingsScreen() })),
@@ -94,85 +77,6 @@ struct DesignSystemGalleryTests {
     /// A view's size, as laid out.
     private final class SizeProbe {
         var size = CGSize.zero
-    }
-
-    private final class FlatWindow: UIWindow {
-        override var safeAreaInsets: UIEdgeInsets { .zero }
-    }
-
-    /// The page at its own height, on the app's background.
-    private static func render(_ page: AnyView, text: DynamicTypeSize,
-                               in scene: UIWindowScene) async throws -> UIImage {
-        let content = page
-            .frame(width: width, alignment: .topLeading)
-            .background(DSColor.background)
-            .environment(\.dynamicTypeSize, text)
-            .preferredColorScheme(.dark)
-        let measuring = UIHostingController(rootView: content)
-        measuring.safeAreaRegions = []
-        let fitted = measuring.sizeThatFits(in: CGSize(width: width, height: 10_000)).height
-        let height = fitted.isFinite && fitted >= 1 ? min(fitted.rounded(.up), maxHeight) : maxHeight
-        // Pinned to the top, so a page taller than the picture loses its end, not its title.
-        let hosting = UIHostingController(rootView: content.frame(maxHeight: .infinity, alignment: .top))
-        hosting.safeAreaRegions = []
-        hosting.view.backgroundColor = .black
-        let bounds = CGRect(x: 0, y: 0, width: width, height: height)
-
-        let window = FlatWindow(windowScene: scene)
-        window.frame = bounds
-        window.backgroundColor = .black
-        window.overrideUserInterfaceStyle = .dark
-        window.windowLevel = UIWindow.Level(rawValue: UIWindow.Level.alert.rawValue + 1)
-        window.rootViewController = hosting
-        window.isHidden = false
-        defer {
-            window.isHidden = true
-            window.rootViewController = nil
-        }
-        window.layoutIfNeeded()
-        try await Task.sleep(for: .milliseconds(500))
-        window.layoutIfNeeded()
-
-        let format = UIGraphicsImageRendererFormat()
-        format.scale = min(scene.screen.scale, 2)
-        format.preferredRange = .standard
-        return UIGraphicsImageRenderer(bounds: bounds, format: format).image { _ in
-            _ = window.drawHierarchy(in: bounds, afterScreenUpdates: true)
-        }
-    }
-
-    private static func save(_ image: UIImage, as name: String, in directory: URL) throws {
-        let png = try #require(image.pngData(), "\(name): no PNG")
-        try png.write(to: directory.appendingPathComponent(name), options: .atomic)
-        print("DESIGN-SYSTEM-SHOT \(name) \(Int(image.size.width))x\(Int(image.size.height))")
-        #expect(!png.isEmpty)
-    }
-
-    private static func windowScene() async -> UIWindowScene? {
-        for _ in 0..<50 {
-            let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
-            if let active = scenes.first(where: { $0.activationState == .foregroundActive }) {
-                return active
-            }
-            try? await Task.sleep(for: .milliseconds(100))
-        }
-        return UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
-    }
-
-    private static func outputDirectory() throws -> URL {
-        #if targetEnvironment(simulator)
-        let directory = URL(fileURLWithPath: #filePath)
-            .deletingLastPathComponent()
-            .deletingLastPathComponent()
-            .appendingPathComponent("build", isDirectory: true)
-            .appendingPathComponent("screenshots", isDirectory: true)
-            .appendingPathComponent("design-system", isDirectory: true)
-        #else
-        let directory = FileManager.default.temporaryDirectory
-            .appendingPathComponent("design-system-shots", isDirectory: true)
-        #endif
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        return directory
     }
 }
 
@@ -191,8 +95,7 @@ private struct GalleryPage<Content: View>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: DSSpacing.m) {
             Text(title)
-                .dsText(.footnote, weight: .medium)
-                .foregroundStyle(DSColor.textTertiary)
+                .dsText(.footnote, weight: .medium, color: DSColor.textTertiary)
             content
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -210,8 +113,7 @@ private struct GalleryNote: View {
 
     var body: some View {
         Text(text)
-            .dsText(.footnote)
-            .foregroundStyle(DSColor.textTertiary)
+            .dsText(.footnote, color: DSColor.textTertiary)
     }
 }
 
@@ -264,8 +166,7 @@ private struct GalleryColors: View {
 
     private func name(_ text: String) -> some View {
         Text(text)
-            .dsText(.body)
-            .foregroundStyle(DSColor.textPrimary)
+            .dsText(.body, color: DSColor.textPrimary)
     }
 
     private func value(_ text: String) -> some View {
@@ -472,6 +373,33 @@ private struct GalleryList: View {
     }
 }
 
+private struct GalleryCards: View {
+    var body: some View {
+        VStack(alignment: .leading, spacing: DSSpacing.m) {
+            VStack(alignment: .leading, spacing: DSSpacing.xxs) {
+                Text("Update available")
+                    .dsText(.body, weight: .semibold, color: DSColor.textPrimary)
+                Text("A card holds one block that stands on its own.")
+                    .dsText(.footnote, color: DSColor.textSecondary)
+            }
+            .dsCard()
+            GalleryNote(".dsCard()")
+            VStack(alignment: .leading, spacing: 0) {
+                DSSectionLabel("Inside .dsScreenColumn()")
+                DSListGroup {
+                    DSListRow("Row", size: .compact)
+                }
+            }
+            .dsScreenColumn()
+            .border(DSColor.textTertiary)
+            GalleryNote("The column's margins, outlined")
+            Text("Danger, in one line")
+                .dsText(.footnote, color: DSColor.danger)
+            GalleryNote(".dsText(.footnote, color: DSColor.danger)")
+        }
+    }
+}
+
 private struct GallerySectionLabels: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -593,8 +521,7 @@ private struct GalleryNavigationBar: View {
         HStack(spacing: DSSpacing.xs) {
             DSIconButton(systemName: "chevron.left", label: "Back") {}
             Text(title)
-                .dsText(.headline)
-                .foregroundStyle(DSColor.textPrimary)
+                .dsText(.headline, color: DSColor.textPrimary)
                 .frame(maxWidth: .infinity)
             Color.clear
                 .frame(width: DSSize.iconButton, height: DSSize.iconButton)
@@ -606,8 +533,7 @@ private struct GalleryFriendsScreen: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             Text("Friends")
-                .dsText(.largeTitle)
-                .foregroundStyle(DSColor.textPrimary)
+                .dsText(.largeTitle, color: DSColor.textPrimary)
                 .padding(.bottom, DSSpacing.s)
             DSSearchField(text: .constant(""), prompt: "Search by username")
             DSListGroup {
@@ -662,8 +588,7 @@ private struct GalleryStatsScreen: View {
         VStack(alignment: .leading, spacing: 0) {
             GalleryNavigationBar()
             Text("Stats")
-                .dsText(.largeTitle)
-                .foregroundStyle(DSColor.textPrimary)
+                .dsText(.largeTitle, color: DSColor.textPrimary)
                 .padding(.top, DSSpacing.xs)
                 .padding(.bottom, DSSpacing.s)
             DSSegmentedControl<Int>(selection: .constant(0),

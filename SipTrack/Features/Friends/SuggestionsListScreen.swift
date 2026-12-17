@@ -44,8 +44,6 @@ struct SuggestionsListContent: View {
                 }
             }
         }
-        .padding(.horizontal, DSSpacing.m)
-        .padding(.top, DSSpacing.xs)
-        .padding(.bottom, DSSpacing.l)
+        .dsScreenColumn()
     }
 }
