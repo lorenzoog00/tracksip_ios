@@ -18,15 +18,39 @@ nonisolated enum NightPhotoStore {
     static let maxSide: CGFloat = 2160
 
     static func assets(eventId: String) -> [StoryAsset] {
-        let folder = folder(eventId: eventId)
+        assets(eventId: eventId, root: rootFolder)
+    }
+
+    /// The night's photos under `root` (a test's own folder, or `rootFolder`).
+    static func assets(eventId: String, root: URL) -> [StoryAsset] {
+        let name = folderName(eventId: eventId)
+        let folder = root.appendingPathComponent(name, isDirectory: true)
         let names = (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []
-        return names.compactMap { name -> StoryAsset? in
-            guard name.hasSuffix(".jpg"),
-                  let millis = name.split(separator: "-").first.flatMap({ Double($0) }) else { return nil }
-            return StoryAsset(id: id(eventId: eventId, name: name),
-                              timestamp: Date(timeIntervalSince1970: millis / 1000), isVideo: false)
+        return names.compactMap { file -> StoryAsset? in
+            guard let taken = takenAt(name: file, in: folder) else { return nil }
+            return StoryAsset(id: "\(name)/\(file)", timestamp: taken, isVideo: false)
         }
         .sorted { $0.timestamp < $1.timestamp }
+    }
+
+    /// The extensions a night photo may have. The camera writes `.jpg`; the others
+    /// are listed too, so that no photo on this phone is ever left out for its name.
+    static let photoExtensions: Set<String> = ["jpg", "jpeg", "heic", "heif", "png"]
+
+    /// When the photo in the file `name` was taken, or nil when it is not a photo.
+    /// The camera's names start with the milliseconds since 1970 (`<millis>-<8 chars>.jpg`);
+    /// a number too small for milliseconds is read as seconds, and a name with no number
+    /// at all takes the file's own creation date.
+    static func takenAt(name: String, in folder: URL) -> Date? {
+        let ext = (name as NSString).pathExtension.lowercased()
+        guard !name.hasPrefix("."), photoExtensions.contains(ext) else { return nil }
+        let stem = (name as NSString).deletingPathExtension
+        if let first = stem.split(separator: "-").first, let number = Double(first),
+           number.isFinite, number > 0 {
+            return Date(timeIntervalSince1970: number >= 100_000_000_000 ? number / 1000 : number)
+        }
+        let attributes = try? FileManager.default.attributesOfItem(atPath: folder.appendingPathComponent(name).path)
+        return (attributes?[.creationDate] ?? attributes?[.modificationDate]) as? Date
     }
 
     static func hasMedia(eventId: String) -> Bool { !assets(eventId: eventId).isEmpty }
@@ -91,12 +115,13 @@ nonisolated enum NightPhotoStore {
 
     // MARK: - Files
 
-    private static var rootFolder: URL {
+    /// Application Support/Night Photos: one folder per night (`folderName(eventId:)`).
+    static var rootFolder: URL {
         FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("Night Photos", isDirectory: true)
     }
 
-    private static func folderName(eventId: String) -> String {
+    static func folderName(eventId: String) -> String {
         String(SHA256.hash(data: Data(eventId.utf8)).map { String(format: "%02x", $0) }.joined().prefix(32))
     }
 
