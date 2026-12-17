@@ -48,8 +48,6 @@ struct EmailVerificationView: View {
         case failed(String)
     }
 
-    /// Resend stays locked this long after each email: Firebase limits how many go out.
-    private static let resendDelay: TimeInterval = 30
     /// Checks made while the screen stays in front, one every `pollInterval`.
     private static let pollCount = 8
     private static let pollInterval: Duration = .seconds(15)
@@ -64,14 +62,12 @@ struct EmailVerificationView: View {
         self.onVerified = onVerified
         self.onChangeEmail = onChangeEmail
         self.checksForTheLink = checksForTheLink
-        _resendReadyAt = State(initialValue: justSent
-                               ? Date().addingTimeInterval(Self.resendDelay)
-                               : .distantPast)
+        _resendReadyAt = State(initialValue: justSent ? Date().addingTimeInterval(ResendCountdown.delay)
+                                                      : .distantPast)
     }
 
-    /// Whole seconds until Resend unlocks, rounded up; 0 once it has.
     nonisolated static func resendWait(until readyAt: Date, now: Date) -> Int {
-        max(0, Int(readyAt.timeIntervalSince(now).rounded(.up)))
+        ResendCountdown.seconds(until: readyAt, now: now)
     }
 
     var body: some View {
@@ -101,13 +97,9 @@ struct EmailVerificationView: View {
             }
             .buttonStyle(.dsPrimary)
 
-            Button {
-                Task { await check(shown: true) }
-            } label: {
-                Text("I've tapped the link")
-            }
-            .buttonStyle(.dsSecondary)
-            .disabled(busy || leaving)
+            Button("I've tapped the link") { Task { await check(shown: true) } }
+                .buttonStyle(.dsSecondary)
+                .disabled(busy || leaving)
         }
         // Restarts with every change: a return to the front checks at once.
         .task(id: scenePhase) { await watch() }
@@ -144,7 +136,7 @@ struct EmailVerificationView: View {
         }
     }
 
-    /// Locked, with the seconds left, for `resendDelay` after each email.
+    /// Locked, with the seconds left, for `ResendCountdown.delay` after each email.
     private var resendButton: some View {
         TimelineView(.periodic(from: .now, by: 1)) { context in
             let wait = Self.resendWait(until: resendReadyAt, now: context.date)
@@ -219,7 +211,7 @@ struct EmailVerificationView: View {
         }
         do {
             try await firebase.resendVerificationEmail(email: email, password: password)
-            resendReadyAt = Date().addingTimeInterval(Self.resendDelay)
+            resendReadyAt = Date().addingTimeInterval(ResendCountdown.delay)
             status = .resent
         } catch {
             status = .failed(friendlyAuthError(error))

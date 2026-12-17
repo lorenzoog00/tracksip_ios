@@ -32,7 +32,8 @@ struct OnboardingStepLayout<Content: View, Footer: View>: View {
 /// the email forms' switch between Create Account and Sign In (`AuthView`).
 struct OnboardingScrollingLayout<Content: View, Footer: View>: View {
     private let content: Content
-    private let footer: Footer
+    /// Nil for a screen whose buttons scroll with what they are about.
+    private let footer: Footer?
 
     init(@ViewBuilder content: () -> Content, @ViewBuilder footer: () -> Footer) {
         self.content = content()
@@ -52,15 +53,24 @@ struct OnboardingScrollingLayout<Content: View, Footer: View>: View {
         .scrollDismissesKeyboard(.interactively)
         .scrollBounceBehavior(.basedOnSize)
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            VStack(spacing: DSSpacing.xs) {
-                footer
+            if let footer {
+                VStack(spacing: DSSpacing.xs) {
+                    footer
+                }
+                .padding(.horizontal, DSSpacing.l)
+                .padding(.top, DSSpacing.xs)
+                .padding(.bottom, DSSpacing.s)
+                .background(DSColor.background)
             }
-            .padding(.horizontal, DSSpacing.l)
-            .padding(.top, DSSpacing.xs)
-            .padding(.bottom, DSSpacing.s)
-            .background(DSColor.background)
         }
         .background(DSColor.background.ignoresSafeArea())
+    }
+}
+
+extension OnboardingScrollingLayout where Footer == EmptyView {
+    init(@ViewBuilder content: () -> Content) {
+        self.content = content()
+        self.footer = nil
     }
 }
 
@@ -121,13 +131,10 @@ struct OnboardingProgressBar: View {
     }
 }
 
-/// A field of a first-time step: a line on a surface, as tall as a button.
-struct OnboardingFieldStyle: ViewModifier {
-    var invalid = false
-
-    func body(content: Content) -> some View {
-        content
-            .dsText(.headline, weight: .regular)
+extension View {
+    /// A field of a first-time step: a line on a surface, as tall as a button.
+    func onboardingField(invalid: Bool = false) -> some View {
+        dsText(.headline, weight: .regular)
             .foregroundStyle(DSColor.textPrimary)
             .padding(.horizontal, DSSpacing.m)
             .padding(.vertical, DSSpacing.s)
@@ -140,11 +147,34 @@ struct OnboardingFieldStyle: ViewModifier {
                 }
             }
     }
+
+    /// An email address field: its keyboard, no capitals and no autocorrect.
+    func emailEntry() -> some View {
+        textContentType(.emailAddress)
+            .keyboardType(.emailAddress)
+            .textInputAutocapitalization(.never)
+            .autocorrectionDisabled()
+    }
 }
 
-extension View {
-    func onboardingField(invalid: Bool = false) -> some View {
-        modifier(OnboardingFieldStyle(invalid: invalid))
+/// A step's main button. The caller disables it; `isLoading` puts a spinner before the
+/// title while what the tap started is under way.
+struct OnboardingPrimaryButton: View {
+    private let title: String
+    private let isLoading: Bool
+    private let action: () -> Void
+
+    init(_ title: String, isLoading: Bool, action: @escaping () -> Void) {
+        self.title = title
+        self.isLoading = isLoading
+        self.action = action
+    }
+
+    var body: some View {
+        Button(action: action) {
+            LoadingTitle(title: title, isLoading: isLoading, spinner: DSColor.onPrimary)
+        }
+        .buttonStyle(.dsPrimary)
     }
 }
 
@@ -164,20 +194,49 @@ struct OnboardingTextButton: View {
 
     var body: some View {
         Button(action: action) {
-            HStack(spacing: DSSpacing.xs) {
-                if isLoading {
-                    ProgressView()
-                        .tint(DSColor.textSecondary)
-                }
-                Text(title)
-                    .dsText(.body, weight: .medium)
-                    .foregroundStyle(DSColor.textSecondary)
-                    .multilineTextAlignment(.center)
-            }
-            .frame(maxWidth: .infinity, minHeight: DSSize.touchTarget)
-            .contentShape(Rectangle())
+            LoadingTitle(title: title, isLoading: isLoading, spinner: DSColor.textSecondary)
+                .dsText(.body, weight: .medium)
+                .foregroundStyle(DSColor.textSecondary)
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: .infinity, minHeight: DSSize.touchTarget)
+                .contentShape(Rectangle())
         }
         .buttonStyle(DSPlainButtonStyle())
+    }
+}
+
+/// A button's title, with a spinner before it while `isLoading`.
+private struct LoadingTitle: View {
+    let title: String
+    let isLoading: Bool
+    let spinner: Color
+
+    var body: some View {
+        HStack(spacing: DSSpacing.xs) {
+            if isLoading {
+                ProgressView()
+                    .tint(spinner)
+            }
+            Text(title)
+        }
+    }
+}
+
+/// A line under a field that is not an error: a hint, or what just happened.
+struct OnboardingFieldNote: View {
+    private let text: String
+    private let color: Color
+
+    init(_ text: String, color: Color = DSColor.textSecondary) {
+        self.text = text
+        self.color = color
+    }
+
+    var body: some View {
+        Text(text)
+            .dsText(.footnote)
+            .foregroundStyle(color)
+            .fixedSize(horizontal: false, vertical: true)
     }
 }
 

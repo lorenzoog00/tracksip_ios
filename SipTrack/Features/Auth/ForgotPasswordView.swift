@@ -25,46 +25,29 @@ struct ForgotPasswordView: View {
             if sent {
                 OnboardingHeading(title: "Check your inbox", message: nil)
                 AuthSentAddress(label: "We sent a reset link to", address: email)
-                Text("Can't find it? Check your spam folder.")
-                    .dsText(.footnote)
-                    .foregroundStyle(DSColor.textSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
+                OnboardingFieldNote("Can't find it? Check your spam folder.")
             } else {
                 OnboardingHeading(title: "Reset Password",
                                   message: "Enter your email and we'll send you a link to reset your password.")
                 VStack(alignment: .leading, spacing: DSSpacing.s) {
                     TextField("Email", text: $email)
-                        .textContentType(.emailAddress)
-                        .keyboardType(.emailAddress)
-                        .autocapitalization(.none)
+                        .emailEntry()
                         .onboardingField()
-
-                    if let err = errorMsg {
-                        OnboardingFieldError(err)
+                    if let errorMsg {
+                        OnboardingFieldError(errorMsg)
                     }
                 }
             }
         } footer: {
             if sent {
-                Button("Back to Sign In") {
-                    dismiss()
-                }
-                .buttonStyle(.dsPrimary)
+                Button("Back to Sign In") { dismiss() }
+                    .buttonStyle(.dsPrimary)
             } else {
-                Button {
+                OnboardingPrimaryButton("Send Reset Link", isLoading: isLoading) {
                     Task { await sendReset() }
-                } label: {
-                    HStack(spacing: DSSpacing.xs) {
-                        if isLoading { ProgressView().tint(DSColor.onPrimary) }
-                        Text("Send Reset Link")
-                    }
                 }
-                .buttonStyle(.dsPrimary)
                 .disabled(email.isEmpty || isLoading)
-
-                OnboardingTextButton("Cancel") {
-                    dismiss()
-                }
+                OnboardingTextButton("Cancel") { dismiss() }
             }
         }
         .navigationTitle("")

@@ -110,13 +110,9 @@ struct AuthView: View {
         } footer: {
             // No "Not now" here any more: signed out, the welcome is the gate
             // and has its own, and this form is always pushed, with Back.
-            Button { Task { await submit() } } label: {
-                HStack(spacing: DSSpacing.xs) {
-                    if isLoading { ProgressView().tint(DSColor.onPrimary) }
-                    Text(isSignUp ? "Create Account" : "Sign In")
-                }
+            OnboardingPrimaryButton(isSignUp ? "Create Account" : "Sign In", isLoading: isLoading) {
+                Task { await submit() }
             }
-            .buttonStyle(.dsPrimary)
             .disabled(!canSubmit)
         }
         .animation(.easeInOut(duration: 0.2), value: isSignUp)
@@ -182,10 +178,7 @@ struct AuthView: View {
                     .onboardingField()
             }
             TextField("Email", text: $email)
-                .textContentType(.emailAddress)
-                .keyboardType(.emailAddress)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
+                .emailEntry()
                 .focused($focused, equals: .email)
                 .submitLabel(.next)
                 .onSubmit { focused = .password }
@@ -198,16 +191,11 @@ struct AuthView: View {
                 .onboardingField()
 
             if let hint = Self.passwordHint(password: password, isSignUp: isSignUp) {
-                Text(hint)
-                    .dsText(.footnote)
-                    .foregroundStyle(DSColor.textSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
+                OnboardingFieldNote(hint)
             }
-
-            if let err = errorMsg {
-                OnboardingFieldError(err)
+            if let errorMsg {
+                OnboardingFieldError(errorMsg)
             }
-
             if !isSignUp {
                 OnboardingTextButton("Forgot password?") {
                     showForgotPassword = true
