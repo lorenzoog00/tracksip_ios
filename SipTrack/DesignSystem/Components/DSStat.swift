@@ -92,12 +92,12 @@ nonisolated enum DSStatGridLayout {
         isAccessibilitySize ? 1 : 2
     }
 
-    /// The cells' positions row by row. The last row is filled out, so a position can be
-    /// past the last cell: the grid draws an empty cell there.
+    /// The cells' positions row by row. A last row that is short keeps only its cells, which
+    /// share its width, so the grid never draws an empty cell.
     static func rows(count: Int, columns: Int) -> [[Int]] {
         guard count > 0, columns > 0 else { return [] }
         return stride(from: 0, to: count, by: columns).map { start in
-            Array(start..<(start + columns))
+            Array(start..<min(start + columns, count))
         }
     }
 }
@@ -117,13 +117,7 @@ struct DSStatGrid<Content: View>: View {
                 ForEach(rows(for: cells.count), id: \.self) { row in
                     HStack(spacing: DSSize.hairline) {
                         ForEach(row, id: \.self) { position in
-                            Group {
-                                if position < cells.count {
-                                    cells[position]
-                                } else {
-                                    Color.clear
-                                }
-                            }
+                            cells[position]
                             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                             .background(DSColor.surface)
                         }

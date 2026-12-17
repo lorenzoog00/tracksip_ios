@@ -19,4 +19,11 @@ nonisolated enum DSSize {
     static let avatarLarge: CGFloat = 52
     static let row: CGFloat = 56
     static let rowCompact: CGFloat = 44
+
+    /// A `DSSparkline`: its height, the width of its line and the side of a mark under it.
+    static let sparkline: CGFloat = 56
+    static let sparklineStroke: CGFloat = 2.5
+    static let sparklineMark: CGFloat = 5
+    /// The least height of a field that takes several lines, such as a note.
+    static let textArea: CGFloat = 88
 }
