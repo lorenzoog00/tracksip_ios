@@ -46,84 +46,64 @@ struct ChooseUsernameView: View {
     }
 
     private var hintColor: Color {
-        username.isEmpty || isValid ? AppColors.textSecondary : AppColors.danger
+        username.isEmpty || isValid ? DSColor.textSecondary : DSColor.danger
     }
 
     var body: some View {
         ZStack {
-            AppColors.background.ignoresSafeArea()
+            DSColor.background.ignoresSafeArea()
 
             ScrollView {
-                VStack(spacing: 24) {
-                    VStack(spacing: 8) {
-                        Text(mode == .create ? "Choose a username" : "Change username")
-                            .font(.system(size: 26, weight: .bold))
-                            .foregroundStyle(AppColors.text)
-                        Text("Friends see your posts by this name.")
-                            .font(.system(size: 16))
-                            .foregroundStyle(AppColors.textSecondary)
-                    }
-                    .padding(.top, 24)
+                VStack(alignment: .leading, spacing: DSSpacing.l) {
+                    OnboardingHeading(title: mode == .create ? "Choose a username" : "Change username",
+                                      message: "This is how friends find you.")
 
                     if mode == .create {
                         photoPicker
+                            .frame(maxWidth: .infinity)
                     }
 
-                    VStack(alignment: .leading, spacing: 8) {
-                        HStack(spacing: 4) {
+                    VStack(alignment: .leading, spacing: DSSpacing.xs) {
+                        HStack(spacing: DSSpacing.xxs) {
                             Text("@")
-                                .foregroundStyle(AppColors.textSecondary)
+                                .foregroundStyle(DSColor.textSecondary)
                             TextField("username", text: $username)
                                 .focused($focused)
                                 .textInputAutocapitalization(.never)
                                 .autocorrectionDisabled()
                                 .submitLabel(.done)
                                 .onSubmit { submit() }
-                                .foregroundStyle(AppColors.text)
                         }
-                        .font(.system(size: 18))
-                        .padding(12)
-                        .background(AppColors.surface)
-                        .clipShape(RoundedRectangle(cornerRadius: 12))
+                        .onboardingField(invalid: errorMessage != nil)
 
                         Text(hint)
-                            .font(.system(size: 13))
+                            .dsText(.footnote)
                             .foregroundStyle(hintColor)
+                            .fixedSize(horizontal: false, vertical: true)
 
                         if let errorMessage {
-                            Text(errorMessage)
-                                .font(.system(size: 14))
-                                .foregroundStyle(AppColors.danger)
+                            OnboardingFieldError(errorMessage)
                         }
                     }
 
-                    Button(action: submit) {
-                        Group {
+                    VStack(spacing: DSSpacing.xs) {
+                        Button(action: submit) {
                             if isSubmitting {
-                                ProgressView().tint(.black)
+                                ProgressView().tint(DSColor.onPrimary)
                             } else {
                                 Text(mode == .create ? "Continue" : "Save")
                             }
                         }
-                        .font(.system(size: 17, weight: .semibold))
-                        .foregroundStyle(.black)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 14)
-                        .background(AppColors.accent.opacity(isValid ? 1 : 0.4))
-                        .clipShape(RoundedRectangle(cornerRadius: 14))
-                    }
-                    .disabled(!isValid || isSubmitting)
+                        .buttonStyle(.dsPrimary)
+                        .disabled(!isValid || isSubmitting)
 
-                    if let onSkip, claimFailed, !isSubmitting {
-                        Button(action: onSkip) {
-                            Text("Skip for now")
-                                .font(.system(size: 17))
-                                .foregroundStyle(AppColors.textSecondary)
-                                .frame(minHeight: 44)
+                        if let onSkip, claimFailed, !isSubmitting {
+                            OnboardingTextButton("Skip for now", action: onSkip)
                         }
                     }
                 }
-                .padding(.horizontal, 20)
+                .padding(.horizontal, DSSpacing.l)
+                .padding(.top, DSSpacing.m)
                 .padding(.bottom, bottomRoom)
             }
         }
@@ -151,25 +131,25 @@ struct ChooseUsernameView: View {
 
     private var photoPicker: some View {
         PhotosPicker(selection: $pickerItem, matching: .images) {
-            VStack(spacing: 8) {
+            VStack(spacing: DSSpacing.xs) {
                 ZStack {
-                    Circle().fill(AppColors.surface)
+                    Circle().fill(DSColor.surface)
                     if let pickedImage {
                         Image(uiImage: pickedImage)
                             .resizable()
                             .scaledToFill()
                     } else {
                         Image(systemName: "camera.fill")
-                            .font(.system(size: 28))
-                            .foregroundStyle(AppColors.textSecondary)
+                            .dsText(.title)
+                            .foregroundStyle(DSColor.textSecondary)
                     }
                 }
                 .frame(width: 96, height: 96)
                 .clipShape(Circle())
 
                 Text(pickedImage == nil ? "Add a photo (optional)" : "Change photo")
-                    .font(.system(size: 14))
-                    .foregroundStyle(AppColors.accent)
+                    .dsText(.footnote, weight: .semibold)
+                    .foregroundStyle(DSColor.textPrimary)
             }
         }
     }
