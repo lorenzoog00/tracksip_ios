@@ -96,9 +96,9 @@ struct WeeklyActivityCard: View {
                 }
             }
             .chartXAxis {
-                AxisMarks(values: labelledWeeks) { value in
+                AxisMarks { value in
                     AxisValueLabel {
-                        if let label = value.as(String.self) {
+                        if let label = value.as(String.self), labelledWeeks.contains(label) {
                             Text(label)
                                 .statsAxisLabel()
                         }

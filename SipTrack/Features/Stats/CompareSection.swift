@@ -172,11 +172,9 @@ struct CompareTableView: View {
                     .dsText(.body)
                     .foregroundStyle(DSColor.textPrimary)
                     .fixedSize(horizontal: false, vertical: true)
-                HStack(alignment: .firstTextBaseline, spacing: DSSpacing.s) {
-                    named(CompareSlot.a.letter) { value(row.a, slot: .a) }
-                    named(CompareSlot.b.letter) { value(row.b, slot: .b) }
-                    named("Change") { change(row.change) }
-                }
+                named(CompareSlot.a.letter) { value(row.a, slot: .a) }
+                named(CompareSlot.b.letter) { value(row.b, slot: .b) }
+                named("Change") { change(row.change) }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, DSSpacing.m)
@@ -200,12 +198,14 @@ struct CompareTableView: View {
         }
     }
 
-    /// A value with what it is before it, for the stacked rows that have no header.
+    /// One line of a stacked row, which has no header: what the value is, then the value.
     private func named<Value: View>(_ name: String, @ViewBuilder value: () -> Value) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: DSSpacing.xxs) {
+        HStack(alignment: .firstTextBaseline, spacing: DSSpacing.s) {
             Text(name)
                 .dsText(.footnote, weight: .semibold)
                 .foregroundStyle(DSColor.textTertiary)
+                .lineLimit(1)
+            Spacer(minLength: 0)
             value()
         }
     }
