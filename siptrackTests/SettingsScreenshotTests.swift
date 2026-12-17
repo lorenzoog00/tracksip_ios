@@ -75,7 +75,7 @@ struct SettingsScreenshotTests {
             ("who-sees-what", pushed(WhoSeesWhatScreen())),
             ("lock-screen-drinks", pushed(LockScreenDrinksScreen())),
             ("help", pushed(HelpScreen())),
-            ("root-header-signed-in", pushed(SettingsPage("Settings", largeTitle: true) {
+            ("root-header-signed-in", pushed(SettingsScrollPage("Settings", largeTitle: true) {
                 SettingsSection {
                     SettingsHeaderCard(profile: me, pill: SettingsCopy.headerPill(isSignedIn: true, hasPhone: false))
                 }

@@ -21,16 +21,15 @@ struct CoachScreen: View {
     }
 
     var body: some View {
-        SettingsPage("Coach & reports") {
+        SettingsScrollPage("Coach & reports") {
             SettingsSection {
                 if guideTarget == .analysis {
                     SettingsGuideHint("Read what data is shared, then turn on AI reports if you want them.")
-                        .id(ProfileGuideTarget.analysis)
                 }
                 SettingsToggleRow("AI reports",
                                   subtitle: "A short read after each night, a coach every week and month, and a plan for the morning after.",
                                   icon: "sparkles", isOn: reportsBinding)
-                    .guideHighlight(guideTarget == .analysis)
+                    .settingsGuideHighlight(guideTarget == .analysis)
             }
             SettingsSection("Included") {
                 includedRow("Night report", detail: "After each night you end", icon: "moon.fill")

@@ -11,7 +11,7 @@ struct DrinkDriveLimitScreen: View {
     private var profile: UserProfile { appState.userProfile }
 
     var body: some View {
-        SettingsPage("Drink-drive limit") {
+        SettingsScrollPage("Drink-drive limit") {
             SettingsSection {
                 countryRow
                 driverTypeRow

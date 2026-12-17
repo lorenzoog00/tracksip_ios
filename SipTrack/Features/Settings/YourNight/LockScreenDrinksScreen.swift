@@ -27,7 +27,7 @@ struct LockScreenDrinksScreen: View {
     var body: some View {
         let chosen = chosenIds.compactMap { id in appState.allDrinkTypes.first { $0.id == id } }
         let more = appState.allDrinkTypes.filter { !chosenIds.contains($0.id) }
-        SettingsPage("Lock Screen drinks") {
+        SettingsScrollPage("Lock Screen drinks") {
             SettingsSection("On your Lock Screen") {
                 if chosen.isEmpty {
                     DSListRow("None yet", subtitle: Text("Add up to \(LockScreenDrinks.limit) from the list below."),

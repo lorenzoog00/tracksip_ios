@@ -52,7 +52,7 @@ struct PermissionsContent: View {
     let onOpenSettings: () -> Void
 
     var body: some View {
-        SettingsPage("Permissions") {
+        SettingsScrollPage("Permissions") {
             SettingsSection {
                 ForEach(DevicePermission.allCases, id: \.self) { permission in
                     row(permission)

@@ -15,7 +15,7 @@ struct WhoSeesWhatScreen: View {
     }
 
     var body: some View {
-        SettingsPage("Who sees what") {
+        SettingsScrollPage("Who sees what") {
             SettingsSection("Your nights") {
                 SettingsToggleRow("Incognito by default",
                                   subtitle: "New nights are hidden from friends unless you turn it off.",

@@ -21,7 +21,7 @@ struct BodyScreen: View {
     @State private var fieldError: String?
 
     var body: some View {
-        SettingsPage("Your body") {
+        SettingsScrollPage("Your body") {
             SettingsSection {
                 sexRow
                 numberRow("Weight", unit: "kg", text: $weightStr, placeholder: "70", field: .weight)

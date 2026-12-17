@@ -46,7 +46,7 @@ enum SettingsCopy {
 
 /// The frame of every Settings page: its groups one under the other, on the background,
 /// scrolling, with the title in the bar.
-struct SettingsPage<Content: View>: View {
+struct SettingsScrollPage<Content: View>: View {
     private let title: String
     private let largeTitle: Bool
     private let content: Content
@@ -266,8 +266,8 @@ struct SettingsActionRow: View {
     }
 }
 
-/// The Getting Started arrow above the row it points at. Give it `.id(target)` so the
-/// page can scroll to it.
+/// The Getting Started arrow above the row it points at. To scroll to it, give the whole
+/// `SettingsSection` the `.id`: a row inside a group loses its own.
 struct SettingsGuideHint: View {
     private let title: String
 
@@ -282,5 +282,21 @@ struct SettingsGuideHint: View {
             .padding(.horizontal, DSSpacing.m)
             .padding(.vertical, DSSpacing.s)
             .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+extension View {
+    /// The Getting Started outline around the row a hint points at, drawn inside the row
+    /// so the group's rounded clip does not cut it.
+    func settingsGuideHighlight(_ isOn: Bool) -> some View {
+        overlay {
+            if isOn {
+                RoundedRectangle(cornerRadius: DSRadius.inner, style: .continuous)
+                    .strokeBorder(DSColor.accent, lineWidth: DSSize.hairline * 2)
+                    .padding(DSSpacing.xxs)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
+        }
     }
 }

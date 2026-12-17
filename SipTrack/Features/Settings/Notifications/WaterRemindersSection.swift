@@ -27,20 +27,19 @@ struct WaterRemindersSection: View {
                               isOn: appState.settingBinding(\.waterSuggestions))
             if guideTarget == .water {
                 SettingsGuideHint("Turn on push reminders and choose the interval.")
-                    .id(ProfileGuideTarget.water)
             }
             SettingsToggleRow("Push reminders",
                               subtitle: "Notify you if you haven't logged water during a night",
                               icon: "bell.badge.fill",
                               isOn: Binding(get: { pushRemindersOn }, set: { setPushReminders($0) }))
-                .guideHighlight(guideTarget == .water && !pushRemindersOn)
+                .settingsGuideHighlight(guideTarget == .water && !pushRemindersOn)
                 .disabled(checkingPermission)
             if guideTarget == .water && permissionDenied {
                 permissionDeniedRow
             }
             if pushRemindersOn {
                 intervalRow
-                    .guideHighlight(guideTarget == .water)
+                    .settingsGuideHighlight(guideTarget == .water)
             }
         }
     }

@@ -23,13 +23,14 @@ struct NotificationsScreen: View {
 
     var body: some View {
         ScrollViewReader { scroll in
-            SettingsPage("Notifications") {
+            SettingsScrollPage("Notifications") {
                 if firebase.isSignedIn {
                     friendsSection
                     appNewsSection
                 }
                 nightSection
                 WaterRemindersSection(numbers: numbers, guideTarget: guideTarget)
+                    .id(ProfileGuideTarget.water)
                 morningsSection
             }
             .task { await loadPrefs() }
@@ -106,10 +107,9 @@ struct NotificationsScreen: View {
         SettingsSection("During a night") {
             if guideTarget == .calories {
                 SettingsGuideHint("Turn on safety warnings and set your nightly calorie limit.")
-                    .id(ProfileGuideTarget.calories)
             }
             SettingsToggleRow("Safety warnings", isOn: appState.settingBinding(\.notifications.enabled))
-                .guideHighlight(guideTarget == .calories && !warningsOn)
+                .settingsGuideHighlight(guideTarget == .calories && !warningsOn)
             if warningsOn {
                 stepperRow("Drinks per hour", value: numbers.drinksPerHour, range: 1...10) {
                     numbers.set(.drinksPerHour, to: $0)
@@ -118,7 +118,7 @@ struct NotificationsScreen: View {
                     stepperRow("Calories per night", value: numbers.caloriesPerNight, range: 200...2000, step: 10) {
                         numbers.set(.caloriesPerNight, to: $0)
                     }
-                    .guideHighlight(guideTarget == .calories)
+                    .settingsGuideHighlight(guideTarget == .calories)
                 }
                 SettingsToggleRow("Nearing my limit", isOn: appState.settingBinding(\.notifications.bacApproachWarning))
                 SettingsToggleRow("Stage changes", isOn: appState.settingBinding(\.notifications.stageChangeWarning))
@@ -126,6 +126,8 @@ struct NotificationsScreen: View {
         } footer: {
             Text("Shown in the app while a night is running.")
         }
+        // On the whole group: a group's rows lose their own ids.
+        .id(ProfileGuideTarget.calories)
     }
 
     private func stepperRow(_ label: String, value: Int, range: ClosedRange<Int>, step: Int = 1,

@@ -18,7 +18,7 @@ struct SettingsView: View {
     }
 
     var body: some View {
-        SettingsPage("Settings", largeTitle: true) {
+        SettingsScrollPage("Settings", largeTitle: true) {
             SettingsHeader()
             YourNightSection()
             WhoSeesWhatSection()
@@ -107,6 +107,13 @@ private struct SettingsHeader: View {
                     SettingsHeaderCard(title: "Choose a username", subtitle: "So friends can find you")
                 }
                 .buttonStyle(.dsListRow)
+            }
+            // Signed in with no profile card to open Account: phone, sign-in methods, sign
+            // out and delete stay one tap away.
+            if firebase.isSignedIn && friends.myProfile == nil {
+                SettingsLinkRow("Account", icon: "person.crop.circle") {
+                    AccountScreen()
+                }
             }
         }
     }

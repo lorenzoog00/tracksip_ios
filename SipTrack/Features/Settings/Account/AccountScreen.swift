@@ -28,7 +28,7 @@ struct AccountContent: View {
     let email: String?
 
     var body: some View {
-        SettingsPage("Account") {
+        SettingsScrollPage("Account") {
             if isSignedIn {
                 if let profile {
                     AccountProfileGroups(profile: profile)
@@ -48,6 +48,8 @@ struct AccountContent: View {
                 }
             }
         }
+        // The name field's keyboard goes as the page scrolls, as it did before.
+        .scrollDismissesKeyboard(.interactively)
     }
 }
 

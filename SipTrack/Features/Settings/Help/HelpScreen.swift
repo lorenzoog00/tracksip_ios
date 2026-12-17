@@ -9,7 +9,7 @@ struct HelpScreen: View {
     @Environment(SettingsEnvironment.self) private var settings
 
     var body: some View {
-        SettingsPage("Help") {
+        SettingsScrollPage("Help") {
             SettingsSection("Learn") {
                 if appState.currentUserId != nil {
                     // A Route, so its own "Show me" links stay on the same stack.
