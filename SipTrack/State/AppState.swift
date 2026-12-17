@@ -209,7 +209,7 @@ final class AppState: ObservableObject {
     private func resetProfile() {
         WaterReminderManager.shared.cancel()
         cancelMorningNotifications()
-        DataStore.shared.clearAllData()
+        DataStore.shared.clearForSignOut()
         events = []; entries = []; waterEntries = []; foodEntries = []
         customDrinkTypes = []; challenges = []; coachReports = []; nightRecoveries = []
         morningPlans = [:]
