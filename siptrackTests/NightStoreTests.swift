@@ -68,27 +68,27 @@ struct NightStoreTests {
         let night = store()
         let entry = night.addDrink(eventId: "n1", drinkTypeId: "beer", quantity: 1, comment: nil,
                                    volumeOverride: nil, abvOverride: nil, servingSizeLabel: nil)
-        night.offerUndo(entry)
-        #expect(night.undoEntry?.id == entry.id)
+        night.drinkUndo.offer(entry)
+        #expect(night.drinkUndo.entry?.id == entry.id)
 
         night.deleteDrink(entry.id)
 
-        #expect(night.undoEntry == nil)
+        #expect(night.drinkUndo.entry == nil)
     }
 
     @Test func waterAndFoodAreWrittenAndRemoved() {
         let night = store()
 
         let water = night.addWater(eventId: "n1", volumeMl: 500)
-        night.offerUndoWater(water)
+        night.waterUndo.offer(water)
         let food = night.addFood(eventId: "n1", type: .fullMeal)
         #expect(disk.loadWaterEntries().map(\.volumeMl) == [500])
         #expect(disk.loadFoodEntries().map(\.type) == [.fullMeal])
-        #expect(night.undoWaterEntry?.id == water.id)
+        #expect(night.waterUndo.entry?.id == water.id)
 
         night.deleteWater(water.id)
         night.deleteFood(food.id)
-        #expect(night.undoWaterEntry == nil)
+        #expect(night.waterUndo.entry == nil)
         #expect(disk.loadWaterEntries().isEmpty)
         #expect(disk.loadFoodEntries().isEmpty)
 
@@ -102,28 +102,37 @@ struct NightStoreTests {
 
     @Test func aSecondGlassKeepsItsUndo() async throws {
         let night = store()
-        night.offerUndoWater(night.addWater(eventId: "n1", volumeMl: 250))
+        night.waterUndo.offer(night.addWater(eventId: "n1", volumeMl: 250))
         let second = night.addWater(eventId: "n1", volumeMl: 250)
-        night.offerUndoWater(second)
+        night.waterUndo.offer(second)
 
         // Long enough for the first glass's cancelled timer to run, far short of 5 seconds.
         try await Task.sleep(for: .milliseconds(300))
 
-        #expect(night.undoWaterEntry?.id == second.id)
+        #expect(night.waterUndo.entry?.id == second.id)
     }
 
     @Test func aSecondDrinkKeepsItsUndo() async throws {
         let night = store()
         let first = night.addDrink(eventId: "n1", drinkTypeId: "beer", quantity: 1, comment: nil,
                                    volumeOverride: nil, abvOverride: nil, servingSizeLabel: nil)
-        night.offerUndo(first)
+        night.drinkUndo.offer(first)
         let second = night.addDrink(eventId: "n1", drinkTypeId: "beer", quantity: 1, comment: nil,
                                     volumeOverride: nil, abvOverride: nil, servingSizeLabel: nil)
-        night.offerUndo(second)
+        night.drinkUndo.offer(second)
 
         try await Task.sleep(for: .milliseconds(300))
 
-        #expect(night.undoEntry?.id == second.id)
+        #expect(night.drinkUndo.entry?.id == second.id)
+    }
+
+    @Test func takingAnUndoHandsBackItsLogOnce() {
+        let undo = UndoOffer<WaterEntry>()
+        undo.offer(WaterEntry(id: "w1", eventId: "n1", timestamp: Date(), volumeMl: 250))
+
+        #expect(undo.take()?.id == "w1")
+        #expect(undo.take() == nil)
+        #expect(undo.entry == nil)
     }
 
     @Test func theCloudOnlyAddsDrinksThisPhoneLacks() {

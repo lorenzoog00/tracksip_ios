@@ -30,16 +30,16 @@ final class NightStore {
     var waterEntries: [WaterEntry] = []
     var foodEntries: [FoodEntry] = []
     /// The last drink logged, while its "Undo" is up.
-    var undoEntry: DrinkEntry?
+    let drinkUndo: UndoOffer<DrinkEntry>
     /// The last glass of water logged, while its "Undo" is up.
-    var undoWaterEntry: WaterEntry?
+    let waterUndo: UndoOffer<WaterEntry>
 
     private let storage: NightStorage
-    @ObservationIgnored private var undoTask: Task<Void, Never>?
-    @ObservationIgnored private var undoWaterTask: Task<Void, Never>?
 
     init(storage: NightStorage) {
         self.storage = storage
+        drinkUndo = UndoOffer()
+        waterUndo = UndoOffer()
     }
 
     // MARK: - Loading
@@ -76,20 +76,16 @@ final class NightStore {
 
     /// The night's own logs, for its calculations.
     func log(for event: NightEvent) -> NightLog {
-        NightLog(
-            event: event,
-            entries: drinks(on: event.id),
-            water: waterEntries.filter { $0.eventId == event.id },
-            food: food(on: event.id)
-        )
+        NightLog(event: event, entries: drinks(on: event.id), water: water(on: event.id), food: food(on: event.id))
     }
 
-    func drinks(on eventId: String) -> [DrinkEntry] {
-        entries.filter { $0.eventId == eventId }
-    }
+    func drinks(on eventId: String) -> [DrinkEntry] { entries.filter { $0.eventId == eventId } }
+    func water(on eventId: String) -> [WaterEntry] { waterEntries.filter { $0.eventId == eventId } }
+    func food(on eventId: String) -> [FoodEntry] { foodEntries.filter { $0.eventId == eventId } }
 
-    func food(on eventId: String) -> [FoodEntry] {
-        foodEntries.filter { $0.eventId == eventId }
+    /// When each drink, glass of water and food of the night was logged.
+    func logTimes(on eventId: String) -> [Date] {
+        drinks(on: eventId).map(\.timestamp) + water(on: eventId).map(\.timestamp) + food(on: eventId).map(\.timestamp)
     }
 
     // MARK: - Drinks
@@ -123,40 +119,14 @@ final class NightStore {
     }
 
     /// Puts a removed drink back as it was. False when it is already here.
-    func restoreDrink(_ entry: DrinkEntry) -> Bool {
-        guard !entries.contains(where: { $0.id == entry.id }) else { return false }
-        storage.addEntry(entry)
-        entries.append(entry)
-        return true
-    }
+    func restoreDrink(_ entry: DrinkEntry) -> Bool { restore(entry, in: \.entries, save: storage.addEntry) }
 
     /// Removes a drink, and its "Undo" with it: the toast's Undo would act on an entry that
     /// is already gone.
     func deleteDrink(_ id: String) {
         storage.deleteEntry(id)
         entries.removeAll { $0.id == id }
-        if undoEntry?.id == id {
-            undoTask?.cancel()
-            undoTask = nil
-            undoEntry = nil
-        }
-    }
-
-    /// Shows "Undo" for this drink for 5 seconds.
-    func offerUndo(_ entry: DrinkEntry) {
-        undoTask?.cancel()
-        undoEntry = entry
-        undoTask = Task {
-            try? await Task.sleep(nanoseconds: 5_000_000_000)
-            guard !Task.isCancelled else { return }
-            undoEntry = nil
-        }
-    }
-
-    /// Stops the drink's "Undo" from running out on its own.
-    func cancelUndoTimer() {
-        undoTask?.cancel()
-        undoTask = nil
+        drinkUndo.withdraw(id)
     }
 
     // MARK: - Water
@@ -173,42 +143,16 @@ final class NightStore {
     func deleteWater(_ id: String) {
         storage.deleteWaterEntry(id)
         waterEntries.removeAll { $0.id == id }
-        if undoWaterEntry?.id == id {
-            undoWaterTask?.cancel()
-            undoWaterTask = nil
-            undoWaterEntry = nil
-        }
+        waterUndo.withdraw(id)
     }
 
     /// Puts a removed glass back as it was. False when it is already here.
-    func restoreWater(_ entry: WaterEntry) -> Bool {
-        guard !waterEntries.contains(where: { $0.id == entry.id }) else { return false }
-        storage.addWaterEntry(entry)
-        waterEntries.append(entry)
-        return true
-    }
-
-    /// Shows "Undo" for this glass for 5 seconds.
-    func offerUndoWater(_ entry: WaterEntry) {
-        undoWaterTask?.cancel()
-        undoWaterEntry = entry
-        undoWaterTask = Task {
-            try? await Task.sleep(nanoseconds: 5_000_000_000)
-            // A cancelled timer wakes at once: the next glass's toast is up by then.
-            guard !Task.isCancelled else { return }
-            undoWaterEntry = nil
-        }
-    }
-
-    /// Stops the glass's "Undo" from running out on its own.
-    func cancelUndoWaterTimer() {
-        undoWaterTask?.cancel()
-        undoWaterTask = nil
-    }
+    func restoreWater(_ entry: WaterEntry) -> Bool { restore(entry, in: \.waterEntries, save: storage.addWaterEntry) }
 
     // MARK: - Food
 
     /// Logs food now, and saves it.
+    @discardableResult
     func addFood(eventId: String, type: StomachState) -> FoodEntry {
         let entry = FoodEntry(id: generateId(), eventId: eventId, type: type, timestamp: Date())
         storage.addFoodEntry(entry)
@@ -222,10 +166,49 @@ final class NightStore {
     }
 
     /// Puts removed food back as it was. False when it is already here.
-    func restoreFood(_ entry: FoodEntry) -> Bool {
-        guard !foodEntries.contains(where: { $0.id == entry.id }) else { return false }
-        storage.addFoodEntry(entry)
-        foodEntries.append(entry)
+    func restoreFood(_ entry: FoodEntry) -> Bool { restore(entry, in: \.foodEntries, save: storage.addFoodEntry) }
+
+    /// Saves a removed log and puts it back in its list. False when it is already there.
+    private func restore<Entry: Identifiable>(
+        _ entry: Entry, in list: ReferenceWritableKeyPath<NightStore, [Entry]>, save: (Entry) -> Void
+    ) -> Bool {
+        guard !self[keyPath: list].contains(where: { $0.id == entry.id }) else { return false }
+        save(entry)
+        self[keyPath: list].append(entry)
         return true
+    }
+}
+
+/// One "Undo" toast: the log it would take back, for the 5 seconds the toast stays up.
+@MainActor
+@Observable
+final class UndoOffer<Entry: Identifiable> {
+    var entry: Entry?
+    @ObservationIgnored private var timer: Task<Void, Never>?
+
+    /// Shows "Undo" for this log for 5 seconds, in place of the one before.
+    func offer(_ entry: Entry) {
+        timer?.cancel()
+        self.entry = entry
+        timer = Task {
+            try? await Task.sleep(nanoseconds: 5_000_000_000)
+            // A cancelled timer wakes at once: the next log's toast is up by then.
+            guard !Task.isCancelled else { return }
+            self.entry = nil
+        }
+    }
+
+    /// Takes the toast down for good and hands back its log, if it was up.
+    func take() -> Entry? {
+        timer?.cancel()
+        timer = nil
+        guard let taken = entry else { return nil }
+        entry = nil
+        return taken
+    }
+
+    /// Takes the toast down when it is this log's: its log is gone.
+    func withdraw(_ id: Entry.ID) {
+        if entry?.id == id { _ = take() }
     }
 }
