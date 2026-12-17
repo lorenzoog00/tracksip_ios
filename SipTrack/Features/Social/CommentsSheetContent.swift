@@ -26,9 +26,10 @@ struct CommentActions {
     var pick: (String) -> Void = { _ in }
 }
 
-/// A photo's comments in a sheet: its title, both reaction pills and who reacted, then the
-/// comments as plain rows (bold name, grey time, the words), and a pill-shaped field with a
-/// round send button. A photo that is gone says so and nothing else.
+/// A photo opened, or its comments: the photo itself at the top when `lead` is given (the
+/// opened photo of direction A), else a title; both reaction pills and the faces of who
+/// reacted; the comments as plain rows (bold name, grey time, the words); and a pill-shaped
+/// field with a round send button. A photo that is gone says so and nothing else.
 struct CommentsSheetContent: View {
     let title: String
     let now: Date
@@ -51,6 +52,9 @@ struct CommentsSheetContent: View {
     /// The avatar beside a suggested name.
     var profile: (String) -> FriendProfile = { FriendProfile(uid: $0, username: $0, photoURL: nil, avatarColor: "") }
     var actions = CommentActions()
+    /// The opened photo with its header, scrolling with the comments; nil for a sheet of
+    /// comments alone, under a title.
+    var lead: AnyView?
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @FocusState private var composerFocused: Bool
@@ -65,8 +69,18 @@ struct CommentsSheetContent: View {
                 DSEmptyState(systemImage: "moon.zzz", title: NightThreadCopy.unavailable)
                     .frame(maxHeight: .infinity)
             } else {
-                header
-                Rectangle().fill(DSColor.separator).frame(height: DSSize.hairline)
+                if lead == nil {
+                    Text(title)
+                        .dsText(.headline)
+                        .foregroundStyle(DSColor.textPrimary)
+                        .lineLimit(1)
+                        .accessibilityAddTraits(.isHeader)
+                        .padding(.top, DSSpacing.l)
+                    reactions
+                        .padding(.horizontal, DSSpacing.m)
+                        .padding(.vertical, DSSpacing.s)
+                    Rectangle().fill(DSColor.separator).frame(height: DSSize.hairline)
+                }
                 comments
             }
         }
@@ -78,25 +92,35 @@ struct CommentsSheetContent: View {
 
     // MARK: - Header
 
-    private var header: some View {
-        VStack(spacing: DSSpacing.xs) {
-            Text(title)
-                .dsText(.headline)
-                .foregroundStyle(DSColor.textPrimary)
-                .lineLimit(1)
-                .accessibilityAddTraits(.isHeader)
+    /// 🍻 13 · 💧 2, then the faces of who reacted and "and 10 more".
+    private var reactions: some View {
+        let faces = Array(reactors.prefix(3))
+        let total = max(counts.values.reduce(0, +), reactors.count + (mine == nil ? 0 : 1))
+        let more = total - faces.count
+        return HStack(spacing: DSSpacing.xs) {
             ReactionPills(counts: counts, mine: mine, onReact: actions.react)
-            Text(NightThreadCopy.reacted(reactors, includingMe: mine != nil))
-                .dsText(.footnote)
-                .foregroundStyle(DSColor.textSecondary)
-                .lineLimit(2)
-                .multilineTextAlignment(.center)
-                .contentTransition(.opacity)
+            Spacer(minLength: DSSpacing.xs)
+            HStack(spacing: DSSpacing.xs) {
+                HStack(spacing: -DSSpacing.xs) {
+                    ForEach(faces, id: \.self) { name in
+                        let person = profile(name)
+                        DSAvatar(name: person.username, colorHex: person.avatarColor, photoURL: person.photoURL)
+                            .scaleEffect(DSSize.pill / DSSize.avatar)
+                            .frame(width: DSSize.pill, height: DSSize.pill)
+                            .overlay { Circle().strokeBorder(DSColor.background, lineWidth: DSSize.hairline) }
+                    }
+                }
+                if more > 0 && !faces.isEmpty {
+                    Text("and \(more) more")
+                        .dsText(.footnote)
+                        .foregroundStyle(DSColor.textSecondary)
+                        .lineLimit(1)
+                }
+            }
+            // Who reacted, by name, for VoiceOver; the faces are drawn only.
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(NightThreadCopy.reacted(reactors, includingMe: mine != nil))
         }
-        .padding(.horizontal, DSSpacing.m)
-        .padding(.top, DSSpacing.l)
-        .padding(.bottom, DSSpacing.s)
-        .frame(maxWidth: .infinity)
     }
 
     // MARK: - Comments
@@ -105,6 +129,11 @@ struct CommentsSheetContent: View {
         ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0) {
+                    if let lead {
+                        lead
+                        reactions
+                            .padding(.vertical, DSSpacing.s)
+                    }
                     if rows.isEmpty { noRows.transition(.opacity) }
                     ForEach(rows) { row in
                         commentRow(row)
@@ -118,7 +147,8 @@ struct CommentsSheetContent: View {
                 .animation(listAnimation, value: rows.map(\.id))
                 .animation(listAnimation, value: rows.map(\.comment.isPending))
             }
-            .defaultScrollAnchor(.bottom)
+            // The opened photo starts at its top; comments alone start at the newest.
+            .defaultScrollAnchor(lead == nil ? .bottom : .top)
             .scrollDismissesKeyboard(.interactively)
             // My comment just went out: bring it into view.
             .onChange(of: rows.last?.id) { _, _ in

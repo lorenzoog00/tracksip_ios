@@ -55,7 +55,7 @@ struct PendingPostCard: View {
                     }
                 }
                 .overlay(alignment: .bottomLeading) {
-                    PhotoStampChip(stamp: stamp)
+                    PostStamp(stamp: stamp)
                         .padding(DSSpacing.s)
                 }
                 .opacity(PendingPostLook.photoOpacity(stage))

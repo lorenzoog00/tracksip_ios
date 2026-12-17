@@ -28,14 +28,17 @@ struct PostActions {
     var zoom: (Bool) -> Void = { _ in }
 }
 
-/// One photo on the feed, after BeReal: who posted it and how long ago, a green "Live" while
-/// their night is on (tap it for the night), the photos, the reactions and comments under
-/// them, and the newest comment. ⋯ holds Delete on mine, Report and Block on a friend's.
+/// One photo on the feed, after BeReal: who posted it, "● Live" while their night is on and how
+/// long ago, the photos with the night's earlier ones stacked in a corner, the reactions and
+/// comments under them, and the newest comment. ⋯ holds Delete on mine, Report and Block on a
+/// friend's.
 struct PostCard: View {
     let item: PhotoFeedItem
     let now: Date
     let social: PostSocial
     let actions: PostActions
+    /// The same night's earlier photos, newest first (`EarlierPhotos.of`).
+    var earlier: [PhotoPost] = []
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.socialServices) private var services
@@ -45,9 +48,11 @@ struct PostCard: View {
     var body: some View {
         let live = item.night.isLive(now: now)
         VStack(alignment: .leading, spacing: DSSpacing.s) {
-            header(live: live)
+            PostHeader(item: item, now: now, openNight: actions.openNight, openProfile: actions.openProfile) {
+                menu
+            }
             PostPhoto(post: item.post, accessibilityText: photoText(live: live), pop: bump?.id ?? 0,
-                      onDoubleTap: doubleTap, onZoom: actions.zoom)
+                      onDoubleTap: doubleTap, onZoom: actions.zoom, earlier: earlier)
                 // A pinched photo grows over the header and the reactions.
                 .zIndex(1)
             footer
@@ -57,58 +62,6 @@ struct PostCard: View {
             }
         }
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: social.latestComment?.id)
-    }
-
-    // MARK: - Header
-
-    private func header(live: Bool) -> some View {
-        HStack(spacing: DSSpacing.s) {
-            who
-            Spacer(minLength: 0)
-            if live {
-                Button(action: actions.openNight) {
-                    HStack(spacing: DSSpacing.xxs) {
-                        LiveDot()
-                        Text("Live")
-                            .foregroundStyle(DSColor.success)
-                    }
-                }
-                .buttonStyle(.dsPill)
-                .fixedSize()
-                .accessibilityLabel(PostStatusLabel.spokenText(takenAt: item.post.takenAt, nightIsLive: true, now: now))
-                .accessibilityHint("Opens the night")
-            }
-            menu
-        }
-    }
-
-    /// The avatar, the name and how long ago, which open the profile on a friend's post.
-    private var who: some View {
-        let label = HStack(spacing: DSSpacing.s) {
-            DSAvatar(name: item.profile.username, colorHex: item.profile.avatarColor, photoURL: item.profile.photoURL)
-            VStack(alignment: .leading, spacing: 0) {
-                Text(item.isMine ? "You" : item.profile.username)
-                    .dsText(.body, weight: .semibold)
-                    .foregroundStyle(DSColor.textPrimary)
-                Text(PostStatusLabel.text(takenAt: item.post.takenAt, nightIsLive: false, now: now))
-                    .dsText(.footnote)
-                    .foregroundStyle(DSColor.textSecondary)
-            }
-            .lineLimit(1)
-        }
-        .contentShape(Rectangle())
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(item.isMine ? "You" : "@" + item.profile.username), "
-                            + PostStatusLabel.spokenText(takenAt: item.post.takenAt, nightIsLive: false, now: now))
-        return Group {
-            if let openProfile = actions.openProfile {
-                Button(action: openProfile) { label }
-                    .buttonStyle(DSPlainButtonStyle())
-                    .accessibilityHint("Opens the profile")
-            } else {
-                label
-            }
-        }
     }
 
     private var menu: some View {

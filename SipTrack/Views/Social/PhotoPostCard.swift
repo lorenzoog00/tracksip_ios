@@ -5,6 +5,8 @@ import SwiftUI
 struct PhotoPostCard: View {
     let item: PhotoFeedItem
     let now: Date
+    /// The same night's earlier photos, stacked in the photo's corner.
+    var earlier: [PhotoPost] = []
     let onOpenThread: () -> Void
     let onOpenNight: () -> Void
     /// nil on my own posts.
@@ -20,13 +22,14 @@ struct PhotoPostCard: View {
     /// The store this card holds, released when it leaves the screen.
     @State private var heldStore: NightThreadStore?
 
-    init(item: PhotoFeedItem, now: Date,
+    init(item: PhotoFeedItem, now: Date, earlier: [PhotoPost] = [],
          onOpenThread: @escaping () -> Void, onOpenNight: @escaping () -> Void,
          onOpenProfile: (() -> Void)?, onDelete: @escaping () -> Void,
          onReport: @escaping () -> Void, onBlock: @escaping () -> Void,
          onZoom: @escaping (Bool) -> Void = { _ in }) {
         self.item = item
         self.now = now
+        self.earlier = earlier
         self.onOpenThread = onOpenThread
         self.onOpenNight = onOpenNight
         self.onOpenProfile = onOpenProfile
@@ -50,7 +53,8 @@ struct PhotoPostCard: View {
             actions: PostActions(openThread: onOpenThread, openNight: onOpenNight, openProfile: onOpenProfile,
                                  delete: onDelete, report: onReport, block: onBlock,
                                  react: { reaction in Task { await store.react(reaction) } },
-                                 zoom: onZoom)
+                                 zoom: onZoom),
+            earlier: earlier
         )
         .onAppear(perform: holdStore)
         .onDisappear {

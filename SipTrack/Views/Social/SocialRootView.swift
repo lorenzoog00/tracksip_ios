@@ -341,7 +341,7 @@ struct SocialRootView: View {
 
     private var feed: some View {
         // Requests is at the top of Friends, on Search.
-        FeedView(photoFeed: photoFeed, isCovered: $feedCovered,
+        FeedView(photoFeed: photoFeed, isCovered: $feedCovered, barCoverUp: barCovers.up,
                  onAddFriend: { router.selectedTab = .search },
                  onOpenRequests: { router.showFriendsAtTop() })
         // State-driven rather than value-less NavigationLinks, so a tapped push can

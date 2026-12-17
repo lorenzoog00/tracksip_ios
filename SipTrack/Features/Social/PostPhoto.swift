@@ -15,6 +15,8 @@ struct PostPhoto: View {
     let onDoubleTap: () -> Void
     /// A pinch began (true) or ended (false).
     let onZoom: (Bool) -> Void
+    /// The earlier photos of the same night, newest first: stacked in the other top corner.
+    var earlier: [PhotoPost] = []
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
@@ -51,9 +53,18 @@ struct PostPhoto: View {
             .frame(maxWidth: .infinity)
             .overlay { GeometryReader { layers(in: $0.size) } }
             .overlay(alignment: .bottomLeading) {
-                PhotoStampChip(stamp: PhotoStamp(post))
+                PostStamp(stamp: PhotoStamp(post))
                     .padding(DSSpacing.s)
                     .allowsHitTesting(false)
+            }
+            .overlay(alignment: post.insetURL != nil && corner == .topTrailing ? .topLeading : .topTrailing) {
+                if !earlier.isEmpty {
+                    EarlierPhotosStack(posts: earlier)
+                        .padding(DSSpacing.s)
+                        .padding(.trailing, DSSpacing.xs)
+                        .allowsHitTesting(false)
+                        .opacity(insetHidden ? 0 : 1)
+                }
             }
             .overlay { ReactionPop(trigger: pop, reduceMotion: reduceMotion) }
             .clipShape(shape)
@@ -343,6 +354,30 @@ struct PhotoStampLabel: View {
     }
 }
 
+/// The drinks-and-BAC stamp on a posted photo. One view, so its design is swapped in one
+/// place: today's chip until the new stamp is chosen.
+struct PostStamp: View {
+    let stamp: PhotoStamp
+
+    var body: some View {
+        PhotoStampChip(stamp: stamp)
+    }
+}
+
+/// A post's big photo at a small size, loaded like the feed's.
+struct PostPhotoThumb: View {
+    let post: PhotoPost
+    let width: CGFloat
+
+    @Environment(\.displayScale) private var displayScale
+
+    var body: some View {
+        PostPhotoImage(source: post.feedMain, preview: post.preview,
+                       pixels: FeedPhotoLoader.pixels(forWidth: width, scale: displayScale), small: true,
+                       reload: 0, onRetry: {}, onFailedChange: { _ in })
+    }
+}
+
 // MARK: - One photo
 
 /// One of a post's two photos: drawn at once when it is at hand; while it loads, the post's
@@ -467,6 +502,31 @@ private struct ReactionPop: View {
     }
 
     var body: some View {
+        ZStack {
+            // A ring that spreads out from the 🍻 and fades; none under Reduce Motion.
+            if !reduceMotion {
+                Circle()
+                    .strokeBorder(DSColor.textPrimary, lineWidth: DSSize.hairline * 2)
+                    .frame(width: DSSize.avatarLarge, height: DSSize.avatarLarge)
+                    .keyframeAnimator(initialValue: 0.0, trigger: trigger) { content, progress in
+                        content
+                            .scaleEffect(0.6 + 2.4 * progress)
+                            .opacity(progress == 0 ? 0 : 0.7 * (1 - progress))
+                    } keyframes: { _ in
+                        KeyframeTrack {
+                            MoveKeyframe(0)
+                            LinearKeyframe(0.01, duration: 0.05)
+                            LinearKeyframe(1, duration: 0.6, timingCurve: .easeOut)
+                        }
+                    }
+            }
+            pop
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+
+    private var pop: some View {
         Text(PhotoDoubleTap.reaction.emoji)
             .dsText(.display)
             .dynamicTypeSize(.large)

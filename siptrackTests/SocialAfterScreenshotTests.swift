@@ -9,10 +9,11 @@ import Testing
 import UIKit
 @testable import siptrack
 
-/// The rebuilt Social feed, from its content views and hand-made data: the full feed, one
-/// post, posts on their way, posts that failed, each empty state, the screens before the feed
-/// and the comment sheet, at the default text size and at AX3. PNGs in
-/// `build/screenshots/social/after/`. Only a missing image fails.
+/// The rebuilt Social feed in direction A ("now"), from its content views and hand-made data:
+/// the full feed (out tonight, "leo is out too", a ¡Salud! row, earlier photos stacked), one
+/// post, the opened photo, the ¡Salud! moment, posts on their way, posts that failed, each
+/// empty state, the screens before the feed and the comment sheet, at the default text size
+/// and at AX3. PNGs in `build/screenshots/social/after/`. Only a missing image fails.
 @Suite(.serialized)
 @MainActor
 struct SocialAfterScreenshotTests {
@@ -36,6 +37,22 @@ struct SocialAfterScreenshotTests {
         let oldPost = SocialShots.post("after-marco", by: SocialShots.marco, night: marcoNight, minutesAgo: 190,
                                        drink: "Beer", icon: "beer-outline", number: 2, bac: 0.032, inset: false,
                                        colors: (.systemGreen, .systemBlue))
+        // Two earlier photos of Ana's night, stacked on her newest.
+        let anaEarlier = [
+            SocialShots.post("after-ana-2", by: SocialShots.ana, night: anaNight, minutesAgo: 35,
+                             drink: "Beer", icon: "beer-outline", number: 2, bac: 0.04, colors: (.systemRed, .systemYellow)),
+            SocialShots.post("after-ana-1", by: SocialShots.ana, night: anaNight, minutesAgo: 70,
+                             drink: "Beer", icon: "beer-outline", number: 1, bac: 0.02, colors: (.systemTeal, .systemBlue)),
+            SocialShots.post("after-ana-0", by: SocialShots.ana, night: anaNight, minutesAgo: 80,
+                             drink: "Water", icon: "water-outline", number: 1, bac: 0.01, colors: (.systemMint, .systemGray)),
+        ]
+        // Mine a minute after Ana's: a ¡Salud!.
+        let myNight = SocialShots.night(startedMinutesAgo: 60, peak: 0.03)
+        let myPost = SocialShots.post("after-me", by: SocialShots.me, night: myNight, minutesAgo: 3,
+                                      drink: "Mezcal", icon: "wine-outline", number: 2, bac: nil,
+                                      colors: (.systemPink, .systemPurple), isMine: true)
+        let allPosts = [myPost, friendPost] + anaEarlier + [oldPost]
+        let pair = try #require(Cheers.pairs(in: allPosts).first)
         let posting = SocialShots.queued(.uploading, attempts: 1, assetId: asset.id)
         let waiting = SocialShots.queued(.waiting, attempts: 2, assetId: asset.id, photoId: "waiting")
         let failed = SocialShots.queued(.failed, attempts: 5, assetId: asset.id)
@@ -44,29 +61,45 @@ struct SocialAfterScreenshotTests {
         let busy = PostSocial(counts: [.beer: 4, .water: 1], mine: .beer, commentCount: 3, latestComment: comments.last)
         let quiet = PostSocial()
         func card(_ item: PhotoFeedItem, _ social: PostSocial) -> PostCard {
-            PostCard(item: item, now: SocialShots.now, social: social, actions: PostActions(openProfile: {}))
+            PostCard(item: item, now: SocialShots.now, social: social, actions: PostActions(openProfile: {}),
+                     earlier: EarlierPhotos.of(item, in: allPosts))
         }
         func feed(_ posts: [PhotoFeedItem], footer: SocialFeedFooter, live: [FeedItem] = [],
-                  requests: Int = 0, pending: SocialPendingRows = SocialPendingRows()) -> some View {
+                  requests: Int = 0, pending: SocialPendingRows = SocialPendingRows(),
+                  outToo: FriendProfile? = nil) -> some View {
             SocialFeedContent(now: SocialShots.now, requestCount: requests, liveRow: live, pending: pending,
-                              myProfile: SocialShots.me, posts: posts, footer: footer) { item in
+                              myProfile: SocialShots.me, outToo: outToo, posts: posts,
+                              cheers: Cheers.pairs(in: posts), footer: footer) { item in
                 card(item, item.id == friendPost.id ? busy : quiet)
             }
         }
-        func sheet(_ rows: [CommentRowModel]) -> some View {
+        func sheet(_ rows: [CommentRowModel], opened: Bool = false) -> some View {
             CommentsSheetContent(title: NightThreadCopy.title(isOwn: false, ownerName: SocialShots.ana.username),
                                  now: SocialShots.now, rows: rows, counts: busy.counts, mine: busy.mine,
                                  reactors: ["diego.r", "sofia_m", "marco"],
                                  emptyMessage: NightThreadCopy.empty(isOwn: false, ownerName: SocialShots.ana.username),
-                                 draft: .constant(""), picked: .constant([]))
+                                 draft: .constant(""), picked: .constant([]),
+                                 profile: { name in
+                                     [SocialShots.ana, SocialShots.diego, SocialShots.sofia, SocialShots.marco]
+                                         .first { $0.username == name }
+                                         ?? FriendProfile(uid: name, username: name, photoURL: nil, avatarColor: "")
+                                 },
+                                 lead: opened ? AnyView(OpenedPhotoLead(item: friendPost, now: SocialShots.now,
+                                                                        mine: busy.mine,
+                                                                        earlier: EarlierPhotos.of(friendPost, in: allPosts),
+                                                                        close: {})) : nil)
         }
 
         for text in [DynamicTypeSize.large, .accessibility3] {
             let size = SocialShots.sizeName(text)
             let tall: CGFloat = text.isAccessibilitySize ? 4200 : 2400
             let pages: [(String, AnyView, CGFloat?)] = [
-                ("full-feed", AnyView(feed([friendPost, oldPost], footer: .none, live: SocialShots.liveRow,
-                                           requests: 2, pending: SocialPendingRows(cards: [posting]))), tall),
+                ("full-feed", AnyView(feed([myPost, friendPost, oldPost], footer: .none, live: SocialShots.liveRow,
+                                           requests: 2, pending: SocialPendingRows(cards: [posting]),
+                                           outToo: SocialShots.diego)), tall + 600),
+                ("opened-photo", AnyView(sheet(Self.rows(comments), opened: true)), text.isAccessibilitySize ? 2600 : 1400),
+                ("cheers", AnyView(CheersScreen(pair: pair, onCheers: {}, onContinue: {})), 812),
+                ("cheers-done", AnyView(CheersScreen(pair: pair, cheered: true, onCheers: {}, onContinue: {})), 812),
                 ("one-post", AnyView(card(friendPost, busy).padding(DSSpacing.m)), nil),
                 ("posting", AnyView(
                     VStack(spacing: DSSpacing.xl) {

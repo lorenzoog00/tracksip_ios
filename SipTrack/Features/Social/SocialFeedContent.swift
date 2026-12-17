@@ -51,6 +51,10 @@ struct SocialFeedActions {
     var postAppeared: (PhotoFeedItem) -> Void = { _ in }
     /// The feed's width inside its margins, which is every photo's width.
     var widthChanged: (CGFloat) -> Void = { _ in }
+    /// "leo is out too": the camera, for a photo at the same time.
+    var openCamera: () -> Void = {}
+    /// A ¡Salud! row: the friend's photo.
+    var openCheers: (CheersPair) -> Void = { _ in }
 }
 
 /// My photos on their way: a card each while posting or failing on the night still running,
@@ -63,15 +67,20 @@ struct SocialPendingRows {
     var offline = false
 }
 
-/// The Social feed, photos first: requests, friends out tonight, my photos on their way, then
-/// every photo from friends' nights and mine, newest first, each standing on its own.
+/// The Social feed, direction A ("now"): requests, friends out tonight, "leo is out too", my
+/// photos on their way, then every photo from friends' nights and mine, newest first, with a
+/// ¡Salud! row over two photos posted minutes apart.
 struct SocialFeedContent<Card: View>: View {
     let now: Date
     var requestCount = 0
     var liveRow: [FeedItem] = []
     var pending = SocialPendingRows()
     var myProfile: FriendProfile?
+    /// A friend out while I am too: "leo is out too", above the posts.
+    var outToo: FriendProfile?
     let posts: [PhotoFeedItem]
+    /// ¡Salud! pairs, each shown above the newer of its two posts.
+    var cheers: [CheersPair] = []
     let footer: SocialFeedFooter
     /// The post whose photo is pinched: it draws over its neighbours and the feed holds still.
     var zoomedPostId: String?
@@ -92,6 +101,9 @@ struct SocialFeedContent<Card: View>: View {
                     if !liveRow.isEmpty {
                         LiveNowRow(items: liveRow, now: now, onOpen: actions.openLive)
                     }
+                    if let outToo {
+                        OutTooCard(friend: outToo, action: actions.openCamera)
+                    }
                     ForEach(pending.cards, id: \.feedRowID) { queued in
                         PendingPostCard(post: queued, profile: myProfile,
                                         posted: pending.postedAwaiting.contains(queued.photoId),
@@ -106,6 +118,9 @@ struct SocialFeedContent<Card: View>: View {
                                        onDiscard: { actions.discardFailed(pending.collapsed) })
                     }
                     ForEach(posts) { item in
+                        if let pair = cheers.first(where: { $0.newerPostId == item.id }) {
+                            CheersPairRow(pair: pair) { actions.openCheers(pair) }
+                        }
                         card(item)
                             .zIndex(zoomedPostId == item.id ? 1 : 0)
                             .onAppear { actions.postAppeared(item) }

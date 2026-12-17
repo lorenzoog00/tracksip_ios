@@ -45,10 +45,10 @@ nonisolated enum LiveNowLabel {
     }
 }
 
-/// Friends out tonight, above the photos, like story rings: a green ring and their BAC in its
-/// stage colour while their night is live; dimmed with a grey ring and "ended 2h" once it has
-/// ended (for 24 hours), live first. Never ordered by BAC, and nothing compares friends (App
-/// Store 1.4.3). Tapping one shows their night in a half sheet.
+/// Friends out tonight, above the photos, like story rings: a green ring and dot and how long
+/// they've been out while their night is live; dimmed with a grey ring and "ended 2h" once it
+/// has ended (for 24 hours), live first. No BAC here, never an order by drinks: only who is
+/// out (App Store 1.4.3). Tapping one shows their night in a half sheet.
 struct LiveNowRow: View {
     /// `PhotoFeedOrdering.liveRow`: one per friend, live first, then recently ended.
     let items: [FeedItem]
@@ -60,7 +60,7 @@ struct LiveNowRow: View {
     var body: some View {
         let column = LiveNowLayout.columnWidth(scaled: scaledColumnWidth)
         VStack(alignment: .leading, spacing: DSSpacing.xs) {
-            Text(LiveNowHeading.title(anyLive: items.contains { $0.night.isLive(now: now) }))
+            Text(OutTonightCopy.heading(liveCount: items.filter { $0.night.isLive(now: now) }.count))
                 .dsText(.caption)
                 .foregroundStyle(DSColor.textSecondary)
                 .accessibilityAddTraits(.isHeader)
@@ -88,12 +88,23 @@ struct LiveNowRow: View {
                         Circle().strokeBorder(live ? DSColor.success : DSColor.textTertiary,
                                               lineWidth: LiveNowLayout.ringWidth)
                     }
+                    .overlay(alignment: .bottomTrailing) {
+                        if live {
+                            Circle()
+                                .fill(DSColor.success)
+                                .frame(width: DSSize.dot * 1.5, height: DSSize.dot * 1.5)
+                                .overlay { Circle().strokeBorder(DSColor.background, lineWidth: LiveNowLayout.ringGap) }
+                        }
+                    }
                 // Cut to its column; the full @username is in the VoiceOver label.
                 Text(item.profile.username)
                     .dsText(.footnote)
                     .foregroundStyle(live ? DSColor.textPrimary : DSColor.textSecondary)
                     .lineLimit(1)
-                status(item, live: live)
+                Text(live ? OutTonightCopy.timeOut(since: item.night.startedAt, now: now)
+                          : LiveNowLabel.ended(since: item.night.endedAt ?? item.night.lastDrinkAt, now: now))
+                    .dsText(.footnote)
+                    .foregroundStyle(DSColor.textTertiary)
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
             }
@@ -107,26 +118,10 @@ struct LiveNowRow: View {
         .accessibilityHint("Shows their night")
     }
 
-    /// Live: their BAC now, in its stage colour. Ended: how long ago.
-    @ViewBuilder
-    private func status(_ item: FeedItem, live: Bool) -> some View {
-        if live {
-            let bac = item.night.bac(at: now)
-            Text(FriendNightFormat.bac(bac))
-                .dsText(.footnote, weight: .semibold)
-                .monospacedDigit()
-                .foregroundStyle(IntoxicationStage.stage(for: bac).color)
-        } else {
-            Text(LiveNowLabel.ended(since: item.night.endedAt ?? item.night.lastDrinkAt, now: now))
-                .dsText(.footnote)
-                .foregroundStyle(DSColor.textTertiary)
-        }
-    }
-
-    /// "@ana, live, BAC 0.061" or "@ana, ended 2h ago".
+    /// "@ana, out for 2 hours" or "@ana, ended 2h ago".
     private func spokenLabel(_ item: FeedItem, live: Bool) -> String {
         let who = "@\(item.profile.username)"
-        if live { return "\(who), live, BAC \(FriendNightFormat.bac(item.night.bac(at: now)))" }
+        if live { return "\(who), \(OutTonightCopy.spokenTimeOut(since: item.night.startedAt, now: now))" }
         let ago = FriendNightFormat.ago(now.timeIntervalSince(item.night.endedAt ?? item.night.lastDrinkAt))
         return ago == "just now" ? "\(who), ended just now" : "\(who), ended \(ago)"
     }
