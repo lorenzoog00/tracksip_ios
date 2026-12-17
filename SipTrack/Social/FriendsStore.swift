@@ -52,8 +52,6 @@ final class FriendsStore: ObservableObject {
         return feed.filter { $0.night.isLive(now: now) }.count
     }
 
-    var pendingCount: Int { incoming.count }
-
     /// Whether this account can post photos: unknown until my profile has answered, then
     /// whether it has a username.
     var postingIdentity: PostingIdentity {
@@ -121,20 +119,6 @@ final class FriendsStore: ObservableObject {
     var currentUid: String? { uid }
     /// Everyone I've blocked, whether or not their profile has loaded.
     var blockedUidSet: Set<String> { Set(blockedUids) }
-    /// This account's last contacts check when it is under 24 hours old and was
-    /// made with the number the account has now; nil otherwise. Saved per uid
-    /// (`ContactMatchCache`), so a relaunch or another visit to Find friends
-    /// spends none of the server's two checks a day, and another account on this
-    /// phone never sees it.
-    func cachedContactMatches() -> ContactMatchResult? {
-        guard let owner = FirebaseManager.shared.currentUserId() else { return nil }
-        let cache = ContactMatchCache.load(uid: owner)
-        guard ContactMatchCache.isFresh(cache, now: Date(), currentPhone: FirebaseManager.shared.phoneNumber) else {
-            return nil
-        }
-        return cache?.result
-    }
-
     /// Called after this account's phone number is added, changed or removed,
     /// since who can be found from contacts depends on it.
     func clearContactCache() {

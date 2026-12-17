@@ -17,14 +17,6 @@ nonisolated struct ContactEntry: Identifiable, Equatable, Sendable {
 }
 
 enum ContactPhones {
-    /// Full or limited access already granted.
-    static var isAllowed: Bool {
-        switch CNContactStore.authorizationStatus(for: .contacts) {
-        case .authorized, .limited: return true
-        default: return false
-        }
-    }
-
     /// Every contact (or, with limited access, every shared contact) that has a
     /// valid number, in the user's Contacts sort order. Numbers written without a
     /// country code are read as numbers of `defaultRegion`. Enumeration blocks, so

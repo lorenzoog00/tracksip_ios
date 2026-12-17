@@ -580,28 +580,3 @@ private struct ShareMiniStat: View {
         .frame(maxWidth: .infinity)
     }
 }
-
-// MARK: - Drinking Pace helper + card
-
-/// Per-drink sipping duration: min(effectiveDrinkingMinutes, gap to next drink).
-struct DrinkSipResult {
-    let entry: DrinkEntry
-    let drinkType: DrinkType?
-    let sipMinutes: Int
-}
-
-func drinkSipDurations(entries: [DrinkEntry], drinkTypes: [DrinkType]) -> [DrinkSipResult] {
-    let sorted = entries.sorted { $0.timestamp < $1.timestamp }
-    return sorted.enumerated().map { i, entry in
-        let dt      = drinkTypes.first { $0.id == entry.drinkTypeId }
-        let natural = dt?.effectiveDrinkingMinutes ?? 20
-        let sipMin: Int
-        if i + 1 < sorted.count {
-            let gap = Int(sorted[i + 1].timestamp.timeIntervalSince(entry.timestamp) / 60)
-            sipMin = gap > 0 ? min(natural, gap) : natural
-        } else {
-            sipMin = natural
-        }
-        return DrinkSipResult(entry: entry, drinkType: dt, sipMinutes: sipMin)
-    }
-}

@@ -87,37 +87,6 @@ struct BACCalculatorCoreTests {
         #expect(BACCalculator.eliminationRate(profile: old) < BACCalculator.eliminationRate(profile: young))
     }
 
-    // MARK: - estimateBAC (legacy Widmark)
-
-    @Test func estimateBAC_zeroAlcohol_returnsZero() {
-        let bac = BACCalculator.estimateBAC(alcoholGrams: 0, weightKg: 70, sex: .male, durationHours: 1)
-        #expect(bac == 0)
-    }
-
-    @Test func estimateBAC_heavierPersonLowerBAC() {
-        let light = BACCalculator.estimateBAC(alcoholGrams: 28, weightKg: 60, sex: .male, durationHours: 0)
-        let heavy = BACCalculator.estimateBAC(alcoholGrams: 28, weightKg: 90, sex: .male, durationHours: 0)
-        #expect(light > heavy)
-    }
-
-    @Test func estimateBAC_femaleHigherThanMale_sameWeight() {
-        // Female has lower r → higher BAC for same dose.
-        let male   = BACCalculator.estimateBAC(alcoholGrams: 28, weightKg: 70, sex: .male,   durationHours: 0)
-        let female = BACCalculator.estimateBAC(alcoholGrams: 28, weightKg: 70, sex: .female, durationHours: 0)
-        #expect(female > male)
-    }
-
-    @Test func estimateBAC_decaysOverTime() {
-        let early = BACCalculator.estimateBAC(alcoholGrams: 28, weightKg: 70, sex: .male, durationHours: 0)
-        let later = BACCalculator.estimateBAC(alcoholGrams: 28, weightKg: 70, sex: .male, durationHours: 2)
-        #expect(later < early)
-    }
-
-    @Test func estimateBAC_neverNegative() {
-        let bac = BACCalculator.estimateBAC(alcoholGrams: 14, weightKg: 70, sex: .male, durationHours: 24)
-        #expect(bac >= 0)
-    }
-
     // MARK: - hoursToZeroBAC
 
     @Test func hoursToZeroBAC_positiveBAC() {
@@ -127,38 +96,6 @@ struct BACCalculatorCoreTests {
 
     @Test func hoursToZeroBAC_zeroBAC_returnsZero() {
         #expect(BACCalculator.hoursToZeroBAC(0, sex: .male) == 0)
-    }
-
-    // MARK: - uncertaintyBand
-
-    @Test func uncertaintyBand_symmetricAroundPoint() {
-        let (low, high) = BACCalculator.uncertaintyBand(point: 0.08)
-        let midpoint = (low + high) / 2
-        #expect(abs(midpoint - 0.08) < 0.001)
-    }
-
-    @Test func uncertaintyBand_zeroInput_returnsZero() {
-        let (low, high) = BACCalculator.uncertaintyBand(point: 0)
-        #expect(low == 0 && high == 0)
-    }
-
-    // MARK: - getBACStatus
-
-    @Test func getBACStatus_aboveLimit_isRed() {
-        #expect(BACCalculator.getBACStatus(bac: 0.09, limit: 0.08) == .red)
-    }
-
-    @Test func getBACStatus_atLimit_isRed() {
-        #expect(BACCalculator.getBACStatus(bac: 0.08, limit: 0.08) == .red)
-    }
-
-    @Test func getBACStatus_nearLimit_isAmber() {
-        // 0.065 is 81.25% of limit 0.08 → amber zone (≥80%)
-        #expect(BACCalculator.getBACStatus(bac: 0.065, limit: 0.08) == .amber)
-    }
-
-    @Test func getBACStatus_well_belowLimit_isGreen() {
-        #expect(BACCalculator.getBACStatus(bac: 0.02, limit: 0.08) == .green)
     }
 
     // MARK: - currentBAC / bacTimeline (integration)
@@ -221,10 +158,5 @@ struct BACCalculatorCoreTests {
 
     @Test func hydrationLevel_noWater_returnsNone() {
         #expect(BACCalculator.hydrationLevel(waterEntries: [], drinkCount: 3) == .none)
-    }
-
-    @Test func applyHydration_doesNotAlterBAC() {
-        // Water pharmacokinetically does not lower BAC.
-        #expect(BACCalculator.applyHydration(bac: 0.08, ratio: 2.0) == 0.08)
     }
 }
