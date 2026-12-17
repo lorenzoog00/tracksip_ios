@@ -19,7 +19,6 @@ final class WatchState: NSObject, ObservableObject {
     @Published var hasActiveEvent  = false
     @Published var eventId         = ""
     @Published var eventName       = "Night Out"
-    @Published var eventStart      = Date()
     @Published var drinkCount      = 0
     @Published var currentBAC      = 0.0
     @Published var drinkTypes: [WatchDrinkType] = []
@@ -141,10 +140,6 @@ final class WatchState: NSObject, ObservableObject {
         eventId        = ctx["eventId"]        as? String ?? ""
         eventName      = ctx["eventName"]      as? String ?? "Night Out"
         drinkCount     = ctx["drinkCount"]     as? Int    ?? 0
-
-        if let ts = ctx["eventStart"] as? Double {
-            eventStart = Date(timeIntervalSince1970: ts)
-        }
 
         // Parse BAC snapshot. If the phone sends the new fields, store them
         // and run local extrapolation. Fall back to the raw value for older builds.

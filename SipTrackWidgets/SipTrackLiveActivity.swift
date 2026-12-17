@@ -151,18 +151,7 @@ enum CameraLink {
 private struct LockScreenView: View {
     let context: ActivityViewContext<SipTrackActivityAttributes>
 
-    var body: some View {
-        LockScreenContent(
-            bac: context.state.bac,
-            context: context
-        )
-    }
-}
-
-private struct LockScreenContent: View {
-    let bac: Double
-    let context: ActivityViewContext<SipTrackActivityAttributes>
-
+    private var bac: Double { context.state.bac }
     private var stageColor: Color { Color(hex: context.state.stageColorHex) }
     private var barFill: Double { min(1.0, max(0.0, bac / 0.25)) }
 
@@ -397,8 +386,6 @@ private struct HydrationBadge: View {
     }
 }
 
-// MARK: - Color hex helper (local to widget extension)
-
 // MARK: - Photo nudge
 
 /// The camera buttons' look for a while after a drink: the app's gold.
@@ -414,6 +401,8 @@ private extension SipTrackActivityAttributes.ContentState {
         return until > Date()
     }
 }
+
+// MARK: - Color hex helper (local to widget extension)
 
 private extension Color {
     init(hex: String) {
