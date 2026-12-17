@@ -75,10 +75,12 @@ struct NightCard<Photo: View>: View {
             .minimumScaleFactor(0.8)
     }
 
-    private var nameLine: some View {
+    /// Two lines where the face has the room, so a long name reads further.
+    private func nameLine(lines: Int) -> some View {
         Text(name)
             .dsText(.body, weight: .semibold)
-            .lineLimit(1)
+            .lineLimit(lines)
+            .multilineTextAlignment(.leading)
     }
 
     private func drinksFace(_ count: Int) -> some View {
@@ -93,7 +95,7 @@ struct NightCard<Photo: View>: View {
                 .lineLimit(1)
                 .minimumScaleFactor(0.4)
                 .accessibilityLabel(count == 1 ? "1 drink" : "\(count) drinks")
-            nameLine
+            nameLine(lines: 2)
                 .foregroundStyle(DSColor.textPrimary)
         }
         .padding(DSSpacing.s)
@@ -104,7 +106,7 @@ struct NightCard<Photo: View>: View {
         VStack(alignment: .leading, spacing: 0) {
             dateLine
                 .foregroundStyle(DSColor.textSecondary)
-            nameLine
+            nameLine(lines: 1)
                 .foregroundStyle(DSColor.textPrimary)
             Spacer(minLength: DSSpacing.xxs)
             VStack(alignment: .leading, spacing: DSSpacing.xxs) {
@@ -142,7 +144,7 @@ struct NightCard<Photo: View>: View {
             VStack(alignment: .leading, spacing: DSSpacing.xxs) {
                 dateLine
                 Spacer(minLength: 0)
-                nameLine
+                nameLine(lines: 2)
                 Label(count == 1 ? "1 photo" : "\(count) photos", systemImage: "photo.on.rectangle")
                     .dsText(.footnote)
                     .labelStyle(.titleAndIcon)
