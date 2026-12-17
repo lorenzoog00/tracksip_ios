@@ -38,6 +38,19 @@
 #
 # prints "pass", "fail [reason]" or "retry <reason>".
 #
+# Every limit is wall-clock time, read from the clock: on a runner loaded into
+# the hundreds a "sleep 1" takes far longer than a second, and a limit counted
+# in loop turns ran 1.7 times over ("Gave up after 120 s" came 208 s in).
+#
+# The script never waits on a process that may not die. On PR 175 (run
+# 50087175338, 2026-12-17) it printed "Stopping the tests" and then nothing for
+# 56 minutes, until the job ran out of time. The only waits without a limit in
+# that stretch were on xcodebuild and on tee. Most likely xcodebuild was stuck
+# in a call to a wedged CoreSimulator (it had printed nothing for 23 minutes,
+# and simctl hung right after), and such a process stays alive after kill -9
+# until the call returns. So the tests run inside a subshell, which always dies
+# on kill -9, and their exit status comes back through a file.
+#
 # Written for the macOS system bash (3.2), so no newer bash features.
 
 set -u
@@ -133,35 +146,50 @@ tree_pids() {
   echo "$pid"
 }
 
-# Asks a process tree to stop, then kills whatever is left after STOP_GRACE.
-# The tree is listed first: once a parent dies, its children can't be found.
-stop_tree() {
-  local pid=$1 pids waited=0
-  pids=$(tree_pids "$pid")
-  kill -TERM $pids 2>/dev/null
-  while kill -0 "$pid" 2>/dev/null && [ "$waited" -lt "$STOP_GRACE" ]; do
+# Seconds since $1, a time from "date +%s".
+seconds_since() {
+  echo $(( $(date +%s) - $1 ))
+}
+
+# Waits until process $1 has ended, for at most $2 seconds. False if it is
+# still running then.
+wait_gone() {
+  local pid=$1 limit=$2 start
+  start=$(date +%s)
+  while kill -0 "$pid" 2>/dev/null; do
+    [ "$(seconds_since "$start")" -lt "$limit" ] || return 1
     sleep 1
-    waited=$((waited + 1))
   done
+  return 0
+}
+
+# Asks what process $1 started to stop, waits at most STOP_GRACE seconds for $1
+# to end, then kills the whole tree. $1 itself is not asked: it is the subshell
+# around the tests, which would die at once and leave xcodebuild no time to stop
+# cleanly and write its results. The tree is listed first: once a parent dies,
+# its children can't be found.
+stop_tree() {
+  local pid=$1 pids child
+  pids=$(tree_pids "$pid")
+  for child in $pids; do
+    [ "$child" = "$pid" ] || kill -TERM "$child" 2>/dev/null
+  done
+  wait_gone "$pid" "$STOP_GRACE"
   kill -KILL $pids 2>/dev/null
 }
 
 # Runs a command for at most $1 seconds. simctl itself can hang when
-# CoreSimulator is wedged.
+# CoreSimulator is wedged. The command runs in a subshell, so the wait below
+# ends once that is killed, whatever the command does.
 run_limited() {
-  local limit=$1 pid waited=0
+  local limit=$1 pid
   shift
-  "$@" >/dev/null 2>&1 &
+  ( "$@" >/dev/null 2>&1; exit $? ) &
   pid=$!
-  while kill -0 "$pid" 2>/dev/null; do
-    if [ "$waited" -ge "$limit" ]; then
-      echo "Gave up on '$*' after $limit s."
-      kill -KILL $(tree_pids "$pid") 2>/dev/null
-      break
-    fi
-    sleep 1
-    waited=$((waited + 1))
-  done
+  if ! wait_gone "$pid" "$limit"; then
+    echo "Gave up on '$*' after $limit s."
+    kill -KILL $(tree_pids "$pid") 2>/dev/null
+  fi
   wait "$pid" 2>/dev/null
 }
 
@@ -190,10 +218,11 @@ boot_simulator() {
 # Runs the tests once and streams their output. Sets STATUS to the exit status,
 # and HUNG to why the watch loop stopped the run (empty when it did not).
 run_once() {
-  local attempt=$1 log fifo runner streamer started=0 start now size last_size="" last_change waited
+  local attempt=$1 log fifo status_file runner streamer started=0 start now size last_size="" last_change
   shift
   log="$WORK/attempt-$attempt.log"
   fifo="$WORK/attempt-$attempt.fifo"
+  status_file="$WORK/attempt-$attempt.status"
   : > "$log"
   mkfifo "$fifo" || exit 2
   HUNG=""
@@ -202,7 +231,9 @@ run_once() {
   # let the job log fall minutes behind that file and dropped its end.
   tee "$log" < "$fifo" &
   streamer=$!
-  TEST_ATTEMPT=$attempt "$@" > "$fifo" 2>&1 &
+  # The subshell writes the tests' exit status and is what the script waits on:
+  # the command after the tests keeps bash from replacing it with them.
+  ( TEST_ATTEMPT=$attempt "$@"; echo $? > "$status_file" ) > "$fifo" 2>&1 &
   runner=$!
   start=$(date +%s)
   last_change=$start
@@ -235,14 +266,14 @@ run_once() {
   done
   wait "$runner" 2>/dev/null
   STATUS=$?
+  # The tests' own status, when they ended. Killed with the subshell, they left
+  # none, and the subshell's own (137) stands.
+  if [ -s "$status_file" ]; then
+    STATUS=$(cat "$status_file")
+  fi
   # tee ends once every writer has closed the pipe. Something the test command
   # left running can hold it open, so stop waiting after FLUSH_WAIT seconds.
-  waited=0
-  while kill -0 "$streamer" 2>/dev/null && [ "$waited" -lt "$FLUSH_WAIT" ]; do
-    sleep 1
-    waited=$((waited + 1))
-  done
-  kill "$streamer" 2>/dev/null
+  wait_gone "$streamer" "$FLUSH_WAIT" || kill -KILL "$streamer" 2>/dev/null
   wait "$streamer" 2>/dev/null
   VERDICT=$(decide "$STATUS" "$log" "$HUNG")
 }
