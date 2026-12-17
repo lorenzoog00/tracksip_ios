@@ -1,5 +1,6 @@
 import SwiftUI
 
+/// A step of the Getting Started checklist. (Not `SignUpStep`: that is the guided sign-up's.)
 enum SetupStep: Int, CaseIterable, Identifiable {
     case water = 0
     case calories = 1
@@ -44,6 +45,7 @@ enum SetupStep: Int, CaseIterable, Identifiable {
     }
 }
 
+/// The row on Nights that opens Getting Started, while a step is left.
 struct GettingStartedCard: View {
     @EnvironmentObject private var appState: AppState
     @AppStorage private var progress: Int
@@ -56,39 +58,28 @@ struct GettingStartedCard: View {
         let remaining = SetupStep.remaining(in: progress, showsCalories: appState.showsCalories).count
         let total = SetupStep.steps(showsCalories: appState.showsCalories).count
         if remaining > 0 {
-            NavigationLink(value: Route.gettingStarted) {
-                HStack(spacing: 12) {
-                    Image(systemName: "checklist")
-                        .font(.title2)
-                        .foregroundStyle(AppColors.accent)
-                        .accessibilityHidden(true)
-                    VStack(alignment: .leading, spacing: 5) {
-                        Text("Get started with Tracksip")
-                            .font(.headline)
-                            .foregroundStyle(AppColors.text)
-                        Text("\(total - remaining) of \(total) steps complete")
-                            .font(.subheadline)
-                            .foregroundStyle(AppColors.textSecondary)
-                    }
-                    Spacer(minLength: 4)
-                    Image(systemName: "chevron.right")
-                        .font(.footnote.weight(.semibold))
-                        .foregroundStyle(AppColors.textSecondary)
-                        .accessibilityHidden(true)
+            DSListGroup {
+                NavigationLink(value: Route.gettingStarted) {
+                    DSListRow("Get started with Tracksip",
+                              subtitle: Text("\(total - remaining) of \(total) steps complete"),
+                              accessory: .chevron, leading: {
+                        DSIconTile(systemName: "checklist")
+                    })
                 }
-                .padding(16)
-                .premiumCard(tint: AppColors.accent, tintOpacity: 0.08)
+                .buttonStyle(.dsListRow)
             }
-            .buttonStyle(.plain)
         }
     }
 }
 
+/// Getting Started: five things to set up, each with a link to where it is done and "Mark
+/// done". A celebration replaces the list when the last one is checked off.
 struct GettingStartedView: View {
     @EnvironmentObject private var appState: AppState
     @Environment(Router.self) private var router
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.playHaptic) private var playHaptic
     @AppStorage private var progress: Int
     @State private var expandedStep: SetupStep?
     @State private var newNightGuide: EventGuideTarget?
@@ -111,7 +102,7 @@ struct GettingStartedView: View {
     var body: some View {
         ScrollViewReader { scroll in
             ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
+                VStack(alignment: .leading, spacing: DSSpacing.l) {
                     if showCelebration {
                         celebration
                             .transition(reduceMotion ? .identity : .scale(scale: 0.88).combined(with: .opacity))
@@ -119,9 +110,8 @@ struct GettingStartedView: View {
                         checklist
                     }
                 }
-                .padding(20)
-                .frame(maxWidth: 560)
-                .frame(maxWidth: .infinity)
+                .padding(.horizontal, DSSpacing.m)
+                .padding(.vertical, DSSpacing.l)
             }
             .onChange(of: expandedStep) { _, step in
                 guard let step else { return }
@@ -130,7 +120,7 @@ struct GettingStartedView: View {
                 }
             }
         }
-        .background(AppColors.background.ignoresSafeArea())
+        .background(DSColor.background.ignoresSafeArea())
         .navigationTitle("Getting Started")
         .navigationBarTitleDisplayMode(.inline)
         .onAppear {
@@ -146,47 +136,59 @@ struct GettingStartedView: View {
         SetupStep.remaining(in: progress, showsCalories: appState.showsCalories)
     }
 
+    // MARK: - The list
+
     private var checklist: some View {
         let total = steps.count
         let done = total - remaining.count
-        return VStack(alignment: .leading, spacing: 14) {
-            Text(done == total ? "You're set up" : "Make Tracksip yours")
-                .font(.largeTitle.bold())
-                .accessibilityAddTraits(.isHeader)
-            Text("Tap a link, then check off the step.")
-                .foregroundStyle(AppColors.textSecondary)
+        return VStack(alignment: .leading, spacing: DSSpacing.l) {
+            OnboardingHeading(title: done == total ? "You're set up" : "Make Tracksip yours",
+                              message: "Tap a link, then check off the step.")
             ProgressView(value: Double(done), total: Double(total)) {
                 Text("\(done) of \(total) steps complete")
-                    .font(.subheadline.weight(.semibold))
+                    .dsText(.footnote, weight: .semibold)
+                    .foregroundStyle(DSColor.textSecondary)
             }
-            .tint(AppColors.accent)
-            .padding(.bottom, 6)
+            .tint(DSColor.textPrimary)
 
-            ForEach(steps) { step in
-                let isComplete = progress & step.flag != 0
-                DisclosureGroup(isExpanded: Binding(
-                    get: { expandedStep == step },
-                    set: { expandedStep = $0 ? step : nil }
-                )) {
-                    VStack(alignment: .leading, spacing: 14) {
-                        controls(for: step)
-                        if !isComplete {
-                            Button("Mark done") { complete(step) }
-                                .buttonStyle(.bordered)
-                                .tint(AppColors.accent)
-                        }
-                    }
-                    .font(.subheadline)
-                    .padding(.top, 12)
-                } label: {
-                    Label(step.title, systemImage: isComplete ? "checkmark.circle.fill" : step.icon)
-                        .font(.headline)
-                        .foregroundStyle(isComplete ? AppColors.success : AppColors.text)
-                        .accessibilityValue(isComplete ? Text("Complete") : Text("Incomplete"))
+            DSListGroup {
+                ForEach(steps) { step in
+                    stepRow(step)
+                        .id(step)
                 }
-                .padding(16)
-                .premiumCard()
-                .id(step)
+            }
+        }
+    }
+
+    private func stepRow(_ step: SetupStep) -> some View {
+        let isComplete = progress & step.flag != 0
+        let isExpanded = expandedStep == step
+        return VStack(alignment: .leading, spacing: 0) {
+            Button {
+                withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) {
+                    expandedStep = isExpanded ? nil : step
+                }
+            } label: {
+                DSListRow(step.title, accessory: .symbol(isExpanded ? "chevron.up" : "chevron.down"), leading: {
+                    DSIconTile(systemName: isComplete ? "checkmark" : step.icon,
+                               tint: isComplete ? DSColor.success : nil)
+                })
+            }
+            .buttonStyle(.dsListRow)
+            .accessibilityValue(isComplete ? Text("Complete") : Text("Incomplete"))
+            .accessibilityHint(isExpanded ? Text("Hides the step") : Text("Shows the step"))
+
+            if isExpanded {
+                VStack(alignment: .leading, spacing: DSSpacing.s) {
+                    controls(for: step)
+                    if !isComplete {
+                        Button("Mark done") { complete(step) }
+                            .buttonStyle(.dsPill(.primary))
+                    }
+                }
+                .padding(.horizontal, DSSpacing.m)
+                .padding(.bottom, DSSpacing.m)
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
     }
@@ -195,29 +197,24 @@ struct GettingStartedView: View {
     private func controls(for step: SetupStep) -> some View {
         switch step {
         case .water:
-            Text("Set an interval, like 25 minutes. Logging water restarts the timer.")
-                .foregroundStyle(AppColors.textSecondary)
+            explanation("Set an interval, like 25 minutes. Logging water restarts the timer.")
             guideLink("Show me water reminders", to: .guidedProfile(.water))
         case .calories:
-            Text("Enter calories per serving from the label, or set a nightly calorie warning.")
-                .foregroundStyle(AppColors.textSecondary)
+            explanation("Enter calories per serving from the label, or set a nightly calorie warning.")
             guideLink("Show me calories per serving", to: .guidedDrinkCalories)
             guideLink("Show me the nightly calorie limit", to: .guidedProfile(.calories))
         case .analysis:
-            Text("Turn on AI reports to review your drinking pace in the night summary.")
-                .foregroundStyle(AppColors.textSecondary)
+            explanation("Turn on AI reports to review your drinking pace in the night summary.")
             guideLink("Show me where to enable AI reports", to: .guidedProfile(.analysis))
         case .firstNight:
-            Text("Start a night to track drinks, water and food. End it to see your summary.")
-                .foregroundStyle(AppColors.textSecondary)
+            explanation("Start a night to track drinks, water and food. End it to see your summary.")
             if let active = appState.activeEvent {
                 guideLink("Show me where to log water", to: .guidedEvent(active.id, .water))
             } else {
                 startNightLink(for: .water)
             }
         case .logDrink:
-            Text("Tap to log. Hold any drink for Standard, Large, or Other (mL).")
-                .foregroundStyle(AppColors.textSecondary)
+            explanation("Tap to log. Hold any drink for Standard, Large, or Other (mL).")
             if let active = appState.activeEvent {
                 guideLink("Show me where to log a drink", to: .guidedEvent(active.id, .drinks))
             } else {
@@ -226,70 +223,66 @@ struct GettingStartedView: View {
         }
     }
 
+    private func explanation(_ text: String) -> some View {
+        Text(text)
+            .dsText(.body)
+            .foregroundStyle(DSColor.textSecondary)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
     private func startNightLink(for target: EventGuideTarget) -> some View {
         Button { newNightGuide = target } label: {
-            Label("Show me how to start a night", systemImage: "arrow.up.right")
+            GuideLinkLabel(title: "Show me how to start a night")
         }
-        .tint(AppColors.accent)
+        .buttonStyle(DSPlainButtonStyle())
     }
 
     @ViewBuilder
-    private func guideLink(_ title: LocalizedStringKey, to route: Route) -> some View {
+    private func guideLink(_ title: String, to route: Route) -> some View {
         if host.pushes(route) {
             NavigationLink(value: route) {
-                Label(title, systemImage: "arrow.up.right")
+                GuideLinkLabel(title: title)
             }
-            .tint(AppColors.accent)
+            .buttonStyle(DSPlainButtonStyle())
         } else {
             // The night screen from another tab: switch to Nights and open it there, as
             // the live night pill does.
             Button {
                 router.pendingEventRoute = route
             } label: {
-                Label(title, systemImage: "arrow.up.right")
+                GuideLinkLabel(title: title)
             }
-            .tint(AppColors.accent)
+            .buttonStyle(DSPlainButtonStyle())
         }
     }
 
+    // MARK: - All done
+
     private var celebration: some View {
-        VStack(spacing: 20) {
+        VStack(spacing: DSSpacing.m) {
             Image(systemName: "checkmark.seal.fill")
-                .font(.system(size: 70))
-                .foregroundStyle(AppColors.accentWarm)
-                .frame(width: 126, height: 126)
-                .background(AppColors.accentDim, in: Circle())
-                .overlay(alignment: .topTrailing) {
-                    Image(systemName: "sparkle")
-                        .font(.title2)
-                        .foregroundStyle(AppColors.accentWarm)
-                }
+                .dsText(.display)
+                .foregroundStyle(DSColor.success)
+                .padding(DSSpacing.l)
+                .background(DSColor.surfaceRaised, in: Circle())
                 .accessibilityHidden(true)
             Text("You did it!")
-                .font(.largeTitle.bold())
+                .dsText(.largeTitle)
+                .foregroundStyle(DSColor.textPrimary)
                 .accessibilityAddTraits(.isHeader)
                 .accessibilityFocused($celebrationFocused)
             Text("Your setup is complete. Tracksip is ready for your next night out.")
-                .foregroundStyle(AppColors.textSecondary)
-            action("Done") { dismiss() }
+                .dsText(.body)
+                .foregroundStyle(DSColor.textSecondary)
+            Button("Done") { dismiss() }
+                .buttonStyle(.dsPrimary)
         }
         .multilineTextAlignment(.center)
+        .fixedSize(horizontal: false, vertical: true)
         .frame(maxWidth: .infinity)
-        .padding(24)
-        .premiumCard(radius: 24, tint: AppColors.accent, tintOpacity: 0.12)
+        .padding(DSSpacing.l)
+        .background(DSColor.surface, in: RoundedRectangle(cornerRadius: DSRadius.card, style: .continuous))
         .onAppear { celebrationFocused = true }
-    }
-
-    private func action(_ title: LocalizedStringKey, perform: @escaping () -> Void) -> some View {
-        Button(action: perform) {
-            Text(title)
-                .font(.headline)
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 6)
-        }
-        .buttonStyle(.borderedProminent)
-        .tint(AppColors.accent)
-        .foregroundStyle(.black)
     }
 
     private func complete(_ step: SetupStep) {
@@ -303,20 +296,20 @@ struct GettingStartedView: View {
             expandedStep = remaining.first
             if justFinished { showCelebration = true }
         }
-        Haptics.shared.play(justFinished ? .success : .selection)
+        playHaptic(justFinished ? .success : .selection)
     }
 }
 
-extension View {
-    func guideHighlight(_ isHighlighted: Bool, radius: CGFloat = 10) -> some View {
-        overlay {
-            if isHighlighted {
-                RoundedRectangle(cornerRadius: radius)
-                    .strokeBorder(AppColors.accentWarm, lineWidth: 2)
-                    .padding(-4)
-                    .allowsHitTesting(false)
-                    .accessibilityHidden(true)
-            }
-        }
+/// A Getting Started link: where to go to do the step.
+private struct GuideLinkLabel: View {
+    let title: String
+
+    var body: some View {
+        Label(title, systemImage: "arrow.up.right")
+            .dsText(.body, weight: .semibold)
+            .foregroundStyle(DSColor.textPrimary)
+            .multilineTextAlignment(.leading)
+            .frame(minHeight: DSSize.touchTarget, alignment: .leading)
+            .contentShape(Rectangle())
     }
 }
