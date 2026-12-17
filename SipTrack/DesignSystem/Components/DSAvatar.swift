@@ -56,11 +56,14 @@ struct DSAvatar: View {
         case regular
         /// On a card about one person.
         case large
+        /// At the top of someone's profile.
+        case profile
 
         var side: CGFloat {
             switch self {
             case .regular: DSSize.avatar
             case .large: DSSize.avatarLarge
+            case .profile: DSSize.avatarProfile
             }
         }
 
@@ -68,6 +71,7 @@ struct DSAvatar: View {
             switch self {
             case .regular: .body
             case .large: .title
+            case .profile: .display
             }
         }
     }
