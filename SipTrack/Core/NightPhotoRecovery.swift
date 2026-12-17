@@ -3,7 +3,7 @@ import Foundation
 /// Finds night photos that sit where their night's listing does not look, and moves
 /// them into that night's folder.
 ///
-/// A night lists only its own folder (`NightPhotoStore.folderName(eventId:)`). A photo
+/// A night lists only its own folder (`DataStore.nightPhotoFolderName(eventId:)`). A photo
 /// in a folder that matches no night this app knows (an "orphan" folder), or loose in
 /// the root, would never show anywhere. Photos live only on this phone, so instead of
 /// staying lost each one goes to the night whose time holds the moment it was taken.
@@ -61,45 +61,38 @@ nonisolated enum NightPhotoRecovery {
 
     typealias Copy = (_ source: URL, _ destination: URL) throws -> Void
 
+    static func copyFile(_ source: URL, _ destination: URL) throws {
+        try FileManager.default.copyItem(at: source, to: destination)
+    }
+
     /// One pass over `root`: every photo in an orphan folder (or loose in the root)
     /// whose time falls in one of `nights` moves into that night's folder.
-    static func adopt(root: URL, nights: [Night], now: Date = .now,
-                      copy: Copy = { try FileManager.default.copyItem(at: $0, to: $1) }) -> Report {
-        let files = FileManager.default
+    static func adopt(root: URL, nights: [Night], now: Date = .now, copy: Copy = NightPhotoRecovery.copyFile) -> Report {
         var report = Report()
-        let known = Set(nights.map { NightPhotoStore.folderName(eventId: $0.id) })
-        guard let entries = try? files.contentsOfDirectory(at: root, includingPropertiesForKeys: [.isDirectoryKey]) else {
-            return report
-        }
-
-        var orphanFolders: [URL] = []
-        var loosePhotos = false
-        for entry in entries {
-            let isFolder = (try? entry.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) ?? false
-            if isFolder {
-                report.folders += 1
-                if known.contains(entry.lastPathComponent) {
-                    report.knownFolders += 1
-                    let names = (try? files.contentsOfDirectory(atPath: entry.path)) ?? []
-                    report.photosInKnownFolders += names.filter { NightPhotoStore.takenAt(name: $0, in: entry) != nil }.count
-                } else {
-                    orphanFolders.append(entry)
-                }
-            } else if NightPhotoStore.takenAt(name: entry.lastPathComponent, in: root) != nil {
-                loosePhotos = true
+        let known = Set(nights.map { DataStore.nightPhotoFolderName(eventId: $0.id) })
+        var orphans: [(folder: URL, files: [URL])] = []
+        var loose: [URL] = []
+        for entry in contents(of: root) ?? [] {
+            guard (try? entry.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true else {
+                if NightPhotoStore.takenAt(name: entry.lastPathComponent, in: root) != nil { loose.append(entry) }
+                continue
+            }
+            report.folders += 1
+            let files = contents(of: entry) ?? []
+            if known.contains(entry.lastPathComponent) {
+                report.knownFolders += 1
+                report.photosInKnownFolders += files.filter { NightPhotoStore.takenAt(name: $0.lastPathComponent, in: entry) != nil }.count
+            } else {
+                orphans.append((entry, files))
             }
         }
-        if loosePhotos { orphanFolders.append(root) }
+        if !loose.isEmpty { orphans.append((root, loose)) }
 
-        for folder in orphanFolders {
+        for (folder, files) in orphans {
             report.orphanFolders += 1
-            let isRoot = folder.standardizedFileURL == root.standardizedFileURL
-            let names = (try? files.contentsOfDirectory(atPath: folder.path)) ?? []
             var movedHere = 0
-            for name in names {
-                let source = folder.appendingPathComponent(name)
-                if isRoot, (try? source.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true { continue }
-                guard let taken = NightPhotoStore.takenAt(name: name, in: folder) else {
+            for source in files {
+                guard let taken = NightPhotoStore.takenAt(name: source.lastPathComponent, in: folder) else {
                     report.otherFiles += 1
                     continue
                 }
@@ -108,7 +101,7 @@ nonisolated enum NightPhotoRecovery {
                     report.leftInPlace += 1
                     continue
                 }
-                let target = root.appendingPathComponent(NightPhotoStore.folderName(eventId: owner.id), isDirectory: true)
+                let target = root.appendingPathComponent(DataStore.nightPhotoFolderName(eventId: owner.id), isDirectory: true)
                 if move(source, into: target, takenAt: taken, copy: copy) {
                     report.adopted += 1
                     movedHere += 1
@@ -118,8 +111,8 @@ nonisolated enum NightPhotoRecovery {
             }
             if movedHere > 0 { report.adoptedFromFolders += 1 }
             // An orphan folder that is empty now goes; one with anything left in it stays.
-            if !isRoot, movedHere > 0, ((try? files.contentsOfDirectory(atPath: folder.path)) ?? ["?"]).isEmpty {
-                try? files.removeItem(at: folder)
+            if folder != root, movedHere > 0, contents(of: folder)?.isEmpty == true {
+                try? FileManager.default.removeItem(at: folder)
             }
         }
         return report
@@ -127,26 +120,22 @@ nonisolated enum NightPhotoRecovery {
 
     /// Copies `source` into `folder`, checks the copy, and only then removes `source`.
     /// Returns false, with `source` untouched, when any step fails.
-    static func move(_ source: URL, into folder: URL, takenAt: Date,
-                     copy: Copy = { try FileManager.default.copyItem(at: $0, to: $1) }) -> Bool {
+    static func move(_ source: URL, into folder: URL, takenAt: Date, copy: Copy = NightPhotoRecovery.copyFile) -> Bool {
         let files = FileManager.default
-        do {
-            try files.createDirectory(at: folder, withIntermediateDirectories: true)
-        } catch {
-            return false
-        }
-        // A name that does not start with its time gets the camera's, `<millis>-<8 chars>`:
-        // its time came from the file's date, which the copy does not keep.
-        let stem = source.deletingPathExtension().lastPathComponent
-        let namedByTime = stem.split(separator: "-").first.flatMap { Double($0) } != nil
-        var destination = folder.appendingPathComponent(namedByTime ? source.lastPathComponent : newName(source, takenAt))
+        guard (try? files.createDirectory(at: folder, withIntermediateDirectories: true)) != nil else { return false }
+        // A name that does not start with its time gets the camera's: its time came from
+        // the file's date, which the copy does not keep.
+        let ext = source.pathExtension.isEmpty ? "jpg" : source.pathExtension.lowercased()
+        let keepsName = NightPhotoStore.timeInName(source.lastPathComponent) != nil
+        var destination = folder.appendingPathComponent(
+            keepsName ? source.lastPathComponent : NightPhotoStore.fileName(takenAt: takenAt, ext: ext))
         if files.fileExists(atPath: destination.path) {
             // The same photo already there (a pass that stopped between its copy and its
             // delete): the original is a duplicate, and goes.
             if let a = try? Data(contentsOf: source), let b = try? Data(contentsOf: destination), a == b {
                 return remove(source)
             }
-            destination = folder.appendingPathComponent(newName(source, takenAt))
+            destination = folder.appendingPathComponent(NightPhotoStore.fileName(takenAt: takenAt, ext: ext))
         }
         do {
             try copy(source, destination)
@@ -162,9 +151,9 @@ nonisolated enum NightPhotoRecovery {
         return remove(source)
     }
 
-    private static func newName(_ source: URL, _ takenAt: Date) -> String {
-        let ext = source.pathExtension.isEmpty ? "jpg" : source.pathExtension.lowercased()
-        return "\(Int64(takenAt.timeIntervalSince1970 * 1000))-\(UUID().uuidString.prefix(8)).\(ext)"
+    /// Nil when the folder cannot be read, so that an unreadable folder never looks empty.
+    private static func contents(of folder: URL) -> [URL]? {
+        try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.isDirectoryKey])
     }
 
     private static func size(of url: URL) -> Int64? {

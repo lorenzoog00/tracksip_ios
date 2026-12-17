@@ -22,7 +22,7 @@ struct NightPhotoRecoveryTests {
         defer { try? FileManager.default.removeItem(at: root) }
         let orphan = root.appendingPathComponent(orphanName, isDirectory: true)
         let taken = start.addingTimeInterval(2 * 3600)
-        let photo = try write(name(taken), in: orphan)
+        let photo = try write(NightPhotoStore.fileName(takenAt: taken), in: orphan)
         let bytes = try Data(contentsOf: photo)
         #expect(NightPhotoStore.assets(eventId: cena.id, root: root).isEmpty)
 
@@ -37,7 +37,7 @@ struct NightPhotoRecoveryTests {
         #expect(abs((listed.first?.timestamp ?? .distantPast).timeIntervalSince(taken)) < 0.01)
         #expect(NightPhotoStore.assets(eventId: today.id, root: root).isEmpty)
         // Moved whole, and the emptied orphan folder is gone.
-        let moved = root.appendingPathComponent(NightPhotoStore.folderName(eventId: cena.id))
+        let moved = root.appendingPathComponent(DataStore.nightPhotoFolderName(eventId: cena.id))
             .appendingPathComponent(photo.lastPathComponent)
         #expect(try Data(contentsOf: moved) == bytes)
         #expect(!exists(photo))
@@ -48,7 +48,7 @@ struct NightPhotoRecoveryTests {
         let root = try makeRoot()
         defer { try? FileManager.default.removeItem(at: root) }
         let orphan = root.appendingPathComponent(orphanName, isDirectory: true)
-        let photo = try write(name(start.addingTimeInterval(-3 * 86400)), in: orphan)
+        let photo = try write(NightPhotoStore.fileName(takenAt: start.addingTimeInterval(-3 * 86400)), in: orphan)
         let bytes = try Data(contentsOf: photo)
 
         for _ in 0..<2 {
@@ -67,8 +67,8 @@ struct NightPhotoRecoveryTests {
         defer { try? FileManager.default.removeItem(at: root) }
         let orphan = root.appendingPathComponent(orphanName, isDirectory: true)
         let end = try #require(cena.end)
-        let late = try write(name(end.addingTimeInterval(10 * 60)), in: orphan)
-        let tooLate = try write(name(end.addingTimeInterval(3 * 3600)), in: orphan)
+        let late = try write(NightPhotoStore.fileName(takenAt: end.addingTimeInterval(10 * 60)), in: orphan)
+        let tooLate = try write(NightPhotoStore.fileName(takenAt: end.addingTimeInterval(3 * 3600)), in: orphan)
 
         let report = NightPhotoRecovery.adopt(root: root, nights: [cena, today], now: now)
 
@@ -93,7 +93,7 @@ struct NightPhotoRecoveryTests {
     @Test func olderNamesAndExtensionsAreListed() throws {
         let root = try makeRoot()
         defer { try? FileManager.default.removeItem(at: root) }
-        let folder = root.appendingPathComponent(NightPhotoStore.folderName(eventId: cena.id), isDirectory: true)
+        let folder = root.appendingPathComponent(DataStore.nightPhotoFolderName(eventId: cena.id), isDirectory: true)
         let taken = start.addingTimeInterval(3600)
         let millis = Int64(taken.timeIntervalSince1970 * 1000)
         try write("\(millis)-AAAAAAAA.jpg", in: folder)
@@ -133,7 +133,7 @@ struct NightPhotoRecoveryTests {
         let root = try makeRoot()
         defer { try? FileManager.default.removeItem(at: root) }
         let orphan = root.appendingPathComponent(orphanName, isDirectory: true)
-        let photo = try write(name(start.addingTimeInterval(3600)), in: orphan)
+        let photo = try write(NightPhotoStore.fileName(takenAt: start.addingTimeInterval(3600)), in: orphan)
         let bytes = try Data(contentsOf: photo)
         struct CopyFailed: Error {}
 
@@ -164,8 +164,8 @@ struct NightPhotoRecoveryTests {
         let root = try makeRoot()
         defer { try? FileManager.default.removeItem(at: root) }
         let orphan = root.appendingPathComponent(orphanName, isDirectory: true)
-        let folder = root.appendingPathComponent(NightPhotoStore.folderName(eventId: cena.id), isDirectory: true)
-        let fileName = name(start.addingTimeInterval(3600))
+        let folder = root.appendingPathComponent(DataStore.nightPhotoFolderName(eventId: cena.id), isDirectory: true)
+        let fileName = NightPhotoStore.fileName(takenAt: start.addingTimeInterval(3600))
         let photo = try write(fileName, in: orphan)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         try FileManager.default.copyItem(at: photo, to: folder.appendingPathComponent(fileName))
@@ -180,9 +180,9 @@ struct NightPhotoRecoveryTests {
     @Test func aKnownNightsFolderIsLeftAlone() throws {
         let root = try makeRoot()
         defer { try? FileManager.default.removeItem(at: root) }
-        let folder = root.appendingPathComponent(NightPhotoStore.folderName(eventId: today.id), isDirectory: true)
+        let folder = root.appendingPathComponent(DataStore.nightPhotoFolderName(eventId: today.id), isDirectory: true)
         // Taken during `cena`, but saved in a folder of a night this app knows.
-        let photo = try write(name(start.addingTimeInterval(3600)), in: folder)
+        let photo = try write(NightPhotoStore.fileName(takenAt: start.addingTimeInterval(3600)), in: folder)
 
         let report = NightPhotoRecovery.adopt(root: root, nights: [cena, today], now: now)
 
@@ -192,6 +192,30 @@ struct NightPhotoRecoveryTests {
         #expect(exists(photo))
     }
 
+    @Test func aPhotoLooseInTheRootGoesToItsNight() throws {
+        let root = try makeRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let photo = try write(NightPhotoStore.fileName(takenAt: start.addingTimeInterval(3600)), in: root)
+        let notes = try write("notes.txt", in: root)
+
+        let report = NightPhotoRecovery.adopt(root: root, nights: [cena], now: now)
+
+        #expect(report.adopted == 1)
+        #expect(!exists(photo))
+        #expect(exists(notes))
+        #expect(exists(root))
+        #expect(NightPhotoStore.assets(eventId: cena.id, root: root).count == 1)
+    }
+
+    @Test func aCameraNameCarriesItsTime() {
+        let taken = start.addingTimeInterval(1234.5)
+        let name = NightPhotoStore.fileName(takenAt: taken, ext: "heic")
+        #expect(name.hasSuffix(".heic"))
+        #expect(abs((NightPhotoStore.timeInName(name) ?? .distantPast).timeIntervalSince(taken)) < 0.002)
+        #expect(NightPhotoStore.timeInName("IMG_0042.jpeg") == nil)
+        #expect(NightPhotoStore.timeInName("0-AAAAAAAA.jpg") == nil)
+    }
+
     // MARK: - Helpers
 
     private func makeRoot() throws -> URL {
@@ -199,10 +223,6 @@ struct NightPhotoRecoveryTests {
             .appendingPathComponent("NightPhotoRecoveryTests-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         return root
-    }
-
-    private func name(_ date: Date) -> String {
-        "\(Int64(date.timeIntervalSince1970 * 1000))-\(UUID().uuidString.prefix(8)).jpg"
     }
 
     @discardableResult
