@@ -156,7 +156,8 @@ struct CalendarDayNights: View {
         let stage = IntoxicationStage.stage(for: night.peakBAC)
         return HStack(spacing: 0) {
             NavigationLink(value: Route.summary(night.id)) {
-                DSListRow(night.title, subtitle: Text(night.detail), accessory: .chevron, trailing: {
+                DSListRow(night.title, subtitle: Text(night.detail), titleLineLimit: nil, accessory: .chevron,
+                          trailing: {
                     VStack(alignment: .trailing, spacing: 0) {
                         Text(StatsFormat.bac(night.peakBAC))
                             .dsText(.body, weight: .semibold)
