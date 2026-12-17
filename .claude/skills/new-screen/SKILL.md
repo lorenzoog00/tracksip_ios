@@ -31,6 +31,10 @@ Replace the template's `Model` (a headline and items) with what the screen shows
 
 A `DSListRow` title is one line: keep it short and put the rest in `subtitle` ("Why food matters" / "First-pass metabolism"). State only a view needs, such as which row is open, is `@State` in the content, with its first value as an `init` argument so the test can draw it open.
 
+A form keeps what is typed in a `Draft` struct beside the content: the fields as `String`s, `isValid`, and `applied(to:)` that returns the saved value. The screen owns `@State var draft` and passes `$draft`; the test passes `.constant(draft)` and checks `isValid` and `applied` without a picture. A field is a row: `DSListRow("ABV (%)", trailing: { TextField(…).multilineTextAlignment(.trailing) })`, and so are a `Stepper` and a `DatePicker(…).labelsHidden()`. One choice of a few is a group of rows with `accessory: .symbol("checkmark")` on the chosen one.
+
+The preview costs about ten lines and the screenshot test already draws every state: leave it out when the screen would otherwise come out longer than the view it replaces.
+
 `Actions` holds one closure per thing a tap asks for (`open`, `delete`); the content calls them, the screen decides what they do. A link that only pushes can be a `NavigationLink(value: Route.x)` inside the content.
 
 ## 4. Its Route
