@@ -146,6 +146,7 @@ struct FeedPostCard: View {
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(AppColors.text)
                     .lineLimit(isStacked ? nil : 1)
+                    .fixedSize(horizontal: false, vertical: isStacked)
             }
             HStack(spacing: 6) {
                 if live { LiveDot() }
@@ -153,6 +154,7 @@ struct FeedPostCard: View {
                     .font(.caption)
                     .foregroundStyle(live ? AppColors.success : AppColors.textSecondary)
                     .lineLimit(isStacked ? nil : 1)
+                    .fixedSize(horizontal: false, vertical: isStacked)
             }
         }
     }
