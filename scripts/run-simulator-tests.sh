@@ -42,14 +42,17 @@
 # the hundreds a "sleep 1" takes far longer than a second, and a limit counted
 # in loop turns ran 1.7 times over ("Gave up after 120 s" came 208 s in).
 #
-# The script never waits on a process that may not die. On PR 175 (run
-# 50087175338, 2026-12-17) it printed "Stopping the tests" and then nothing for
-# 56 minutes, until the job ran out of time. The only waits without a limit in
-# that stretch were on xcodebuild and on tee. Most likely xcodebuild was stuck
-# in a call to a wedged CoreSimulator (it had printed nothing for 23 minutes,
-# and simctl hung right after), and such a process stays alive after kill -9
-# until the call returns. So the tests run inside a subshell, which always dies
-# on kill -9, and their exit status comes back through a file.
+# The script never waits on a process that may not die, nor on a command that
+# looks at one. On PR 175 (run 50087175338, 2026-12-17) it printed "Stopping the
+# tests" and then nothing for 56 minutes, until the job ran out of time: the
+# tests had hung on a wedged CoreSimulator, and a process stuck like that stays
+# alive after kill -9 until its call returns. So the tests run inside a
+# subshell, which always dies on kill -9, and their exit status comes back
+# through a file. On PR 193 (run 50146865777) each stop still took 3 to 5
+# minutes, and ended the moment xcodebuild died: listing the processes with
+# pgrep waited on the stuck xcodebuild too. So the listing has a limit of its
+# own, and the tests' own pid, which the subshell writes to a file, is signalled
+# whatever the listing finds.
 #
 # Written for the macOS system bash (3.2), so no newer bash features.
 
@@ -62,6 +65,7 @@ BOOT_LIMIT=${BOOT_LIMIT:-300}
 POLL=${POLL:-5}
 STOP_GRACE=${STOP_GRACE:-20}
 FLUSH_WAIT=${FLUSH_WAIT:-10}
+LIST_LIMIT=${LIST_LIMIT:-10}
 
 # A line that means tests are running. Without parallel testing, xcodebuild prints
 # "Testing started" only at the end, and Swift Testing prints its own lines
@@ -163,14 +167,35 @@ wait_gone() {
   return 0
 }
 
+# Prints what tree_pids prints, or only $1 when listing takes more than
+# LIST_LIMIT seconds: pgrep can wait as long as a process stuck on a wedged
+# CoreSimulator does. The listing is left running then, and writes to a file,
+# so nothing here waits for it.
+tree_pids_limited() {
+  local pid=$1 file="$WORK/tree-$1" lister
+  ( tree_pids "$pid" ) > "$file" 2>/dev/null &
+  lister=$!
+  if wait_gone "$lister" "$LIST_LIMIT"; then
+    cat "$file"
+  else
+    echo "Could not list what process $pid started after $LIST_LIMIT s; going on without the list." >&2
+    echo "$pid"
+  fi
+}
+
 # Asks what process $1 started to stop, waits at most STOP_GRACE seconds for $1
 # to end, then kills the whole tree. $1 itself is not asked: it is the subshell
 # around the tests, which would die at once and leave xcodebuild no time to stop
 # cleanly and write its results. The tree is listed first: once a parent dies,
-# its children can't be found.
+# its children can't be found. The file $2, when given, holds the pid of the
+# tests themselves, which are signalled even when the listing gave up.
 stop_tree() {
-  local pid=$1 pids child
-  pids=$(tree_pids "$pid")
+  local pid=$1 pids child tests=""
+  pids=$(tree_pids_limited "$pid")
+  if [ -n "${2:-}" ] && [ -s "$2" ]; then
+    read -r tests < "$2"
+    pids="$pids $tests"
+  fi
   for child in $pids; do
     [ "$child" = "$pid" ] || kill -TERM "$child" 2>/dev/null
   done
@@ -188,7 +213,7 @@ run_limited() {
   pid=$!
   if ! wait_gone "$pid" "$limit"; then
     echo "Gave up on '$*' after $limit s."
-    kill -KILL $(tree_pids "$pid") 2>/dev/null
+    kill -KILL $(tree_pids_limited "$pid") 2>/dev/null
   fi
   wait "$pid" 2>/dev/null
 }
@@ -218,11 +243,12 @@ boot_simulator() {
 # Runs the tests once and streams their output. Sets STATUS to the exit status,
 # and HUNG to why the watch loop stopped the run (empty when it did not).
 run_once() {
-  local attempt=$1 log fifo status_file runner streamer started=0 start now size last_size="" last_change
+  local attempt=$1 log fifo status_file pid_file runner streamer started=0 start now size last_size="" last_change
   shift
   log="$WORK/attempt-$attempt.log"
   fifo="$WORK/attempt-$attempt.fifo"
   status_file="$WORK/attempt-$attempt.status"
+  pid_file="$WORK/attempt-$attempt.pid"
   : > "$log"
   mkfifo "$fifo" || exit 2
   HUNG=""
@@ -231,9 +257,12 @@ run_once() {
   # let the job log fall minutes behind that file and dropped its end.
   tee "$log" < "$fifo" &
   streamer=$!
-  # The subshell writes the tests' exit status and is what the script waits on:
-  # the command after the tests keeps bash from replacing it with them.
-  ( TEST_ATTEMPT=$attempt "$@"; echo $? > "$status_file" ) > "$fifo" 2>&1 &
+  # The subshell writes the tests' pid and exit status, and is what the script
+  # waits on: the commands around the tests keep bash from replacing it with them.
+  ( TEST_ATTEMPT=$attempt "$@" &
+    echo $! > "$pid_file"
+    wait $!
+    echo $? > "$status_file" ) > "$fifo" 2>&1 &
   runner=$!
   start=$(date +%s)
   last_change=$start
@@ -260,7 +289,7 @@ run_once() {
     fi
     if [ -n "$HUNG" ]; then
       echo "Stopping the tests: $HUNG."
-      stop_tree "$runner"
+      stop_tree "$runner" "$pid_file"
       break
     fi
   done

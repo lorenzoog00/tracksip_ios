@@ -208,7 +208,7 @@ jobs:
       # a test failed is never run again.
       # The step's own limit is the script's worst case with some room: two tries of
       # at most 30 min, each after a boot of at most 5 min, the reset between them
-      # (about 6 min) and half a minute to stop each try, about 78 min in all. It only steps in if the script overruns, as it
+      # (about 6 min) and under a minute to stop each try, about 78 min in all. It only steps in if the script overruns, as it
       # did on PR 175 (run 50087175338), when waiting on a stuck xcodebuild took 56 min.
       - name: Test
         id: test

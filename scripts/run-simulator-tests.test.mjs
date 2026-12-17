@@ -5,9 +5,9 @@
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const posix = (path) => path.replace(/\\/g, "/");
@@ -37,7 +37,10 @@ const LEAVES_OUTPUT_OPEN = `echo "Testing started"; ( ( trap '' TERM; sleep 30 )
 const FAILS_THEN_HANG_REPORTED = `echo "Testing started"; echo "Test case 'NightTests/ends()' failed on 'Clone 1' (0.1 seconds)"; echo "Testing failed:"; echo "siptrack (25498) encountered an error (The test runner hung before establishing connection.)"; echo "** TEST EXECUTE FAILED **"; exit 65`;
 
 // Runs the script with a fake test command that does attempts[n - 1] on try n.
-function run(...attempts) {
+const run = (...attempts) => runWith({}, ...attempts);
+
+// Runs the script as run does, with these variables added to its environment.
+function runWith(env, ...attempts) {
   const tries = posix(join(mkdtempSync(join(tmpdir(), "simulator-tests-")), "tries"));
   const fake = [
     `echo "$TEST_ATTEMPT" >> "${tries}"`,
@@ -47,7 +50,7 @@ function run(...attempts) {
   const started = Date.now();
   return new Promise((resolve) => {
     const child = spawn("bash", [script, "bash", "-c", `echo "parent $PPID"\n${fake}`], {
-      env: { ...process.env, START_LIMIT: "3", SILENCE_LIMIT: "2", ATTEMPT_LIMIT: "5", POLL: "0.2", STOP_GRACE: "2", FLUSH_WAIT: "2" },
+      env: { ...process.env, START_LIMIT: "3", SILENCE_LIMIT: "2", ATTEMPT_LIMIT: "5", POLL: "0.2", STOP_GRACE: "2", FLUSH_WAIT: "2", LIST_LIMIT: "2", ...env },
     });
     let out = "";
     child.stdout.on("data", (chunk) => (out += chunk));
@@ -195,6 +198,26 @@ describe("run-simulator-tests.sh", { concurrency: true, timeout: 60_000 }, () =>
     const parent = Number(out.match(/parent (\d+)/)?.[1]);
     assert.ok(parent > 0, out);
     assert.notEqual(parent, script);
+  });
+
+  // On PR 193 (run 50146865777) each stop took minutes: pgrep, listing what to stop,
+  // waited as long as the stuck xcodebuild did.
+  test("a process listing that hangs is given up, and the next try runs", async () => {
+    const bin = mkdtempSync(join(tmpdir(), "hanging-pgrep-"));
+    writeFileSync(join(bin, "pgrep"), "#!/bin/bash\nsleep 30\n", { mode: 0o755 });
+    const { status, tries, seconds, out } = await runWith(
+      { PATH: `${bin}${delimiter}${process.env.PATH}` },
+      `echo "tests $$"; ${IGNORES_STOP}`,
+      PASS,
+    );
+    assert.equal(status, 0, out);
+    assert.equal(tries, 2);
+    assert.match(out, /Could not list what process \d+ started after 2 s/);
+    assert.ok(seconds < 25, `took ${seconds} s`);
+    // The tests themselves were still killed, through the pid the subshell wrote.
+    const tests = out.match(/tests (\d+)/)?.[1];
+    assert.ok(tests, out);
+    assert.notEqual(spawnSync("bash", ["-c", `kill -0 ${tests}`]).status, 0, "the first try's tests are still running");
   });
 
   test("a leftover process that keeps the output open does not hold the script", async () => {
