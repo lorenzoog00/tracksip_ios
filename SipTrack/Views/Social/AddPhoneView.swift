@@ -293,12 +293,11 @@ struct AddPhoneView: View {
             } catch {
                 errorMessage = FirebaseManager.phoneErrorText(error)
                 code = ""
-                focus = .code
                 confirmed = false
             }
             isWorking = false
             isConfirming = false
-            if confirmed { await showSuccess() }
+            if confirmed { await showSuccess() } else { focus = .code }
         }
     }
 
