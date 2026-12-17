@@ -23,27 +23,42 @@ python3 scripts/new-screen.py NightNotes [--section Night] [--title "Notes"]
 
 It writes `SipTrack/Features/<Section>/NightNotesScreen.swift`, `NightNotesContent.swift` and `siptrackTests/NightNotesScreenshotTests.swift`, never overwrites, and the files compile and pass the lock as written. Nothing goes in `project.pbxproj`: those folders are synchronized.
 
+For a rebuild, run it after the *before* commit of step 5, so that commit holds only the old view's test. A screen that reads no state drops the template's `appState`: its screen is the `ScrollView`, the title and `Content(model: .x)`.
+
 ## 3. Shape the Model
 
-Replace the template's `Model` (a headline and items) with what the screen shows, as `String`, `Int`, `Date`, `Bool`, small structs and enums: "0.094%", not a `Double` to format in the view. Formatting and decisions go in a `static func` on the content or a small `enum` beside it, tested in the screenshot test file without a picture. Give `Model` a `static var sample` (everything, long names) and one per state (empty, signed out, error) for the preview and the test.
+Replace the template's `Model` (a headline and items) with what the screen shows, as `String`, `Int`, `Date`, `Bool`, small structs and enums: "0.094%", not a `Double` to format in the view. Formatting and decisions go in a `static func` on the content or a small `enum` beside it, tested in the screenshot test file without a picture. Give `Model` a `static var sample` (everything, long names) and one per state (empty, signed out, error) for the preview and the test. Text the app ships (a guide, a legal page) is a `static let` in its own file, `extension XContent.Model { static let guide = … }`, so the view stays short.
+
+A `DSListRow` title is one line: keep it short and put the rest in `subtitle` ("Why food matters" / "First-pass metabolism"). State only a view needs, such as which row is open, is `@State` in the content, with its first value as an `init` argument so the test can draw it open.
 
 `Actions` holds one closure per thing a tap asks for (`open`, `delete`); the content calls them, the screen decides what they do. A link that only pushes can be a `NavigationLink(value: Route.x)` inside the content.
 
 ## 4. Its Route
+
+Only for a screen pushed by value. One opened by a `NavigationLink { }` or a sheet keeps that; its callers just name the new screen.
 
 1. Add a case to `Route` (`SipTrack/Navigation/Route.swift`), with a doc comment when it carries a value.
 2. Add it to the exhaustive switch in `RouteHost.opensOnNights` (same file): `true` only for a night or the calendar.
 3. Open the screen in `RouteDestinationView` (`SipTrack/Views/RootView.swift`): `case .nightNotes: NightNotesScreen()`. That view already ends it above the tab bar.
 4. Link to it: `NavigationLink(value: Route.nightNotes) { … }`, or a closure in `Actions` that the screen turns into a push.
 
-A screen that replaces an old view keeps the old view's `Route` and swaps only the line in `RouteDestinationView`; then delete the old view in the same pull request.
+A screen that replaces an old view keeps the old view's `Route` and swaps only the line in `RouteDestinationView`; then delete the old view in the same pull request. If an open pull request still writes the old name, leave `typealias OldView = NewScreen` beside the screen, with that pull request's number, instead of editing its files.
 
 ## 5. Screenshots, before and after
 
 A rebuilt screen gets two CI runs on its pull request:
 
-1. **Before**: first push only a test that draws the *old* view into `"<folder>/before"`, with the page names the new one will use. Wait for that run (a later push cancels it).
+1. **Before**: commit only a test that draws the *old* view into `"<folder>/before"`, with the page names the new one will use, and push that commit alone (`git push origin <sha>:<branch>`). Wait for that run: a later push cancels it.
 2. **After**: the rebuild, with the generated test drawing into `"<folder>/after"`.
+
+An old view with its own `ScrollView` measures as tall as the rig allows; draw its first screen instead:
+
+```swift
+try await ScreenshotRig.shoot([("typical", AnyView(OldView()))], into: "learn/before") { view, text, scene in
+    try await ScreenshotRig.draw(view.environment(\.dynamicTypeSize, text).preferredColorScheme(.dark),
+                                 height: ScreenshotRig.phoneHeight, in: scene)
+}
+```
 
 Download the `screenshots` artifact and look at every `after` PNG beside its `before`: a green run only says an image was written. Check clipping at AX3 and nothing cut at the edges. A brand-new screen has only `after`.
 
@@ -79,7 +94,7 @@ Components (`DesignSystem/Components/`):
 |---|---|
 | `.dsScreenColumn(top: DSSpacing.xs)` | the content's column inside the screen's `ScrollView` |
 | `.dsCard()` | one block that stands alone: a notice, a number with its chart |
-| `DSListGroup { … }` + `DSListRow(_ title, subtitle: Text?, size: .regular/.compact, titleWeight:, subtitleLineLimit:, accessory: .none/.chevron/.symbol(_), leading: {…}, trailing: {…})` | every list; name the one closure you pass; `.semibold` for a person |
+| `DSListGroup { … }` + `DSListRow(_ title, subtitle: Text?, size: .regular/.compact, titleWeight:, subtitleLineLimit:, accessory: .none/.chevron/.symbol(_), leading: {…}, trailing: {…})` | every list; pass `leading:` and `trailing:` inside the parentheses, never as trailing closures (they are ambiguous); `.semibold` for a person |
 | `DSIconTile(systemName:, style: .standard/.inverted, tint:)`, `DSListValue("72 kg")` | a row's leading icon / trailing value |
 | `Button { } label: { DSListRow(…) }.buttonStyle(.dsListRow)` | a row that opens something |
 | `DSSectionLabel("Friends")`, `DSSectionLabel(_, actionTitle: "See all") { … }` | the label over a group or block; carries its own spacing |
@@ -144,7 +159,7 @@ VStack(alignment: .leading, spacing: 0) {
 `python3 scripts/architecture-lock.py` runs on every pull request. In `Features/` and `DesignSystem/` (not `Tokens/`) it refuses, line by line:
 
 - a literal font size (`.system(size:)`), `Color(hex:)`, a number as a padding or a corner radius: use the tokens;
-- `.shared`: pass services in (environment, init) and let the Router present;
+- `.shared`: pass services in (environment, init) and let the Router present; a tap's haptic is `@Environment(\.playHaptic) private var playHaptic` and `playHaptic(.selection)`, which keeps the user's setting, not `Haptics.shared`;
 - `Task.sleep` in a file that imports SwiftUI: a store may wait, a view may not.
 
 Everywhere else the counts may only go down, `SipTrack/State/AppState.swift` may not grow, and `swift_lines`, the lines of Swift under `SipTrack/`, may not either: delete the view a screen replaces. Check only, never `--update`: a count that falls passes, and the baseline (`scripts/architecture-lock.json`) is lowered on `dev`, never in a screen's branch. When you merge `origin/dev`, take dev's copy of that file.

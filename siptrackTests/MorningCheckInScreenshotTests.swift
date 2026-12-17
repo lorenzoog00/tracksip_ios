@@ -2,39 +2,27 @@ import SwiftUI
 import Testing
 @testable import siptrack
 
-/// Draws the morning check-in as it is before its rebuild into `morning-check-in/before/` of
-/// the `screenshots` artifact, one screen tall, with its saves held off the simulator's files.
+/// Draws the morning check-in in each of its states, at the default text size and at AX3,
+/// into `morning-check-in/after/` of the `screenshots` artifact, beside `before/`.
 @Suite(.serialized)
 @MainActor
 struct MorningCheckInScreenshotTests {
     @Test func rendersEveryState() async throws {
-        let store = DataStore.shared
-        let held = store.holdsWrites
-        store.holdsWrites = true
-        defer { store.holdsWrites = held }
+        try await ScreenshotRig.shoot([
+            ("ready", AnyView(MorningCheckInContent(model: .sample(), selected: [.headache]))),
+            ("building", AnyView(MorningCheckInContent(model: .sample(.building), selected: [.headache]))),
+            ("failed", AnyView(MorningCheckInContent(model: .sample(.failed), selected: [.headache, .nausea]))),
+            ("unavailable", AnyView(MorningCheckInContent(model: .sample(.unavailable)))),
+            ("ai-off", AnyView(MorningCheckInContent(model: .sample(.aiOff)))),
+        ], into: "morning-check-in/after", settle: .seconds(1))
+    }
 
-        let start = Date().addingTimeInterval(-10 * 3600)
-        let night = NightEvent(id: "shot-morning", startTime: start, endTime: start.addingTimeInterval(4 * 3600),
-                               drivingMode: false, createdAt: start)
-        let ready = AppState()
-        ready.events = [night]
-        ready.userProfile.aiReportsEnabled = true
-        let building = AppState()
-        building.events = [night]
-        building.userProfile.aiReportsEnabled = true
-        building.buildingMorningPlanFor = night.id
-
-        let pages: [ScreenshotRig.Page] = [("ready", ready), ("building", building)].map { name, state in
-            (name: name, view: AnyView(NavigationStack {
-                MorningCheckInView(eventId: night.id, preselected: .headache)
-            }
-            .environmentObject(state)
-            .environment(Router())))
-        }
-        try await ScreenshotRig.shoot(pages, into: "morning-check-in/before") { view, text, scene in
-            try await ScreenshotRig.draw(
-                view.environment(\.dynamicTypeSize, text).preferredColorScheme(.dark),
-                height: ScreenshotRig.phoneHeight, in: scene)
-        }
+    @Test func buildingWinsThenAIOffThenUnavailableThenFailed() {
+        typealias Content = MorningCheckInContent
+        #expect(Content.status(building: true, aiEnabled: false, unavailable: true, failed: true) == .building)
+        #expect(Content.status(building: false, aiEnabled: false, unavailable: true, failed: true) == .aiOff)
+        #expect(Content.status(building: false, aiEnabled: true, unavailable: true, failed: true) == .unavailable)
+        #expect(Content.status(building: false, aiEnabled: true, unavailable: false, failed: true) == .failed)
+        #expect(Content.status(building: false, aiEnabled: true, unavailable: false, failed: false) == .ready)
     }
 }
