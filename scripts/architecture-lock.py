@@ -3,12 +3,13 @@
 Counts, over the app's Swift sources, what the refactor is removing, and compares each
 count with the baseline in architecture-lock.json. A count may only go down:
 
-  python3 scripts/architecture-lock.py            fails when a count differs from the baseline
+  python3 scripts/architecture-lock.py            fails when a count is above the baseline
   python3 scripts/architecture-lock.py --update   lowers the baseline to today's counts
 
-A count above the baseline means the change added what the refactor removes. A count below
-it means the change removed some: lower the baseline in the same pull request, so the gain
-is locked in. --update never raises a number.
+A count above the baseline means the change added what the refactor removes, and fails. A
+count below it means the change removed some: it passes, and the gain is reported. Pull
+requests leave the baseline alone, so parallel ones do not conflict on it; it is lowered on
+dev in batches. --update never raises a number.
 
 Inside SipTrack/DesignSystem and SipTrack/Features nothing is counted: the limit there is
 zero. SipTrack/DesignSystem/Tokens is left out of everything, since it is where the
@@ -98,10 +99,14 @@ def compare(counts, baseline):
         elif count > allowed:
             problems.append(f'{name}: {count}, the baseline allows {allowed}. '
                             f'This change adds {count - allowed}; take them out.')
-        elif count < allowed:
-            problems.append(f'{name}: {count}, the baseline still says {allowed}. '
-                            f'Lower it: python3 scripts/architecture-lock.py --update')
     return problems
+
+
+def gains(counts, baseline):
+    """The counts below the baseline: they pass, and are reported so dev can lower it."""
+    return [f'{name}: {count}, {baseline[name] - count} below the baseline of {baseline[name]}.'
+            for name, count in counts.items()
+            if name in baseline and count < baseline[name]]
 
 
 def lowered(counts, baseline):
@@ -143,6 +148,8 @@ def main(arguments):
         print(problem)
     if problems:
         return 1
+    for gain in gains(counts, baseline):
+        print(gain)
     print('Architecture lock passed')
     return 0
 
