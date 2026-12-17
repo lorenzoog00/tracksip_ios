@@ -53,15 +53,18 @@ struct DSStatHero: View {
     }
 }
 
-/// One number of a `DSStatGrid`, with what it is under it.
+/// One number of a `DSStatGrid`, with what it is under it, and an optional line that puts
+/// it in context ("Usual 1.1").
 struct DSStatCell: View {
     private let value: String
     private let label: String
+    private let detail: String?
     private let tone: DSStatTone
 
-    init(value: String, label: String, tone: DSStatTone = .neutral) {
+    init(value: String, label: String, detail: String? = nil, tone: DSStatTone = .neutral) {
         self.value = value
         self.label = label
+        self.detail = detail
         self.tone = tone
     }
 
@@ -76,12 +79,21 @@ struct DSStatCell: View {
             Text(label)
                 .dsText(.footnote)
                 .foregroundStyle(DSColor.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+            if let detail {
+                Text(detail)
+                    .dsText(.footnote, weight: .medium)
+                    .monospacedDigit()
+                    .foregroundStyle(DSColor.textSecondary)
+                    .padding(.top, DSSpacing.xxs)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
         .padding(.horizontal, DSSpacing.m)
         .padding(.vertical, DSSpacing.s)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(label)
-        .accessibilityValue(value)
+        .accessibilityValue(detail.map { "\(value), \($0)" } ?? value)
     }
 }
 
