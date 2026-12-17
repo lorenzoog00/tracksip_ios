@@ -33,37 +33,34 @@ struct PendingPostCard: View {
 
     private var showsRetry: Bool { stage == .failed || stage == .waiting }
 
-    private var stamp: PhotoStamp {
-        PhotoStamp(drinkName: post.drinkName, drinkIcon: post.drinkIcon, drinkNumber: post.drinkNumber, bac: post.bac)
-    }
-
     var body: some View {
         VStack(alignment: .leading, spacing: DSSpacing.s) {
             header
-            Color.clear
-                .aspectRatio(3 / 4, contentMode: .fit)
-                .frame(maxWidth: .infinity)
-                .overlay {
-                    if let photo {
-                        Image(uiImage: photo)
-                            .resizable()
-                            .scaledToFill()
-                            // Opaque, so the blur never shows a pale rim at the corners.
-                            .blur(radius: PendingPostLook.photoBlur(stage), opaque: true)
-                    } else {
-                        DSColor.surface
+            // The photo and its stamp, one card.
+            VStack(spacing: .zero) {
+                Color.clear
+                    .aspectRatio(3 / 4, contentMode: .fit)
+                    .frame(maxWidth: .infinity)
+                    .overlay {
+                        if let photo {
+                            Image(uiImage: photo)
+                                .resizable()
+                                .scaledToFill()
+                                // Opaque, so the blur never shows a pale rim at the corners.
+                                .blur(radius: PendingPostLook.photoBlur(stage), opaque: true)
+                        } else {
+                            DSColor.surface
+                        }
                     }
-                }
-                .overlay(alignment: .bottomLeading) {
-                    PostStamp(stamp: stamp)
-                        .padding(DSSpacing.s)
-                }
-                .opacity(PendingPostLook.photoOpacity(stage))
-                .animation(.easeOut(duration: 0.25), value: stage)
-                .clipShape(RoundedRectangle(cornerRadius: DSRadius.card, style: .continuous))
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel("Your photo, \(stamp.spokenText), \(spokenStage)")
-                .accessibilityAddTraits(.isImage)
+                    .opacity(PendingPostLook.photoOpacity(stage))
+                    .animation(.easeOut(duration: 0.25), value: stage)
+                    .clipShape(PostStamp.photoShape)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel("Your photo, \(spokenStage)")
+                    .accessibilityAddTraits(.isImage)
+                PostStamp(row: PostStampRow(post))
+                    .opacity(PendingPostLook.photoOpacity(stage))
+            }
         }
         .task(id: post.localAssetId) {
             for await image in NightPhotoStore.thumbnail(for: post.localAssetId, size: CGSize(width: 360, height: 480)) {

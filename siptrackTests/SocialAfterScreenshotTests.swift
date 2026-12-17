@@ -11,7 +11,8 @@ import UIKit
 
 /// The rebuilt Social feed in direction A ("now"), from its content views and hand-made data:
 /// the full feed (out tonight, "leo is out too", a ¡Salud! row, earlier photos stacked), one
-/// post, the opened photo, the ¡Salud! moment, posts on their way, posts that failed, each
+/// post, the stamp row's four states (with BAC, without, first drink, drink 9), the opened
+/// photo, the ¡Salud! moment, posts on their way, posts that failed, each
 /// empty state, the screens before the feed and the comment sheet, at the default text size
 /// and at AX3. PNGs in `build/screenshots/social/after/`. Only a missing image fails.
 @Suite(.serialized)
@@ -52,6 +53,19 @@ struct SocialAfterScreenshotTests {
                                       drink: "Mezcal", icon: "wine-outline", number: 2, bac: nil,
                                       colors: (.systemPink, .systemPurple), isMine: true)
         let allPosts = [myPost, friendPost] + anaEarlier + [oldPost]
+        // The stamp row's states: with BAC (Ana's post), without, the first drink, drink 9.
+        let sofiaNight = SocialShots.night(startedMinutesAgo: 80, peak: 0.03)
+        let noBAC = SocialShots.post("stamp-no-bac", by: SocialShots.sofia, night: sofiaNight, minutesAgo: 0,
+                                     drink: "Beer", icon: "beer-outline", number: 2, bac: nil,
+                                     colors: (.systemOrange, .systemBrown))
+        let diegoNight = SocialShots.night(startedMinutesAgo: 25, peak: 0.01)
+        let firstDrink = SocialShots.post("stamp-first", by: SocialShots.diego, night: diegoNight, minutesAgo: 5,
+                                          drink: "Aperol Spritz", icon: "sunny", number: 1, bac: 0.012,
+                                          colors: (.systemYellow, .systemRed))
+        let longNight = SocialShots.night(startedMinutesAgo: 275, peak: 0.09)
+        let ninth = SocialShots.post("stamp-ninth", by: SocialShots.marco, night: longNight, minutesAgo: 5,
+                                     drink: "Mezcal", icon: "flask-outline", number: 9, bac: 0.094,
+                                     colors: (.systemIndigo, .systemPink))
         let pair = try #require(Cheers.pairs(in: allPosts).first)
         let posting = SocialShots.queued(.uploading, attempts: 1, assetId: asset.id)
         let waiting = SocialShots.queued(.waiting, attempts: 2, assetId: asset.id, photoId: "waiting")
@@ -92,15 +106,18 @@ struct SocialAfterScreenshotTests {
 
         for text in [DynamicTypeSize.large, .accessibility3] {
             let size = SocialShots.sizeName(text)
-            let tall: CGFloat = text.isAccessibilitySize ? 4200 : 2400
             let pages: [(String, AnyView, CGFloat?)] = [
                 ("full-feed", AnyView(feed([myPost, friendPost, oldPost], footer: .none, live: SocialShots.liveRow,
                                            requests: 2, pending: SocialPendingRows(cards: [posting]),
-                                           outToo: SocialShots.diego)), tall + 600),
+                                           outToo: SocialShots.diego)), text.isAccessibilitySize ? 6000 : 3600),
                 ("opened-photo", AnyView(sheet(Self.rows(comments), opened: true)), text.isAccessibilitySize ? 2600 : 1400),
                 ("cheers", AnyView(CheersScreen(pair: pair, onCheers: {}, onContinue: {})), 812),
                 ("cheers-done", AnyView(CheersScreen(pair: pair, cheered: true, onCheers: {}, onContinue: {})), 812),
                 ("one-post", AnyView(card(friendPost, busy).padding(DSSpacing.m)), nil),
+                ("stamp-bac", AnyView(card(friendPost, quiet).padding(DSSpacing.m)), nil),
+                ("stamp-no-bac", AnyView(card(noBAC, quiet).padding(DSSpacing.m)), nil),
+                ("stamp-first-drink", AnyView(card(firstDrink, quiet).padding(DSSpacing.m)), nil),
+                ("stamp-drink-9", AnyView(card(ninth, quiet).padding(DSSpacing.m)), nil),
                 ("posting", AnyView(
                     VStack(spacing: DSSpacing.xl) {
                         PendingPostCard(post: posting, profile: SocialShots.me, onDelete: {})

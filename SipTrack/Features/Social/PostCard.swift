@@ -51,10 +51,15 @@ struct PostCard: View {
             PostHeader(item: item, now: now, openNight: actions.openNight, openProfile: actions.openProfile) {
                 menu
             }
-            PostPhoto(post: item.post, accessibilityText: photoText(live: live), pop: bump?.id ?? 0,
-                      onDoubleTap: doubleTap, onZoom: actions.zoom, earlier: earlier)
-                // A pinched photo grows over the header and the reactions.
-                .zIndex(1)
+            // The photo and its stamp, one card.
+            VStack(spacing: .zero) {
+                PostPhoto(post: item.post, accessibilityText: photoText(live: live), pop: bump?.id ?? 0,
+                          onDoubleTap: doubleTap, onZoom: actions.zoom, earlier: earlier)
+                    .zIndex(1)
+                PostStamp(row: PostStampRow(item.post, night: item.night))
+            }
+            // A pinched photo grows over the header and the reactions.
+            .zIndex(1)
             footer
             if let comment = social.latestComment {
                 latest(comment)
@@ -144,10 +149,10 @@ struct PostCard: View {
         bump = ReactionBump(reaction: PhotoDoubleTap.reaction, id: (bump?.id ?? 0) &+ 1)
     }
 
-    /// "@mariana's photo, Margarita, drink 3, BAC 0.061 percent, live, 4 minutes ago".
+    /// "@mariana's photo, live, 4 minutes ago": the stamp row under it says the rest.
     private func photoText(live: Bool) -> String {
         let who = item.isMine ? "Your photo" : "@\(item.profile.username)'s photo"
         let when = PostStatusLabel.spokenText(takenAt: item.post.takenAt, nightIsLive: live, now: now)
-        return "\(who), \(PhotoStamp(item.post).spokenText), \(when)"
+        return "\(who), \(when)"
     }
 }

@@ -157,9 +157,13 @@ struct OpenedPhotoLead: View {
             PostHeader(item: item, now: now) {
                 DSIconButton(systemName: "xmark", label: "Close", action: close)
             }
-            PostPhoto(post: item.post, accessibilityText: photoText, pop: pop,
-                      onDoubleTap: doubleTap, onZoom: zoom, earlier: earlier)
-                .zIndex(1)
+            VStack(spacing: .zero) {
+                PostPhoto(post: item.post, accessibilityText: photoText, pop: pop,
+                          onDoubleTap: doubleTap, onZoom: zoom, earlier: earlier)
+                    .zIndex(1)
+                PostStamp(row: PostStampRow(item.post, night: item.night))
+            }
+            .zIndex(1)
         }
         .padding(.top, DSSpacing.m)
     }
@@ -173,6 +177,6 @@ struct OpenedPhotoLead: View {
     private var photoText: String {
         let who = item.isMine ? "Your photo" : "@\(item.profile.username)'s photo"
         let when = PostStatusLabel.spokenText(takenAt: item.post.takenAt, nightIsLive: item.night.isLive(now: now), now: now)
-        return "\(who), \(PhotoStamp(item.post).spokenText), \(when)"
+        return "\(who), \(when)"
     }
 }

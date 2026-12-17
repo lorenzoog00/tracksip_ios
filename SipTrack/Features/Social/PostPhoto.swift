@@ -3,7 +3,8 @@ import UIKit
 
 /// A post's photos: the big one with the small one inset in a top corner (tap the inset to
 /// swap the two, drag it sideways to the other corner), held to see the big one whole,
-/// pinched to grow it over the feed, double tapped to react, the stamp bottom-left. Swaps,
+/// pinched to grow it over the feed, double tapped to react. Its stamp is a row under it
+/// (`PostStamp`). Swaps,
 /// moves and holds are this viewer's own and never saved. One element for VoiceOver, with an
 /// action for each of those.
 struct PostPhoto: View {
@@ -47,7 +48,7 @@ struct PostPhoto: View {
     }
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: DSRadius.card, style: .continuous)
+        let shape = PostStamp.photoShape
         // The earlier photos sit in the top corner the small photo isn't in.
         let stackOnLeft = post.insetURL != nil && corner == .topTrailing
         let stackAlignment: Alignment = stackOnLeft ? .topLeading : .topTrailing
@@ -55,11 +56,6 @@ struct PostPhoto: View {
             .aspectRatio(3 / 4, contentMode: .fit)
             .frame(maxWidth: .infinity)
             .overlay { GeometryReader { layers(in: $0.size) } }
-            .overlay(alignment: .bottomLeading) {
-                PostStamp(stamp: PhotoStamp(post))
-                    .padding(DSSpacing.s)
-                    .allowsHitTesting(false)
-            }
             .overlay(alignment: stackAlignment) {
                 if !earlier.isEmpty {
                     EarlierPhotosStack(posts: earlier)
@@ -156,7 +152,8 @@ struct PostPhoto: View {
     /// One of the two photos. Pressing the big one holds it; any lift lets go.
     private func layer(_ source: FeedPhotoSource, preview: Data?, pixels: CGSize, frame rect: CGRect,
                        small: Bool, radius: CGFloat, edge: CGFloat) -> some View {
-        let shape = RoundedRectangle(cornerRadius: small ? radius : DSRadius.card, style: .continuous)
+        // The big one is cut by the post's own shape, square at the bottom where the stamp joins.
+        let shape = RoundedRectangle(cornerRadius: small ? radius : .zero, style: .continuous)
         let url = source.url
         return PostPhotoImage(source: source, preview: preview, pixels: pixels, small: small,
                               reload: reloads[url] ?? 0,
@@ -293,35 +290,7 @@ extension PhotoStamp {
     }
 }
 
-// MARK: - The stamp
-
-/// The stamp on a post, bottom-left on a dark frosted chip, the BAC in its stage colour:
-/// as the camera showed it before the shot.
-struct PhotoStampChip: View {
-    let stamp: PhotoStamp
-
-    var body: some View {
-        HStack(spacing: DSSpacing.xxs) {
-            if let glyph = stamp.glyph {
-                Text(glyph)
-                    .dsText(.footnote)
-            }
-            PhotoStampLabel(stamp: stamp, font: .footnote.weight(.medium))
-        }
-        .padding(.horizontal, DSSpacing.s)
-        .padding(.vertical, DSSpacing.xxs)
-        .background {
-            let shape = RoundedRectangle(cornerRadius: DSRadius.control, style: .continuous)
-            ZStack {
-                shape.fill(.ultraThinMaterial)
-                shape.fill(Color.black.opacity(0.25))
-            }
-        }
-        .environment(\.colorScheme, .dark)
-        // The photo's own label says it.
-        .accessibilityHidden(true)
-    }
-}
+// MARK: - The camera's stamp line
 
 /// A stamp's words, its BAC in the stage colour. When the line doesn't fit, the BAC moves to
 /// a line of its own and only the drink name is cut: the BAC is never shrunk or cut.
@@ -354,16 +323,6 @@ struct PhotoStampLabel: View {
         }
         .font(font)
         .monospacedDigit()
-    }
-}
-
-/// The drinks-and-BAC stamp on a posted photo. One view, so its design is swapped in one
-/// place: today's chip until the new stamp is chosen.
-struct PostStamp: View {
-    let stamp: PhotoStamp
-
-    var body: some View {
-        PhotoStampChip(stamp: stamp)
     }
 }
 
