@@ -59,6 +59,9 @@ struct FeedView: View {
             let posts = shownPosts(now: now)
             let pairs = Cheers.pairs(in: posts)
             let liveRow = PhotoFeedOrdering.liveRow(nights: friends.feed, now: now)
+            let tonight: [CheersPair] = pairs.filter { now.timeIntervalSince($0.at) < Self.tonight }
+            let paired: Set<String> = Set(tonight.map { $0.friend.profile.uid })
+            let outToo: FriendProfile? = Cheers.outTooFriend(liveRow, iCanPost: canPost, paired: paired, now: now)
             let split = PhotoFeedOrdering.splitPending(Array(photoFeed.myPending.reversed()),
                                                        activeEventId: appState.activeEvent?.id, now: now)
             SocialFeedContent(
@@ -68,10 +71,7 @@ struct FeedView: View {
                 pending: SocialPendingRows(cards: split.cards, collapsed: split.collapsed,
                                            postedAwaiting: photoFeed.myPostedAwaiting, offline: postCenter.isOffline),
                 myProfile: friends.myProfile,
-                outToo: Cheers.outTooFriend(liveRow, iCanPost: canPost,
-                                            paired: Set(pairs.filter { now.timeIntervalSince($0.at) < Self.tonight }
-                                                .map(\.friend.profile.uid)),
-                                            now: now),
+                outToo: outToo,
                 posts: posts,
                 cheers: pairs,
                 footer: SocialFeedFooter.pick(nightsKnown: friends.nightsKnown, hasFriends: !friends.friends.isEmpty,
@@ -97,7 +97,7 @@ struct FeedView: View {
                              earlier: threadItem.map { EarlierPhotos.of($0, in: shownPosts(now: Date())) } ?? [])
         }
         .fullScreenCover(item: $cheersUp, onDismiss: showNextCheers) { pair in
-            CheersCover(pair: pair, myUid: friends.myProfile?.uid ?? "")
+            CheersCover(pair: pair, myUid: friends.currentUid ?? "")
         }
         .sheet(item: $peekedNight, onDismiss: {
             guard let next = nightToOpen else { return }

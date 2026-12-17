@@ -48,6 +48,9 @@ struct PostPhoto: View {
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: DSRadius.card, style: .continuous)
+        // The earlier photos sit in the top corner the small photo isn't in.
+        let stackOnLeft = post.insetURL != nil && corner == .topTrailing
+        let stackAlignment: Alignment = stackOnLeft ? .topLeading : .topTrailing
         Color.clear
             .aspectRatio(3 / 4, contentMode: .fit)
             .frame(maxWidth: .infinity)
@@ -57,11 +60,11 @@ struct PostPhoto: View {
                     .padding(DSSpacing.s)
                     .allowsHitTesting(false)
             }
-            .overlay(alignment: post.insetURL != nil && corner == .topTrailing ? .topLeading : .topTrailing) {
+            .overlay(alignment: stackAlignment) {
                 if !earlier.isEmpty {
                     EarlierPhotosStack(posts: earlier)
                         .padding(DSSpacing.s)
-                        .padding(.trailing, DSSpacing.xs)
+                        .padding(stackOnLeft ? .leading : .trailing, DSSpacing.xs)
                         .allowsHitTesting(false)
                         .opacity(insetHidden ? 0 : 1)
                 }

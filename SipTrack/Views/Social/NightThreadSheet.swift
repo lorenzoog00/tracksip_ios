@@ -63,11 +63,7 @@ struct NightThreadSheet: View {
                     report: { reportTarget = $0 },
                     pick: pick
                 ),
-                lead: opened.map { item in
-                    AnyView(OpenedPhotoLead(item: item, now: context.date, mine: store.myReaction, earlier: earlier,
-                                            react: { reaction in Task { await store.react(reaction) } },
-                                            close: { dismiss() }))
-                }
+                lead: lead(now: context.date)
             )
         }
         .preferredColorScheme(.dark)
@@ -113,6 +109,16 @@ struct NightThreadSheet: View {
                 await store.refresh()
             }
         }
+    }
+
+    /// The opened photo above the comments, when there is one.
+    private func lead(now: Date) -> AnyView? {
+        guard let opened else { return nil }
+        let store = self.store
+        let lead = OpenedPhotoLead(item: opened, now: now, mine: store.myReaction, earlier: earlier,
+                                   react: { reaction in Task { await store.react(reaction) } },
+                                   close: { dismiss() })
+        return AnyView(lead)
     }
 
     // MARK: - Data

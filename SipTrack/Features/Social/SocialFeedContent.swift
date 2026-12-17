@@ -118,7 +118,7 @@ struct SocialFeedContent<Card: View>: View {
                                        onDiscard: { actions.discardFailed(pending.collapsed) })
                     }
                     ForEach(posts) { item in
-                        if let pair = cheers.first(where: { $0.newerPostId == item.id }) {
+                        ForEach(cheers.filter { $0.newerPostId == item.id }) { pair in
                             CheersPairRow(pair: pair) { actions.openCheers(pair) }
                         }
                         card(item)

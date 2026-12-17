@@ -283,8 +283,8 @@ struct CommentsSheetContent: View {
                 pillRow(pills).transition(.opacity)
             }
             HStack(alignment: .bottom, spacing: DSSpacing.xs) {
-                TextField("Add a comment", text: $draft,
-                          prompt: Text("Add a comment…").foregroundStyle(DSColor.textTertiary),
+                TextField("Comment on the photo", text: $draft,
+                          prompt: Text("Comment on the photo…").foregroundStyle(DSColor.textTertiary),
                           axis: .vertical)
                     .lineLimit(1...5)
                     .dsText(.body)
