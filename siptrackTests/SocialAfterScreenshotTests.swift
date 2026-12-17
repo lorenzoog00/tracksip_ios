@@ -11,7 +11,7 @@ import UIKit
 
 /// The rebuilt Social feed in direction A ("now"), from its content views and hand-made data:
 /// the full feed (out tonight, "leo is out too", a ¡Salud! row, earlier photos stacked), one
-/// post, the stamp row's four states (with BAC, without, first drink, drink 9), the opened
+/// post, the top bar (wordmark, night pill, bell), the stamp's four states (with BAC, without, first drink, drink 9), the opened
 /// photo, the ¡Salud! moment, posts on their way, posts that failed, each
 /// empty state, the screens before the feed and the comment sheet, at the default text size
 /// and at AX3. PNGs in `build/screenshots/social/after/`. Only a missing image fails.
@@ -87,6 +87,25 @@ struct SocialAfterScreenshotTests {
                 card(item, item.id == friendPost.id ? busy : quiet)
             }
         }
+        // The top bar with stand-ins of the pill's and the bell's sizes: the real ones read the
+        // live night and the activity store.
+        func topBar(night: Bool) -> some View {
+            SocialTopBar {
+                if night {
+                    HStack(spacing: DSSpacing.xs) {
+                        LiveDot()
+                        Text("Your night · 1 h 12 min").dsText(.footnote, weight: .semibold)
+                    }
+                    .padding(.horizontal, DSSpacing.s)
+                    .frame(minHeight: DSSize.pill)
+                    .background(DSColor.surface, in: Capsule())
+                }
+            } bell: {
+                DSIconButton(systemName: "bell", label: "Activity") {}
+            }
+            .padding(.horizontal, DSSpacing.m)
+            .dynamicTypeSize(...DynamicTypeSize.accessibility2)
+        }
         func sheet(_ rows: [CommentRowModel], opened: Bool = false) -> some View {
             CommentsSheetContent(title: NightThreadCopy.title(isOwn: false, ownerName: SocialShots.ana.username),
                                  now: SocialShots.now, rows: rows, counts: busy.counts, mine: busy.mine,
@@ -110,6 +129,7 @@ struct SocialAfterScreenshotTests {
                 ("full-feed", AnyView(feed([myPost, friendPost, oldPost], footer: .none, live: SocialShots.liveRow,
                                            requests: 2, pending: SocialPendingRows(cards: [posting]),
                                            outToo: SocialShots.diego)), text.isAccessibilitySize ? 6000 : 3600),
+                ("top-bar", AnyView(VStack(spacing: DSSpacing.l) { topBar(night: true); topBar(night: false) }), nil),
                 ("opened-photo", AnyView(sheet(Self.rows(comments), opened: true)), text.isAccessibilitySize ? 2600 : 1400),
                 ("cheers", AnyView(CheersScreen(pair: pair, onCheers: {}, onContinue: {})), 812),
                 ("cheers-done", AnyView(CheersScreen(pair: pair, cheered: true, onCheers: {}, onContinue: {})), 812),

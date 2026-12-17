@@ -96,8 +96,7 @@ nonisolated struct PostStampRow: Equatable {
 }
 
 /// A post's stamp, the bottom of one card with the photo above it (the owner's pick): the
-/// drink in a tile with its name and "Drinking now · Sat 14 Dec, 23:48", a small "Tracksip",
-/// then "Drink 4  Out 2:04  0.05 BAC" in one line, the BAC in amber and only when its owner
+/// drink in a tile with its name and "Drinking now · Sat 14 Dec, 23:48", then "Drink 4  Out 2:04  0.05 BAC" in one line, the BAC in amber and only when its owner
 /// shows it. The drink number never grows or takes a colour.
 struct PostStamp: View {
     let row: PostStampRow
@@ -142,11 +141,7 @@ struct PostStamp: View {
                     .foregroundStyle(DSColor.textSecondary)
                     .lineLimit(2)
             }
-            Spacer(minLength: DSSpacing.xs)
-            Text(verbatim: "Tracksip")
-                .dsText(.footnote, weight: .bold)
-                .foregroundStyle(DSColor.textTertiary)
-                .fixedSize()
+            Spacer(minLength: .zero)
         }
     }
 
