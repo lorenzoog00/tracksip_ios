@@ -86,7 +86,7 @@ struct AuthView: View {
         OnboardingScrollingLayout {
             // Which form, said up front and one tap to change: the old link to
             // the other form sat under the fold, below the keyboard.
-            DSSegmentedControl(selection: $isSignUp, segments: [
+            DSSegmentedControl<Bool>(selection: $isSignUp, segments: [
                 (value: true, title: "Create Account"),
                 (value: false, title: "Sign In"),
             ])
