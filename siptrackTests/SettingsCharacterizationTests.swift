@@ -111,9 +111,9 @@ struct SettingsCharacterizationTests {
         }
     }
 
-    /// Finding 1 of the phase 3 design: these settings are never uploaded, and the merge
-    /// starts from the account's copy, so every pull (each launch and foreground) puts
-    /// them back to their defaults. Known until the merge rescues them like haptics.
+    /// Finding 1 of the phase 3 design: these settings are never uploaded, so the account's
+    /// copy carries their defaults. Every pull (each launch and foreground) used to put
+    /// them back; the merge now keeps this phone's values.
     @Test func phoneOnlySettingsSurviveTheAccountsCopy() throws {
         try withAppState { state in
             var local = UserProfile()
@@ -131,16 +131,51 @@ struct SettingsCharacterizationTests {
             state.applyCloudData(pull(UserProfile()))
 
             let merged = state.userProfile
-            withKnownIssue("Settings kept only on this phone go back to their defaults on every pull") {
-                #expect(merged.driverType == .commercial)
-                #expect(merged.bacLimit == 0.02)
-                #expect(merged.notifications.bacApproachWarning == false)
-                #expect(merged.notifications.stageChangeWarning == false)
-                #expect(merged.notifications.drinksPerHour == 4)
-                #expect(merged.waterSuggestions == false)
-                #expect(merged.waterReminderIntervalMinutes == 45)
-                #expect(merged.liveActivityDrinkIds == ["vodka", "gin"])
-            }
+            #expect(merged.driverType == .commercial)
+            #expect(merged.bacLimit == 0.02)
+            #expect(merged.notifications.bacApproachWarning == false)
+            #expect(merged.notifications.stageChangeWarning == false)
+            #expect(merged.notifications.drinksPerHour == 4)
+            #expect(merged.waterSuggestions == false)
+            #expect(merged.waterReminderIntervalMinutes == 45)
+            #expect(merged.liveActivityDrinkIds == ["vodka", "gin"])
+        }
+    }
+
+    /// A limit that came from this phone's country follows the account's country, for this
+    /// phone's driver type.
+    @Test func aCountryLimitFollowsTheAccountsCountryForThisPhonesDriverType() throws {
+        try withAppState { state in
+            var local = UserProfile()
+            local.countryCode = "DE"
+            local.driverType = .commercial
+            local.bacLimit = 0.00
+            state.updateUserProfile(local)
+
+            var cloud = UserProfile()
+            cloud.countryCode = "US"
+            state.applyCloudData(pull(cloud))
+
+            #expect(state.userProfile.driverType == .commercial)
+            #expect(state.userProfile.bacLimit == 0.04)
+        }
+    }
+
+    /// A limit chosen by hand is never overwritten, even when the account's copy brings a country.
+    @Test func aLimitChosenByHandIsNeverOverwritten() throws {
+        try withAppState { state in
+            var local = UserProfile()
+            local.countryCode = nil
+            local.driverType = .novice
+            local.bacLimit = 0.05
+            state.updateUserProfile(local)
+
+            var cloud = UserProfile()
+            cloud.countryCode = "US"
+            state.applyCloudData(pull(cloud))
+
+            #expect(state.userProfile.driverType == .novice)
+            #expect(state.userProfile.bacLimit == 0.05)
         }
     }
 
