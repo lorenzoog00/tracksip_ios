@@ -66,7 +66,7 @@ final class AppContainer {
         // Everything that arrives from outside the screen goes through the Router's one door
         // (`DeepLink`). A URL is the fifth way in: `SipTrackApp` hands it over in `onOpenURL`.
         PushRegistration.onOpen = { [weak router] route in
-            router?.open(DeepLink(push: route))
+            router?.open(push: route)
         }
         // A tapped morning notification (WaterReminderManager) opens the check-in.
         MorningCheckIn.onOpen = { [weak router] eventId, preselected in

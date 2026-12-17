@@ -1,3 +1,4 @@
+import Combine
 import SwiftUI
 
 /// Shown for the second or two between signing in and the cloud profile
@@ -422,7 +423,8 @@ struct RootView: View {
         switch pendingLinkGate {
         case .wait: return
         case .hold:
-            HeldFriendLink().hold(name)
+            // A tapped push belongs to the account it was sent to: never kept for the next.
+            if !router.friendLinkFromPush { HeldFriendLink().hold(name) }
             router.pendingFriendLink = nil
         case .showSocial:
             HeldFriendLink().clear()
@@ -546,7 +548,14 @@ struct RootView: View {
             }
         }
         // Each change of sign-in, onboarding or the tabs: a held friend link comes back.
-        .onChange(of: pendingLinkGate, initial: true) { _, _ in resumeHeldFriendLink() }
+        // A link waiting for the session is kept if the gate turns to holding it.
+        .onChange(of: pendingLinkGate, initial: true) { _, _ in
+            handleFriendLink()
+            handlePendingActivity()
+            resumeHeldFriendLink()
+        }
+        // Only a real sign-out forgets it: sign-up signs a new account in and out on the way.
+        .onReceive(firebase.userDidSignOut) { _ in HeldFriendLink().clear() }
         .onChange(of: appState.reportErrorMessage) { _, message in
             guard let message else { return }
             NoticeCenter.shared.show(Notice(
@@ -576,7 +585,6 @@ struct RootView: View {
             if !signedIn {
                 router.selectedTab = .launch
                 router.pendingFriendLink = nil
-                HeldFriendLink().clear()
                 router.pendingActivity = nil
                 // A "Posted" toast's Undo belongs to the account that posted.
                 ToastCenter.shared.dismissAll()
