@@ -1,6 +1,6 @@
 # Social: three proposals for the owner to choose from
 
-Date: 2026-12-17 · Status: the owner chose A, without location, with the final stamp below. No app code.
+Date: 2026-12-17 · Status: the owner chose A, without location, with the final English stamp below. No app code.
 
 The owner wants the Social tab to feel like "BeReal, but for a night out drinking". The three
 directions below are three different ideas: A is about **now**, B about **the place** you share,
@@ -22,24 +22,37 @@ It always reads as "my night", never "who drank most".
 - Mockups: [`2026-12-17-social-propuestas.html`](2026-12-17-social-propuestas.html) (open with `?d=A`, `?d=B` or `?d=C` for one direction).
 - Images for the owner: `pantallas/social-propuesta-A.png`, `-B.png`, `-C.png` (2400 px wide, 5 screens each).
 
-## Final stamp (2026-12-17): stamp 3, with the drink number and what they are drinking
+## Final stamp (2026-12-17): English, minimal, "Drink 4 · Out 2:04 · 0.05 BAC"
 
-The owner picked stamp 3 (data under the photo, photo untouched) and added: "I want to see the drink number and what they're drinking too, but something like 3. Something marketable."
+The owner approved stamp 3 with the drink number and the current drink, then asked for English, no ordinals and less: "drink 4, out 2:04 hours, 0.05 BAC, something like that. Minimalist from Mobbin, no vibecoding."
 
 - Image: `pantallas/social-A-sello-final.png` (2400 px wide). Mockup: [`2026-12-17-social-A-sello.html?v=final`](2026-12-17-social-A-sello.html).
-- **One card:** the photo and a panel under it (surface colour, same rounded corners), so a screenshot of the post already reads like a share card.
-- **Top line:** the latest drink's icon in a small rounded tile, its name in headline type ("Margarita"), and under it "Bebiendo ahora · sáb 14 dic, 23:48" in grey. "Tracksip" sits small at the right end of that line.
-- **Values row:** three equal columns, a 20 pt bold value over a small grey caps label: `3ª` COPA · `2 h 08` FUERA · `0,04 %` BAC.
-  - Amber appears only on the BAC.
-  - Without "Show BAC on my photos" the row has two columns and no gap.
-  - The ordinal keeps the same size and colour from 1ª to 9ª and beyond: it reads as "my night", never as a score.
-- **Close-ups in the image:** with BAC, without BAC, first drink (`1ª`, Cerveza, 15 min), and a long night (`9ª`, "Vino tinto de la casa", 5 h 40).
-- **Long names:** the drink name has its own line, so only a very long name gets "…".
+- **Layout, after Strava's feed post.** The post's title sits on the background, then one short row of stats, with no box and no dividers:
+  - dark: https://mobbin.com/screens/07591af6-e60a-4967-b462-da7c5516d2f7
+  - light: https://mobbin.com/screens/f9216faa-47b8-4b6c-9e69-6464b21c3d74
+- **Under the untouched photo:**
+  - **Title:** the current drink's icon in grey, then its name in 17 pt semibold ("Margarita").
+  - **Subtitle and wordmark (optional):** "Drinking now · Sat 14 Dec, 23:48" in 13 pt grey, and "Tracksip" in small, faint type at the right of the title.
+  - **Stats row:** `Drink 4` · `Out 2:04` · `0.05 BAC`, in 15 pt. Labels are regular grey and values are semibold white. Amber is used only on the BAC number.
+  - There is no panel, no divider and no ordinal.
+- **Two versions in the image:**
+  - full, with subtitle and wordmark;
+  - stripped, with only the title and the stats row.
+  The stripped one reads better at feed size: the post header already says "Live · 4m ago", so the subtitle repeats the time, and the wordmark adds nothing in the app's own feed. **My pick: stripped in the feed.** The posted photo screen can keep the subtitle.
+- **Close-ups in the image:**
+  - with BAC;
+  - with "Show BAC on my photos" off: the row ends at Out;
+  - the first drink: Drink 1, Beer, Out 0:15;
+  - a long night: Drink 9, House red wine, Out 5:40.
+  Drink 9 keeps the same size, weight and colour as Drink 1.
+- **All UI text in English:** Social, Nights, Search, Settings, "Out tonight · 4", "Live · 4m ago", "Your night · 1h 12m".
+- **Formats:**
+  - Out is h:mm.
+  - The BAC is in % with a dot and two decimals ("0.05 BAC"). The current stamp shows three ("0.061%"), so this rounds to two.
 - **Data, no backend:**
-  - The ordinal and the drink come from the friend's `shared_nights` drinks at or before the photo's `taken_at`: the count, and the last drink's name and icon.
-  - The posts already store `drink_number`, `drink_name` and `drink_icon`.
-  - The time out comes from the night's start, and the BAC from the post's `bac`.
-- **Wordmark:** text in the app's type, no new logo. If the owner prefers, it can show only in the posted photo screen and not in the feed.
+  - The drink number and the drink come from the friend's `shared_nights` drinks at or before the photo's `taken_at`. Posts also store `drink_number`, `drink_name` and `drink_icon`.
+  - Out comes from the night's start.
+  - The BAC is the post's `bac`, which exists only when the setting is on.
 
 ## The owner's choice (2026-12-17): A, with no location and a small stamp
 
