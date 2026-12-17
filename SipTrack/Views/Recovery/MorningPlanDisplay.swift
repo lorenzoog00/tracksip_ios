@@ -146,16 +146,6 @@ enum MorningPlanDisplay {
         return (firstFood ? "Can't face it yet? " : "Stomach off? ") + text
     }
 
-    /// "Hair of the dog. It just pushes the hangover to later." No second full
-    /// stop when the title already ends a sentence.
-    static func skipLine(title: String, why: String) -> String {
-        let head = title.trimmingCharacters(in: .whitespacesAndNewlines)
-        let tail = why.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !tail.isEmpty else { return head }
-        guard let last = head.last else { return tail }
-        return ".!?".contains(last) ? "\(head) \(tail)" : "\(head). \(tail)"
-    }
-
     /// The safety lines the app adds, in order. Never written by the model.
     static func safetyLines(_ safety: PlanSafety) -> [String] {
         var lines: [String] = []

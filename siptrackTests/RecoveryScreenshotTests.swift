@@ -17,7 +17,7 @@ import UIKit
 @MainActor
 struct RecoveryScreenshotTests {
     private static let width: CGFloat = 375
-    private static let folder = "before"
+    private static let folder = "after"
 
     private static let sizes: [(name: String, text: DynamicTypeSize, height: CGFloat)] = [
         ("default", .large, 1500),
@@ -48,13 +48,11 @@ struct RecoveryScreenshotTests {
 
     // MARK: - Pages
 
-    /// Today's plan view, drawn from its content so the photo poll never runs.
+    /// The plan's content, the first thing to do already ticked.
     private static func plan(_ record: MorningRecord) -> AnyView {
-        AnyView(ScrollView {
-            RecoveryPlanContent(eventId: record.id, plan: record.plan, symptoms: record.symptoms,
-                                severity: record.severity, safety: record.safety)
-                .padding(.horizontal, 20)
-                .padding(.top, 8)
+        let first = RecoveryPlanModel.make(record, ticked: []).sections.first?.items.first?.id
+        return AnyView(ScrollView {
+            RecoveryPlanContent(model: .make(record, ticked: Set([first].compactMap { $0 })))
         }
         .background(Color.black))
     }
