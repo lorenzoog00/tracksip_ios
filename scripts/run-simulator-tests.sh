@@ -19,6 +19,24 @@
 # - the run is still going after ATTEMPT_LIMIT seconds. A healthy one took
 #   15-16 min; a stuck one on 2026-12-14 was still running 39 min in.
 # - xcodebuild says the test runner never got going, or xcodebuild crashed.
+# - xcodebuild ends with exit 65 and "** TEST EXECUTE FAILED **" but names no
+#   failing test and no reason at all. The xcresult of each such run (PR 160,
+#   164 and 166, 2026-12-15 and 16) says "The test runner hung before
+#   establishing connection", but xcodebuild left that line out of its output.
+#
+# A try in which any test failed is never run again, even when the simulator
+# hung afterwards: the job fails and names the tests.
+#
+# Before each try the simulator named by SIMULATOR_UDID, if any, is booted and
+# the script waits until it has finished booting. Twice (PR 165 and 169) the app
+# sat at launch waiting on the simulator's notification service, on both tries.
+#
+# The verdict on one finished try can be asked for without running anything,
+# which is how scripts/run-simulator-tests.test.mjs checks it against saved logs:
+#
+#   bash scripts/run-simulator-tests.sh --decide <exit status> <log file>
+#
+# prints "pass", "fail [reason]" or "retry <reason>".
 #
 # Written for the macOS system bash (3.2), so no newer bash features.
 
@@ -27,6 +45,7 @@ set -u
 START_LIMIT=${START_LIMIT:-1500}
 SILENCE_LIMIT=${SILENCE_LIMIT:-360}
 ATTEMPT_LIMIT=${ATTEMPT_LIMIT:-1800}
+BOOT_LIMIT=${BOOT_LIMIT:-300}
 POLL=${POLL:-5}
 STOP_GRACE=${STOP_GRACE:-20}
 FLUSH_WAIT=${FLUSH_WAIT:-10}
@@ -37,6 +56,64 @@ FLUSH_WAIT=${FLUSH_WAIT:-10}
 STARTED_RE="^Testing started|Test [Ss]uite '.*' started|Test run started|Test [Cc]ase '.*' (passed|failed|skipped)"
 # What xcodebuild says when the runner or the simulator never got going.
 HANG_RE="The test runner hung before establishing connection|The test runner timed out while preparing to run tests|Test runner never began executing tests|Failed to establish communication with the test runner|Failed to clone device|Unable to boot (the )?(device|[Ss]imulator)"
+# A line that reports a failing test. XCTest and the clone's lines say
+# "Test case 'NightTests/ends()' failed"; Swift Testing's own lines say
+# "✘ Test ends() failed after 0.1 seconds" and "Test ends() recorded an issue".
+FAILED_TEST_RE="Test [Cc]ase '[^']*' failed|Test [Ss]uite '[^']*' failed|Test [^ ]+ failed after|Test [^ ]+ recorded an issue"
+# Where xcodebuild lists why the run failed. Without either, it gave no reason.
+SUMMARY_RE="^Testing failed:|^Failing tests:"
+
+# Prints up to five failing tests named in a log, on one line.
+failed_tests() {
+  {
+    grep -oE "Test [Cc]ase '[^']*' failed" "$1" | sed -E "s/^Test [Cc]ase '(.*)' failed$/\1/"
+    grep -oE "Test [^ ]+ (failed after|recorded an issue)" "$1" | sed -E "s/^Test ([^ ]+) .*$/\1/"
+  } | awk '!seen[$0]++' | head -n 5 | paste -s -d ' ' -
+}
+
+# Prints why a finished try counts as hung, from its exit status and log, or
+# nothing when it does not.
+hang_reason() {
+  local status=$1 log=$2
+  if [ "$status" -ge 128 ]; then
+    echo "the test command crashed (exit $status)"
+  elif grep -qE "$HANG_RE" "$log"; then
+    grep -oE "$HANG_RE" "$log" | head -n 1
+  elif [ "$status" -eq 65 ] && grep -q '\*\* TEST EXECUTE FAILED \*\*' "$log" &&
+    ! grep -qE "$FAILED_TEST_RE" "$log" && ! grep -qE "$SUMMARY_RE" "$log"; then
+    echo "xcodebuild stopped the tests (exit 65) without naming a failing test or a reason"
+  fi
+}
+
+# The verdict on one try: "pass", "fail [reason]" or "retry <reason>".
+# $3 is why the watch loop stopped the try, if it did.
+decide() {
+  local status=$1 log=$2 hung=${3:-} failed
+  if [ "$status" -eq 0 ]; then
+    echo "pass"
+    return
+  fi
+  [ -n "$hung" ] || hung=$(hang_reason "$status" "$log")
+  if [ -z "$hung" ]; then
+    echo "fail"
+    return
+  fi
+  failed=$(failed_tests "$log")
+  if [ -n "$failed" ]; then
+    echo "fail $hung, after these tests had failed: $failed"
+    return
+  fi
+  echo "retry $hung"
+}
+
+if [ "${1:-}" = "--decide" ]; then
+  if [ "$#" -ne 3 ] || [ ! -r "$3" ]; then
+    echo "usage: $0 --decide <exit status> <log file>" >&2
+    exit 2
+  fi
+  decide "$2" "$3"
+  exit 0
+fi
 
 if [ "$#" -eq 0 ]; then
   echo "usage: $0 <test command> [arguments...]" >&2
@@ -98,8 +175,20 @@ reset_simulators() {
   sleep 5
 }
 
+# Boots the simulator the tests run on and waits until it has finished booting,
+# so the app is not launched into a half-started simulator. Does nothing without
+# SIMULATOR_UDID or xcrun; a boot that does not finish in time is left to the try.
+boot_simulator() {
+  [ -n "${SIMULATOR_UDID:-}" ] || return 0
+  command -v xcrun >/dev/null 2>&1 || return 0
+  local start=$(date +%s)
+  echo "Booting simulator $SIMULATOR_UDID and waiting for it to finish booting (at most $BOOT_LIMIT s)."
+  run_limited "$BOOT_LIMIT" xcrun simctl bootstatus "$SIMULATOR_UDID" -b
+  echo "The simulator was ready after $(( $(date +%s) - start )) s."
+}
+
 # Runs the tests once and streams their output. Sets STATUS to the exit status,
-# and HUNG to why the run counts as hung (empty when it did not hang).
+# and HUNG to why the watch loop stopped the run (empty when it did not).
 run_once() {
   local attempt=$1 log fifo runner streamer started=0 start now size last_size="" last_change waited
   shift
@@ -155,39 +244,46 @@ run_once() {
   done
   kill "$streamer" 2>/dev/null
   wait "$streamer" 2>/dev/null
-  if [ -z "$HUNG" ] && [ "$STATUS" -ne 0 ]; then
-    if [ "$STATUS" -ge 128 ]; then
-      HUNG="the test command crashed (exit $STATUS)"
-    elif grep -qE "$HANG_RE" "$log"; then
-      HUNG=$(grep -oE "$HANG_RE" "$log" | head -n 1)
-    fi
+  VERDICT=$(decide "$STATUS" "$log" "$HUNG")
+}
+
+# The exit status for a failed try: its own, unless it was stopped or crashed.
+failure_status() {
+  if [ "$STATUS" -ne 0 ] && [ "$STATUS" -lt 128 ]; then
+    echo "$STATUS"
+  else
+    echo 1
   fi
 }
 
+boot_simulator
 run_once 1 "$@"
-if [ "$STATUS" -eq 0 ] || [ -z "$HUNG" ]; then
-  exit "$STATUS"
-fi
+case "$VERDICT" in
+  pass) exit 0 ;;
+  "fail "*)
+    echo "::error title=Tests failed, then the simulator hung - not run again::First try: ${VERDICT#fail }"
+    exit "$(failure_status)"
+    ;;
+  fail) exit "$STATUS" ;;
+esac
 
-message="First try: $HUNG."
-# XCTest and the clone's lines say "Test case 'NightTests/ends()' failed";
-# Swift Testing's own lines say "✘ Test ends() failed after 0.1 seconds".
-failed_before=$( {
-  grep -oE "Test [Cc]ase '[^']*' failed" "$WORK/attempt-1.log" | sed -E "s/^Test [Cc]ase '(.*)' failed$/\1/"
-  grep -oE "Test [^ ]+ failed after" "$WORK/attempt-1.log" | sed -E "s/^Test (.*) failed after$/\1/"
-} | head -n 5 | paste -s -d ' ' -)
-if [ -n "$failed_before" ]; then
-  message="$message Before that these tests failed, check them in the log: $failed_before"
-fi
-echo "::warning title=Simulator hung - running the tests again::$message"
+echo "::warning title=Simulator hung - running the tests again::First try: ${VERDICT#retry }. No test had failed, so the tests run once more."
 
 reset_simulators
+boot_simulator
 run_once 2 "$@"
-if [ "$STATUS" -ne 0 ] && [ -n "$HUNG" ]; then
-  echo "::error title=Simulator hung twice::Second try: $HUNG. Rerun the failed job."
-  exit 1
-fi
-if [ "$STATUS" -eq 0 ]; then
-  echo "The tests passed on the second try."
-fi
+case "$VERDICT" in
+  pass)
+    echo "The tests passed on the second try."
+    exit 0
+    ;;
+  "retry "*)
+    echo "::error title=Simulator hung twice::Second try: ${VERDICT#retry }. Rerun the failed job."
+    exit 1
+    ;;
+  "fail "*)
+    echo "::error title=Tests failed on the second try::Second try: ${VERDICT#fail }"
+    exit "$(failure_status)"
+    ;;
+esac
 exit "$STATUS"

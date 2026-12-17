@@ -85,7 +85,7 @@ struct SocialRootView: View {
                 feed
                     .sheet(isPresented: friendLinkBinding) {
                         if let name = router.pendingFriendLink {
-                            FriendLinkSheet(username: name)
+                            AddFriendSheet(username: name)
                         }
                     }
                     // Any way it closes counts as answered, a swipe down included.
@@ -479,7 +479,7 @@ struct SocialRootView: View {
         .navigationDestination(item: $openedPhoto) { ActivityPhotoView(target: $0, photoFeed: photoFeed) }
         .navigationDestination(isPresented: openedProfileBinding) {
             if let openedProfile {
-                FriendProfileView(profile: openedProfile)
+                FriendProfileScreen(profile: openedProfile)
                     .endsAboveAppTabBar()
             }
         }
