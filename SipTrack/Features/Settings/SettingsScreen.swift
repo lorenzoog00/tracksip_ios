@@ -81,23 +81,14 @@ private struct SettingsHeader: View {
     var body: some View {
         SettingsSection {
             if !firebase.isSignedIn {
-                NavigationLink {
+                link(SettingsHeaderCard(title: "Sign in", subtitle: "To post photos and see friends")) {
                     AuthView(startOnSignUp: false)
-                        .endsAboveAppTabBar()
-                } label: {
-                    SettingsHeaderCard(title: "Sign in", subtitle: "To post photos and see friends")
                 }
-                .buttonStyle(.dsListRow)
             } else if let me = friends.myProfile {
-                NavigationLink {
+                link(SettingsHeaderCard(profile: me, pill: SettingsCopy.headerPill(
+                    isSignedIn: true, hasPhone: firebase.phoneNumber != nil))) {
                     AccountScreen()
-                        .endsAboveAppTabBar()
-                } label: {
-                    SettingsHeaderCard(profile: me,
-                                       pill: SettingsCopy.headerPill(isSignedIn: true,
-                                                                     hasPhone: firebase.phoneNumber != nil))
                 }
-                .buttonStyle(.dsListRow)
             } else if !friends.profileLoaded {
                 SettingsHeaderCard(title: "Your profile", subtitle: "Connecting…", accessory: .none)
             } else {
@@ -116,6 +107,16 @@ private struct SettingsHeader: View {
                 }
             }
         }
+    }
+
+    private func link(_ card: SettingsHeaderCard, @ViewBuilder to destination: () -> some View) -> some View {
+        NavigationLink {
+            destination()
+                .endsAboveAppTabBar()
+        } label: {
+            card
+        }
+        .buttonStyle(.dsListRow)
     }
 }
 
@@ -159,12 +160,7 @@ struct SettingsHeaderCard: View {
             }
         }, trailing: {
             if let pill {
-                Text(pill)
-                    .dsText(.footnote, weight: .semibold)
-                    .foregroundStyle(DSColor.textPrimary)
-                    .padding(.horizontal, DSSpacing.s)
-                    .frame(minHeight: DSSize.pill)
-                    .background(DSColor.surfaceRaised, in: Capsule())
+                SettingsPill(pill)
             }
         })
         .padding(.vertical, DSSpacing.xxs)

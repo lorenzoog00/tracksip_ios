@@ -38,13 +38,9 @@ struct AccountContent: View {
                 AccountActionsGroup()
             } else {
                 SettingsSection("Sign-in") {
-                    NavigationLink {
+                    SettingsLinkRow("Sign in to sync", subtitle: "Back up your data across devices") {
                         AuthView(startOnSignUp: false)
-                            .endsAboveAppTabBar()
-                    } label: {
-                        SettingsRowLabel("Sign in to sync", subtitle: "Back up your data across devices")
                     }
-                    .buttonStyle(.dsListRow)
                 }
             }
         }
@@ -92,12 +88,7 @@ private struct AccountPhoneGroup: View {
                 .buttonStyle(.dsListRow)
             }
         } footer: {
-            if let phoneError {
-                Text(phoneError)
-                    .foregroundStyle(DSColor.danger)
-            } else {
-                Text("Friends who have your number saved can find you. Nobody sees it.")
-            }
+            SettingsFooterText("Friends who have your number saved can find you. Nobody sees it.", error: phoneError)
         }
         .confirmationDialog("Remove your number?", isPresented: $confirmRemovePhone, titleVisibility: .visible) {
             Button("Remove", role: .destructive) { removePhone() }

@@ -1,5 +1,4 @@
 import SwiftUI
-import UIKit
 
 /// The water reminders, a group of Notifications of their own: the nudges in the app, the
 /// push reminders during a night, and how often they come. Getting Started's water step
@@ -68,10 +67,8 @@ struct WaterRemindersSection: View {
             Text("Allow Tracksip notifications in iPhone Settings, then try again.")
                 .dsText(.footnote)
                 .foregroundStyle(DSColor.textSecondary)
-            Button("Open iPhone Settings") {
-                if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
-            }
-            .buttonStyle(.dsPill)
+            Button("Open iPhone Settings") { openURL(SettingsLinks.iPhoneSettings) }
+                .buttonStyle(.dsPill)
         }
         .padding(.horizontal, DSSpacing.m)
         .padding(.vertical, DSSpacing.s)
@@ -80,17 +77,8 @@ struct WaterRemindersSection: View {
 
     private var intervalRow: some View {
         VStack(alignment: .leading, spacing: DSSpacing.xs) {
-            HStack(spacing: DSSpacing.xs) {
-                Text("Remind me every")
-                    .dsText(.body, weight: .medium)
-                    .foregroundStyle(DSColor.textPrimary)
-                Spacer(minLength: DSSpacing.xs)
-                Text("\(numbers.waterInterval) min")
-                    .dsText(.body)
-                    .monospacedDigit()
-                    .foregroundStyle(DSColor.textSecondary)
-            }
-            .accessibilityHidden(true)
+            SettingsValueLabel(title: "Remind me every", value: "\(numbers.waterInterval) min")
+                .accessibilityHidden(true)
             Slider(value: Binding(get: { Double(numbers.waterInterval) },
                                   set: { numbers.set(.waterInterval, to: Int($0)) }),
                    in: 10...60, step: 1)

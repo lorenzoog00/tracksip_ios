@@ -8,10 +8,7 @@ struct WhoSeesWhatScreen: View {
 
     /// Off deletes the stats doc friends read; on publishes it. Synced with the account.
     private var shareStatsBinding: Binding<Bool> {
-        Binding(
-            get: { appState.shareStatsWithFriends },
-            set: { appState.setShareStatsWithFriends($0) }
-        )
+        Binding(get: { appState.shareStatsWithFriends }, set: { appState.setShareStatsWithFriends($0) })
     }
 
     var body: some View {

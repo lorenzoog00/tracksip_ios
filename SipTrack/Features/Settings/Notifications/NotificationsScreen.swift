@@ -133,16 +133,7 @@ struct NotificationsScreen: View {
     private func stepperRow(_ label: String, value: Int, range: ClosedRange<Int>, step: Int = 1,
                             set: @escaping (Int) -> Void) -> some View {
         Stepper(value: Binding(get: { value }, set: set), in: range, step: step) {
-            HStack(spacing: DSSpacing.xs) {
-                Text(label)
-                    .dsText(.body, weight: .medium)
-                    .foregroundStyle(DSColor.textPrimary)
-                Spacer(minLength: DSSpacing.xs)
-                Text("\(value)")
-                    .dsText(.body)
-                    .monospacedDigit()
-                    .foregroundStyle(DSColor.textSecondary)
-            }
+            SettingsValueLabel(title: label, value: "\(value)")
         }
         .padding(.horizontal, DSSpacing.m)
         .padding(.vertical, DSSpacing.xs)

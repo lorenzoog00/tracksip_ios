@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 // MARK: - Links and words
 
@@ -6,6 +7,8 @@ enum SettingsLinks {
     static let privacyPolicy = URL(string: "https://tracksip.online/policy")!
     static let termsOfUse = URL(string: "https://www.apple.com/legal/internet-services/itunes/dev/stdeula/")!
     static let anthropicPrivacy = URL(string: "https://www.anthropic.com/legal/privacy")!
+    /// Tracksip's page in iPhone Settings, the only place a refused permission comes back.
+    static let iPhoneSettings = URL(string: UIApplication.openSettingsURLString)!
 }
 
 /// The words on Settings rows, kept out of the views so the tests can reach them.
@@ -111,6 +114,26 @@ extension SettingsSection where Footer == EmptyView {
     }
 }
 
+/// A group's footer: why the last change failed, in red, or else what the group is for.
+struct SettingsFooterText: View {
+    private let text: String?
+    private let error: String?
+
+    init(_ text: String? = nil, error: String?) {
+        self.text = text
+        self.error = error
+    }
+
+    var body: some View {
+        if let error {
+            Text(error)
+                .foregroundStyle(DSColor.danger)
+        } else if let text {
+            Text(text)
+        }
+    }
+}
+
 // MARK: - Rows
 
 /// A row that opens a page: an icon, the title, its value and a chevron.
@@ -212,6 +235,79 @@ struct SettingsToggleRow: View {
         .padding(.horizontal, DSSpacing.m)
         .padding(.vertical, DSSpacing.s)
         .frame(minHeight: subtitle == nil ? DSSize.rowCompact : DSSize.row)
+    }
+}
+
+/// A choice of a few under its title, with a line under it when the choice needs saying.
+struct SettingsPickerRow<Value: Hashable>: View {
+    private let title: String
+    @Binding private var selection: Value
+    private let segments: [(value: Value, title: String)]
+    private let note: String?
+
+    init(_ title: String, selection: Binding<Value>, segments: [(value: Value, title: String)],
+         note: String? = nil) {
+        self.title = title
+        _selection = selection
+        self.segments = segments
+        self.note = note
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: DSSpacing.xs) {
+            Text(title)
+                .dsText(.body, weight: .medium)
+                .foregroundStyle(DSColor.textPrimary)
+            DSSegmentedControl(selection: $selection, segments: segments)
+            if let note {
+                Text(note)
+                    .dsText(.footnote)
+                    .foregroundStyle(DSColor.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .padding(.horizontal, DSSpacing.m)
+        .padding(.vertical, DSSpacing.s)
+    }
+}
+
+/// A title with its number at the end, over a stepper or a slider.
+struct SettingsValueLabel: View {
+    let title: String
+    let value: String
+
+    var body: some View {
+        HStack(spacing: DSSpacing.xs) {
+            Text(title)
+                .dsText(.body, weight: .medium)
+                .foregroundStyle(DSColor.textPrimary)
+            Spacer(minLength: DSSpacing.xs)
+            Text(value)
+                .dsText(.body)
+                .monospacedDigit()
+                .foregroundStyle(DSColor.textSecondary)
+        }
+    }
+}
+
+/// A word in a capsule at the end of a row: what the row does ("Edit", "Allow") or what is
+/// left to do ("Add phone"). Drawn, not a button: the whole row is the button.
+struct SettingsPill: View {
+    private let title: String
+    private let kind: DSPillButtonStyle.Kind
+
+    init(_ title: String, kind: DSPillButtonStyle.Kind = .neutral) {
+        self.title = title
+        self.kind = kind
+    }
+
+    var body: some View {
+        Text(title)
+            .dsText(.footnote, weight: .semibold)
+            .foregroundStyle(kind.foreground)
+            .padding(.horizontal, DSSpacing.s)
+            .frame(minHeight: DSSize.pill)
+            .background(kind.background, in: Capsule())
     }
 }
 

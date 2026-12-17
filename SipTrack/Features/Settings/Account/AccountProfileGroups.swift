@@ -20,9 +20,6 @@ struct AccountProfileGroups: View {
     @State private var nameError: String?
     @FocusState private var nameFocused: Bool
 
-    /// The server's limit, in Unicode scalars: what its `[...name].length` counts.
-    private static let nameLimit = 30
-
     private var savedName: String { friends.myProfile?.name ?? profile.name ?? "" }
 
     private var trimmedNameDraft: String {
@@ -57,10 +54,7 @@ struct AccountProfileGroups: View {
             if !nameFocused && !isSavingName { nameDraft = name ?? "" }
         }
         .onChange(of: nameDraft) { _, typed in
-            // Counted as the server counts (an emoji can be several scalars), cut on whole
-            // characters so none is split.
-            var capped = typed
-            while capped.unicodeScalars.count > Self.nameLimit { capped.removeLast() }
+            let capped = DisplayNameRules.capped(typed)
             if capped != typed { nameDraft = capped }
             nameError = nil
         }
@@ -108,12 +102,7 @@ struct AccountProfileGroups: View {
                             }
                         }
                 }, trailing: {
-                    Text("Edit")
-                        .dsText(.footnote, weight: .semibold)
-                        .foregroundStyle(DSColor.textPrimary)
-                        .padding(.horizontal, DSSpacing.s)
-                        .frame(minHeight: DSSize.pill)
-                        .background(DSColor.surfaceRaised, in: Capsule())
+                    SettingsPill("Edit")
                 })
             }
             .buttonStyle(.dsListRow)
@@ -121,10 +110,7 @@ struct AccountProfileGroups: View {
             .accessibilityLabel("Profile photo")
             .accessibilityHint("Choose or remove your photo")
         } footer: {
-            if let avatarError {
-                Text(avatarError)
-                    .foregroundStyle(DSColor.danger)
-            }
+            SettingsFooterText(error: avatarError)
         }
     }
 
@@ -157,12 +143,8 @@ struct AccountProfileGroups: View {
             .padding(.vertical, DSSpacing.xs)
             .frame(minHeight: DSSize.rowCompact)
         } footer: {
-            if let nameError {
-                Text(nameError)
-                    .foregroundStyle(DSColor.danger)
-            } else {
-                Text("Shown above your @username. Leave it empty to show just your @username.")
-            }
+            SettingsFooterText("Shown above your @username. Leave it empty to show just your @username.",
+                               error: nameError)
         }
     }
 
@@ -201,5 +183,19 @@ struct AccountProfileGroups: View {
             }
             isUpdatingAvatar = false
         }
+    }
+}
+
+/// The name as the server takes it.
+enum DisplayNameRules {
+    /// The server's limit, in Unicode scalars: what its `[...name].length` counts.
+    static let limit = 30
+
+    /// The name cut to the limit as the server counts it (an emoji can be several scalars),
+    /// on whole characters so none is split.
+    static func capped(_ name: String) -> String {
+        var capped = name
+        while capped.unicodeScalars.count > limit { capped.removeLast() }
+        return capped
     }
 }

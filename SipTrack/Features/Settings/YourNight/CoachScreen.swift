@@ -14,10 +14,7 @@ struct CoachScreen: View {
 
     /// Saved at once: on generates the reports due, off cancels morning notifications.
     private var reportsBinding: Binding<Bool> {
-        Binding(
-            get: { appState.userProfile.aiReportsEnabled == true },
-            set: { appState.setAIReportsEnabled($0) }
-        )
+        Binding(get: { appState.userProfile.aiReportsEnabled == true }, set: { appState.setAIReportsEnabled($0) })
     }
 
     var body: some View {

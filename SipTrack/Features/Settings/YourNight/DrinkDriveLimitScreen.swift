@@ -14,11 +14,14 @@ struct DrinkDriveLimitScreen: View {
         SettingsScrollPage("Drink-drive limit") {
             SettingsSection {
                 countryRow
-                driverTypeRow
+                SettingsPickerRow("Driver type", selection: appState.settingBinding(\.driverType),
+                                  segments: DriverType.allCases.map { (value: $0, title: $0.displayName) },
+                                  note: profile.driverType.sub)
                 if let country = LegalBACLimits.find(profile.countryCode) {
                     resolvedLimitRow(country)
                 } else {
-                    manualLimitRow
+                    SettingsPickerRow("BAC limit", selection: appState.settingBinding(\.bacLimit),
+                                      segments: Self.manualLimits.map { (value: $0, title: String(format: "%.2f%%", $0)) })
                 }
             } footer: {
                 if let note = LegalBACLimits.find(profile.countryCode)?.note {
@@ -63,29 +66,6 @@ struct DrinkDriveLimitScreen: View {
         .buttonStyle(.dsListRow)
     }
 
-    private var driverTypeRow: some View {
-        VStack(alignment: .leading, spacing: DSSpacing.xs) {
-            Text("Driver type")
-                .dsText(.body, weight: .medium)
-                .foregroundStyle(DSColor.textPrimary)
-            DSSegmentedControl(selection: driverBinding,
-                               segments: DriverType.allCases.map { (value: $0, title: $0.displayName) })
-            Text(profile.driverType.sub)
-                .dsText(.footnote)
-                .foregroundStyle(DSColor.textSecondary)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        .padding(.horizontal, DSSpacing.m)
-        .padding(.vertical, DSSpacing.s)
-    }
-
-    private var driverBinding: Binding<DriverType> {
-        Binding(
-            get: { profile.driverType },
-            set: { driver in appState.updateSetting { $0.driverType = driver } }
-        )
-    }
-
     private func resolvedLimitRow(_ country: LegalBACLimit) -> some View {
         let resolved = country.limit(for: profile.driverType)
         return DSListRow("Your limit", size: .compact, trailing: {
@@ -94,34 +74,13 @@ struct DrinkDriveLimitScreen: View {
         .accessibilityElement(children: .combine)
     }
 
-    private var manualLimitRow: some View {
-        VStack(alignment: .leading, spacing: DSSpacing.xs) {
-            Text("BAC limit")
-                .dsText(.body, weight: .medium)
-                .foregroundStyle(DSColor.textPrimary)
-            DSSegmentedControl(selection: manualLimitBinding,
-                               segments: Self.manualLimits.map { (value: $0, title: String(format: "%.2f%%", $0)) })
-        }
-        .padding(.horizontal, DSSpacing.m)
-        .padding(.vertical, DSSpacing.s)
-    }
-
     /// The limits that can be chosen by hand, as the old picker offered them.
     private static let manualLimits: [Double] = [0.00, 0.02, 0.03, 0.05, 0.08]
-
-    private var manualLimitBinding: Binding<Double> {
-        Binding(
-            get: { profile.bacLimit },
-            set: { limit in appState.updateSetting { $0.bacLimit = limit } }
-        )
-    }
 
     /// The inverse of `countryDetectionDisabled`, which "Don't check again" on the
     /// detected-country sheet sets.
     private var detectCountryBinding: Binding<Bool> {
-        Binding(
-            get: { !profile.countryDetectionDisabled },
-            set: { on in appState.updateSetting { $0.countryDetectionDisabled = !on } }
-        )
+        Binding(get: { !profile.countryDetectionDisabled },
+                set: { on in appState.updateSetting { $0.countryDetectionDisabled = !on } })
     }
 }

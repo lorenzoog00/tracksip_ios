@@ -11,9 +11,8 @@ struct BodyScreen: View {
     enum Field: Hashable, CaseIterable { case weight, height, birthYear }
 
     @FocusState private var focused: Field?
-    @State private var weightStr = ""
-    @State private var heightStr = ""
-    @State private var birthYearStr = ""
+    /// Each field as typed. It follows the saved value while not being typed in.
+    @State private var texts: [Field: String] = [:]
     /// The focused field's text when it was tapped. Leaving it saves only if it was typed
     /// in since (`BodyFieldRules.shouldCommit`).
     @State private var textAtFocus = ""
@@ -23,18 +22,13 @@ struct BodyScreen: View {
     var body: some View {
         SettingsScrollPage("Your body") {
             SettingsSection {
-                sexRow
-                numberRow("Weight", unit: "kg", text: $weightStr, placeholder: "70", field: .weight)
-                numberRow("Height", unit: "cm", text: $heightStr, placeholder: "175", field: .height, optional: true)
-                numberRow("Birth year", unit: nil, text: $birthYearStr, placeholder: "1995", field: .birthYear,
-                          optional: true)
+                SettingsPickerRow("Biological sex", selection: appState.settingBinding(\.sex),
+                                  segments: Sex.allCases.map { (value: $0, title: $0.rawValue) })
+                numberRow("Weight", unit: "kg", placeholder: "70", field: .weight)
+                numberRow("Height", unit: "cm", placeholder: "175", field: .height, optional: true)
+                numberRow("Birth year", unit: nil, placeholder: "1995", field: .birthYear, optional: true)
             } footer: {
-                if let fieldError {
-                    Text(fieldError)
-                        .foregroundStyle(DSColor.danger)
-                } else {
-                    Text("Tracksip works out your blood alcohol from these.")
-                }
+                SettingsFooterText("Tracksip works out your blood alcohol from these.", error: fieldError)
             }
         }
         .scrollDismissesKeyboard(.immediately)
@@ -45,11 +39,13 @@ struct BodyScreen: View {
                     .foregroundStyle(DSColor.textPrimary)
             }
         }
-        .onAppear { loadFields() }
+        .onAppear {
+            for field in Field.allCases { texts[field] = savedText(field) }
+        }
         // Leaving a field (Done, another field, a scroll) saves it.
         .onChange(of: focused) { left, entered in
             if let left { commit(left) }
-            if let entered { textAtFocus = text(entered) }
+            if let entered { textAtFocus = texts[entered] ?? "" }
         }
         .onDisappear {
             if let field = focused { commit(field) }
@@ -61,30 +57,11 @@ struct BodyScreen: View {
         .onChange(of: appState.userProfile.birthYear) { _, _ in reload(.birthYear) }
     }
 
-    private var sexRow: some View {
-        VStack(alignment: .leading, spacing: DSSpacing.xs) {
-            Text("Biological sex")
-                .dsText(.body, weight: .medium)
-                .foregroundStyle(DSColor.textPrimary)
-            DSSegmentedControl(selection: sexBinding,
-                               segments: Sex.allCases.map { (value: $0, title: $0.rawValue) })
-        }
-        .padding(.horizontal, DSSpacing.m)
-        .padding(.vertical, DSSpacing.s)
-    }
-
-    private var sexBinding: Binding<Sex> {
-        Binding(
-            get: { appState.userProfile.sex },
-            set: { sex in appState.updateSetting { $0.sex = sex } }
-        )
-    }
-
-    private func numberRow(_ label: String, unit: String?, text: Binding<String>, placeholder: String,
-                           field: Field, optional: Bool = false) -> some View {
+    private func numberRow(_ label: String, unit: String?, placeholder: String, field: Field,
+                           optional: Bool = false) -> some View {
         DSListRow(label, subtitle: optional ? Text("Optional") : nil, trailing: {
             HStack(spacing: DSSpacing.xs) {
-                TextField(placeholder, text: text)
+                TextField(placeholder, text: Binding(get: { texts[field] ?? "" }, set: { texts[field] = $0 }))
                     .keyboardType(.numberPad)
                     .multilineTextAlignment(.trailing)
                     .focused($focused, equals: field)
@@ -103,96 +80,56 @@ struct BodyScreen: View {
 
     // MARK: Saving the number fields
 
-    private static func wholeText(_ value: Double) -> String { "\(Int(value))" }
-
     /// The saved value as its field shows it.
     private func savedText(_ field: Field) -> String {
         let p = appState.userProfile
         switch field {
-        case .weight: return Self.wholeText(p.weightKg)
-        case .height: return p.heightCm.map { Self.wholeText($0) } ?? ""
+        case .weight: return BodyFieldRules.wholeText(p.weightKg)
+        case .height: return p.heightCm.map(BodyFieldRules.wholeText) ?? ""
         case .birthYear: return p.birthYear.map { "\($0)" } ?? ""
-        }
-    }
-
-    private func text(_ field: Field) -> String {
-        switch field {
-        case .weight: return weightStr
-        case .height: return heightStr
-        case .birthYear: return birthYearStr
-        }
-    }
-
-    private func setText(_ text: String, for field: Field) {
-        switch field {
-        case .weight: weightStr = text
-        case .height: heightStr = text
-        case .birthYear: birthYearStr = text
-        }
-    }
-
-    private func loadFields() {
-        for field in Field.allCases {
-            setText(savedText(field), for: field)
         }
     }
 
     /// The saved value changed: show it, unless the field is being typed in.
     private func reload(_ field: Field) {
         guard focused != field else { return }
-        setText(savedText(field), for: field)
+        texts[field] = savedText(field)
     }
 
     private func commit(_ field: Field) {
+        let text = texts[field] ?? ""
         // Left as it was tapped, or as it is saved: nothing to save, even when the saved
         // weight has decimals, or the page's copy is older than the saved value.
-        guard BodyFieldRules.shouldCommit(text: text(field), atFocus: textAtFocus,
-                                          saved: savedText(field)) else { return }
-        switch field {
-        case .weight: commitWeight()
-        case .height: commitHeight()
-        case .birthYear: commitBirthYear()
-        }
-    }
-
-    private func commitWeight() {
-        let saved = appState.userProfile.weightKg
-        guard let weight = BodyFieldRules.weight(weightStr) else {
-            fieldError = "Weight must be between 30 and 300 kg."
-            weightStr = Self.wholeText(saved)
-            return
-        }
-        fieldError = nil
-        appState.updateSetting { $0.weightKg = weight }
-        weightStr = Self.wholeText(weight)
-    }
-
-    private func commitHeight() {
-        switch BodyFieldRules.height(heightStr) {
-        case .value(let height):
-            fieldError = nil
-            appState.updateSetting { $0.heightCm = height }
-        case .cleared:
-            fieldError = nil
-            appState.updateSetting { $0.heightCm = nil }
-        case .rejected:
-            fieldError = "Height must be between 100 and 250 cm."
-            heightStr = savedText(.height)
-        }
-    }
-
-    private func commitBirthYear() {
+        guard BodyFieldRules.shouldCommit(text: text, atFocus: textAtFocus, saved: savedText(field)) else { return }
         let currentYear = Calendar.current.component(.year, from: Date())
-        switch BodyFieldRules.birthYear(birthYearStr, currentYear: currentYear) {
-        case .value(let year):
+        switch field {
+        case .weight:
+            let weight = BodyFieldRules.weight(text)
+            let result: FieldCommit<Double> = weight.map { .value($0) } ?? .rejected
+            save(result, field, currentYear: currentYear) { profile, kg in profile.weightKg = kg ?? profile.weightKg }
+            if let weight { texts[.weight] = BodyFieldRules.wholeText(weight) }
+        case .height:
+            save(BodyFieldRules.height(text), field, currentYear: currentYear) { $0.heightCm = $1 }
+        case .birthYear:
+            save(BodyFieldRules.birthYear(text, currentYear: currentYear), field, currentYear: currentYear) {
+                $0.birthYear = $1
+            }
+        }
+    }
+
+    /// Saves a value or a cleared field; a refused one puts the saved value back and says why.
+    private func save<Value>(_ result: FieldCommit<Value>, _ field: Field, currentYear: Int,
+                             _ apply: @escaping (inout UserProfile, Value?) -> Void) {
+        switch result {
+        case .value(let value):
             fieldError = nil
-            appState.updateSetting { $0.birthYear = year }
+            appState.updateSetting { apply(&$0, value) }
         case .cleared:
             fieldError = nil
-            appState.updateSetting { $0.birthYear = nil }
+            appState.updateSetting { apply(&$0, nil) }
         case .rejected:
-            fieldError = "Birth year must be between 1901 and \(currentYear - 1)."
-            birthYearStr = savedText(.birthYear)
+            fieldError = BodyFieldRules.refusal(field, currentYear: currentYear)
+            texts[field] = savedText(field)
         }
     }
 }
@@ -232,4 +169,16 @@ enum BodyFieldRules {
         guard let year = Int(text), year > 1900, year < currentYear else { return .rejected }
         return .value(year)
     }
+
+    /// Why a field's text wasn't saved, under the fields.
+    static func refusal(_ field: BodyScreen.Field, currentYear: Int) -> String {
+        switch field {
+        case .weight: "Weight must be between 30 and 300 kg."
+        case .height: "Height must be between 100 and 250 cm."
+        case .birthYear: "Birth year must be between 1901 and \(currentYear - 1)."
+        }
+    }
+
+    /// A saved number as its field shows it: whole, as the number pad types it.
+    static func wholeText(_ value: Double) -> String { "\(Int(value))" }
 }

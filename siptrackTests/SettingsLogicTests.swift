@@ -43,8 +43,26 @@ struct SettingsLogicTests {
     @Test func thePermissionsPageListsTheFiveTheAppAsksFor() {
         #expect(DevicePermission.allCases == [.camera, .photos, .contacts, .notifications, .location])
         for permission in DevicePermission.allCases {
-            #expect(!PermissionCopy.purpose(permission).isEmpty)
+            #expect(!PermissionCopy.row(permission).purpose.isEmpty)
         }
+    }
+
+    // MARK: - Account and Your body
+
+    @Test func aNameIsCutAtThirtyScalarsOnWholeCharacters() {
+        #expect(DisplayNameRules.capped("Regina") == "Regina")
+        #expect(DisplayNameRules.capped(String(repeating: "a", count: 31)) == String(repeating: "a", count: 30))
+        // A family emoji is seven scalars: 28 letters leave room for none of it.
+        let family = "👨‍👩‍👧‍👦"
+        #expect(DisplayNameRules.capped(String(repeating: "a", count: 28) + family) == String(repeating: "a", count: 28))
+        #expect(DisplayNameRules.capped(String(repeating: "a", count: 23) + family).unicodeScalars.count == 30)
+    }
+
+    @Test func aRefusedBodyNumberSaysTheRangeItTakes() {
+        #expect(BodyFieldRules.refusal(.weight, currentYear: 2026) == "Weight must be between 30 and 300 kg.")
+        #expect(BodyFieldRules.refusal(.height, currentYear: 2026) == "Height must be between 100 and 250 cm.")
+        #expect(BodyFieldRules.refusal(.birthYear, currentYear: 2026) == "Birth year must be between 1901 and 2025.")
+        #expect(BodyFieldRules.wholeText(72.6) == "72")
     }
 
     // MARK: - Notification numbers

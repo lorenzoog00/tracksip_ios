@@ -1,5 +1,4 @@
 import SwiftUI
-import UIKit
 
 // MARK: - Permissions
 
@@ -41,7 +40,7 @@ struct PermissionsScreen: View {
     }
 
     private func openSettings() {
-        if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
+        openURL(SettingsLinks.iPhoneSettings)
     }
 }
 
@@ -68,20 +67,16 @@ struct PermissionsContent: View {
 
     private func row(_ permission: DevicePermission) -> some View {
         let status = statuses[permission]
+        let copy = PermissionCopy.row(permission)
         return Button {
             onTap(permission)
         } label: {
-            DSListRow(PermissionCopy.title(permission), subtitle: Text(PermissionCopy.purpose(permission)),
+            DSListRow(copy.title, subtitle: Text(copy.purpose),
                       subtitleLineLimit: nil, accessory: status == .notAsked ? .none : .chevron, leading: {
-                DSIconTile(systemName: PermissionCopy.icon(permission))
+                DSIconTile(systemName: copy.icon)
             }, trailing: {
                 if status == .notAsked {
-                    Text("Allow")
-                        .dsText(.footnote, weight: .semibold)
-                        .foregroundStyle(DSColor.onPrimary)
-                        .padding(.horizontal, DSSpacing.s)
-                        .frame(minHeight: DSSize.pill)
-                        .background(DSColor.primaryFill, in: Capsule())
+                    SettingsPill("Allow", kind: .primary)
                 } else {
                     DSListValue(status.map(PermissionCopy.status) ?? "…")
                 }
@@ -94,33 +89,14 @@ struct PermissionsContent: View {
 
 /// The words of the Permissions page.
 enum PermissionCopy {
-    static func title(_ permission: DevicePermission) -> String {
+    /// Each permission's name, what Tracksip uses it for, and its icon.
+    static func row(_ permission: DevicePermission) -> (title: String, purpose: String, icon: String) {
         switch permission {
-        case .camera: "Camera"
-        case .photos: "Photos"
-        case .contacts: "Contacts"
-        case .notifications: "Notifications"
-        case .location: "Location"
-        }
-    }
-
-    static func purpose(_ permission: DevicePermission) -> String {
-        switch permission {
-        case .camera: "Photos of your night"
-        case .photos: "Saving your photos to your library"
-        case .contacts: "Finding friends who use Tracksip"
-        case .notifications: "Friends, water reminders and app news"
-        case .location: "Offering your country's drink-drive limit"
-        }
-    }
-
-    static func icon(_ permission: DevicePermission) -> String {
-        switch permission {
-        case .camera: "camera.fill"
-        case .photos: "photo.on.rectangle"
-        case .contacts: "person.crop.circle"
-        case .notifications: "bell.fill"
-        case .location: "location.fill"
+        case .camera: ("Camera", "Photos of your night", "camera.fill")
+        case .photos: ("Photos", "Saving your photos to your library", "photo.on.rectangle")
+        case .contacts: ("Contacts", "Finding friends who use Tracksip", "person.crop.circle")
+        case .notifications: ("Notifications", "Friends, water reminders and app news", "bell.fill")
+        case .location: ("Location", "Offering your country's drink-drive limit", "location.fill")
         }
     }
 
