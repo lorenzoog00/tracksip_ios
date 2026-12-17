@@ -335,14 +335,8 @@ struct FriendProfileContent: View {
             if relation == .accepted {
                 loadingStats
             } else {
-                DSListGroup {
-                    DSListRow("Stats are for friends",
-                              subtitle: Text(verbatim: "Add @\(profile.username) to see their stats."),
-                              subtitleLineLimit: nil, leading: {
-                        DSIconTile(systemName: "lock.fill")
-                    })
-                }
-                .padding(.top, DSSpacing.xs)
+                DSEmptyState(systemImage: "lock.fill", title: "Stats are for friends",
+                             message: "Add @\(profile.username) to see their stats.")
             }
         }
     }

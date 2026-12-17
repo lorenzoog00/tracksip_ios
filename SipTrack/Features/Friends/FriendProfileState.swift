@@ -33,7 +33,7 @@ nonisolated enum FriendProfileRelation: Equatable {
 /// reads got. Plain values, so the rules for what it shows are tested without the server.
 nonisolated struct FriendProfileState: Equatable {
     /// What the stats part of a friend's profile shows.
-    enum StatsDisplay: Equatable {
+    nonisolated enum StatsDisplay: Equatable {
         /// The first stats read is out.
         case loading
         /// A friend with nights counted.
