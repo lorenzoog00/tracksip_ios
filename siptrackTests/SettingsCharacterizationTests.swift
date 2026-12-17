@@ -142,8 +142,27 @@ struct SettingsCharacterizationTests {
         }
     }
 
-    /// The driver type stays this phone's, and the limit follows the account's country for it.
-    @Test func aCountryFromTheAccountSetsTheLimitForThisPhonesDriverType() throws {
+    /// A limit that came from this phone's country follows the account's country, for this
+    /// phone's driver type.
+    @Test func aCountryLimitFollowsTheAccountsCountryForThisPhonesDriverType() throws {
+        try withAppState { state in
+            var local = UserProfile()
+            local.countryCode = "DE"
+            local.driverType = .commercial
+            local.bacLimit = 0.00
+            state.updateUserProfile(local)
+
+            var cloud = UserProfile()
+            cloud.countryCode = "US"
+            state.applyCloudData(pull(cloud))
+
+            #expect(state.userProfile.driverType == .commercial)
+            #expect(state.userProfile.bacLimit == 0.04)
+        }
+    }
+
+    /// A limit chosen by hand is never overwritten, even when the account's copy brings a country.
+    @Test func aLimitChosenByHandIsNeverOverwritten() throws {
         try withAppState { state in
             var local = UserProfile()
             local.countryCode = nil
@@ -156,7 +175,7 @@ struct SettingsCharacterizationTests {
             state.applyCloudData(pull(cloud))
 
             #expect(state.userProfile.driverType == .novice)
-            #expect(state.userProfile.bacLimit == 0.02)
+            #expect(state.userProfile.bacLimit == 0.05)
         }
     }
 
