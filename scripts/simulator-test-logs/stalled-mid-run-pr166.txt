@@ -1,0 +1,299 @@
+# Run 49758467042 (PR 166), attempt 1, Test step (exit 65). The step's own output with the app's log lines and package list removed; nothing else cut.
+shell: /bin/bash -e {0}
+Command line invocation:
+    /Applications/Xcode_27.1.app/Contents/Developer/usr/bin/xcodebuild test-without-building -project siptrack.xcodeproj -scheme siptrack -destination id=B5538E2F-8C33-4461-A6C8-C36DF10DAE4C -derivedDataPath build "-skip-testing:siptrackUITests" -parallel-testing-enabled NO -collect-test-diagnostics never CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO
+
+Build settings from command line:
+    CODE_SIGNING_ALLOWED = NO
+    CODE_SIGNING_REQUIRED = NO
+
+Resolve Package Graph
+
+Resolved source packages:
+
+2026-12-16 09:17:53.096 xcodebuild[19857:55314] [MT] IDESchemeActionSDKRecord: operatingSystemBuild = <DVTBuildVersion 24A94232>, error = invalidDigitCount(94232).
+2026-12-16 09:21:59.064 xcodebuild[19857:55704]  iOSSimulator: 📱<DVTiPhoneSimulator (0x754e115c00), iPhone Air, unknown class, 27.0 (24A434), B5538E2F-8C33-4461-A6C8-C36DF10DAE4C> unable to connect to "com.apple.instruments.deviceservice.lockdown" (Error Domain=DVTiPhoneSimulatorErrorDomain Code=-1 "DTServiceHubClient failed to bless service hub for simulator iPhone Air (B5538E2F-8C33-4461-A6C8-C36DF10DAE4C)" UserInfo={NSLocalizedDescription=DTServiceHubClient failed to bless service hub for simulator iPhone Air (B5538E2F-8C33-4461-A6C8-C36DF10DAE4C), NSUnderlyingError=0x754ce0a6d0 {Error Domain=DTServiceHubClient Code=2 "Connection to Simulator service hub (21347) interrupted. Simulator service hub IS still alive." UserInfo={NSLocalizedDescription=Connection to Simulator service hub (21347) interrupted. Simulator service hub IS still alive.}}})
+IOSurfaceClientSetSurfaceNotify failed e00002c7
+    "LocalDataTask <A03F093F-5CA0-4C8C-AC65-DDAD33F03C24>.<1>"
+    "LocalDataTask <BF9EED34-1E37-4929-B90A-096E5EC78A33>.<1>"
+    "LocalDataTask <98EE50E0-ADAC-4C4B-BC32-42D39683146E>.<1>"
+    "LocalDataTask <F2F59D18-C39B-459B-A3B0-0D701A237948>.<1>"
+    "LocalDataTask <221E4E97-243A-4836-9334-B0D49457D769>.<1>"
+    "LocalDataTask <5D249818-4EC8-45E3-8120-7A5FCBD98B9C>.<1>"
+    "LocalDataTask <BB07A010-4B76-4957-86C7-4B07A27D6BCB>.<1>"
+    "LocalDataTask <D81A4BEE-271E-400B-9D1C-2AD8ED142B6F>.<1>"
+Test Suite 'All tests' started at 2026-12-16 09:28:27.171.
+Test Suite 'siptrackTests.xctest' started at 2026-12-16 09:28:27.178.
+Test Suite 'AIInsightsTests' started at 2026-12-16 09:28:27.178.
+Test Case '-[siptrackTests.AIInsightsTests test_dominantCategory_60percent_picksDominantNotRunner]' started.
+Test Case '-[siptrackTests.AIInsightsTests test_dominantCategory_60percent_picksDominantNotRunner]' passed (0.009 seconds).
+Test Case '-[siptrackTests.AIInsightsTests test_dominantCategory_60percentThreshold]' started.
+Test Case '-[siptrackTests.AIInsightsTests test_dominantCategory_60percentThreshold]' passed (0.003 seconds).
+Test Case '-[siptrackTests.AIInsightsTests test_dominantCategory_mixed_returnsMixed]' started.
+Test Case '-[siptrackTests.AIInsightsTests test_dominantCategory_mixed_returnsMixed]' passed (0.002 seconds).
+Test Case '-[siptrackTests.AIInsightsTests test_dominantCategory_singleType_returnsThatType]' started.
+Test Case '-[siptrackTests.AIInsightsTests test_dominantCategory_singleType_returnsThatType]' passed (0.119 seconds).
+Test Case '-[siptrackTests.AIInsightsTests test_drinkCategory_beer]' started.
+Test Case '-[siptrackTests.AIInsightsTests test_drinkCategory_beer]' passed (0.001 seconds).
+Test Case '-[siptrackTests.AIInsightsTests test_drinkCategory_champagne]' started.
+Test Case '-[siptrackTests.AIInsightsTests test_drinkCategory_champagne]' passed (0.001 seconds).
+Test Case '-[siptrackTests.AIInsightsTests test_drinkCategory_cocktails]' started.
+Test Case '-[siptrackTests.AIInsightsTests test_drinkCategory_cocktails]' passed (0.001 seconds).
+Test Case '-[siptrackTests.AIInsightsTests test_drinkCategory_hardSeltzer]' started.
+Test Case '-[siptrackTests.AIInsightsTests test_drinkCategory_hardSeltzer]' passed (0.001 seconds).
+Test Case '-[siptrackTests.AIInsightsTests test_drinkCategory_lightBeer]' started.
+Test Case '-[siptrackTests.AIInsightsTests test_drinkCategory_lightBeer]' passed (0.001 seconds).
+Test Case '-[siptrackTests.AIInsightsTests test_drinkCategory_mezcal]' started.
+Test Case '-[siptrackTests.AIInsightsTests test_drinkCategory_mezcal]' passed (0.000 seconds).
+Test Case '-[siptrackTests.AIInsightsTests test_drinkCategory_tequila]' started.
+Test Case '-[siptrackTests.AIInsightsTests test_drinkCategory_tequila]' passed (0.002 seconds).
+Test Case '-[siptrackTests.AIInsightsTests test_drinkCategory_vodka]' started.
+Test Case '-[siptrackTests.AIInsightsTests test_drinkCategory_vodka]' passed (0.001 seconds).
+Test Case '-[siptrackTests.AIInsightsTests test_drinkCategory_whiskey]' started.
+Test Case '-[siptrackTests.AIInsightsTests test_drinkCategory_whiskey]' passed (0.571 seconds).
+Test Case '-[siptrackTests.AIInsightsTests test_drinkCategory_wine]' started.
+Test Case '-[siptrackTests.AIInsightsTests test_drinkCategory_wine]' passed (0.001 seconds).
+Test Case '-[siptrackTests.AIInsightsTests test_recoveryBrief_aiReportsOff_isNotRequested]' started.
+Test Case '-[siptrackTests.AIInsightsTests test_recoveryBrief_aiReportsOff_isNotRequested]' passed (0.001 seconds).
+Test Case '-[siptrackTests.AIInsightsTests test_recoveryBrief_alreadyRequested_isNotRequestedAgain]' started.
+Test Case '-[siptrackTests.AIInsightsTests test_recoveryBrief_alreadyRequested_isNotRequestedAgain]' passed (0.001 seconds).
+Test Case '-[siptrackTests.AIInsightsTests test_recoveryBrief_isRequested]' started.
+Test Case '-[siptrackTests.AIInsightsTests test_recoveryBrief_isRequested]' passed (0.002 seconds).
+Test Case '-[siptrackTests.AIInsightsTests test_recoveryBrief_signedOut_isNotRequested]' started.
+Test Case '-[siptrackTests.AIInsightsTests test_recoveryBrief_signedOut_isNotRequested]' passed (0.001 seconds).
+Test Suite 'AIInsightsTests' passed at 2026-12-16 09:28:28.722.
+	 Executed 18 tests, with 0 failures (0 unexpected) in 0.716 (1.543) seconds
+Test Suite 'NightPickerTests' started at 2026-12-16 09:28:28.723.
+Test Case '-[siptrackTests.NightPickerTests test_computeFacts_approachingLimit]' started.
+Test Case '-[siptrackTests.NightPickerTests test_computeFacts_approachingLimit]' passed (0.012 seconds).
+Test Case '-[siptrackTests.NightPickerTests test_computeFacts_hydrationFact]' started.
+Test Case '-[siptrackTests.NightPickerTests test_computeFacts_hydrationFact]' passed (0.002 seconds).
+Test Case '-[siptrackTests.NightPickerTests test_computeFacts_maxThreeFacts]' started.
+Test Case '-[siptrackTests.NightPickerTests test_computeFacts_maxThreeFacts]' passed (0.002 seconds).
+Test Case '-[siptrackTests.NightPickerTests test_computeFacts_soberNight]' started.
+Test Case '-[siptrackTests.NightPickerTests test_computeFacts_soberNight]' passed (0.002 seconds).
+Test Case '-[siptrackTests.NightPickerTests test_favoriteDrinkIds_emptyByDefault]' started.
+Test Case '-[siptrackTests.NightPickerTests test_favoriteDrinkIds_emptyByDefault]' passed (0.002 seconds).
+Test Case '-[siptrackTests.NightPickerTests test_favoriteDrinkIds_roundtripsJSON]' started.
+Test Case '-[siptrackTests.NightPickerTests test_favoriteDrinkIds_roundtripsJSON]' passed (0.002 seconds).
+Test Case '-[siptrackTests.NightPickerTests test_toggleFavoriteDrink_addsAndRemovesId]' started.
+Test Case '-[siptrackTests.NightPickerTests test_toggleFavoriteDrink_addsAndRemovesId]' passed (18.388 seconds).
+Test Suite 'NightPickerTests' passed at 2026-12-16 09:28:47.532.
+	 Executed 7 tests, with 0 failures (0 unexpected) in 18.410 (18.809) seconds
+Test Suite 'siptrackTests.xctest' passed at 2026-12-16 09:28:47.533.
+	 Executed 25 tests, with 0 failures (0 unexpected) in 19.126 (20.355) seconds
+Test Suite 'All tests' passed at 2026-12-16 09:28:47.535.
+	 Executed 25 tests, with 0 failures (0 unexpected) in 19.126 (20.363) seconds
+◇ Test run started.
+↳ Testing Library Version: 2084
+↳ Target Platform: arm64-apple-ios17.0-simulator
+◇ Suite AccountDeletionTests started.
+◇ Test passwordAccount_mustReenterPassword() started.
+✔ Test passwordAccount_mustReenterPassword() passed after 0.001 seconds.
+◇ Test appleAccount_reauthenticatesThroughApple() started.
+✔ Test appleAccount_reauthenticatesThroughApple() passed after 0.001 seconds.
+◇ Test googleAccount_reauthenticatesThroughGoogle() started.
+✔ Test googleAccount_reauthenticatesThroughGoogle() passed after 0.001 seconds.
+◇ Test linkedAccount_prefersItsOAuthProvider() started.
+✔ Test linkedAccount_prefersItsOAuthProvider() passed after 0.001 seconds.
+◇ Test unknownProvider_doesNotAskForAPassword() started.
+✔ Test unknownProvider_doesNotAskForAPassword() passed after 0.001 seconds.
+◇ Test signedOut_doesNotAskForAPassword() started.
+✔ Test signedOut_doesNotAskForAPassword() passed after 0.002 seconds.
+◇ Test missingFunction_namesItAndSaysTheBackendIsNotDeployed() started.
+✔ Test missingFunction_namesItAndSaysTheBackendIsNotDeployed() passed after 0.001 seconds.
+◇ Test rejectedRequest_asksTheUserToSignInAgain() started.
+✔ Test rejectedRequest_asksTheUserToSignInAgain() passed after 0.001 seconds.
+◇ Test serverFailure_asksTheUserToRetry() started.
+✔ Test serverFailure_asksTheUserToRetry() passed after 0.001 seconds.
+◇ Test unexpectedStatus_isReportedWithItsCode() started.
+✔ Test unexpectedStatus_isReportedWithItsCode() passed after 0.001 seconds.
+◇ Test noStatusCodeAtAll_stillProducesAMessage() started.
+✔ Test noStatusCodeAtAll_stillProducesAMessage() passed after 0.003 seconds.
+◇ Test appCheckFailure_namesAppCheckAndIsNotTheCatchAll() started.
+✔ Test appCheckFailure_namesAppCheckAndIsNotTheCatchAll() passed after 0.001 seconds.
+◇ Test noStatus_fallsBackToSomethingSpecific() started.
+✔ Test noStatus_fallsBackToSomethingSpecific() passed after 0.001 seconds.
+✔ Suite AccountDeletionTests passed after 14.301 seconds.
+◇ Suite AppDatesTests started.
+◇ Test monthNamesAreEnglishWhateverThePhonesLanguageIs() started.
+✔ Test monthNamesAreEnglishWhateverThePhonesLanguageIs() passed after 0.007 seconds.
+◇ Test allTwelveMonthsAreEnglish() started.
+✔ Test allTwelveMonthsAreEnglish() passed after 0.001 seconds.
+◇ Test weekdayNamesAreEnglishToo() started.
+✔ Test weekdayNamesAreEnglishToo() passed after 0.001 seconds.
+◇ Test theSwiftUIFormatStyleUsesTheSameLocale() started.
+✔ Test theSwiftUIFormatStyleUsesTheSameLocale() passed after 0.021 seconds.
+◇ Test aDateStyleFormatterIsEnglishWithoutNamingAPattern() started.
+✔ Test aDateStyleFormatterIsEnglishWithoutNamingAPattern() passed after 0.001 seconds.
+◇ Test timesAreLeftOnTheDevicesOwnClockPreference() started.
+✔ Test timesAreLeftOnTheDevicesOwnClockPreference() passed after 0.001 seconds.
+✔ Suite AppDatesTests passed after 0.591 seconds.
+◇ Suite AppStoreUpdateTests started.
+◇ Test newerVersionUsesNumericComponents() started.
+✔ Test newerVersionUsesNumericComponents() passed after 0.023 seconds.
+◇ Test sameOrOlderListingDoesNotPrompt() started.
+✔ Test sameOrOlderListingDoesNotPrompt() passed after 0.001 seconds.
+◇ Test newerVersionRequiresACompatibleDevice() started.
+✔ Test newerVersionRequiresACompatibleDevice() passed after 0.001 seconds.
+◇ Test ignoresUnavailableOrInvalidListings() started.
+✔ Test ignoresUnavailableOrInvalidListings() passed after 0.001 seconds.
+◇ Test convertsStorefrontCountryCodesForLookup() started.
+✔ Test convertsStorefrontCountryCodesForLookup() passed after 0.001 seconds.
+◇ Test blocksOnlyVersionsBelowTheMinimum() started.
+✔ Test blocksOnlyVersionsBelowTheMinimum() passed after 0.001 seconds.
+◇ Test missingOrMalformedMinimumNeverBlocks() started.
+✔ Test missingOrMalformedMinimumNeverBlocks() passed after 0.001 seconds.
+✔ Suite AppStoreUpdateTests passed after 3.467 seconds.
+◇ Suite AppTabBarTests started.
+◇ Test centreNeedsAnAccountToTrackANight() started.
+✔ Test centreNeedsAnAccountToTrackANight() passed after 0.417 seconds.
+◇ Test createAccountIsNeverPushedTwice() started.
+✔ Test createAccountIsNeverPushedTwice() passed after 0.004 seconds.
+◇ Test searchAsksForAnAccountThenAUsername() started.
+✔ Test searchAsksForAnAccountThenAUsername() passed after 0.001 seconds.
+◇ Test coversReportUpAndAskToClose() started.
+✔ Test coversReportUpAndAskToClose() passed after 0.007 seconds.
+◇ Test centreTakesAPhotoWhileANightRunsAndStartsOneOtherwise() started.
+✔ Test centreTakesAPhotoWhileANightRunsAndStartsOneOtherwise() passed after 0.001 seconds.
+◇ Test cameraHintSaysWhenPhotosStayOnThePhone() started.
+✔ Test cameraHintSaysWhenPhotosStayOnThePhone() passed after 0.001 seconds.
+◇ Test theLensPicksTheSlotUnderTheFinger() started.
+✔ Test theLensPicksTheSlotUnderTheFinger() passed after 3.634 seconds.
+◇ Test aSlideToTheNextTabPicksIt() started.
+✔ Test aSlideToTheNextTabPicksIt() passed after 0.001 seconds.
+◇ Test aFlickGoesToTheNextTabHoweverShort() started.
+✔ Test aFlickGoesToTheNextTabHoweverShort() passed after 0.001 seconds.
+◇ Test aMomentaryFlickCountsByItsAverage() started.
+✔ Test aMomentaryFlickCountsByItsAverage() passed after 0.001 seconds.
+◇ Test lettingGoPicksTheTabOrTheCentre() started.
+✔ Test lettingGoPicksTheTabOrTheCentre() passed after 0.001 seconds.
+◇ Test aTapIsShortAndStaysPut() started.
+✔ Test aTapIsShortAndStaysPut() passed after 0.001 seconds.
+◇ Test lettingGoFarAboveTheBarPicksNothing() started.
+✔ Test lettingGoFarAboveTheBarPicksNothing() passed after 0.001 seconds.
+◇ Test thePillSitsInsideTheBarBehindItsTab() started.
+✔ Test thePillSitsInsideTheBarBehindItsTab() passed after 0.001 seconds.
+◇ Test theLensSitsUnderTheFingerAndStopsAtTheEnds() started.
+✔ Test theLensSitsUnderTheFingerAndStopsAtTheEnds() passed after 0.001 seconds.
+◇ Test aPageAsksForTheRoomItIsMissingOverTheBar() started.
+✔ Test aPageAsksForTheRoomItIsMissingOverTheBar() passed after 0.001 seconds.
+◇ Test startNightGoldIsTheAccent() started.
+✔ Test startNightGoldIsTheAccent() passed after 0.006 seconds.
+◇ Test tabsAreNamedAndLabelledForVoiceOver() started.
+✔ Test tabsAreNamedAndLabelledForVoiceOver() passed after 0.001 seconds.
+◇ Test bellLabelSaysHowManyAreNew() started.
+✔ Test bellLabelSaysHowManyAreNew() passed after 0.007 seconds.
+◇ Test anotherTabSelectsAndTheSameOneReselects() started.
+✔ Test anotherTabSelectsAndTheSameOneReselects() passed after 0.001 seconds.
+◇ Test reselectPopsToTheRootThenGoesToTheTop() started.
+✔ Test reselectPopsToTheRootThenGoesToTheTop() passed after 0.001 seconds.
+◇ Test aScreenHidesTheBarUntilEveryClaimHasGone() started.
+✔ Test aScreenHidesTheBarUntilEveryClaimHasGone() passed after 0.001 seconds.
+◇ Test aNightCameraKeepsTheBarHiddenUntilAMomentAfterItCloses() started.
+✔ Test aNightCameraKeepsTheBarHiddenUntilAMomentAfterItCloses() passed after 0.001 seconds.
+◇ Test backBringsTheBarStraightAway() started.
+✔ Test backBringsTheBarStraightAway() passed after 0.001 seconds.
+◇ Test barStepsAsideForAScreenOrTheKeyboard() started.
+✔ Test barStepsAsideForAScreenOrTheKeyboard() passed after 0.653 seconds.
+◇ Test barSitsJustClearOfAHomeIndicator() started.
+✔ Test barSitsJustClearOfAHomeIndicator() passed after 0.001 seconds.
+◇ Test toastsSitAboveTheBarAndItsCentre() started.
+✔ Test toastsSitAboveTheBarAndItsCentre() passed after 0.001 seconds.
+◇ Test cameraAndItsRingStayInsideTheBar() started.
+✔ Test cameraAndItsRingStayInsideTheBar() passed after 0.001 seconds.
+◇ Test labelsHideAtAccessibilitySizes() started.
+✔ Test labelsHideAtAccessibilitySizes() passed after 0.001 seconds.
+◇ Test pillSaysTheNightForVoiceOver() started.
+✔ Test pillSaysTheNightForVoiceOver() passed after 0.004 seconds.
+◇ Test pillShowsTheBACAndHowLongTheNightHasRun() started.
+✔ Test pillShowsTheBACAndHowLongTheNightHasRun() passed after 0.001 seconds.
+◇ Test pillSaysHowLongInWords() started.
+✔ Test pillSaysHowLongInWords() passed after 0.001 seconds.
+✔ Suite AppTabBarTests passed after 4.884 seconds.
+◇ Suite RingPeriodTests started.
+◇ Test fixedPeriodsEndTodayAndCustomTakesEitherOrder() started.
+✔ Test fixedPeriodsEndTodayAndCustomTakesEitherOrder() passed after 0.004 seconds.
+◇ Test swipingStopsAtTheEnds() started.
+✔ Test swipingStopsAtTheEnds() passed after 0.002 seconds.
+✔ Suite RingPeriodTests passed after 0.007 seconds.
+◇ Suite RingMetricTests started.
+◇ Test totalsAddUpOverTheNights() started.
+✔ Test totalsAddUpOverTheNights() passed after 0.001 seconds.
+◇ Test averagePeakLeavesOutNightsWithoutADrink() started.
+✔ Test averagePeakLeavesOutNightsWithoutADrink() passed after 0.748 seconds.
+◇ Test turningCaloriesOffTakesThemOffTheRing() started.
+✔ Test turningCaloriesOffTakesThemOffTheRing() passed after 0.001 seconds.
+◇ Test numbersReadTheWayTheyShow() started.
+✔ Test numbersReadTheWayTheyShow() passed after 0.001 seconds.
+✔ Suite RingMetricTests passed after 0.749 seconds.
+◇ Suite AuthSessionTests started.
+◇ Test passwordAccount_isNotUsableUntilVerified() started.
+✔ Test passwordAccount_isNotUsableUntilVerified() passed after 0.001 seconds.
+◇ Test passwordAccount_isUsableOnceVerified() started.
+✔ Test passwordAccount_isUsableOnceVerified() passed after 0.001 seconds.
+◇ Test appleAccount_isUsableWithoutEmailVerification() started.
+✔ Test appleAccount_isUsableWithoutEmailVerification() passed after 0.001 seconds.
+◇ Test googleAccount_isUsableWithoutEmailVerification() started.
+✔ Test googleAccount_isUsableWithoutEmailVerification() passed after 0.001 seconds.
+◇ Test linkedAccount_isUsableThroughItsOAuthProvider() started.
+✔ Test linkedAccount_isUsableThroughItsOAuthProvider() passed after 0.001 seconds.
+◇ Test signedOut_isNotUsable() started.
+✔ Test signedOut_isNotUsable() passed after 0.001 seconds.
+◇ Test signedOut_isNotUsableEvenIfVerifiedFlagLingers() started.
+✔ Test signedOut_isNotUsableEvenIfVerifiedFlagLingers() passed after 0.001 seconds.
+◇ Test phoneDoesNotMakeAnUnverifiedPasswordAccountUsable() started.
+✔ Test phoneDoesNotMakeAnUnverifiedPasswordAccountUsable() passed after 0.001 seconds.
+
+*** If you believe this error represents a bug, please attach the result bundle at /Users/runner/work/tracksip_ios/tracksip_ios/build/Logs/Test/Test-siptrack-2026.12.16_09-16-32-+0000.xcresult
+
+◇ Test phoneNeverChangesTheReauthMethod() started.
+✔ Test phoneNeverChangesTheReauthMethod() passed after 1.091 seconds.
+◇ Test unverifiedPasswordAccount_isDeleted() started.
+✔ Test unverifiedPasswordAccount_isDeleted() passed after 0.001 seconds.
+◇ Test verifiedAccount_isOnlySignedOut() started.
+✔ Test verifiedAccount_isOnlySignedOut() passed after 0.001 seconds.
+◇ Test unknownVerification_isOnlySignedOut() started.
+✔ Test unknownVerification_isOnlySignedOut() passed after 0.001 seconds.
+◇ Test accountWithAnotherSignIn_isOnlySignedOut() started.
+✔ Test accountWithAnotherSignIn_isOnlySignedOut() passed after 0.001 seconds.
+◇ Test accountWithoutAPassword_isOnlySignedOut() started.
+✔ Test accountWithoutAPassword_isOnlySignedOut() passed after 0.001 seconds.
+◇ Test nobodySignedIn_needsNothing() started.
+✔ Test nobodySignedIn_needsNothing() passed after 0.181 seconds.
+◇ Test createAccountRoute_opensTheSignUpForm() started.
+✔ Test createAccountRoute_opensTheSignUpForm() passed after 0.001 seconds.
+◇ Test email_dropsSurroundingWhitespace() started.
+✔ Test email_dropsSurroundingWhitespace() passed after 0.001 seconds.
+◇ Test email_isCaseInsensitive() started.
+✔ Test email_isCaseInsensitive() passed after 0.001 seconds.
+◇ Test email_ofOnlySpacesCountsAsEmpty() started.
+✔ Test email_ofOnlySpacesCountsAsEmpty() passed after 0.001 seconds.
+◇ Test signUp_needsNameEmailAndSixCharacters() started.
+✔ Test signUp_needsNameEmailAndSixCharacters() passed after 0.001 seconds.
+◇ Test signUp_rejectsAShortPassword() started.
+✔ Test signUp_rejectsAShortPassword() passed after 0.001 seconds.
+◇ Test signUp_rejectsANameOfOnlySpaces() started.
+✔ Test signUp_rejectsANameOfOnlySpaces() passed after 0.001 seconds.
+◇ Test signIn_doesNotHoldAnOldPasswordToTodaysMinimum() started.
+✔ Test signIn_doesNotHoldAnOldPasswordToTodaysMinimum() passed after 0.001 seconds.
+◇ Test signIn_doesNotNeedAName() started.
+✔ Test signIn_doesNotNeedAName() passed after 0.001 seconds.
+◇ Test anEmailOfOnlySpacesCannotBeSubmitted() started.
+✔ Test anEmailOfOnlySpacesCannotBeSubmitted() passed after 0.001 seconds.
+◇ Test nothingIsSubmittedTwiceWhileARequestIsInFlight() started.
+✔ Test nothingIsSubmittedTwiceWhileARequestIsInFlight() passed after 0.001 seconds.
+◇ Test shortSignUpPassword_explainsItself() started.
+2026-12-16 09:29:24.959 xcodebuild[19857:55314] [MT] IDESchemeActionSDKRecord: operatingSystemBuild = <DVTBuildVersion 24A94232>, error = invalidDigitCount(94232).
+2026-12-16 09:29:25.056 xcodebuild[19857:55314] [MT] IDESchemeActionSDKRecord: operatingSystemBuild = <DVTBuildVersion 24A94232>, error = invalidDigitCount(94232).
+2026-12-16 09:29:25.385 xcodebuild[19857:55314] [MT] IDESchemeActionSDKRecord: operatingSystemBuild = <DVTBuildVersion 24A94232>, error = invalidDigitCount(94232).
+2026-12-16 09:29:26.400 xcodebuild[19857:55314] [MT] IDETestOperationsObserverDebug: 773.680 elapsed -- Testing started completed.
+2026-12-16 09:29:26.400 xcodebuild[19857:55314] [MT] IDETestOperationsObserverDebug: 0.000 sec, +0.000 sec -- start
+2026-12-16 09:29:26.400 xcodebuild[19857:55314] [MT] IDETestOperationsObserverDebug: 773.680 sec, +773.680 sec -- end
+
+Test session results, code coverage, and logs:
+	/Users/runner/work/tracksip_ios/tracksip_ios/build/Logs/Test/Test-siptrack-2026.12.16_09-16-32-+0000.xcresult
+
+** TEST EXECUTE FAILED **
+
+Testing started
