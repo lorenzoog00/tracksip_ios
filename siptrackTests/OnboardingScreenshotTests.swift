@@ -51,8 +51,8 @@ struct OnboardingScreenshotTests {
 
     // MARK: - Pages
 
-    private static let mexico = LegalBACLimit.all.first { $0.countryCode == "MX" } ?? LegalBACLimit.all[0]
-    private static let spain = LegalBACLimit.all.first { $0.countryCode == "ES" } ?? LegalBACLimit.all[1]
+    private static let mexico = LegalBACLimits.find("MX") ?? LegalBACLimits.all[0]
+    private static let spain = LegalBACLimits.find("ES") ?? LegalBACLimits.all[1]
 
     /// The objects the screens read from the environment: the app's own, signed out.
     private static func hosted(_ view: some View) -> AnyView {
