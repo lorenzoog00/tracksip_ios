@@ -34,4 +34,11 @@ nonisolated enum DSSize {
     static let carouselCardWidth: CGFloat = 136
     static let carouselCardHeight: CGFloat = 168
     static let carouselCardMaxWidth: CGFloat = 280
+
+    /// A `DSSparkline`: its height, the width of its line and the side of a mark under it.
+    static let sparkline: CGFloat = 56
+    static let sparklineStroke: CGFloat = 2.5
+    static let sparklineMark: CGFloat = 5
+    /// The least height of a field that takes several lines, such as a note.
+    static let textArea: CGFloat = 88
 }

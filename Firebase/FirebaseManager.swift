@@ -1234,6 +1234,9 @@ final class FirebaseManager: ObservableObject {
             ContactMatchCache.clear(uid: user.uid)
             Invite.clear(uid: user.uid)
             PhonePrompt.clear(uid: user.uid)
+            // So do this phone's night photos, with their stories. The sign-out
+            // below keeps them, for an account that comes back; this one will not.
+            DataStore.shared.deleteNightMedia()
             await signOut(unregisterPush: false)
             return .deleted
         } catch let error as NSError
