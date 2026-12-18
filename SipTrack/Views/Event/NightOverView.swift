@@ -27,7 +27,7 @@ struct NightOverView: View {
 
     /// Room around the graph for the moon and the stars.
     private static let inset: CGFloat = 18
-    private static let glassSize = CGSize(width: 230, height: 230)
+    private static let glassSize = CGSize(width: 142, height: 230)
 
     init(summary: NightOverSummary, glassStart: CGRect?,
          onSeeNight: @escaping () -> Void, onDone: @escaping () -> Void) {
@@ -46,7 +46,7 @@ struct NightOverView: View {
                 let t = elapsed(at: context.date)
                 let clock = reduceMotion ? 0 : context.date.timeIntervalSinceReferenceDate
                 ZStack {
-                    glass(t: t, area: geo.frame(in: .global))
+                    glass(t: t, clock: clock, area: geo.frame(in: .global))
                     page(t: t, fraction: fraction(at: context.date, t: t), clock: clock)
                 }
                 .frame(width: geo.size.width, height: geo.size.height)
@@ -108,26 +108,31 @@ struct NightOverView: View {
         }
     }
 
-    // MARK: - The ring
+    // MARK: - The glass
 
     @ViewBuilder
-    private func glass(t: Double, area: CGRect) -> some View {
+    private func glass(t: Double, clock: Double, area: CGRect) -> some View {
         let opacity = NightOverTiming.glass(t)
         if opacity > 0, summary.glassBAC > 0 {
             let rect = glassRect(t: t, area: area)
             let color = IntoxicationStage.stage(for: summary.glassBAC).color
-            // Drains counter-clockwise, back to 12 o'clock.
-            let fill = IntoxicationStage.ringFill(for: summary.glassBAC) * (1 - NightOverTiming.drain(t))
-            let line = BACRing.Size.night(rect.width).lineWidth
+            let level = IntoxicationStage.glassFill(for: summary.glassBAC) * (1 - NightOverTiming.drain(t))
             ZStack {
-                NightRingArcs(fill: 1, lineWidth: line)
-                    .stroke(DSColor.textPrimary.opacity(0.11), style: StrokeStyle(lineWidth: line, lineCap: .round))
-                NightRingArcs(fill: fill, lineWidth: line)
-                    .stroke(color, style: StrokeStyle(lineWidth: line, lineCap: .round))
+                GlassShape()
+                    .fill(Color.white.opacity(0.04))
+                ZStack {
+                    NightWave(level: level, phase: 2 - clock * 1.5, swell: 3)
+                        .fill(color.opacity(0.4))
+                    NightWave(level: level, phase: clock * 2.2, swell: 4)
+                        .fill(LinearGradient(colors: [color, color.opacity(0.75)], startPoint: .top, endPoint: .bottom))
+                }
+                .clipShape(GlassShape())
                 if summary.how == .you {
-                    glassNumber(diameter: rect.width)
+                    glassNumber(height: rect.height)
                         .opacity(NightOverTiming.number(t))
                 }
+                GlassShape(openTop: true)
+                    .stroke(Color.white.opacity(0.28), style: StrokeStyle(lineWidth: 3, lineCap: .round))
             }
             .frame(width: rect.width, height: rect.height)
             .position(x: rect.midX, y: rect.midY)
@@ -136,18 +141,19 @@ struct NightOverView: View {
         }
     }
 
-    /// The number as the night screen's ring shows it.
-    private func glassNumber(diameter: CGFloat) -> some View {
+    /// The number as the night screen's glass shows it.
+    private func glassNumber(height: CGFloat) -> some View {
         VStack(spacing: 0) {
-            Text(BACText.friendly(summary.bacNow))
-                .font(.system(size: BACRing.Size.night(diameter).numberSize, weight: .bold, design: .rounded))
+            Text(String(format: "%.3f", summary.bacNow))
+                .font(.system(size: height * 0.17, weight: .bold, design: .rounded))
                 .monospacedDigit()
-                .lineLimit(1)
-                .minimumScaleFactor(0.6)
-            Text("BAC")
-                .dsText(.footnote, weight: .semibold, color: DSColor.textSecondary)
+            Text("BAC %")
+                .font(.system(size: 12, weight: .semibold))
+                .opacity(0.75)
         }
-        .foregroundStyle(DSColor.textPrimary)
+        .foregroundStyle(AppColors.text)
+        .shadow(color: .black.opacity(0.5), radius: 3)
+        .offset(y: height * 0.22)
     }
 
     private func glassRect(t: Double, area: CGRect) -> CGRect {
@@ -456,7 +462,7 @@ struct NightOverHost: ViewModifier {
         let onNightScreen = ending.how == .you && router.selectedTab == .home
         appState.nightEndingPlayed()
         withAnimation(.easeOut(duration: 0.3)) {
-            shown = Shown(summary: summary, glassStart: onNightScreen ? NightRing.frameOnScreen : nil)
+            shown = Shown(summary: summary, glassStart: onNightScreen ? NightGlass.frameOnScreen : nil)
         }
     }
 

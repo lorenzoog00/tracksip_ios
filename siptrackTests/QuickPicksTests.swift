@@ -100,3 +100,21 @@ struct QuickPickPlacesTests {
         #expect(QuickPicks.steady(previous: ["beer", "red-wine", "whisky"], picks: ["beer"]) == ["beer"])
     }
 }
+
+// @MainActor: see CeilingCrossingTests.
+@MainActor
+struct NightGlassFillTests {
+    @Test func everyLevelGetsTheSameHeight() {
+        let band = 1.0 / Double(IntoxicationStage.all.count)
+        for (index, level) in IntoxicationStage.all.enumerated() {
+            let middle = (level.minBAC + level.maxBAC) / 2
+            #expect(abs(IntoxicationStage.glassFill(for: middle) - (Double(index) + 0.5) * band) < 0.000_001)
+        }
+    }
+
+    @Test func emptyWhenSoberAndNeverOverFull() {
+        #expect(IntoxicationStage.glassFill(for: 0) == 0)
+        #expect(IntoxicationStage.glassFill(for: .nan) == 0)
+        #expect(IntoxicationStage.glassFill(for: 0.9) == 1)
+    }
+}
