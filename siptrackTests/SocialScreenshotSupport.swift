@@ -10,11 +10,17 @@ import UIKit
 @testable import siptrack
 
 /// Hand-made friends, nights and photos for the Social pictures, and the drawing they share.
-/// The photos are drawn here and handed to `PostedPhotoCache` under the posts' URLs, so the
-/// cards draw them at once, as they do a photo this phone just posted: nothing is downloaded.
+/// The photos are drawn here and kept in `photos` under the posts' URLs, which the pages'
+/// `SocialServices` hands to the cards, so they draw them at once: nothing is downloaded. Not
+/// `PostedPhotoCache`: it keeps 8, and the feed's pictures need 17.
 @MainActor
 enum SocialShots {
     static let now = Date()
+    /// Every photo `post` drew, under its posted URL.
+    static var photos: [URL: UIImage] = [:]
+    /// The tallest window drawn at once: one much taller draws nothing (a 3600 pt feed came
+    /// out transparent), so a taller page is drawn in pieces of this height.
+    static let tileHeight: CGFloat = 1200
     static let width: CGFloat = 375
     static let maxHeight: CGFloat = 6000
 
@@ -67,9 +73,9 @@ enum SocialShots {
                      colors: (UIColor, UIColor) = (.systemIndigo, .systemOrange), isMine: Bool = false) -> PhotoFeedItem {
         let main = URL(string: "https://shots.invalid/\(id)-main.jpg")!
         let small = inset ? URL(string: "https://shots.invalid/\(id)-inset.jpg")! : nil
-        PostedPhotoCache.shared.store(jpeg(photo(colors.0, colors.1, label: drink)), for: main)
+        photos[main] = UIImage(data: jpeg(photo(colors.0, colors.1, label: drink)))
         if let small {
-            PostedPhotoCache.shared.store(jpeg(photo(.systemTeal, .systemPink, label: "", side: 540)), for: small)
+            photos[small] = UIImage(data: jpeg(photo(.systemTeal, .systemPink, label: "", side: 540)))
         }
         let post = PhotoPost(id: id, owner: profile.uid, startedAt: night.startedAtMs,
                              takenAt: now.addingTimeInterval(-minutesAgo * 60),
@@ -143,7 +149,34 @@ enum SocialShots {
             let fitted = measuring.sizeThatFits(in: CGSize(width: width, height: 10_000)).height
             height = fitted.isFinite && fitted >= 1 ? min(fitted.rounded(.up), maxHeight) : maxHeight
         }
-        let hosting = UIHostingController(rootView: content.frame(height: height, alignment: .top))
+        let whole = content.frame(height: height, alignment: .top)
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = min(scene.screen.scale, 2)
+        format.preferredRange = .standard
+        guard height > tileHeight else {
+            return try await draw(whole, height: height, in: scene, settle: settle, format: format)
+        }
+        // Piece by piece, each the page moved up under a window of `tileHeight`, then stacked.
+        var tiles: [(top: CGFloat, image: UIImage)] = []
+        for top in stride(from: CGFloat.zero, to: height, by: tileHeight) {
+            let tile = min(tileHeight, height - top)
+            let piece = whole
+                .offset(y: -top)
+                .frame(width: width, height: tile, alignment: .top)
+                .clipped()
+            tiles.append((top, try await draw(piece, height: tile, in: scene, settle: settle, format: format)))
+        }
+        return UIGraphicsImageRenderer(size: CGSize(width: width, height: height), format: format).image { _ in
+            for tile in tiles {
+                tile.image.draw(at: CGPoint(x: 0, y: tile.top))
+            }
+        }
+    }
+
+    /// `page` drawn in a window of its own, `height` tall.
+    private static func draw<Page: View>(_ page: Page, height: CGFloat, in scene: UIWindowScene,
+                                         settle: Duration, format: UIGraphicsImageRendererFormat) async throws -> UIImage {
+        let hosting = UIHostingController(rootView: page)
         hosting.safeAreaRegions = []
         hosting.view.backgroundColor = .black
         let bounds = CGRect(x: 0, y: 0, width: width, height: height)
@@ -161,9 +194,6 @@ enum SocialShots {
         window.layoutIfNeeded()
         try await Task.sleep(for: settle)
         window.layoutIfNeeded()
-        let format = UIGraphicsImageRendererFormat()
-        format.scale = min(scene.screen.scale, 2)
-        format.preferredRange = .standard
         return UIGraphicsImageRenderer(bounds: bounds, format: format).image { _ in
             _ = window.drawHierarchy(in: bounds, afterScreenUpdates: true)
         }

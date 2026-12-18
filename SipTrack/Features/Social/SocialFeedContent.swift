@@ -87,59 +87,72 @@ struct SocialFeedContent<Card: View>: View {
     /// Bumped when Social is tapped again in the bar: back to the top.
     var scrollToTopTrigger = 0
     var actions = SocialFeedActions()
+    /// False draws every row in a plain stack at its full height, for a picture of the whole
+    /// feed: a scroll view's lazy rows don't all draw in one.
+    var scrolls = true
     @ViewBuilder let card: (PhotoFeedItem) -> Card
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private static var topID: String { "socialTop" }
 
     var body: some View {
-        ScrollViewReader { proxy in
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: DSSpacing.xl) {
-                    Color.clear.frame(height: 0).id(Self.topID)
-                    if requestCount > 0 { requestsRow }
-                    if !liveRow.isEmpty {
-                        LiveNowRow(items: liveRow, now: now, onOpen: actions.openLive)
-                    }
-                    if let outToo {
-                        OutTooCard(friend: outToo, action: actions.openCamera)
-                    }
-                    ForEach(pending.cards, id: \.feedRowID) { queued in
-                        PendingPostCard(post: queued, profile: myProfile,
-                                        posted: pending.postedAwaiting.contains(queued.photoId),
-                                        offline: pending.offline, now: now,
-                                        onRetry: { actions.retry(queued) },
-                                        onDiscard: { actions.discard(queued) },
-                                        onDelete: { actions.deletePending(queued) })
-                    }
-                    if !pending.collapsed.isEmpty {
-                        FailedPostsRow(posts: pending.collapsed,
-                                       onRetry: { actions.retryFailed(pending.collapsed) },
-                                       onDiscard: { actions.discardFailed(pending.collapsed) })
-                    }
-                    ForEach(posts) { item in
-                        ForEach(cheers.filter { $0.newerPostId == item.id }) { pair in
-                            CheersPairRow(pair: pair) { actions.openCheers(pair) }
-                        }
-                        card(item)
-                            .zIndex(zoomedPostId == item.id ? 1 : 0)
-                            .onAppear { actions.postAppeared(item) }
-                    }
-                    footerView
+        if scrolls {
+            ScrollViewReader { proxy in
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: DSSpacing.xl) { rows }
+                        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { actions.widthChanged($0) }
+                        .padding(.horizontal, DSSpacing.m)
+                        .padding(.vertical, DSSpacing.s)
                 }
-                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { actions.widthChanged($0) }
+                .scrollClipDisabled(zoomedPostId != nil)
+                .scrollDisabled(zoomedPostId != nil)
+                .onChange(of: scrollToTopTrigger) { _, _ in
+                    withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.35)) {
+                        proxy.scrollTo(Self.topID, anchor: .top)
+                    }
+                }
+            }
+            .background(DSColor.background)
+        } else {
+            VStack(alignment: .leading, spacing: DSSpacing.xl) { rows }
                 .padding(.horizontal, DSSpacing.m)
                 .padding(.vertical, DSSpacing.s)
-            }
-            .scrollClipDisabled(zoomedPostId != nil)
-            .scrollDisabled(zoomedPostId != nil)
-            .onChange(of: scrollToTopTrigger) { _, _ in
-                withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.35)) {
-                    proxy.scrollTo(Self.topID, anchor: .top)
-                }
-            }
+                .background(DSColor.background)
         }
-        .background(DSColor.background)
+    }
+
+    @ViewBuilder
+    private var rows: some View {
+        Color.clear.frame(height: 0).id(Self.topID)
+        if requestCount > 0 { requestsRow }
+        if !liveRow.isEmpty {
+            LiveNowRow(items: liveRow, now: now, onOpen: actions.openLive)
+        }
+        if let outToo {
+            OutTooCard(friend: outToo, action: actions.openCamera)
+        }
+        ForEach(pending.cards, id: \.feedRowID) { queued in
+            PendingPostCard(post: queued, profile: myProfile,
+                            posted: pending.postedAwaiting.contains(queued.photoId),
+                            offline: pending.offline, now: now,
+                            onRetry: { actions.retry(queued) },
+                            onDiscard: { actions.discard(queued) },
+                            onDelete: { actions.deletePending(queued) })
+        }
+        if !pending.collapsed.isEmpty {
+            FailedPostsRow(posts: pending.collapsed,
+                           onRetry: { actions.retryFailed(pending.collapsed) },
+                           onDiscard: { actions.discardFailed(pending.collapsed) })
+        }
+        ForEach(posts) { item in
+            ForEach(cheers.filter { $0.newerPostId == item.id }) { pair in
+                CheersPairRow(pair: pair) { actions.openCheers(pair) }
+            }
+            card(item)
+                .zIndex(zoomedPostId == item.id ? 1 : 0)
+                .onAppear { actions.postAppeared(item) }
+        }
+        footerView
     }
 
     private var requestsRow: some View {
