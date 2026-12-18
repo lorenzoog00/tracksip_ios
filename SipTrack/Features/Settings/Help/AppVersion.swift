@@ -7,20 +7,16 @@ import Foundation
 /// number is what actually identifies it, and it is the thing worth putting in
 /// a bug report.
 enum AppVersion {
-    static var current: String {
-        format(
-            shortVersion: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String,
-            build: Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String
-        )
-    }
+    static var current: String { format(shortVersion: shortVersion, build: build) }
 
     /// The line at the foot of Settings: "Tracksip 1.0.12 (202611300618)".
-    static var settingsFooter: String {
-        footer(
-            shortVersion: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String,
-            build: Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String
-        )
+    static var settingsFooter: String { footer(shortVersion: shortVersion, build: build) }
+
+    private static var shortVersion: String? {
+        Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
     }
+
+    private static var build: String? { Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String }
 
     /// Split from `current` so the shape is pinned by tests rather than by
     /// whatever the test bundle happens to carry in its own Info.plist.

@@ -22,6 +22,7 @@ struct SipTrackApp: App {
     private var router: Router { AppContainer.shared.router }
     private var findFriends: FindFriendsStore { AppContainer.shared.findFriends }
     private var invites: InviteEnvironment { AppContainer.shared.invites }
+    private var settings: SettingsEnvironment { AppContainer.shared.settings }
     private var profileReads: FriendProfileReads { AppContainer.shared.profileReads }
 
     /// The autoclosures run when SwiftUI first builds the state objects, which
@@ -47,6 +48,7 @@ struct SipTrackApp: App {
                 .environment(router)
                 .environment(findFriends)
                 .environment(invites)
+                .environment(settings)
                 .environment(profileReads)
                 .preferredColorScheme(.dark)
                 .task {
