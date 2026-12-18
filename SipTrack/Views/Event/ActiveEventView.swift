@@ -95,7 +95,7 @@ struct ActiveEventView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .principal) {
-                Text("\(event.displayName) · \(Self.elapsed(from: event.startTime, to: appState.bacTick))")
+                Text("\(event.displayName) · \(NightFormat.duration(appState.bacTick.timeIntervalSince(event.startTime)))")
                     .font(.system(size: 16, weight: .semibold))
                     .foregroundStyle(AppColors.textSecondary)
                     .lineLimit(1)
@@ -210,7 +210,7 @@ struct ActiveEventView: View {
         let drinks = eventEntries
         let items = logItems
         let counts = drinks.reduce(into: [String: Int]()) { $0[$1.drinkTypeId, default: 0] += $1.quantity }
-        let drinkCount = drinks.reduce(0) { $0 + $1.quantity }
+        let drinkCount = NightStats.totalDrinks(drinks)
 
         return List {
             // DO NOT DRIVE banner
@@ -397,11 +397,6 @@ struct ActiveEventView: View {
             }
         }
         .animation(.spring(response: 0.45, dampingFraction: 0.72), value: appState.undoEntry?.id ?? appState.undoWaterEntry?.id)
-    }
-
-    private static func elapsed(from start: Date, to now: Date) -> String {
-        let minutes = max(0, Int(now.timeIntervalSince(start) / 60))
-        return minutes < 60 ? "\(minutes)m" : "\(minutes / 60)h \(minutes % 60)m"
     }
 
     private var statsButton: some View {

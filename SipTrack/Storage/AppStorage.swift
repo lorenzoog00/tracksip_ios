@@ -318,16 +318,24 @@ final class DataStore {
         directory ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
     }
 
-    // Same layout as NightPhotoStore (app target only; this file is shared with
-    // another target, so the path is rebuilt here for deletes).
-    private var nightPhotosRoot: URL {
-        mediaContainerURL.appendingPathComponent("Night Photos", isDirectory: true)
+    /// The night photos' layout, kept here because the Watch app compiles this file and
+    /// not `NightPhotoStore`: `<container>/Night Photos/<folder name>/`, one folder a night.
+    nonisolated static func nightPhotosRoot(in container: URL) -> URL {
+        container.appendingPathComponent("Night Photos", isDirectory: true)
+    }
+
+    /// A night's photo folder: the first 32 hex digits of the SHA-256 of its id.
+    nonisolated static func nightPhotoFolderName(eventId: String) -> String {
+        String(sha256Hex(eventId).prefix(32))
+    }
+
+    private nonisolated static func sha256Hex(_ text: String) -> String {
+        SHA256.hash(data: Data(text.utf8)).map { String(format: "%02x", $0) }.joined()
     }
 
     /// The folder of one night's photos. Not private so that a test can put a file in it.
     func nightPhotoFolder(eventId: String) -> URL {
-        let name = String(SHA256.hash(data: Data(eventId.utf8)).map { String(format: "%02x", $0) }.joined().prefix(32))
-        return nightPhotosRoot.appendingPathComponent(name, isDirectory: true)
+        Self.nightPhotosRoot(in: mediaContainerURL).appendingPathComponent(Self.nightPhotoFolderName(eventId: eventId), isDirectory: true)
     }
 
     private var nightStoryVideoFolder: URL {
@@ -335,8 +343,7 @@ final class DataStore {
     }
 
     private func nightStoryVideoURL(eventId: String) -> URL {
-        let key = SHA256.hash(data: Data(eventId.utf8)).map { String(format: "%02x", $0) }.joined()
-        return nightStoryVideoFolder.appendingPathComponent("\(key).mp4")
+        nightStoryVideoFolder.appendingPathComponent("\(Self.sha256Hex(eventId)).mp4")
     }
 
     private func saveNightStories(_ states: [String: NightStoryState]) {
@@ -384,6 +391,6 @@ final class DataStore {
     func deleteNightMedia() {
         try? FileManager.default.removeItem(at: url(key: "siptrack_night_stories"))
         try? FileManager.default.removeItem(at: nightStoryVideoFolder)
-        try? FileManager.default.removeItem(at: nightPhotosRoot)
+        try? FileManager.default.removeItem(at: Self.nightPhotosRoot(in: mediaContainerURL))
     }
 }

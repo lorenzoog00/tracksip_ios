@@ -14,7 +14,7 @@ struct CreateEventView: View {
     @State private var stomachState: StomachState = .empty
     @State private var incognito     = false
     @State private var seededIncognito = false
-    /// Body & limits, pushed from the country banner. Hosted outside the banner so
+    /// Drink-drive limit, pushed from the country banner. Hosted outside the banner so
     /// picking "Not set" there (which removes the banner) doesn't pop the page.
     @State private var showsBodyLimits = false
     @FocusState private var nameFocused: Bool
@@ -229,7 +229,7 @@ struct CreateEventView: View {
             }
             // The sheet's own stack has no `Route` table, so the page itself.
             .navigationDestination(isPresented: $showsBodyLimits) {
-                BodyLimitsSettingsView()
+                DrinkDriveLimitScreen()
             }
             .navigationTitle("New Night")
             .navigationBarTitleDisplayMode(.inline)

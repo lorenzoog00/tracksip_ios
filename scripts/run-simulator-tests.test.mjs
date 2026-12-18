@@ -5,9 +5,9 @@
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const posix = (path) => path.replace(/\\/g, "/");
@@ -28,19 +28,29 @@ const SWIFT_TESTING_FAILS = `echo "◇ Test run started."; echo "✘ Test ends()
 // Tests pass, then xcodebuild gives up with no failing test and no reason: the
 // runner hang that xcodebuild left out of its output (PR 160, 164, 166).
 const STALLS_SILENTLY = `echo "◇ Test run started."; echo "✔ Test ends() passed after 0.1 seconds."; echo "*** If you believe this error represents a bug, please attach the result bundle"; echo "** TEST EXECUTE FAILED **"; exit 65`;
+// Goes quiet and ignores the request to stop, like an xcodebuild stuck on a wedged
+// CoreSimulator: only kill -9 ends it.
+const IGNORES_STOP = `trap '' TERM; echo "Testing started"; for i in $(seq 30); do sleep 1; done`;
+// Goes quiet and leaves behind a process, outside its own tree, that keeps the
+// output open and ignores the request to stop.
+const LEAVES_OUTPUT_OPEN = `echo "Testing started"; ( ( trap '' TERM; sleep 30 ) & ); exec sleep 30`;
 const FAILS_THEN_HANG_REPORTED = `echo "Testing started"; echo "Test case 'NightTests/ends()' failed on 'Clone 1' (0.1 seconds)"; echo "Testing failed:"; echo "siptrack (25498) encountered an error (The test runner hung before establishing connection.)"; echo "** TEST EXECUTE FAILED **"; exit 65`;
 
 // Runs the script with a fake test command that does attempts[n - 1] on try n.
-function run(...attempts) {
+const run = (...attempts) => runWith({}, ...attempts);
+
+// Runs the script as run does, with these variables added to its environment.
+function runWith(env, ...attempts) {
   const tries = posix(join(mkdtempSync(join(tmpdir(), "simulator-tests-")), "tries"));
   const fake = [
     `echo "$TEST_ATTEMPT" >> "${tries}"`,
     ...attempts.map((body, i) => `if [ "$TEST_ATTEMPT" = ${i + 1} ]; then ${body}; fi`),
     "exit 99",
   ].join("\n");
+  const started = Date.now();
   return new Promise((resolve) => {
-    const child = spawn("bash", [script, "bash", "-c", fake], {
-      env: { ...process.env, START_LIMIT: "3", SILENCE_LIMIT: "2", ATTEMPT_LIMIT: "5", POLL: "0.2", STOP_GRACE: "2", FLUSH_WAIT: "2" },
+    const child = spawn("bash", [script, "bash", "-c", `echo "parent $PPID"\n${fake}`], {
+      env: { ...process.env, START_LIMIT: "3", SILENCE_LIMIT: "2", ATTEMPT_LIMIT: "5", POLL: "0.2", STOP_GRACE: "2", FLUSH_WAIT: "2", LIST_LIMIT: "2", ...env },
     });
     let out = "";
     child.stdout.on("data", (chunk) => (out += chunk));
@@ -49,7 +59,7 @@ function run(...attempts) {
     child.on("close", (status) => {
       clearTimeout(guard);
       const count = existsSync(tries) ? readFileSync(tries, "utf8").trim().split(/\s+/).length : 0;
-      resolve({ status, out, tries: count });
+      resolve({ status, out, tries: count, seconds: (Date.now() - started) / 1000, script: child.pid });
     });
   });
 }
@@ -171,6 +181,52 @@ describe("run-simulator-tests.sh", { concurrency: true, timeout: 60_000 }, () =>
     assert.match(out, /::error title=Simulator hung twice::Second try: no test had started after 3 s\./);
   });
 
+  // The limits are 2 s of silence, 2 s to stop and 2 s for the output: each try
+  // must end within them, whatever the test command or its leftovers do.
+  test("a test command that ignores the request to stop is killed, and the next try runs", async () => {
+    const { status, tries, seconds } = await run(IGNORES_STOP, PASS);
+    assert.equal(status, 0);
+    assert.equal(tries, 2);
+    assert.ok(seconds < 25, `took ${seconds} s`);
+  });
+
+  // What the script waits on and kills is a subshell around the tests, never the tests
+  // themselves: an xcodebuild stuck on a wedged simulator can outlive kill -9, and
+  // waiting on it held a job for 56 minutes (PR 175).
+  test("the tests run in a subshell of the script, not as its own child", async () => {
+    const { out, script } = await run(PASS);
+    const parent = Number(out.match(/parent (\d+)/)?.[1]);
+    assert.ok(parent > 0, out);
+    assert.notEqual(parent, script);
+  });
+
+  // On PR 193 (run 50146865777) each stop took minutes: pgrep, listing what to stop,
+  // waited as long as the stuck xcodebuild did.
+  test("a process listing that hangs is given up, and the next try runs", async () => {
+    const bin = mkdtempSync(join(tmpdir(), "hanging-pgrep-"));
+    writeFileSync(join(bin, "pgrep"), "#!/bin/bash\nsleep 30\n", { mode: 0o755 });
+    const { status, tries, seconds, out } = await runWith(
+      { PATH: `${bin}${delimiter}${process.env.PATH}` },
+      `echo "tests $$"; ${IGNORES_STOP}`,
+      PASS,
+    );
+    assert.equal(status, 0, out);
+    assert.equal(tries, 2);
+    assert.match(out, /Could not list what process \d+ started after 2 s/);
+    assert.ok(seconds < 25, `took ${seconds} s`);
+    // The tests themselves were still killed, through the pid the subshell wrote.
+    const tests = out.match(/tests (\d+)/)?.[1];
+    assert.ok(tests, out);
+    assert.notEqual(spawnSync("bash", ["-c", `kill -0 ${tests}`]).status, 0, "the first try's tests are still running");
+  });
+
+  test("a leftover process that keeps the output open does not hold the script", async () => {
+    const { status, tries, seconds } = await run(LEAVES_OUTPUT_OPEN, PASS);
+    assert.equal(status, 0);
+    assert.equal(tries, 2);
+    assert.ok(seconds < 25, `took ${seconds} s`);
+  });
+
   test("stopping silently twice fails with an error and no third try", async () => {
     const { status, out, tries } = await run(STALLS_SILENTLY, STALLS_SILENTLY, PASS);
     assert.equal(status, 1);
@@ -205,5 +261,33 @@ describe("run-simulator-tests.sh on real CI logs", () => {
   test("a passing run passes, and an unexplained exit other than 65 fails without a retry", () => {
     assert.equal(decide(0, "stalled-mid-run-pr166.txt"), "pass");
     assert.equal(decide(1, "stalled-mid-run-pr166.txt"), "fail");
+  });
+});
+
+// The workflow around the script: the Test step has a limit of its own, nothing that
+// needs a working simulator runs after it failed, and the uploads cannot stall the job.
+describe("ci.yml around the iOS tests", () => {
+  const workflow = readFileSync(fileURLToPath(new URL("../.github/workflows/ci.yml", import.meta.url)), "utf8");
+  // The text of one step, from its name to the next step.
+  const step = (name) => {
+    const start = workflow.indexOf(`- name: ${name}`);
+    assert.notEqual(start, -1, `no step named ${name}`);
+    const end = workflow.indexOf("\n      - ", start + 1);
+    return workflow.slice(start, end === -1 ? undefined : end);
+  };
+
+  test("the Test step stops within its own limit", () => {
+    assert.match(step("Test"), /id: test\n/);
+    assert.match(step("Test"), /timeout-minutes: \d+/);
+  });
+
+  test("the walkthrough runs only after the unit tests passed", () => {
+    assert.match(step("Walk through the app (UI test)"), /steps\.test\.outcome == 'success'/);
+  });
+
+  test("every upload has a short limit", () => {
+    for (const name of ["Upload screenshots", "Copy test results", "Upload test results"]) {
+      assert.match(step(name), /timeout-minutes: [1-9]\n/, name);
+    }
   });
 });

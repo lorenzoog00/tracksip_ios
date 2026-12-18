@@ -461,6 +461,53 @@ struct NightCharacterizationTests {
         #expect(state.drinkWarning(for: beer, size: nil, event: n) == nil)
     }
 
+    // MARK: - Warnings after a drink
+
+    /// A driving night whose limit sits just above where this night's BAC would be without
+    /// its food, a beer 25 minutes in. Returns the night and the BAC without the food.
+    private func drivingNightNearItsLimit(eatenAt meal: Date?) -> (night: NightEvent, state: AppState, bacWithoutFood: Double) {
+        let now = Date()
+        let start = now.addingTimeInterval(-40 * 60)
+        let earlier = night(start: start)
+        let beerAt = now.addingTimeInterval(-25 * 60)
+        let drinks = [drink(on: earlier.id, at: beerAt)]
+        let bacWithoutFood = BACCalculator.currentBAC(
+            entries: drinks, waterEntries: [], drinkTypes: DrinkType.mergedWith(custom: []),
+            profile: Self.profile, eventStart: start
+        )
+        // The "approaching" band is 80% to 100% of the limit: without food the night sits
+        // at 95% of it.
+        var n = earlier
+        n.drivingMode = true
+        n.bacLimit = bacWithoutFood / 0.95
+        let food = meal.map { [FoodEntry(id: newId(), eventId: n.id, type: .fullMeal, timestamp: $0)] } ?? []
+        let state = app(nights: [n], entries: [drink(on: n.id, at: beerAt)], food: food)
+        return (n, state, bacWithoutFood)
+    }
+
+    @Test func aDriverNearTheLimitIsWarnedAfterADrink() {
+        defer { removeSaved() }
+        let (n, state, _) = drivingNightNearItsLimit(eatenAt: nil)
+
+        state.addDrink(eventId: n.id, drinkTypeId: "beer")
+
+        #expect(state.activeWarnings.contains { $0.kind == .bacApproach })
+    }
+
+    @Test func theWarningsAfterADrinkCountFoodAsTheScreenDoes() throws {
+        defer { removeSaved() }
+        let (n, state, bacWithoutFood) = drivingNightNearItsLimit(eatenAt: Date().addingTimeInterval(-30 * 60))
+        let limit = try #require(n.bacLimit)
+        // The screen counts the meal: it reads well under the approaching band.
+        let onScreen = state.currentBAC(for: n.id)
+        try #require(onScreen < 0.8 * limit * 0.98)
+        try #require(onScreen < bacWithoutFood)
+
+        state.addDrink(eventId: n.id, drinkTypeId: "beer")
+
+        #expect(!state.activeWarnings.contains { $0.kind == .bacApproach })
+    }
+
     // MARK: - The night as the Nights and Summary screens read it
 
     @Test func aNightsReviewHoldsOnlyItsOwnLogs() {
