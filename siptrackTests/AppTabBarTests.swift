@@ -361,18 +361,18 @@ struct AppTabBarTests {
         let start = Date(timeIntervalSince1970: 1_000_000)
         let now = start.addingTimeInterval(89 * 60 + 20)
         #expect(LiveNightPillText.label(bac: 0.035, since: start, now: now, drivingMode: false, incognito: false)
-                == "Your night, BAC 0.035 percent, 1 hour 29 minutes")
+                == "Your night, BAC 0.03 percent, 1 hour 29 minutes")
         #expect(LiveNightPillText.label(bac: 0.08, since: start, now: now, drivingMode: true, incognito: false)
-                == "Your night, BAC 0.080 percent, 1 hour 29 minutes, driving mode")
+                == "Your night, BAC 0.08 percent, 1 hour 29 minutes, driving mode")
         #expect(LiveNightPillText.label(bac: 0, since: start, now: start.addingTimeInterval(35 * 60),
                                         drivingMode: false, incognito: true)
-                == "Your night, BAC 0.000 percent, 35 minutes, incognito")
+                == "Your night, BAC 0.00 percent, 35 minutes, incognito")
     }
 
     @Test func pillShowsTheBACAndHowLongTheNightHasRun() {
         let start = Date(timeIntervalSince1970: 1_000_000)
-        #expect(LiveNightPillText.bac(0.0351) == "0.035")
-        #expect(LiveNightPillText.bac(-0.01) == "0.000")
+        #expect(LiveNightPillText.bac(0.0351) == "0.03")
+        #expect(LiveNightPillText.bac(-0.01) == "0.00")
         #expect(LiveNightPillText.elapsed(since: start, now: start.addingTimeInterval(89 * 60 + 30)) == "1h 29m")
         #expect(LiveNightPillText.elapsed(since: start, now: start.addingTimeInterval(35 * 60)) == "35m")
         // A start still ahead: the phone's clock moved back.

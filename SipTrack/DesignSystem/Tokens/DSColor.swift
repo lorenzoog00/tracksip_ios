@@ -4,7 +4,8 @@ import SwiftUI
 ///
 /// Amber (`accent`) is for the alcohol level and for something new the person has not seen
 /// yet, and nothing else: not buttons, not decoration. "Live" is `success`. The colours of
-/// the alcohol stages are information and stay in `IntoxicationStage`.
+/// the alcohol stages are information, in `Stage`, and reach screens through
+/// `IntoxicationStage`.
 nonisolated enum DSColor {
     static let background = rgb(0x000000)
     /// Groups, cards and controls that sit on the background.
@@ -25,6 +26,23 @@ nonisolated enum DSColor {
     /// The primary button is white, with its label in the background colour.
     static let primaryFill = textPrimary
     static let onPrimary = background
+
+    /// The seven alcohol stages, Sober to Danger, for `IntoxicationStage`. A stage's colour
+    /// paints its BAC, its word and the camera on a live night. Sober is teal, so it never
+    /// reads as live green; Danger is the one dark enough for white on it.
+    nonisolated enum Stage {
+        static let sober = DSColor.rgb(0x5EE0C8)
+        static let buzzed = DSColor.rgb(0xFFD60A)
+        static let tipsy = DSColor.rgb(0xFFA502)
+        static let impaired = DSColor.rgb(0xFF6348)
+        static let drunk = DSColor.rgb(0xFF4757)
+        static let veryDrunk = DSColor.rgb(0xE0245E)
+        static let danger = DSColor.rgb(0xB71540)
+        /// Text and icons on the six lighter stages.
+        static let onLight = DSColor.rgb(0x000000, opacity: 0.82)
+        /// Text and icons on Danger.
+        static let onDanger = DSColor.textPrimary
+    }
 
     private static func rgb(_ value: UInt32, opacity: Double = 1) -> Color {
         Color(.sRGB,
