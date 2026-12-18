@@ -69,7 +69,9 @@ struct PostHeader<Trailing: View>: View {
     }
 
     private var avatar: some View {
+        // R1: the ring in the level of the photo's BAC; none when its owner hides the BAC.
         DSAvatar(name: item.profile.username, colorHex: item.profile.avatarColor, photoURL: item.profile.photoURL)
+            .avatarRing(item.post.bac.map { IntoxicationStage.stage(for: $0).color })
     }
 
     private var name: some View {

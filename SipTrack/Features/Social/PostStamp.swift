@@ -14,9 +14,23 @@ nonisolated enum PostStampFormat {
         return "\(minutes / 60):" + String(format: "%02d", minutes % 60)
     }
 
-    /// "0.05": the label "BAC" goes after it.
+    /// "0.05": floored, so it never reads the next level early (0.049 is 0.04, Buzzed).
     static func bac(_ value: Double) -> String {
-        String(format: "%.2f", max(0, value))
+        BACText.friendly(value)
+    }
+
+    /// "2h 04m", "40m": how long out, beside the stamp's ring.
+    static func outShort(_ interval: TimeInterval) -> String {
+        let minutes = FriendNightFormat.wholeMinutes(max(0, interval))
+        return minutes < 60 ? "\(minutes)m" : "\(minutes / 60)h " + String(format: "%02dm", minutes % 60)
+    }
+
+    /// "Drink 4 · 2h 04m", under the stamp's level; a part not known is left out.
+    static func drinkAndOut(number: Int, out: TimeInterval?) -> String {
+        var parts: [String] = []
+        if number > 0 { parts.append("Drink \(number)") }
+        if let out { parts.append(outShort(out)) }
+        return parts.joined(separator: " · ")
     }
 
     /// "Margarita"; "Drink" for a drink type since deleted; "No drinks yet" before the first.
@@ -31,11 +45,12 @@ nonisolated enum PostStampFormat {
         (number > 0 ? "Drinking now" : "Night just started") + " · " + time
     }
 
-    /// "Margarita, drink 4, out 2 hours 4 minutes, 0.05 BAC".
-    static func spoken(name: String?, number: Int, out: TimeInterval?, bac: Double?) -> String {
+    /// "Margarita, drink 4, out 2 hours 4 minutes, 0.05 BAC, Tipsy". On the main actor, where
+    /// the level table lives.
+    @MainActor static func spoken(name: String?, number: Int, out: TimeInterval?, bac: Double?) -> String {
         var parts = [number > 0 ? "\(drinkName(name, number: number)), drink \(number)" : drinkName(name, number: number)]
         if let out { parts.append("out " + spokenDuration(out)) }
-        if let bac { parts.append("\(self.bac(bac)) BAC") }
+        if let bac { parts.append("\(self.bac(bac)) BAC, \(IntoxicationStage.stage(for: bac).name)") }
         return parts.joined(separator: ", ")
     }
 
@@ -90,14 +105,16 @@ nonisolated struct PostStampRow: Equatable {
 
     var hasDrink: Bool { drinkNumber > 0 }
 
-    var spokenText: String {
+    @MainActor var spokenText: String {
         PostStampFormat.spoken(name: drinkName, number: drinkNumber, out: out, bac: bac)
     }
 }
 
 /// A post's stamp, the bottom of one card with the photo above it (the owner's pick): the
-/// drink in a tile with its name and "Drinking now · Sat 14 Dec, 23:48", then "Drink 4  Out 2:04  0.05 BAC" in one line, the BAC in amber and only when its owner
-/// shows it. The drink number never grows or takes a colour.
+/// drink in a tile with its name and "Drinking now · Sat 14 Dec, 23:48". Under it, when the
+/// post's owner shows the BAC, R1's mini ring with "0.04 · Buzzed" (the word in the level's
+/// colour) and "Drink 4 · 2h 04m"; otherwise "Drink 4  Out 2:04". The drink number never
+/// grows or takes a colour.
 struct PostStamp: View {
     let row: PostStampRow
 
@@ -110,7 +127,11 @@ struct PostStamp: View {
     var body: some View {
         VStack(alignment: .leading, spacing: DSSpacing.s) {
             drink
-            stats
+            if let bac = row.bac {
+                level(bac)
+            } else {
+                stats
+            }
         }
         .padding(DSSpacing.m)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -145,6 +166,28 @@ struct PostStamp: View {
         }
     }
 
+    /// The BAC in its ring (Apple Fitness's day rings, on a dark disc), beside it the level and
+    /// the drink and time out; the words wrap at large text sizes, the ring keeps its size.
+    private func level(_ bac: Double) -> some View {
+        let stage = IntoxicationStage.stage(for: bac)
+        let facts = PostStampFormat.drinkAndOut(number: row.drinkNumber, out: row.out)
+        return HStack(spacing: DSSpacing.s) {
+            BACRing(bac: bac, size: .stamp)
+            VStack(alignment: .leading, spacing: DSSpacing.xxs) {
+                Text("\(PostStampFormat.bac(bac)) · \(Text(stage.name).foregroundStyle(stage.color))")
+                    .dsText(.headline)
+                    .foregroundStyle(DSColor.textPrimary)
+                if !facts.isEmpty {
+                    Text(facts)
+                        .dsText(.footnote, weight: .semibold)
+                        .foregroundStyle(DSColor.textSecondary)
+                }
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: .zero)
+        }
+    }
+
     /// One line; at large text sizes the facts that don't fit go under the others.
     private var stats: some View {
         ViewThatFits(in: .horizontal) {
@@ -160,9 +203,6 @@ struct PostStamp: View {
         }
         if let out = row.out {
             DSStatInline("Out", value: PostStampFormat.out(out))
-        }
-        if let bac = row.bac {
-            DSStatInline("BAC", value: PostStampFormat.bac(bac), order: .valueFirst, tone: .alcohol)
         }
     }
 

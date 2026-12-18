@@ -43,6 +43,17 @@ struct PostStampTests {
         #expect(PostStampFormat.bac(0.0514) == "0.05")
         #expect(PostStampFormat.bac(0.061) == "0.06")
         #expect(PostStampFormat.bac(0) == "0.00")
+        // Floored: never the next level's first number before the level changes.
+        #expect(PostStampFormat.bac(0.049) == "0.04")
+    }
+
+    @Test func besideTheRingTheDrinkAndTimeOut() {
+        #expect(PostStampFormat.outShort(124 * 60) == "2h 04m")
+        #expect(PostStampFormat.outShort(40 * 60) == "40m")
+        #expect(PostStampFormat.outShort(-60) == "0m")
+        #expect(PostStampFormat.drinkAndOut(number: 4, out: 124 * 60) == "Drink 4 · 2h 04m")
+        #expect(PostStampFormat.drinkAndOut(number: 0, out: 5 * 60) == "5m")
+        #expect(PostStampFormat.drinkAndOut(number: 2, out: nil) == "Drink 2")
     }
 
     @Test func theDrinkLineNamesTheDrink() {
@@ -59,7 +70,7 @@ struct PostStampTests {
         let night = SocialShots.night(startedMinutesAgo: 126, peak: 0.06)
         let row = PostStampRow(post(minutesAgo: 2, night: night, name: "Margarita", icon: "wine-outline",
                                     number: 4, bac: 0.0514), night: night)
-        #expect(row.spokenText == "Margarita, drink 4, out 2 hours 4 minutes, 0.05 BAC")
+        #expect(row.spokenText == "Margarita, drink 4, out 2 hours 4 minutes, 0.05 BAC, Tipsy")
     }
 
     @Test func withoutBACThereIsNoBAC() {
