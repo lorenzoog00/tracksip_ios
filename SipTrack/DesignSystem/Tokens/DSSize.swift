@@ -43,6 +43,12 @@ nonisolated enum DSSize {
     static let sparkline: CGFloat = 56
     static let sparklineStroke: CGFloat = 2.5
     static let sparklineMark: CGFloat = 5
+    /// The plot of a chart in a card, such as the weekly bars of Stats.
+    static let chart: CGFloat = 160
+    /// The column of names before the bars of a list such as drinks by type.
+    static let typeLabel: CGFloat = 88
+    /// A day of a month's grid.
+    static let calendarDay: CGFloat = 40
     /// The least height of a field that takes several lines, such as a note.
     static let textArea: CGFloat = 88
     /// The height of a goal's progress bar.
