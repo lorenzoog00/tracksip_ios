@@ -19,9 +19,8 @@ struct LiveBubblesScreenshotTests {
     private static let now = Date()
 
     @Test func rendersBubblesAndTheNightSheet() async throws {
-        let connected = await ScreenshotFiles.windowScene()
-        let scene = try #require(connected, "Tests must run hosted in the app")
-        let directory = try ScreenshotFiles.directory("bubbles")
+        let scene = try await ScreenshotRig.windowScene()
+        let directory = try ScreenshotRig.outputDirectory("bubbles")
         let items = [
             Self.item("ana", "#7C5CFF", startedMinutesAgo: 95, endedMinutesAgo: nil, peak: 0.062),
             Self.item("diego", "#30D158", startedMinutesAgo: 40, endedMinutesAgo: nil, peak: 0.021),
@@ -40,14 +39,14 @@ struct LiveBubblesScreenshotTests {
             .background(AppColors.background)
             .environment(\.dynamicTypeSize, text)
             .preferredColorScheme(.dark)
-            try Self.save(try await Self.render(row, height: 260, in: scene),
-                          as: "bubbles-row-375-\(size).png", in: directory)
+            try ScreenshotRig.save(try await ScreenshotRig.draw(row, height: 260, in: scene, settle: .milliseconds(1200)),
+                                   as: "bubbles-row-375-\(size).png", in: directory)
 
             let sheet = FriendNightPeekSheet(item: items[0]) {}
                 .environment(\.dynamicTypeSize, text)
                 .preferredColorScheme(.dark)
-            try Self.save(try await Self.render(sheet, height: 900, in: scene),
-                          as: "bubbles-sheet-375-\(size).png", in: directory)
+            try ScreenshotRig.save(try await ScreenshotRig.draw(sheet, height: 900, in: scene, settle: .milliseconds(1200)),
+                                   as: "bubbles-sheet-375-\(size).png", in: directory)
         }
     }
 
@@ -71,16 +70,5 @@ struct LiveBubblesScreenshotTests {
                                 samples: samples, drinks: drinks)
         return FeedItem(profile: FriendProfile(uid: username, username: username, photoURL: nil, avatarColor: color),
                         night: night)
-    }
-
-    // MARK: - Drawing
-
-    private static func render<Content: View>(_ content: Content, height: CGFloat,
-                                              in scene: UIWindowScene) async throws -> UIImage {
-        try await ScreenshotFiles.render(content, size: CGSize(width: 375, height: height), in: scene)
-    }
-
-    private static func save(_ image: UIImage, as name: String, in directory: URL) throws {
-        try ScreenshotFiles.save(image, as: name, in: directory, tag: "BUBBLES")
     }
 }

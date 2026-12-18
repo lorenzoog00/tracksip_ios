@@ -19,9 +19,8 @@ struct LiveActivityScreenshotTests {
     ]
 
     @Test func rendersTheLockScreenCard() async throws {
-        let connected = await ScreenshotFiles.windowScene()
-        let scene = try #require(connected, "Tests must run hosted in the app")
-        let directory = try ScreenshotFiles.directory("live-activity")
+        let scene = try await ScreenshotRig.windowScene()
+        let directory = try ScreenshotRig.outputDirectory("live-activity")
         let states: [(name: String, state: SipTrackActivityAttributes.ContentState)] = [
             ("started", Self.state(bac: 0, drinks: 0)),
             ("drinking", Self.state(bac: 0.064, drinks: 3, hydration: -2,
@@ -36,8 +35,8 @@ struct LiveActivityScreenshotTests {
                 .frame(width: 361)
                 .background(Glance.background)
                 .preferredColorScheme(.dark)
-            let image = try await ScreenshotFiles.render(card, size: CGSize(width: 361, height: 180), in: scene)
-            try ScreenshotFiles.save(image, as: "lock-\(entry.name).png", in: directory, tag: "LIVE-ACTIVITY")
+            let image = try await ScreenshotRig.draw(card, height: 180, in: scene, settle: .milliseconds(1200))
+            try ScreenshotRig.save(image, as: "lock-\(entry.name).png", in: directory)
         }
     }
 
