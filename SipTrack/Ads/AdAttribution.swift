@@ -21,16 +21,34 @@ enum AdAttribution {
         startTikTok()
     }
 
-    /// TikTok stays off without its App Secret, which reaches Info.plist only as
-    /// the TIKTOK_APP_SECRET build setting. The repo is public, so the value comes
-    /// from an uncommitted Secrets.xcconfig (see Config/Build.xcconfig) or from a
-    /// GitHub secret in the TestFlight workflow. Local and CI builds run without it.
+    /// TikTok needs its App Secret, which is not in the build (see `TikTokSecret`).
+    /// A launch that has it saved starts the SDK at once and refreshes the copy
+    /// for next time. The first launch asks the backend and starts the SDK when
+    /// the answer comes; with no answer TikTok stays off until the next launch.
     private static func startTikTok() {
-        let info = Bundle.main.infoDictionary ?? [:]
-        guard let tiktokAppId = info["TikTokAppID"] as? String, !tiktokAppId.isEmpty,
-              let accessToken = info["TikTokAccessToken"] as? String, !accessToken.isEmpty,
-              let config = TikTokConfig(accessToken: accessToken, appId: appStoreId, tiktokAppId: tiktokAppId)
-        else {
+        guard let tiktokAppId = Bundle.main.infoDictionary?["TikTokAppID"] as? String, !tiktokAppId.isEmpty else {
+            log.info("TikTok SDK not configured; skipping")
+            return
+        }
+        if let saved = TikTokSecret.cached() {
+            startTikTok(appId: tiktokAppId, secret: saved)
+            Task {
+                if let fresh = await TikTokSecret.fetchOnce(), fresh != saved { TikTokSecret.save(fresh) }
+            }
+        } else {
+            Task {
+                guard let secret = await TikTokSecret.fetch() else {
+                    log.info("TikTok App Secret unavailable; SDK stays off this launch")
+                    return
+                }
+                TikTokSecret.save(secret)
+                startTikTok(appId: tiktokAppId, secret: secret)
+            }
+        }
+    }
+
+    private static func startTikTok(appId tiktokAppId: String, secret: String) {
+        guard let config = TikTokConfig(accessToken: secret, appId: appStoreId, tiktokAppId: tiktokAppId) else {
             log.info("TikTok SDK not configured; skipping")
             return
         }
