@@ -2,8 +2,7 @@ import SwiftUI
 import FirebaseFirestore
 
 /// A photo opened from the bell, from its row or its push: its card as the feed shows it,
-/// then, once, its comment sheet on its own, on the comment the row was about (marked in
-/// gold). The feed's copy when it has one; else its doc is read and shown on its night.
+/// then, once, its comment sheet on its own, on the comment the row was about (marked). The feed's copy when it has one; else its doc is read and shown on its night.
 /// Gone (deleted, its night over or no longer a friend's, reported from here, or its owner
 /// blocked), it says so instead, and nothing of it shows.
 struct ActivityPhotoView: View {
@@ -13,13 +12,10 @@ struct ActivityPhotoView: View {
     @EnvironmentObject private var friends: FriendsStore
     @EnvironmentObject private var appState: AppState
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// Report and block, with the existing thanks and offer to block.
     @StateObject private var actions = FriendActionCoordinator()
-    /// Any open reaction picker; closed by a scroll or a tap elsewhere on the screen.
-    @ObservedObject private var pickerFocus = ReactionPickerFocus.shared
     /// The post whose photo is being pinched, if any (`PhotoZoom`).
-    @ObservedObject private var zoom = PhotoZoom.shared
+    @StateObject private var zoom = PhotoZoom()
 
     /// The photo's doc, read while the feed hasn't got the photo.
     @State private var read: PostRead?
@@ -69,7 +65,7 @@ struct ActivityPhotoView: View {
             switch shown(now: context.date) {
             case .loading:
                 ProgressView()
-                    .tint(AppColors.accent)
+                    .tint(DSColor.textSecondary)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             case .gone:
                 unavailable
@@ -77,7 +73,7 @@ struct ActivityPhotoView: View {
                 card(item, now: context.date)
             }
         }
-        .background(AppColors.background.ignoresSafeArea())
+        .background(DSColor.background.ignoresSafeArea())
         .navigationTitle(ActivityPhotoResolve.title(target: target, nights: nights, myUid: myUid))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.visible, for: .navigationBar)
@@ -169,41 +165,21 @@ struct ActivityPhotoView: View {
                 onOpenProfile: item.isMine ? nil : { openedProfile = item.profile },
                 onDelete: { confirmDelete(item.post) },
                 onReport: { report(item) },
-                onBlock: { actions.blockTarget = item.profile }
+                onBlock: { actions.blockTarget = item.profile },
+                onZoom: { zoom.set(item.id, zooming: $0) }
             )
-            .padding(.horizontal, 16)
-            .padding(.vertical, 12)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .contentShape(Rectangle())
-            // Only while a picker is open, so normal taps are untouched. Buttons and the
-            // reaction gestures inside the card take precedence over this one.
-            .gesture(
-                TapGesture().onEnded { ReactionPickerFocus.dismiss(reduceMotion: reduceMotion) },
-                including: pickerFocus.isOpen ? .all : .subviews
-            )
+            .padding(.horizontal, DSSpacing.m)
+            .padding(.vertical, DSSpacing.s)
         }
         // While the photo is pinched: it may grow past the screen's edges, which hold still.
         .scrollClipDisabled(zoom.postId != nil)
         .scrollDisabled(zoom.postId != nil)
-        .onScrollPhaseChange { _, phase in
-            if phase.isScrolling { ReactionPickerFocus.dismiss(reduceMotion: reduceMotion) }
-        }
     }
 
     /// Deleted, its night over or no longer a friend's, reported from here, or its owner blocked.
     private var unavailable: some View {
-        VStack(spacing: 8) {
-            Image(systemName: "moon.zzz")
-                .font(.system(size: 28, weight: .semibold))
-                .foregroundStyle(AppColors.textTertiary)
-                .accessibilityHidden(true)
-            Text(NightThreadCopy.unavailable)
-                .font(.headline)
-                .foregroundStyle(AppColors.text)
-                .multilineTextAlignment(.center)
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .padding(.horizontal, 16)
+        DSEmptyState(systemImage: "moon.zzz", title: NightThreadCopy.unavailable)
+            .frame(maxHeight: .infinity)
     }
 
     // MARK: - Actions
