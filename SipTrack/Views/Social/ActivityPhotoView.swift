@@ -159,7 +159,7 @@ struct ActivityPhotoView: View {
             PhotoPostCard(
                 item: item,
                 now: now,
-                onOpenThread: { openThread() },
+                onOpenThread: { _ in openThread() },
                 onOpenNight: { openedNight = FeedItem(profile: item.profile, night: item.night) },
                 // No profile of mine to open from here.
                 onOpenProfile: item.isMine ? nil : { openedProfile = item.profile },

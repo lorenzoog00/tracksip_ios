@@ -8,12 +8,11 @@ struct NightThreadSheet: View {
     let ownerName: String
     /// The comment to mark; nil marks nothing.
     let highlightCommentId: String?
-    /// The photo opened from the feed, drawn above its comments; nil for comments alone.
-    var opened: PhotoFeedItem?
+    /// From the comment button: the keyboard comes up with the sheet.
+    var typing = false
 
     @EnvironmentObject private var friends: FriendsStore
     @Environment(\.socialServices) private var services
-    @Environment(\.dismiss) private var dismiss
     @ObservedObject private var store: NightThreadStore
     @StateObject private var actions = FriendActionCoordinator()
     @State private var draft = ""
@@ -22,12 +21,11 @@ struct NightThreadSheet: View {
     /// This sheet holds its store (`NightThreadStore.hold()`) while it is up.
     @State private var holdsStore = false
 
-    init(key: NightKey, ownerName: String, highlightCommentId: String? = nil,
-         opened: PhotoFeedItem? = nil) {
+    init(key: NightKey, ownerName: String, highlightCommentId: String? = nil, typing: Bool = false) {
         self.key = key
         self.ownerName = ownerName
         self.highlightCommentId = highlightCommentId
-        self.opened = opened
+        self.typing = typing
         let myUid = FirebaseManager.shared.currentUserId() ?? ""
         _store = ObservedObject(wrappedValue: NightThreadStore.store(for: key, myUid: myUid))
     }
@@ -61,13 +59,13 @@ struct NightThreadSheet: View {
                     report: { reportTarget = $0 },
                     pick: pick
                 ),
-                lead: lead(now: context.date)
+                typing: typing
             )
         }
         .preferredColorScheme(.dark)
-        // Comments alone: low enough that the post stays in view; typing doesn't grow it, a
-        // drag does. An opened photo takes the whole screen.
-        .presentationDetents(opened == nil ? [.fraction(0.55), .large] : [.large])
+        // Over the feed, low enough that the post stays in view; typing doesn't grow it, a
+        // drag does.
+        .presentationDetents([.fraction(0.55), .large])
         .presentationDragIndicator(.visible)
         .presentationBackground(DSColor.background)
         .friendActionDialogs(actions)
@@ -107,16 +105,6 @@ struct NightThreadSheet: View {
                 await store.refresh()
             }
         }
-    }
-
-    /// The opened photo above the comments, when there is one.
-    private func lead(now: Date) -> AnyView? {
-        guard let opened else { return nil }
-        let store = self.store
-        let lead = OpenedPhotoLead(item: opened, now: now, mine: store.myReaction,
-                                   react: { reaction in Task { await store.react(reaction) } },
-                                   close: { dismiss() })
-        return AnyView(lead)
     }
 
     // MARK: - Data
