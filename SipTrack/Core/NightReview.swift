@@ -32,17 +32,12 @@ struct NightReview {
     let ceiling: StoryCeiling
     let comparison: Comparison?
 
-    var drinkCount: Int { entries.reduce(0) { $0 + $1.quantity } }
-    /// Minutes from one drink to the next, on average; nil with fewer than two. From the
-    /// first to the last, so the hours after the last one don't stretch it.
-    var minutesPerDrink: Double? {
-        guard drinkCount > 1, let first = entries.first, let last = entries.last,
-              last.timestamp > first.timestamp else { return nil }
-        return last.timestamp.timeIntervalSince(first.timestamp) / 60 / Double(drinkCount - 1)
-    }
+    var drinkCount: Int { NightStats.totalDrinks(entries) }
+    /// Minutes from one drink to the next, on average (`NightStats.minutesPerDrink`).
+    var minutesPerDrink: Double? { NightStats.minutesPerDrink(entries) }
     var alcoholGrams: Double { dose.reduce(0) { $0 + $1.grams } }
     var standardDrinks: Double { BACCalculator.standardDrinks(alcoholGrams: alcoholGrams) }
-    var peak: BACDataPoint? { timeline.filter { $0.bac > 0 }.max { $0.bac < $1.bac } }
+    var peak: BACDataPoint? { NightStats.peak(timeline) }
     var path: BACPath { BACPath(timeline: timeline, start: event.startTime, end: end) }
 
     init(event: NightEvent, entries: [DrinkEntry], waters: [WaterEntry], foods: [FoodEntry],
@@ -62,10 +57,7 @@ struct NightReview {
         )
         let doses = logged.map { (time: $0.timestamp, grams: Self.grams($0, drinkTypes: drinkTypes)) }.filter { $0.grams > 0 }
         self.dose = doses
-        self.calories = logged.reduce(0) { total, entry in
-            guard let type = drinkTypes.first(where: { $0.id == entry.drinkTypeId }) else { return total }
-            return total + type.calories(volumeMl: entry.volumeOverrideMl ?? type.defaultVolumeMl, quantity: entry.quantity)
-        }
+        self.calories = NightStats.totalCalories(logged, drinkTypes: drinkTypes)
         self.showsCalories = profile.showCalories
         self.ceiling = StoryCeiling(event: event, profile: profile)
         self.comparison = Self.compare(event: event, end: end, logged: logged, water: water,
@@ -165,6 +157,12 @@ struct NightReview {
     }
 
     static func time(_ date: Date) -> String { date.formatted(.dateTime.hour().minute()) }
+
+    /// "Margarita", or "Tequila ×2" for more than one.
+    static func label(_ entry: DrinkEntry, drinkTypes: [DrinkType]) -> String {
+        let name = drinkTypes.first { $0.id == entry.drinkTypeId }?.name ?? "Drink"
+        return entry.quantity > 1 ? "\(name) ×\(entry.quantity)" : name
+    }
 
     static func duration(_ minutes: Int) -> String {
         minutes >= 60 ? "\(minutes / 60)h \(minutes % 60)m" : "\(minutes) min"
@@ -283,8 +281,9 @@ struct BACPath {
 }
 
 extension AppState {
-    func nightReview(for event: NightEvent) -> NightReview {
+    /// A night's review as of `now`: a night in progress ends there.
+    func nightReview(for event: NightEvent, now: Date = .now) -> NightReview {
         NightReview(event: event, entries: entries, waters: waterEntries, foods: foodEntries,
-                    drinkTypes: allDrinkTypes, profile: userProfile, previousEvents: visibleEvents)
+                    drinkTypes: allDrinkTypes, profile: userProfile, previousEvents: visibleEvents, now: now)
     }
 }
