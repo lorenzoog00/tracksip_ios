@@ -4,8 +4,8 @@ import Testing
 
 /// Draws the top of the night screen, the BAC in its stage's colour, at Buzzed, Impaired and
 /// Danger, and a driving night with its limit, each at the default text size and at AX3, into
-/// `night-hero/` of the `screenshots` artifact. The first CI run of a change to it is the
-/// "before".
+/// `build/screenshots/night-hero/`, which is `night-hero/` of the `screenshots` artifact. CI
+/// runs the files that name that folder.
 @Suite(.serialized)
 @MainActor
 struct NightHeroScreenshotTests {
