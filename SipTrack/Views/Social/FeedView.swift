@@ -72,8 +72,9 @@ struct FeedView: View {
                                            postedAwaiting: photoFeed.myPostedAwaiting, offline: postCenter.isOffline),
                 myProfile: friends.myProfile,
                 outToo: outToo,
-                posts: posts,
+                posts: NightPhotoPages.leads(posts),
                 cheers: pairs,
+                cheersRow: NightPhotoPages.leadIds(posts),
                 footer: SocialFeedFooter.pick(nightsKnown: friends.nightsKnown, hasFriends: !friends.friends.isEmpty,
                                               hasFriendPosts: posts.contains { !$0.isMine },
                                               friendPhotosLoaded: photoFeed.friendPhotosLoaded),
@@ -81,7 +82,10 @@ struct FeedView: View {
                 scrollToTopTrigger: reselect,
                 actions: feedActions(posts: posts)
             ) { item in
-                postCard(item, now: now, earlier: EarlierPhotos.of(item, in: posts))
+                // A night's photos are one card: the newest, and a swipe to the earlier ones.
+                NightPhotoCarousel(pages: NightPhotoPages.pages(of: item, in: posts)) { page, pager in
+                    postCard(page, now: now, pager: pager, rowId: item.id)
+                }
             }
             // Pull to refresh: dead photo listeners attach again and waiting posts go.
             .refreshable { await photoFeed.refresh() }
@@ -93,8 +97,7 @@ struct FeedView: View {
             if let openedProfile { FriendProfileScreen(profile: openedProfile).endsAboveAppTabBar() }
         }
         .sheet(item: $thread, onDismiss: { threadItem = nil }) { key in
-            NightThreadSheet(key: key, ownerName: threadOwnerName, opened: threadItem,
-                             earlier: threadItem.map { EarlierPhotos.of($0, in: shownPosts(now: Date())) } ?? [])
+            NightThreadSheet(key: key, ownerName: threadOwnerName, opened: threadItem)
         }
         .fullScreenCover(item: $cheersUp, onDismiss: showNextCheers) { pair in
             CheersCover(pair: pair, myUid: friends.currentUid ?? "")
@@ -189,11 +192,12 @@ struct FeedView: View {
         cheersUp = pair
     }
 
-    private func postCard(_ item: PhotoFeedItem, now: Date, earlier: [PhotoPost]) -> some View {
+    /// `item`, the photo on show of the card `rowId` leads: a pinch lifts the whole card.
+    private func postCard(_ item: PhotoFeedItem, now: Date, pager: PhotoPager?, rowId: String) -> some View {
         PhotoPostCard(
             item: item,
             now: now,
-            earlier: earlier,
+            pager: pager,
             onOpenThread: { open(item) },
             onOpenNight: { openedNight = FeedItem(profile: item.profile, night: item.night) },
             onOpenProfile: item.isMine ? nil : { openedProfile = item.profile },
@@ -205,7 +209,7 @@ struct FeedView: View {
                 actions.reportPost(item.post, by: item.profile)
             },
             onBlock: { actions.blockTarget = item.profile },
-            onZoom: { zoom.set(item.id, zooming: $0) }
+            onZoom: { zoom.set(rowId, zooming: $0) }
         )
     }
 

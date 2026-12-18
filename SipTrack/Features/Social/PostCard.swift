@@ -29,16 +29,16 @@ struct PostActions {
 }
 
 /// One photo on the feed, after BeReal: who posted it, "● Live" while their night is on and how
-/// long ago, the photos with the night's earlier ones stacked in a corner, the reactions and
-/// comments under them, and the newest comment. ⋯ holds Delete on mine, Report and Block on a
+/// long ago, the photos (a swipe away from the night's earlier ones, with dots under them), the
+/// reactions and comments under them, and the newest comment. ⋯ holds Delete on mine, Report and Block on a
 /// friend's.
 struct PostCard: View {
     let item: PhotoFeedItem
     let now: Date
     let social: PostSocial
     let actions: PostActions
-    /// The same night's earlier photos, newest first (`EarlierPhotos.of`).
-    var earlier: [PhotoPost] = []
+    /// Where this photo is among its night's, from `NightPhotoCarousel`; nil when it is the only one.
+    var pager: PhotoPager? = nil
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.socialServices) private var services
@@ -51,15 +51,27 @@ struct PostCard: View {
             PostHeader(item: item, now: now, openNight: actions.openNight, openProfile: actions.openProfile) {
                 menu
             }
-            // The photo and its stamp, one card.
-            VStack(spacing: .zero) {
-                PostPhoto(post: item.post, accessibilityText: photoText(live: live), pop: bump?.id ?? 0,
-                          onDoubleTap: doubleTap, onZoom: actions.zoom, earlier: earlier)
-                    .zIndex(1)
-                PostStamp(row: PostStampRow(item.post, night: item.night))
+            // The photo and its stamp, one card. Each page its own: after a swipe the next photo
+            // and its stamp fade in over the last, in place (a slide would cross the screen: the
+            // card isn't clipped, so a pinched photo can grow over the feed).
+            ZStack {
+                VStack(spacing: .zero) {
+                    PostPhoto(post: item.post, accessibilityText: photoText(live: live), pop: bump?.id ?? 0,
+                              onDoubleTap: doubleTap, onZoom: actions.zoom, pager: pager)
+                        .zIndex(1)
+                    PostStamp(row: PostStampRow(item.post, night: item.night))
+                }
+                .id(item.post.id)
+                .transition(.opacity)
             }
             // A pinched photo grows over the header and the reactions.
             .zIndex(1)
+            if let pager {
+                // The photo says "Photo 2 of 4" to VoiceOver itself.
+                DSPageDots(count: pager.count, index: pager.index)
+                    .frame(maxWidth: .infinity)
+                    .accessibilityHidden(true)
+            }
             footer
             if let comment = social.latestComment {
                 latest(comment)

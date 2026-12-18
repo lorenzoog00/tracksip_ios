@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 
 // The decisions behind direction A's "now" (the owner's pick, 2026-12-17), apart from the views
@@ -96,15 +97,61 @@ nonisolated enum Cheers {
     static let outTooLine = "Post a photo at the same time and you cheers"
 }
 
-/// The same night's earlier photos of a post, newest first: stacked in its corner.
-nonisolated enum EarlierPhotos {
-    static func of(_ item: PhotoFeedItem, in posts: [PhotoFeedItem]) -> [PhotoPost] {
-        posts.filter {
-            $0.post.owner == item.post.owner && $0.post.startedAt == item.post.startedAt
-                && $0.post.takenAt < item.post.takenAt
+/// A night's photos are one card on the feed: its newest photo leads, and a swipe goes to the
+/// earlier ones, with page dots under them (Instagram's carousel).
+nonisolated enum NightPhotoPages {
+    private static func sameNight(_ a: PhotoFeedItem, _ b: PhotoFeedItem) -> Bool {
+        a.post.owner == b.post.owner && a.post.startedAt == b.post.startedAt
+    }
+
+    /// The feed's cards: each night's newest photo, in the order the posts came.
+    static func leads(_ posts: [PhotoFeedItem]) -> [PhotoFeedItem] {
+        posts.filter { item in
+            !posts.contains { sameNight($0, item) && $0.post.takenAt > item.post.takenAt }
         }
-        .sorted { $0.post.takenAt > $1.post.takenAt }
-        .map(\.post)
+    }
+
+    /// A card's pages, newest first: the photo leading it, then its night's earlier ones.
+    static func pages(of lead: PhotoFeedItem, in posts: [PhotoFeedItem]) -> [PhotoFeedItem] {
+        let earlier = posts
+            .filter { sameNight($0, lead) && $0.post.takenAt < lead.post.takenAt }
+            .sorted { $0.post.takenAt > $1.post.takenAt }
+        return [lead] + earlier
+    }
+
+    /// For each post, the card it shows on: its night's lead.
+    static func leadIds(_ posts: [PhotoFeedItem]) -> [String: String] {
+        let leads = leads(posts)
+        var ids: [String: String] = [:]
+        for item in posts {
+            ids[item.id] = leads.first { sameNight($0, item) }?.id ?? item.id
+        }
+        return ids
+    }
+}
+
+/// Where a sideways drag on a card's photo takes it: a quarter of the photo's width, or a
+/// flick that would carry it that far, turns the page; at either end the photo only gives.
+nonisolated enum PhotoPaging {
+    /// The share of the width a drag must reach.
+    static let turnShare: CGFloat = 0.25
+
+    /// Sideways more than up or down: a page turn, not the feed's scroll.
+    static func isSideways(_ translation: CGSize) -> Bool {
+        abs(translation.width) > abs(translation.height)
+    }
+
+    /// +1 to the next (earlier) photo, -1 back, 0 to stay.
+    static func step(translation: CGFloat, predicted: CGFloat, width: CGFloat) -> Int {
+        let reach = abs(predicted) > abs(translation) ? predicted : translation
+        guard width > 0, abs(reach) >= width * turnShare else { return 0 }
+        return reach < 0 ? 1 : -1
+    }
+
+    /// How far the photo follows the finger: a third of the way past the first or last page.
+    static func offset(_ translation: CGFloat, index: Int, count: Int) -> CGFloat {
+        let pastEnd = (index == 0 && translation > 0) || (index >= count - 1 && translation < 0)
+        return pastEnd ? translation / 3 : translation
     }
 }
 

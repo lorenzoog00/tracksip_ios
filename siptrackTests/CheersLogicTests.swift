@@ -3,12 +3,13 @@
 //  siptrackTests
 //
 
+import CoreGraphics
 import Foundation
 import Testing
 @testable import siptrack
 
-/// Direction A's "now": the ¡Salud! pairs, the invite to one, the earlier photos stacked on a
-/// post and the out-tonight words.
+/// Direction A's "now": the ¡Salud! pairs, the invite to one, a night's photos as one card, the
+/// page turns and the out-tonight words.
 @MainActor
 struct CheersLogicTests {
     private let now = SocialShots.now
@@ -101,9 +102,9 @@ struct CheersLogicTests {
         #expect(Cheers.apartLine(180).hasPrefix("You posted 3 minutes apart."))
     }
 
-    // MARK: - Earlier photos
+    // MARK: - A night's photos as one card
 
-    @Test func earlierPhotosAreTheSameNightsOlderOnesNewestFirst() {
+    @Test func aNightsPhotosAreOneCardLedByTheNewest() {
         let other = SocialShots.night(startedMinutesAgo: 30, peak: 0.02)
         let first = item("a1", by: SocialShots.ana, minutesAgo: 90)
         let second = item("a2", by: SocialShots.ana, minutesAgo: 60)
@@ -111,8 +112,28 @@ struct CheersLogicTests {
         let otherNight = item("a4", by: SocialShots.ana, minutesAgo: 70, night: other)
         let diego = item("d1", by: SocialShots.diego, minutesAgo: 80)
         let all = [third, second, first, otherNight, diego]
-        #expect(EarlierPhotos.of(third, in: all).map(\.id) == ["a2", "a1"])
-        #expect(EarlierPhotos.of(first, in: all).isEmpty)
+        #expect(NightPhotoPages.leads(all).map(\.id) == ["a3", "a4", "d1"])
+        #expect(NightPhotoPages.pages(of: third, in: all).map(\.id) == ["a3", "a2", "a1"])
+        #expect(NightPhotoPages.pages(of: diego, in: all).map(\.id) == ["d1"])
+        let leads = NightPhotoPages.leadIds(all)
+        #expect(leads["a1"] == "a3")
+        #expect(leads["a3"] == "a3")
+        #expect(leads["a4"] == "a4")
+    }
+
+    @Test func aSidewaysDragTurnsAPageOnlyPastAQuarter() {
+        #expect(PhotoPaging.isSideways(CGSize(width: -40, height: 10)))
+        #expect(!PhotoPaging.isSideways(CGSize(width: 10, height: -40)))
+        // A swipe to the left goes to the next (earlier) photo, to the right back.
+        #expect(PhotoPaging.step(translation: -100, predicted: -100, width: 343) == 1)
+        #expect(PhotoPaging.step(translation: 100, predicted: 100, width: 343) == -1)
+        #expect(PhotoPaging.step(translation: -40, predicted: -40, width: 343) == 0)
+        // A flick counts by where it would carry the photo.
+        #expect(PhotoPaging.step(translation: -40, predicted: -300, width: 343) == 1)
+        // Past either end the photo follows a third of the way; in between all of it.
+        #expect(PhotoPaging.offset(30, index: 0, count: 3) == 10)
+        #expect(PhotoPaging.offset(-30, index: 2, count: 3) == -10)
+        #expect(PhotoPaging.offset(-30, index: 0, count: 3) == -30)
     }
 
     // MARK: - Out tonight

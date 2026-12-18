@@ -10,7 +10,7 @@ import UIKit
 @testable import siptrack
 
 /// The rebuilt Social feed in direction A ("now"), from its content views and hand-made data:
-/// the full feed (out tonight, "leo is out too", a ¡Salud! row, earlier photos stacked), one
+/// the full feed (out tonight, "leo is out too", a ¡Salud! row, a night's photos as one card with dots), one
 /// post, the top bar (wordmark, night pill, bell), the stamp's four states (with BAC, without, first drink, drink 9), the opened
 /// photo, the ¡Salud! moment, posts on their way, posts that failed, each
 /// empty state, the screens before the feed and the comment sheet, at the default text size
@@ -38,7 +38,7 @@ struct SocialAfterScreenshotTests {
         let oldPost = SocialShots.post("after-marco", by: SocialShots.marco, night: marcoNight, minutesAgo: 190,
                                        drink: "Beer", icon: "beer-outline", number: 2, bac: 0.032, inset: false,
                                        colors: (.systemGreen, .systemBlue))
-        // Two earlier photos of Ana's night, stacked on her newest.
+        // Ana's night's earlier photos: a swipe away on her newest's card.
         let anaEarlier = [
             SocialShots.post("after-ana-2", by: SocialShots.ana, night: anaNight, minutesAgo: 35,
                              drink: "Beer", icon: "beer-outline", number: 2, bac: 0.04, colors: (.systemRed, .systemYellow)),
@@ -74,9 +74,13 @@ struct SocialAfterScreenshotTests {
         let comments = Self.comments(on: friendPost)
         let busy = PostSocial(counts: [.beer: 4, .water: 1], mine: .beer, commentCount: 3, latestComment: comments.last)
         let quiet = PostSocial()
-        func card(_ item: PhotoFeedItem, _ social: PostSocial) -> PostCard {
-            PostCard(item: item, now: SocialShots.now, social: social, actions: PostActions(openProfile: {}),
-                     earlier: EarlierPhotos.of(item, in: allPosts))
+        // A night's photos are one card: `page` of them on show, with the dots under it.
+        func card(_ item: PhotoFeedItem, _ social: PostSocial, page: Int = 0) -> PostCard {
+            let pages = NightPhotoPages.pages(of: item, in: allPosts)
+            let shown = min(page, pages.count - 1)
+            return PostCard(item: pages[shown], now: SocialShots.now, social: social,
+                            actions: PostActions(openProfile: {}),
+                            pager: pages.count > 1 ? PhotoPager(index: shown, count: pages.count, turn: { _ in }) : nil)
         }
         func feed(_ posts: [PhotoFeedItem], footer: SocialFeedFooter, live: [FeedItem] = [],
                   requests: Int = 0, pending: SocialPendingRows = SocialPendingRows(),
@@ -94,7 +98,7 @@ struct SocialAfterScreenshotTests {
                 if night {
                     HStack(spacing: DSSpacing.xs) {
                         LiveDot()
-                        Text("Your night · 1 h 12 min").dsText(.footnote, weight: .semibold)
+                        Text(verbatim: "0.030% · 3m").dsText(.footnote, weight: .semibold)
                     }
                     .padding(.horizontal, DSSpacing.s)
                     .frame(minHeight: DSSize.pill)
@@ -103,8 +107,15 @@ struct SocialAfterScreenshotTests {
             } bell: {
                 DSIconButton(systemName: "bell", label: "Activity") {}
             }
-            .padding(.horizontal, DSSpacing.m)
             .dynamicTypeSize(...DynamicTypeSize.accessibility2)
+        }
+        // The feed scrolled a little under the bar, my live post first, as on the owner's phone
+        // with 1.0.32: the bar must hide what passes under it.
+        func overFeed() -> some View {
+            feed([myPost, friendPost], footer: .none, scrolls: false)
+                .offset(y: -DSSpacing.xl * 2)
+                .frame(maxHeight: .infinity, alignment: .top)
+                .safeAreaInset(edge: .top, spacing: 0) { topBar(night: true) }
         }
         func sheet(_ rows: [CommentRowModel], opened: Bool = false) -> some View {
             CommentsSheetContent(title: NightThreadCopy.title(isOwn: false, ownerName: SocialShots.ana.username),
@@ -119,7 +130,6 @@ struct SocialAfterScreenshotTests {
                                  },
                                  lead: opened ? AnyView(OpenedPhotoLead(item: friendPost, now: SocialShots.now,
                                                                         mine: busy.mine,
-                                                                        earlier: EarlierPhotos.of(friendPost, in: allPosts),
                                                                         close: {})) : nil)
         }
 
@@ -130,6 +140,9 @@ struct SocialAfterScreenshotTests {
                                            requests: 2, pending: SocialPendingRows(cards: [posting]),
                                            outToo: SocialShots.diego, scrolls: false)), nil),
                 ("top-bar", AnyView(VStack(spacing: DSSpacing.l) { topBar(night: true); topBar(night: false) }), nil),
+                ("top-bar-over-feed", AnyView(overFeed()), 812),
+                ("night-photos", AnyView(card(friendPost, quiet).padding(DSSpacing.m)), nil),
+                ("night-photos-page-2", AnyView(card(friendPost, quiet, page: 1).padding(DSSpacing.m)), nil),
                 ("opened-photo", AnyView(sheet(Self.rows(comments), opened: true)), text.isAccessibilitySize ? 2600 : 1400),
                 ("cheers", AnyView(CheersScreen(pair: pair, onCheers: {}, onContinue: {})), 812),
                 ("cheers-done", AnyView(CheersScreen(pair: pair, cheered: true, onCheers: {}, onContinue: {})), 812),

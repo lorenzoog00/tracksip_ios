@@ -16,8 +16,8 @@ struct PostPhoto: View {
     let onDoubleTap: () -> Void
     /// A pinch began (true) or ended (false).
     let onZoom: (Bool) -> Void
-    /// The earlier photos of the same night, newest first: stacked in the other top corner.
-    var earlier: [PhotoPost] = []
+    /// The night's other photos, a sideways swipe away; nil when this is its only one.
+    var pager: PhotoPager? = nil
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
@@ -41,6 +41,8 @@ struct PostPhoto: View {
     /// Reloads asked for per photo, and the photos that couldn't load.
     @State private var reloads: [URL: Int] = [:]
     @State private var failed: Set<URL> = []
+    /// How far a sideways drag has carried the photo towards the next page.
+    @GestureState private var paging: CGFloat = 0
 
     private var insetHidden: Bool {
         PostWholePhoto.hidesInset(hasInset: post.insetURL != nil, held: holding,
@@ -49,22 +51,10 @@ struct PostPhoto: View {
 
     var body: some View {
         let shape = PostStamp.photoShape
-        // The earlier photos sit in the top corner the small photo isn't in.
-        let stackOnLeft = post.insetURL != nil && corner == .topTrailing
-        let stackAlignment: Alignment = stackOnLeft ? .topLeading : .topTrailing
         Color.clear
             .aspectRatio(3 / 4, contentMode: .fit)
             .frame(maxWidth: .infinity)
             .overlay { GeometryReader { layers(in: $0.size) } }
-            .overlay(alignment: stackAlignment) {
-                if !earlier.isEmpty {
-                    EarlierPhotosStack(posts: earlier)
-                        .padding(DSSpacing.s)
-                        .padding(stackOnLeft ? .leading : .trailing, DSSpacing.xs)
-                        .allowsHitTesting(false)
-                        .opacity(insetHidden ? 0 : 1)
-                }
-            }
             .overlay { ReactionPop(trigger: pop, reduceMotion: reduceMotion) }
             .clipShape(shape)
             .contentShape(shape)
@@ -87,6 +77,7 @@ struct PostPhoto: View {
             }
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(failed.isEmpty ? accessibilityText : accessibilityText + ", photo didn't load")
+            .accessibilityValue(pager.map { "Photo \($0.index + 1) of \($0.count)" } ?? "")
             .accessibilityAddTraits(.isImage)
             .accessibilityActions { voiceOverActions }
             .accessibilityFocused($focused)
@@ -147,6 +138,27 @@ struct PostPhoto: View {
             }
         }
         .frame(width: size.width, height: size.height, alignment: .topLeading)
+        .offset(x: paging)
+        // Over the whole photo, but not from the inset, whose own drag moves it.
+        .simultaneousGesture(pageGesture(width: size.width, inset: small != nil && !insetHidden ? inset : nil))
+    }
+
+    /// A sideways swipe on the photo turns to the night's next or previous photo; the photo
+    /// follows the finger, giving only a little past the first and the last.
+    private func pageGesture(width: CGFloat, inset: CGRect?) -> some Gesture {
+        DragGesture(minimumDistance: DSSpacing.m)
+            .updating($paging) { value, state, _ in
+                guard let pager, pinch == nil, inset?.contains(value.startLocation) != true,
+                      PhotoPaging.isSideways(value.translation) else { return }
+                state = PhotoPaging.offset(value.translation.width, index: pager.index, count: pager.count)
+            }
+            .onEnded { value in
+                guard let pager, pinch == nil, inset?.contains(value.startLocation) != true,
+                      PhotoPaging.isSideways(value.translation) else { return }
+                let step = PhotoPaging.step(translation: value.translation.width,
+                                            predicted: value.predictedEndTranslation.width, width: width)
+                if step != 0 { pager.turn(step) }
+            }
     }
 
     /// One of the two photos. Pressing the big one holds it; any lift lets go.
@@ -280,6 +292,47 @@ struct PostPhoto: View {
                 for url in failed { reloads[url, default: 0] &+= 1 }
             }
         }
+        if let pager {
+            if pager.index < pager.count - 1 {
+                Button("Next photo") { pager.turn(1) }
+            }
+            if pager.index > 0 {
+                Button("Previous photo") { pager.turn(-1) }
+            }
+        }
+    }
+}
+
+/// Where a card is among its night's photos, and how to turn to another.
+struct PhotoPager {
+    let index: Int
+    let count: Int
+    /// +1 to the next (earlier) photo, -1 back.
+    let turn: (Int) -> Void
+}
+
+/// A night's photos as one card: holds which one is on show and hands `card` the photo with
+/// its pager (nil for a night of one photo). Back to the newest whenever the card is new.
+struct NightPhotoCarousel<Card: View>: View {
+    /// Newest first (`NightPhotoPages.pages`).
+    let pages: [PhotoFeedItem]
+    @ViewBuilder let card: (PhotoFeedItem, PhotoPager?) -> Card
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var index = 0
+
+    var body: some View {
+        if let first = pages.first {
+            let shown = min(index, pages.count - 1)
+            card(pages.indices.contains(shown) ? pages[shown] : first,
+                 pages.count > 1 ? PhotoPager(index: shown, count: pages.count, turn: turn) : nil)
+        }
+    }
+
+    private func turn(_ step: Int) {
+        let next = min(max(index + step, 0), pages.count - 1)
+        guard next != index else { return }
+        withAnimation(reduceMotion ? nil : .snappy(duration: 0.3)) { index = next }
     }
 }
 

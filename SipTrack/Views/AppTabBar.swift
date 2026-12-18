@@ -1094,19 +1094,15 @@ struct LiveNightPillSlot: View {
     var body: some View {
         if let bellAction {
             // As tall as the bell's touch area (or the pill), with the pill's own room over
-            // and under it.
-            SocialTopBar {
+            // and under it, on the screen's black up under the status bar.
+            SocialTopBar(trailing: Self.bellPadding) {
                 if let night = appState.activeEvent {
                     LiveNightPill(night: night, bac: currentBAC(night))
                 }
             } bell: {
                 ActivityBellButton(action: bellAction)
             }
-            .padding(.leading, Self.bellEdge)
-            .padding(.trailing, Self.bellPadding)
             .dynamicTypeSize(...DynamicTypeSize.accessibility2)
-            .padding(.top, 4)
-            .padding(.bottom, 8)
         } else if let night = appState.activeEvent {
             LiveNightPill(night: night, bac: currentBAC(night))
                 .modifier(LiveNightPillPlacement())
