@@ -18,9 +18,9 @@ import UIKit
 @Suite(.serialized)
 @MainActor
 struct SocialAfterScreenshotTests {
-    /// Photos from the cache the posts were drawn into, and no haptics.
+    /// The photos the posts were drawn with, and no haptics.
     private static let services = SocialServices(
-        cachedPhoto: { source, _ in PostedPhotoCache.shared.image(for: source.postedURL) }
+        cachedPhoto: { source, _ in SocialShots.photos[source.postedURL] }
     )
 
     @Test func rendersTheRebuiltFeed() async throws {
@@ -80,10 +80,10 @@ struct SocialAfterScreenshotTests {
         }
         func feed(_ posts: [PhotoFeedItem], footer: SocialFeedFooter, live: [FeedItem] = [],
                   requests: Int = 0, pending: SocialPendingRows = SocialPendingRows(),
-                  outToo: FriendProfile? = nil) -> some View {
+                  outToo: FriendProfile? = nil, scrolls: Bool = true) -> some View {
             SocialFeedContent(now: SocialShots.now, requestCount: requests, liveRow: live, pending: pending,
                               myProfile: SocialShots.me, outToo: outToo, posts: posts,
-                              cheers: Cheers.pairs(in: posts), footer: footer) { item in
+                              cheers: Cheers.pairs(in: posts), footer: footer, scrolls: scrolls) { item in
                 card(item, item.id == friendPost.id ? busy : quiet)
             }
         }
@@ -128,7 +128,7 @@ struct SocialAfterScreenshotTests {
             let pages: [(String, AnyView, CGFloat?)] = [
                 ("full-feed", AnyView(feed([myPost, friendPost, oldPost], footer: .none, live: SocialShots.liveRow,
                                            requests: 2, pending: SocialPendingRows(cards: [posting]),
-                                           outToo: SocialShots.diego)), text.isAccessibilitySize ? 6000 : 3600),
+                                           outToo: SocialShots.diego, scrolls: false)), nil),
                 ("top-bar", AnyView(VStack(spacing: DSSpacing.l) { topBar(night: true); topBar(night: false) }), nil),
                 ("opened-photo", AnyView(sheet(Self.rows(comments), opened: true)), text.isAccessibilitySize ? 2600 : 1400),
                 ("cheers", AnyView(CheersScreen(pair: pair, onCheers: {}, onContinue: {})), 812),
