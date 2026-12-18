@@ -1,5 +1,13 @@
 import SwiftUI
 
+// Mobbin references, for the layout only:
+// - N26 verify email: a large left-aligned title and the address the link went to
+//   (https://mobbin.com/screens/2fd5d43d-fdf4-4c46-865c-551742ac7fe5).
+// - foodpanda: an icon tile, and a disabled "Resend in N s" button
+//   (https://mobbin.com/screens/6313b0b7-ad00-4c3c-941a-47dc37259444).
+// - Eight Sleep login: the primary button pinned at the bottom
+//   (https://mobbin.com/screens/08392777-eae0-4b47-86e4-c5f3eb8e3bf1).
+
 /// After "Create Account" with an email, or signing in to an account whose address isn't
 /// verified yet: says where the link went and goes on by itself once it's tapped. It
 /// checks each time the app comes back to the front (the usual way back from Mail), and
@@ -29,6 +37,8 @@ struct EmailVerificationView: View {
     @State private var resendReadyAt: Date
     /// Left for another app (Mail, Safari): check as soon as it's back.
     @State private var wentToBackground = false
+    /// False only in the screenshot tests: the page is drawn without asking Firebase.
+    private let checksForTheLink: Bool
 
     private enum Status: Equatable {
         case waiting
@@ -38,46 +48,58 @@ struct EmailVerificationView: View {
         case failed(String)
     }
 
-    /// Resend stays locked this long after each email: Firebase limits how many go out.
-    private static let resendDelay: TimeInterval = 30
     /// Checks made while the screen stays in front, one every `pollInterval`.
     private static let pollCount = 8
     private static let pollInterval: Duration = .seconds(15)
 
     /// `justSent`: the sign-up has just sent the email, so Resend waits a little first.
+    /// `checksForTheLink` is given only by the screenshot tests, to draw the page offline.
     init(email: String, password: String, justSent: Bool,
-         onVerified: @escaping () -> Void, onChangeEmail: @escaping () -> Void) {
+         onVerified: @escaping () -> Void, onChangeEmail: @escaping () -> Void,
+         checksForTheLink: Bool = true) {
         self.email = email
         self.password = password
         self.onVerified = onVerified
         self.onChangeEmail = onChangeEmail
-        _resendReadyAt = State(initialValue: justSent
-                               ? Date().addingTimeInterval(Self.resendDelay)
-                               : .distantPast)
+        self.checksForTheLink = checksForTheLink
+        _resendReadyAt = State(initialValue: justSent ? Date().addingTimeInterval(ResendCountdown.delay)
+                                                      : .distantPast)
     }
 
-    /// Whole seconds until Resend unlocks, rounded up; 0 once it has.
     nonisolated static func resendWait(until readyAt: Date, now: Date) -> Int {
-        max(0, Int(readyAt.timeIntervalSince(now).rounded(.up)))
+        ResendCountdown.seconds(until: readyAt, now: now)
     }
 
     var body: some View {
-        ZStack {
-            AppColors.background.ignoresSafeArea()
-            ScrollView {
-                VStack(spacing: 28) {
-                    header
-                    statusLine
-                        .font(.system(size: 15))
-                        .multilineTextAlignment(.center)
-                        .frame(minHeight: 20)
-                    buttons
-                }
-                .padding(.horizontal, 24)
-                .padding(.top, 56)
-                .padding(.bottom, 32)
-                .frame(maxWidth: .infinity)
+        OnboardingScrollingLayout {
+            DSIconTile(systemName: "envelope.open.fill")
+            OnboardingHeading(title: "Check your email", message: nil)
+            VStack(alignment: .leading, spacing: DSSpacing.s) {
+                AuthSentAddress(label: "We sent a link to", address: email)
+                Text("Tap the link in that email and come back. We'll take it from there.")
+                    .dsText(.body)
+                    .foregroundStyle(DSColor.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                statusLine
+                    .dsText(.body)
+                    .fixedSize(horizontal: false, vertical: true)
             }
+            VStack(spacing: 0) {
+                resendButton
+                OnboardingTextButton("Use a different email", isLoading: leaving) {
+                    Task { await changeEmail() }
+                }
+                .disabled(leaving)
+            }
+        } footer: {
+            Button(action: openMail) {
+                Label("Open Mail", systemImage: "envelope.fill")
+            }
+            .buttonStyle(.dsPrimary)
+
+            Button("I've tapped the link") { Task { await check(shown: true) } }
+                .buttonStyle(.dsSecondary)
+                .disabled(busy || leaving)
         }
         // Restarts with every change: a return to the front checks at once.
         .task(id: scenePhase) { await watch() }
@@ -85,116 +107,44 @@ struct EmailVerificationView: View {
 
     // MARK: - Pieces
 
-    private var header: some View {
-        VStack(spacing: 14) {
-            Image(systemName: "envelope.open.fill")
-                .font(.system(size: 56))
-                .foregroundStyle(AppColors.accent)
-                .accessibilityHidden(true)
-            Text("Check your email")
-                .font(.system(size: 28, weight: .bold))
-                .foregroundStyle(AppColors.text)
-            VStack(spacing: 4) {
-                Text("We sent a link to")
-                    .font(.system(size: 17))
-                    .foregroundStyle(AppColors.textSecondary)
-                Text(email)
-                    .font(.system(size: 17, weight: .semibold))
-                    .foregroundStyle(AppColors.text)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.7)
-            }
-            Text("Tap the link in that email and come back. We'll take it from there.")
-                .font(.system(size: 17))
-                .foregroundStyle(AppColors.textSecondary)
-                .multilineTextAlignment(.center)
-        }
-    }
-
     @ViewBuilder
     private var statusLine: some View {
         if isChecking {
-            HStack(spacing: 8) {
-                ProgressView().tint(AppColors.textSecondary)
+            HStack(spacing: DSSpacing.xs) {
+                ProgressView().tint(DSColor.textSecondary)
                 Text("Checking…")
-                    .foregroundStyle(AppColors.textSecondary)
+                    .foregroundStyle(DSColor.textSecondary)
             }
         } else {
             switch status {
             case .waiting:
                 Text("Can't find it? Check your spam folder.")
-                    .foregroundStyle(AppColors.textTertiary)
+                    .foregroundStyle(DSColor.textTertiary)
             case .notYet:
                 Text("Not verified yet. Tap the link in the email first.")
-                    .foregroundStyle(AppColors.danger)
+                    .foregroundStyle(DSColor.danger)
             case .resent:
                 Text("Sent again. It can take a minute, and it may land in spam.")
-                    .foregroundStyle(AppColors.success)
+                    .foregroundStyle(DSColor.success)
             case .noMailApp:
                 Text("Open your email app and look for the message from Tracksip.")
-                    .foregroundStyle(AppColors.textSecondary)
+                    .foregroundStyle(DSColor.textSecondary)
             case .failed(let message):
                 Text(message)
-                    .foregroundStyle(AppColors.danger)
+                    .foregroundStyle(DSColor.danger)
             }
         }
     }
 
-    private var buttons: some View {
-        VStack(spacing: 12) {
-            Button(action: openMail) {
-                Label("Open Mail", systemImage: "envelope.fill")
-                    .font(.system(size: 18, weight: .semibold))
-                    .foregroundStyle(.black)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 16)
-                    .background(AppColors.accent, in: RoundedRectangle(cornerRadius: 14))
+    /// Locked, with the seconds left, for `ResendCountdown.delay` after each email.
+    private var resendButton: some View {
+        TimelineView(.periodic(from: .now, by: 1)) { context in
+            let wait = Self.resendWait(until: resendReadyAt, now: context.date)
+            OnboardingTextButton(wait > 0 ? "Resend email in \(wait) s" : "Resend email",
+                                 isLoading: isResending) {
+                Task { await resend() }
             }
-            .buttonStyle(.plain)
-
-            Button {
-                Task { await check(shown: true) }
-            } label: {
-                Text("I've tapped the link")
-                    .font(.system(size: 18, weight: .semibold))
-                    .foregroundStyle(AppColors.text)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 16)
-                    .background(AppColors.surface, in: RoundedRectangle(cornerRadius: 14))
-            }
-            .buttonStyle(.plain)
-            .disabled(busy || leaving)
-
-            TimelineView(.periodic(from: .now, by: 1)) { context in
-                let wait = Self.resendWait(until: resendReadyAt, now: context.date)
-                Button {
-                    Task { await resend() }
-                } label: {
-                    HStack(spacing: 8) {
-                        if isResending { ProgressView().tint(AppColors.accent) }
-                        Text(wait > 0 ? "Resend email in \(wait) s" : "Resend email")
-                            .font(.system(size: 17, weight: .medium))
-                            .foregroundStyle(wait > 0 ? AppColors.textTertiary : AppColors.accent)
-                    }
-                    .frame(maxWidth: .infinity, minHeight: 44)
-                }
-                .buttonStyle(.plain)
-                .disabled(wait > 0 || busy || leaving)
-            }
-
-            Button {
-                Task { await changeEmail() }
-            } label: {
-                HStack(spacing: 8) {
-                    if leaving { ProgressView().tint(AppColors.textSecondary) }
-                    Text("Use a different email")
-                        .font(.system(size: 17))
-                        .foregroundStyle(AppColors.textSecondary)
-                }
-                .frame(maxWidth: .infinity, minHeight: 44)
-            }
-            .buttonStyle(.plain)
-            .disabled(leaving)
+            .disabled(wait > 0 || busy || leaving)
         }
     }
 
@@ -203,26 +153,18 @@ struct EmailVerificationView: View {
     /// In front: check at once if it's a return from another app, then every
     /// `pollInterval` for a while. Backgrounded: remember to check on the way back.
     private func watch() async {
-        switch scenePhase {
-        case .background:
-            wentToBackground = true
-            return
-        case .active:
-            break
-        default:
-            return
-        }
+        guard checksForTheLink else { return }
+        if scenePhase == .background { wentToBackground = true }
+        guard scenePhase == .active else { return }
         if wentToBackground {
             wentToBackground = false
             // A quiet check that left with the app may still be out: let it land first.
-            for _ in 0..<50 where busy {
-                try? await Task.sleep(for: .milliseconds(200))
-            }
+            await EmailVerificationWait.untilLanded { busy }
             if Task.isCancelled { return }
             await check(shown: true)
         }
         for _ in 0..<Self.pollCount {
-            try? await Task.sleep(for: Self.pollInterval)
+            await EmailVerificationWait.pause(Self.pollInterval)
             if Task.isCancelled || verified || leaving { return }
             await check(shown: false)
         }
@@ -262,7 +204,7 @@ struct EmailVerificationView: View {
         }
         do {
             try await firebase.resendVerificationEmail(email: email, password: password)
-            resendReadyAt = Date().addingTimeInterval(Self.resendDelay)
+            resendReadyAt = Date().addingTimeInterval(ResendCountdown.delay)
             status = .resent
         } catch {
             status = .failed(friendlyAuthError(error))
@@ -275,9 +217,7 @@ struct EmailVerificationView: View {
         guard !leaving, !verified else { return }
         leaving = true
         // A check or Resend still out signs in and out too: let it land first.
-        for _ in 0..<50 where busy {
-            try? await Task.sleep(for: .milliseconds(200))
-        }
+        await EmailVerificationWait.untilLanded { busy }
         // That check found the link tapped: the app is opening instead.
         if verified { return }
         busy = true

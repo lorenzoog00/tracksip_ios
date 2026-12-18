@@ -54,11 +54,9 @@ struct CountryDetectedSheet: View {
                            note: country.note)
             }
             DSListGroup {
-                limitRow("General", icon: "car.fill", value: country.general, mine: driverType == .general)
-                limitRow("Novice / Learner", icon: "graduationcap.fill", value: country.novice,
-                         mine: driverType == .novice)
-                limitRow("Commercial", icon: "truck.box.fill", value: country.commercial,
-                         mine: driverType == .commercial)
+                ForEach(DriverType.allCases, id: \.self) { type in
+                    limitRow(type, value: country.limit(for: type))
+                }
             }
             Label("BAC % limits per WHO and national legislation.", systemImage: "info.circle")
                 .dsText(.footnote)
@@ -80,10 +78,11 @@ struct CountryDetectedSheet: View {
         }
     }
 
-    private func limitRow(_ label: String, icon: String, value: Double, mine: Bool) -> some View {
-        DSListRow(label, subtitle: mine ? Text("Your driver type") : nil, size: .compact,
-                  titleWeight: mine ? .semibold : .medium, leading: {
-            DSIconTile(systemName: icon)
+    private func limitRow(_ type: DriverType, value: Double) -> some View {
+        let mine = type == driverType
+        return DSListRow(type.displayName, subtitle: mine ? Text("Your driver type") : nil, size: .compact,
+                         titleWeight: mine ? .semibold : .medium, leading: {
+            DSIconTile(systemName: type.icon)
         }, trailing: {
             // A zero limit is zero tolerance: the one value drawn in red.
             Text(String(format: "%.2f%%", value))

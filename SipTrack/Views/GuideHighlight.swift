@@ -7,7 +7,7 @@ extension View {
             if isHighlighted {
                 RoundedRectangle(cornerRadius: radius)
                     .strokeBorder(AppColors.accentWarm, lineWidth: 2)
-                    .padding(-4)
+                    .padding(-DSSpacing.xxs)
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
             }

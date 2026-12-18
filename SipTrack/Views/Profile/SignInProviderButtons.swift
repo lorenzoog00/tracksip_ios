@@ -45,6 +45,7 @@ struct SignInProviderButtons: View {
     private func finishApple(_ result: Result<ASAuthorization, Error>) async {
         isLoading = true
         errorMessage = nil
+        defer { isLoading = false }
         do {
             let credential = try AppleSignInCoordinator.shared.handle(result: result)
             try await firebase.signInWithCredential(credential)
@@ -56,18 +57,17 @@ struct SignInProviderButtons: View {
                 errorMessage = friendlyAuthError(error)
             }
         }
-        isLoading = false
     }
 
     private func signInWithGoogle() async {
         isLoading = true
         errorMessage = nil
+        defer { isLoading = false }
         do {
             let plistPath = Bundle.main.path(forResource: "GoogleService-Info", ofType: "plist")
             let plistDict = plistPath.flatMap { NSDictionary(contentsOfFile: $0) }
             guard let clientID = plistDict?["CLIENT_ID"] as? String else {
                 errorMessage = "CLIENT_ID not found in GoogleService-Info.plist — make sure the plist is added to the app target."
-                isLoading = false
                 return
             }
             GIDSignIn.sharedInstance.configuration = GIDConfiguration(clientID: clientID)
@@ -78,7 +78,6 @@ struct SignInProviderButtons: View {
             let result = try await GIDSignIn.sharedInstance.signIn(withPresenting: anchor)
             guard let idToken = result.user.idToken?.tokenString else {
                 errorMessage = "Google did not return an ID token. Please try again."
-                isLoading = false
                 return
             }
             let credential = GoogleAuthProvider.credential(
@@ -93,6 +92,5 @@ struct SignInProviderButtons: View {
         } catch {
             errorMessage = friendlyAuthError(error)
         }
-        isLoading = false
     }
 }
