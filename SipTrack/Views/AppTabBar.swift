@@ -1080,8 +1080,8 @@ struct LiveNightPillPlacement: ViewModifier {
 }
 
 /// The pill while a night runs; nothing, and no room taken, otherwise. With `bellAction`
-/// (Social's root) the row is always there, the activity bell at its right and the pill, if
-/// a night runs, centred clear of it.
+/// (Social's root) the row is always there: `SocialTopBar`, the wordmark at its left, the
+/// activity bell at its right and the pill, if a night runs, between them.
 struct LiveNightPillSlot: View {
     /// What tapping the bell does; nil leaves the pill alone, as on the other roots.
     let bellAction: (() -> Void)?
@@ -1089,9 +1089,7 @@ struct LiveNightPillSlot: View {
     @EnvironmentObject var appState: AppState
 
     /// The bell's circle from the edge of the screen, as the feed's margins.
-    private static let bellEdge: CGFloat = 16
-    /// The pill from each side of the bell's row: clear of the bell, and still centred.
-    private static let pillInset: CGFloat = 68
+    private static let bellEdge: CGFloat = DSSpacing.m
 
     /// The bell's touch area from the edge: it reaches past the circle all round.
     private static var bellPadding: CGFloat {
@@ -1106,17 +1104,15 @@ struct LiveNightPillSlot: View {
         if let bellAction {
             // As tall as the bell's touch area (or the pill), with the pill's own room over
             // and under it.
-            ZStack {
+            SocialTopBar {
                 if let night = appState.activeEvent {
                     LiveNightPill(night: night, bac: currentBAC(night))
-                        .padding(.horizontal, Self.pillInset)
                 }
-            }
-            .frame(maxWidth: .infinity, minHeight: ActivityBellButton.touchSize)
-            .overlay(alignment: .trailing) {
+            } bell: {
                 ActivityBellButton(action: bellAction)
-                    .padding(.trailing, Self.bellPadding)
             }
+            .padding(.leading, Self.bellEdge)
+            .padding(.trailing, Self.bellPadding)
             .dynamicTypeSize(...DynamicTypeSize.accessibility2)
             .padding(.top, 4)
             .padding(.bottom, 8)

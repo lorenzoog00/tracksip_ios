@@ -40,7 +40,7 @@ struct SettingsScreenshotTests {
         let router = Router()
         let detector = LocationCountryDetector()
         let pages = Self.pages()
-        #expect(pages.count == 15)
+        #expect(pages.count == 16)
         for page in pages {
             for size in Self.sizes {
                 let content = page.view
@@ -77,6 +77,8 @@ struct SettingsScreenshotTests {
             ("who-sees-what", pushed(WhoSeesWhatScreen())),
             ("lock-screen-drinks", pushed(LockScreenDrinksScreen())),
             ("help", pushed(HelpScreen())),
+            ("photo-storage", pushed(PhotoStorageScreen(survey: NightPhotoSurveyTests.sampleSurvey,
+                                                        search: NightPhotoSurveyTests.sampleSearch))),
             ("root-header-signed-in", pushed(SettingsScrollPage("Settings", largeTitle: true) {
                 SettingsSection {
                     SettingsHeaderCard(profile: me, pill: SettingsCopy.headerPill(isSignedIn: true, hasPhone: false))
