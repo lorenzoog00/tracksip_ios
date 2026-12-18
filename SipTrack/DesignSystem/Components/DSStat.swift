@@ -33,8 +33,7 @@ struct DSStatHero: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             Text(label)
-                .dsText(.footnote, weight: .medium)
-                .foregroundStyle(DSColor.textSecondary)
+                .dsText(.footnote, weight: .medium, color: DSColor.textSecondary)
             Text(value)
                 .dsText(.display)
                 .monospacedDigit()
@@ -43,8 +42,7 @@ struct DSStatHero: View {
                 .minimumScaleFactor(0.5)
             if let detail {
                 detail
-                    .dsText(.footnote)
-                    .foregroundStyle(DSColor.textSecondary)
+                    .dsText(.footnote, color: DSColor.textSecondary)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -77,8 +75,7 @@ struct DSStatCell: View {
                 .lineLimit(1)
                 .minimumScaleFactor(0.6)
             Text(label)
-                .dsText(.footnote)
-                .foregroundStyle(DSColor.textSecondary)
+                .dsText(.footnote, color: DSColor.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
             if let detail {
                 Text(detail)
@@ -94,6 +91,49 @@ struct DSStatCell: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(label)
         .accessibilityValue(detail.map { "\(value), \($0)" } ?? value)
+    }
+}
+
+/// A number read in one line with its word, the way it is said: "Drink 4", "Out 2:04",
+/// "0.05 BAC". The word is grey, the number in its tone; for a row of small facts under
+/// something else, where a `DSStatCell` would be too big.
+struct DSStatInline: View {
+    /// Which comes first when it is read.
+    enum Order {
+        case labelFirst
+        case valueFirst
+    }
+
+    private let value: String
+    private let label: String
+    private let order: Order
+    private let tone: DSStatTone
+
+    init(_ label: String, value: String, order: Order = .labelFirst, tone: DSStatTone = .neutral) {
+        self.value = value
+        self.label = label
+        self.order = order
+        self.tone = tone
+    }
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: DSSpacing.xxs) {
+            if order == .labelFirst { word }
+            Text(value)
+                .dsText(.headline)
+                .monospacedDigit()
+                .foregroundStyle(tone.color)
+            if order == .valueFirst { word }
+        }
+        .lineLimit(1)
+        .fixedSize()
+        .accessibilityElement(children: .combine)
+    }
+
+    private var word: some View {
+        Text(label)
+            .dsText(.footnote)
+            .foregroundStyle(DSColor.textSecondary)
     }
 }
 

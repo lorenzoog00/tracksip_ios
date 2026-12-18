@@ -87,13 +87,11 @@ struct SummaryContent: View {
     private var titleBlock: some View {
         VStack(alignment: .leading, spacing: DSSpacing.xxs) {
             Text(snapshot.title)
-                .dsText(.largeTitle)
-                .foregroundStyle(DSColor.textPrimary)
+                .dsText(.largeTitle, color: DSColor.textPrimary)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityAddTraits(.isHeader)
             Text(snapshot.dateLine)
-                .dsText(.footnote)
-                .foregroundStyle(DSColor.textSecondary)
+                .dsText(.footnote, color: DSColor.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -312,8 +310,7 @@ struct SummaryContent: View {
             .hidden()
             .overlay {
                 TextEditor(text: $notes)
-                    .dsText(.body)
-                    .foregroundStyle(DSColor.textPrimary)
+                    .dsText(.body, color: DSColor.textPrimary)
                     .scrollContentBackground(.hidden)
                     .scrollDisabled(true)
                     .accessibilityLabel("Notes")
@@ -322,8 +319,7 @@ struct SummaryContent: View {
             .background(DSColor.surface, in: RoundedRectangle(cornerRadius: DSRadius.control, style: .continuous))
         if notesSaved {
             Label("Saved", systemImage: "checkmark")
-                .dsText(.footnote)
-                .foregroundStyle(DSColor.textSecondary)
+                .dsText(.footnote, color: DSColor.textSecondary)
                 .padding(.horizontal, DSSpacing.xxs)
                 .padding(.top, DSSpacing.xs)
         }
@@ -331,8 +327,7 @@ struct SummaryContent: View {
 
     private func footnote(_ text: String) -> some View {
         Text(text)
-            .dsText(.footnote)
-            .foregroundStyle(DSColor.textSecondary)
+            .dsText(.footnote, color: DSColor.textSecondary)
             .fixedSize(horizontal: false, vertical: true)
             .padding(.horizontal, DSSpacing.xxs)
             .padding(.top, DSSpacing.xs)

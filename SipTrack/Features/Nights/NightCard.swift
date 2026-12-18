@@ -117,8 +117,7 @@ struct NightCard<Photo: View>: View {
                             .monospacedDigit()
                             .foregroundStyle(DSColor.textPrimary)
                         Text(stat.label)
-                            .dsText(.footnote)
-                            .foregroundStyle(DSColor.textSecondary)
+                            .dsText(.footnote, color: DSColor.textSecondary)
                     }
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)

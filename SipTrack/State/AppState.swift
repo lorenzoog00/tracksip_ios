@@ -74,7 +74,6 @@ final class AppState: ObservableObject {
     /// (the morning check-in) closes too. Connected by `AppContainer`.
     var onReset: () -> Void = {}
 
-    private var refreshTask: Task<Void, Never>?
     private var bacTimerTask: Task<Void, Never>?
     private var authCancellable: AnyCancellable?
     private var signOutCancellable: AnyCancellable?
@@ -888,26 +887,6 @@ final class AppState: ObservableObject {
     /// nil means the caller didn't choose (Watch, intents): use the profile default.
     nonisolated static func resolveIncognito(_ explicit: Bool?, profileDefault: Bool) -> Bool {
         explicit ?? profileDefault
-    }
-
-    /// Turns incognito on or off for a night. updateEvent(id:) persists locally and
-    /// pushes the event (with `incognito`) to Firestore.
-    func setIncognito(_ on: Bool, for eventId: String) {
-        // The one push allowed to write incognito: false (pushEvent omits it otherwise).
-        updateEvent(id: eventId, explicitIncognito: true) { $0.incognito = on }
-        // Going incognito deletes the shared night (and clears lastSent); coming back
-        // re-sends the whole night.
-        syncSharedNight()
-        // An earlier night still on friends' feeds through its ended copy goes too. The
-        // shared night's own copy was deleted with it above.
-        if on, sharedNightEvent()?.id != eventId, let event = events.first(where: { $0.id == eventId }) {
-            deleteEndedSharedNightRemotely(event)
-        }
-        // An incognito night never counts toward the stats friends see.
-        publishProfileStats()
-        // Turned incognito: its queued photos leave the queue (and "Posting…") now, never
-        // to upload.
-        PhotoPostCenter.shared.resume()
     }
 
     // MARK: - AI Report
@@ -2366,14 +2345,6 @@ final class AppState: ObservableObject {
 
     func addChallenge(_ challenge: Challenge) {
         challenges.append(challenge)
-        DataStore.shared.saveChallenges(challenges)
-        push { try await FirebaseManager.shared.pushChallenge(challenge) }
-    }
-
-    func updateChallenge(_ challenge: Challenge) {
-        if let idx = challenges.firstIndex(where: { $0.id == challenge.id }) {
-            challenges[idx] = challenge
-        }
         DataStore.shared.saveChallenges(challenges)
         push { try await FirebaseManager.shared.pushChallenge(challenge) }
     }

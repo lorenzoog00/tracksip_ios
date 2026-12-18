@@ -65,26 +65,36 @@ nonisolated enum DSTextStyle: CaseIterable, Sendable {
 struct DSTextStyleModifier: ViewModifier {
     private let style: DSTextStyle
     private let weight: Font.Weight
+    private let color: Color?
     @ScaledMetric private var size: CGFloat
 
-    init(_ style: DSTextStyle, weight: Font.Weight? = nil) {
+    init(_ style: DSTextStyle, weight: Font.Weight? = nil, color: Color? = nil) {
         self.style = style
         self.weight = weight ?? style.weight
+        self.color = color
         _size = ScaledMetric(wrappedValue: style.size, relativeTo: style.scalesWith)
     }
 
+    @ViewBuilder
     func body(content: Content) -> some View {
-        content
+        let styled = content
             .font(.system(size: size, weight: weight))
             .textCase(style.isUppercase ? .uppercase : nil)
+        if let color {
+            styled.foregroundStyle(color)
+        } else {
+            styled
+        }
     }
 }
 
 extension View {
     /// One of the seven type styles. `weight` replaces the style's own where a design calls
     /// for it (a person's name in a row is `body` in semibold). Numbers that change or line
-    /// up add `.monospacedDigit()`; the monospaced font is not used.
-    func dsText(_ style: DSTextStyle, weight: Font.Weight? = nil) -> some View {
-        modifier(DSTextStyleModifier(style, weight: weight))
+    /// up add `.monospacedDigit()`; the monospaced font is not used. `color` is one of
+    /// `DSColor`'s, set with the style so the two stay on one line; without it the text
+    /// keeps the colour around it.
+    func dsText(_ style: DSTextStyle, weight: Font.Weight? = nil, color: Color? = nil) -> some View {
+        modifier(DSTextStyleModifier(style, weight: weight, color: color))
     }
 }

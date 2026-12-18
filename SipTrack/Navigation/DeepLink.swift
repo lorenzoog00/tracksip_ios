@@ -189,20 +189,70 @@ enum DeepLinkPlan {
 }
 
 /// What RootView does with a friend link or a tapped activity push that is waiting for
-/// Social. Pure, so the order of the checks is tested.
-enum PendingLinkGate: Equatable {
+/// Social. Pure, so the order of the checks is tested. RootView asks again whenever the
+/// answer changes, and a held friend link comes back on `.showSocial`.
+nonisolated enum PendingLinkGate: Equatable {
     /// A cold launch (a tapped push or link) restores the stored session a moment after the
     /// first frame: leave it waiting, and ask again when sign-in changes.
     case wait
-    /// The tabs are not on screen (signed out, onboarding, the update wall): forget it.
-    case drop
+    /// Nobody signed in, or the tabs are not on screen (onboarding, the update wall): a
+    /// friend link is kept on the phone (`HeldFriendLink`) until they are; an activity push,
+    /// which belongs to an account, is forgotten.
+    case hold
     /// Switch to Social, which shows it and clears it.
     case showSocial
 
     /// `sessionStored`: an account is known on this phone (`AppState.currentUserId`).
     static func decide(signedIn: Bool, sessionStored: Bool, tabsShowing: Bool) -> PendingLinkGate {
         if !signedIn && sessionStored { return .wait }
-        guard tabsShowing, signedIn else { return .drop }
+        guard tabsShowing, signedIn else { return .hold }
         return .showSocial
+    }
+}
+
+/// A friend link opened before its sheet could show: signed out, on the welcome, while
+/// signing up or in onboarding. Signing in with Apple or Google, or verifying an email,
+/// can leave the app, and iOS may end it meanwhile, so the link is kept in `UserDefaults`
+/// with the time it was opened, for a week, like an invite's "Invited" mark.
+struct HeldFriendLink {
+    nonisolated static let key = "heldFriendLink"
+    /// How long a held link waits for the tabs.
+    nonisolated static let keptFor: TimeInterval = Invite.invitedFor
+
+    private let defaults: UserDefaults
+
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+    }
+
+    /// Keeps `username`, opened at `now`. A name that is not a valid username is never
+    /// kept. The same name again keeps its first time; a different one replaces it.
+    func hold(_ username: String, now: Date = Date()) {
+        guard FriendLink.isValid(username) else { return }
+        if let held = stored, held.username == username,
+           now.timeIntervalSince(held.openedAt) < Self.keptFor { return }
+        let entry: [String: Any] = ["username": username, "openedAt": now.timeIntervalSince1970]
+        defaults.set(entry, forKey: Self.key)
+    }
+
+    /// The held name, once: taking it empties the holder. Nil when nothing is held, or
+    /// when it was opened a week or more before `now`, and then it is cleared as well.
+    func take(now: Date = Date()) -> String? {
+        let held = stored
+        clear()
+        guard let held, now.timeIntervalSince(held.openedAt) < Self.keptFor else { return nil }
+        return held.username
+    }
+
+    func clear() {
+        defaults.removeObject(forKey: Self.key)
+    }
+
+    private var stored: (username: String, openedAt: Date)? {
+        guard let raw = defaults.dictionary(forKey: Self.key),
+              let username = raw["username"] as? String, FriendLink.isValid(username),
+              let seconds = raw["openedAt"] as? Double
+        else { return nil }
+        return (username, Date(timeIntervalSince1970: seconds))
     }
 }

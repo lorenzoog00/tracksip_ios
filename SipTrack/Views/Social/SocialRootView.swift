@@ -132,6 +132,8 @@ struct SocialRootView: View {
             .endsAboveAppTabBar()
         }
         .id(stackID)
+        // The posts' photos and the haptics, for every Social screen and sheet.
+        .environment(\.socialServices, .live)
         // The list has closed, however it went: a stack reset under a photo or profile
         // pushed from it included, where its own onDisappear doesn't run again.
         .onChange(of: showsActivity) { _, shown in
@@ -167,127 +169,24 @@ struct SocialRootView: View {
         .modifier(PhotoRejectionNotice())
     }
 
-    /// Before the profile has loaded: "Connecting…" over two posts still loading, never a
-    /// bare spinner or a blank, so the hub looks like itself while it connects. The bar's
-    /// centre still starts a night or takes a photo offline: tracking needs no social profile.
+    /// Before the profile has loaded: "Connecting…" over two posts still loading.
     private var connecting: some View {
-        ZStack {
-            AppColors.background.ignoresSafeArea()
-            ScrollView {
-                // The feed's own spacing: 28 pt between posts.
-                VStack(alignment: .leading, spacing: 0) {
-                    Text("Connecting…")
-                        .font(.caption)
-                        .foregroundStyle(AppColors.textSecondary)
-                        .padding(.bottom, 8)
-                    PostSkeletonCard()
-                        .padding(.bottom, 28)
-                    PostSkeletonCard()
-                }
-                .padding(.horizontal, 16)
-                .padding(.top, 12)
-                .padding(.bottom, 12)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            }
-        }
-        // Nothing in the navigation bar: the content starts under the status bar.
-        .toolbar(.hidden, for: .navigationBar)
+        SocialConnectingContent()
+            // Nothing in the navigation bar: the content starts under the status bar.
+            .toolbar(.hidden, for: .navigationBar)
     }
 
-    /// Signed out after "Not now" on the welcome: what an account brings here, and the two
-    /// ways in. Tracking a night needs an account too, so the bar's centre asks the same.
+    /// Signed out after "Not now" on the welcome: what an account brings, and the two ways in.
     private var signedOut: some View {
-        ZStack {
-            AppColors.background.ignoresSafeArea()
-            ScrollView {
-                VStack(spacing: 24) {
-                    Image(systemName: "person.2.fill")
-                        .font(.system(size: 48))
-                        .foregroundStyle(AppColors.accent)
-                        .accessibilityHidden(true)
-                    VStack(spacing: 8) {
-                        Text("Your friends' nights")
-                            .font(.title2.bold())
-                            .foregroundStyle(AppColors.text)
-                        Text("Create an account to track your nights, post photos from them and see your friends'.")
-                            .font(.body)
-                            .foregroundStyle(AppColors.textSecondary)
-                    }
-                    .multilineTextAlignment(.center)
-                    .padding(.horizontal, 8)
-                    VStack(spacing: 12) {
-                        NavigationLink {
-                            AuthView(startOnSignUp: true)
-                                .endsAboveAppTabBar()
-                        } label: {
-                            Text("Create Account")
-                                .font(.system(size: 18, weight: .semibold))
-                                .foregroundStyle(.black)
-                                .frame(maxWidth: .infinity)
-                                .padding(.vertical, 16)
-                                .background(AppColors.accent, in: RoundedRectangle(cornerRadius: 14))
-                        }
-                        .buttonStyle(.plain)
-                        NavigationLink {
-                            AuthView(startOnSignUp: false)
-                                .endsAboveAppTabBar()
-                        } label: {
-                            Text("Sign In")
-                                .font(.system(size: 18, weight: .semibold))
-                                .foregroundStyle(AppColors.accent)
-                                .frame(maxWidth: .infinity)
-                                .padding(.vertical, 16)
-                                .background(AppColors.surface, in: RoundedRectangle(cornerRadius: 14))
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
-                .padding(.horizontal, 24)
-                .padding(.top, 72)
-                .padding(.bottom, 24)
-                .frame(maxWidth: .infinity)
-            }
-        }
-        .navigationTitle("Social")
-        .toolbar(.hidden, for: .navigationBar)
+        SocialSignedOutContent()
+            .navigationTitle("Social")
+            .toolbar(.hidden, for: .navigationBar)
     }
 
-    /// The profile listener failed, or nothing came back in time: said plainly, with a way
-    /// to try again. FriendsStore keeps trying by itself, and coming back to the app
-    /// tries too; the first answer replaces this with the feed or the username form.
+    /// The profile listener failed, or nothing came back in time; FriendsStore keeps trying.
     private var couldNotConnect: some View {
-        ZStack {
-            AppColors.background.ignoresSafeArea()
-            VStack(spacing: 20) {
-                Image(systemName: "wifi.exclamationmark")
-                    .font(.system(size: 44))
-                    .foregroundStyle(AppColors.textSecondary)
-                    .accessibilityHidden(true)
-                VStack(spacing: 8) {
-                    Text("Couldn't connect")
-                        .font(.title2.bold())
-                        .foregroundStyle(AppColors.text)
-                    Text("Check your connection. We'll keep trying, and you can still track a night meanwhile.")
-                        .font(.body)
-                        .foregroundStyle(AppColors.textSecondary)
-                }
-                .multilineTextAlignment(.center)
-                Button {
-                    friends.retryProfileConnection()
-                } label: {
-                    Text("Try Again")
-                        .font(.system(size: 18, weight: .semibold))
-                        .foregroundStyle(.black)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 16)
-                        .background(AppColors.accent, in: RoundedRectangle(cornerRadius: 14))
-                }
-                .buttonStyle(.plain)
-            }
-            .padding(.horizontal, 32)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-        }
-        .toolbar(.hidden, for: .navigationBar)
+        SocialCouldNotConnectContent { friends.retryProfileConnection() }
+            .toolbar(.hidden, for: .navigationBar)
     }
 
     /// Attached to the feed only, so a user still choosing a username sees the sheet after.
@@ -441,34 +340,10 @@ struct SocialRootView: View {
     }
 
     private var feed: some View {
-        ZStack {
-            AppColors.background.ignoresSafeArea()
-            VStack(spacing: 0) {
-                if friends.incoming.count > 0 {
-                    Button {
-                        // Requests is at the top of Friends, on Search.
-                        router.showFriendsAtTop()
-                    } label: {
-                        HStack {
-                            Text(friends.incoming.count == 1 ? "1 friend request" : "\(friends.incoming.count) friend requests")
-                                .font(.system(size: 15, weight: .semibold))
-                                .foregroundStyle(AppColors.text)
-                            Spacer()
-                            Image(systemName: "chevron.right")
-                                .font(.system(size: 13, weight: .semibold))
-                                .foregroundStyle(AppColors.textTertiary)
-                        }
-                        .padding(14)
-                        .background(AppColors.surface)
-                        .clipShape(RoundedRectangle(cornerRadius: 12))
-                        .padding(.horizontal, 16)
-                        .padding(.top, 8)
-                    }
-                    .buttonStyle(.plain)
-                }
-                FeedView(photoFeed: photoFeed, isCovered: $feedCovered, onAddFriend: { router.selectedTab = .search })
-            }
-        }
+        // Requests is at the top of Friends, on Search.
+        FeedView(photoFeed: photoFeed, isCovered: $feedCovered, barCoverUp: barCovers.up,
+                 onAddFriend: { router.selectedTab = .search },
+                 onOpenRequests: { router.showFriendsAtTop() })
         // State-driven rather than value-less NavigationLinks, so a tapped push can
         // pop every one of them (and whatever they pushed) by clearing these.
         // The bell's list keeps clear of the tab bar itself.

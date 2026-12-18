@@ -43,13 +43,6 @@ nonisolated enum PhotoPosting {
         if !hasUsername { return noUsernameLine }
         return nil
     }
-
-    /// The same for VoiceOver, as a hint; empty when the photo posts.
-    static func spokenHint(isIncognito: Bool, hasUsername: Bool) -> String {
-        if isIncognito { return "Incognito. Photos stay on your phone." }
-        if !hasUsername { return "Pick a username to post. Photos stay on your phone." }
-        return ""
-    }
 }
 
 /// The one-time "Your night photos now post to your friends" notice stands between the
@@ -454,8 +447,26 @@ struct NightCameraView: View {
                 flashButton
             }
         }
+        // Whom it is for, when it posts: a photo that stays on the phone says so by the stamp.
+        .overlay {
+            if postsToFriends {
+                Text("Photo for your friends")
+                    .dsText(.headline)
+                    .foregroundStyle(DSColor.textPrimary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                    .padding(.horizontal, DSSize.touchTarget + DSSpacing.xs)
+                    .accessibilityAddTraits(.isHeader)
+            }
+        }
         .padding(.horizontal, 8)
         .frame(height: 52)
+    }
+
+    /// The live night posts and I have a username: the shot goes to friends.
+    private var postsToFriends: Bool {
+        PhotoPosting.privateLine(isIncognito: liveNight.isIncognito,
+                                 hasUsername: appState.postingIdentity.mayPost) == nil
     }
 
     private var flashButton: some View {
@@ -510,6 +521,12 @@ struct NightCameraView: View {
                 Text(privateLine)
                     .font(.caption)
                     .foregroundStyle(AppColors.textSecondary)
+                    .multilineTextAlignment(.center)
+            } else {
+                // Friends' photos last a day (`SharedNight.expiresAt`).
+                Text("Friends see it right after Post · gone in 24 h")
+                    .dsText(.footnote)
+                    .foregroundStyle(DSColor.textSecondary)
                     .multilineTextAlignment(.center)
             }
         }

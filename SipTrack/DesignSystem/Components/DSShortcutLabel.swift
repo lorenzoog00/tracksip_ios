@@ -39,8 +39,7 @@ struct DSShortcutLabel: View {
                 }
                 .accessibilityHidden(true)
             Text(title)
-                .dsText(.footnote, weight: .medium)
-                .foregroundStyle(DSColor.textSecondary)
+                .dsText(.footnote, weight: .medium, color: DSColor.textSecondary)
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
         }

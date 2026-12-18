@@ -133,36 +133,12 @@ struct SipTrackLiveActivity: Widget {
     }
 }
 
-/// `siptrack://camera?event=<id>`, handled by the app's `onOpenURL`. No longer drawn by
-/// the Live Activity (it uses OpenNightCameraIntent); kept so links from older builds'
-/// cards still open the camera.
-enum CameraLink {
-    static func url(eventId: String) -> URL {
-        var components = URLComponents()
-        components.scheme = "siptrack"
-        components.host = "camera"
-        components.queryItems = [URLQueryItem(name: "event", value: eventId)]
-        return components.url ?? URL(string: "siptrack://camera")!
-    }
-}
-
 // MARK: - Lock screen view
 
 private struct LockScreenView: View {
     let context: ActivityViewContext<SipTrackActivityAttributes>
 
-    var body: some View {
-        LockScreenContent(
-            bac: context.state.bac,
-            context: context
-        )
-    }
-}
-
-private struct LockScreenContent: View {
-    let bac: Double
-    let context: ActivityViewContext<SipTrackActivityAttributes>
-
+    private var bac: Double { context.state.bac }
     private var stageColor: Color { Color(hex: context.state.stageColorHex) }
     private var barFill: Double { min(1.0, max(0.0, bac / 0.25)) }
 
@@ -397,8 +373,6 @@ private struct HydrationBadge: View {
     }
 }
 
-// MARK: - Color hex helper (local to widget extension)
-
 // MARK: - Photo nudge
 
 /// The camera buttons' look for a while after a drink: the app's gold.
@@ -414,6 +388,8 @@ private extension SipTrackActivityAttributes.ContentState {
         return until > Date()
     }
 }
+
+// MARK: - Color hex helper (local to widget extension)
 
 private extension Color {
     init(hex: String) {

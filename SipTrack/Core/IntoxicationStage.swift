@@ -34,10 +34,4 @@ extension IntoxicationStage {
         let within = min(1, (bac - level.minBAC) / (level.maxBAC - level.minBAC))
         return (Double(index) + within) / Double(all.count)
     }
-
-    static func barPosition(for bac: Double) -> Double {
-        guard bac.isFinite else { return 0 }
-        let clipped = max(0, min(bac, 0.50))
-        return clipped / 0.50
-    }
 }
