@@ -53,7 +53,13 @@ jobs:
     name: Build & test (iOS Simulator)
     # Not macos-latest: that is still Xcode 26, and Apple requires the iOS 27 SDK for
     # every upload from April 2027 (ITMS-90725). testflight.yml must match.
-    runs-on: xcode-27
+    #
+    # The repository variable IOS_TEST_RUNNER, when set, names the label of the
+    # self-hosted Mac that runs this job instead (the Build Hub Mac Studio).
+    # Delete the variable to go back to GitHub's Macs. A pull request from a fork
+    # always stays on GitHub's Macs: the repo is public, and a stranger's code
+    # must never run on that machine.
+    runs-on: ${{ (github.event.pull_request.head.repo.fork != true && vars.IOS_TEST_RUNNER) || 'xcode-27' }}
     # Room for the build (about 10 min) and two test runs of at most 30 min each,
     # since a hung simulator gets one more try inside the Test step, each after a
     # simulator boot of at most 5 min, plus the app walkthrough (at most 35 min, two
