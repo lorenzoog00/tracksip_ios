@@ -33,8 +33,7 @@ struct DSStatHero: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             Text(label)
-                .dsText(.footnote, weight: .medium)
-                .foregroundStyle(DSColor.textSecondary)
+                .dsText(.footnote, weight: .medium, color: DSColor.textSecondary)
             Text(value)
                 .dsText(.display)
                 .monospacedDigit()
@@ -43,8 +42,7 @@ struct DSStatHero: View {
                 .minimumScaleFactor(0.5)
             if let detail {
                 detail
-                    .dsText(.footnote)
-                    .foregroundStyle(DSColor.textSecondary)
+                    .dsText(.footnote, color: DSColor.textSecondary)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -77,8 +75,7 @@ struct DSStatCell: View {
                 .lineLimit(1)
                 .minimumScaleFactor(0.6)
             Text(label)
-                .dsText(.footnote)
-                .foregroundStyle(DSColor.textSecondary)
+                .dsText(.footnote, color: DSColor.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
             if let detail {
                 Text(detail)

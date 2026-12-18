@@ -16,15 +16,12 @@ struct ProfileHeader: View {
             VStack(spacing: DSSpacing.xxs) {
                 if let name = profile.name {
                     Text(name)
-                        .dsText(.largeTitle)
-                        .foregroundStyle(DSColor.textPrimary)
+                        .dsText(.largeTitle, color: DSColor.textPrimary)
                     Text(verbatim: "@\(profile.username)")
-                        .dsText(.body)
-                        .foregroundStyle(DSColor.textSecondary)
+                        .dsText(.body, color: DSColor.textSecondary)
                 } else {
                     Text(verbatim: "@\(profile.username)")
-                        .dsText(.largeTitle)
-                        .foregroundStyle(DSColor.textPrimary)
+                        .dsText(.largeTitle, color: DSColor.textPrimary)
                 }
             }
             .multilineTextAlignment(.center)

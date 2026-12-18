@@ -19,43 +19,18 @@ import UIKit
 @Suite(.serialized)
 @MainActor
 struct FriendsScreenshotTests {
-    private static let width: CGFloat = 375
-    /// Taller than any page; a page that reports more is drawn cut.
-    private static let maxHeight: CGFloat = 6000
-
-    private static let sizes: [(name: String, text: DynamicTypeSize)] = [
-        ("default", .large),
-        ("ax3", .accessibility3),
-    ]
-
     @Test func rendersEveryStateOfTheFriendsScreen() async throws {
-        let connected = await Self.windowScene()
-        let scene = try #require(connected, "Tests must run hosted in the app")
-        let directory = try Self.outputDirectory()
         let pages = await Self.pages()
         #expect(pages.count == 7)
-        for page in pages {
-            for size in Self.sizes {
-                let image = try await Self.render(page.view, text: size.text, in: scene)
-                try Self.save(image, as: "\(page.name)-\(size.name).png", in: directory)
-            }
-        }
+        try await ScreenshotRig.shoot(pages, into: "friends")
     }
 
     /// A friend's profile, and the sheet a shared link opens. The feed's night card draws
     /// its curve in over about a second and a half, so these pages wait longer.
     @Test func rendersAProfileAndTheAddFriendSheet() async throws {
-        let connected = await Self.windowScene()
-        let scene = try #require(connected, "Tests must run hosted in the app")
-        let directory = try Self.outputDirectory()
         let pages = Self.profilePages()
         #expect(pages.count == 7)
-        for page in pages {
-            for size in Self.sizes {
-                let image = try await Self.render(page.view, text: size.text, in: scene, settle: .seconds(2))
-                try Self.save(image, as: "\(page.name)-\(size.name).png", in: directory)
-            }
-        }
+        try await ScreenshotRig.shoot(pages, into: "friends", settle: .seconds(2))
     }
 
     // MARK: - People
@@ -263,87 +238,5 @@ struct FriendsScreenshotTests {
             ("add-friend", addFriend(.found(diego), .stranger)),
             ("add-friend-failed", addFriend(.failed, errorText: "The Internet connection appears to be offline.")),
         ]
-    }
-
-    // MARK: - Drawing
-
-    private final class FlatWindow: UIWindow {
-        override var safeAreaInsets: UIEdgeInsets { .zero }
-    }
-
-    /// The page at its own height, on the app's background.
-    /// - Parameter settle: How long the page runs before it is drawn, for its animations.
-    private static func render(_ page: AnyView, text: DynamicTypeSize, in scene: UIWindowScene,
-                               settle: Duration = .milliseconds(500)) async throws -> UIImage {
-        let content = page
-            .frame(width: width, alignment: .topLeading)
-            .background(DSColor.background)
-            .environment(\.dynamicTypeSize, text)
-            .preferredColorScheme(.dark)
-        let measuring = UIHostingController(rootView: content)
-        measuring.safeAreaRegions = []
-        let fitted = measuring.sizeThatFits(in: CGSize(width: width, height: 10_000)).height
-        let height = fitted.isFinite && fitted >= 1 ? min(fitted.rounded(.up), maxHeight) : maxHeight
-        // Pinned to the top, so a page taller than the picture loses its end, not its title.
-        let hosting = UIHostingController(rootView: content.frame(maxHeight: .infinity, alignment: .top))
-        hosting.safeAreaRegions = []
-        hosting.view.backgroundColor = .black
-        let bounds = CGRect(x: 0, y: 0, width: width, height: height)
-
-        let window = FlatWindow(windowScene: scene)
-        window.frame = bounds
-        window.backgroundColor = .black
-        window.overrideUserInterfaceStyle = .dark
-        window.windowLevel = UIWindow.Level(rawValue: UIWindow.Level.alert.rawValue + 1)
-        window.rootViewController = hosting
-        window.isHidden = false
-        defer {
-            window.isHidden = true
-            window.rootViewController = nil
-        }
-        window.layoutIfNeeded()
-        try await Task.sleep(for: settle)
-        window.layoutIfNeeded()
-
-        let format = UIGraphicsImageRendererFormat()
-        format.scale = min(scene.screen.scale, 2)
-        format.preferredRange = .standard
-        return UIGraphicsImageRenderer(bounds: bounds, format: format).image { _ in
-            _ = window.drawHierarchy(in: bounds, afterScreenUpdates: true)
-        }
-    }
-
-    private static func save(_ image: UIImage, as name: String, in directory: URL) throws {
-        let png = try #require(image.pngData(), "\(name): no PNG")
-        try png.write(to: directory.appendingPathComponent(name), options: .atomic)
-        print("FRIENDS-SHOT \(name) \(Int(image.size.width))x\(Int(image.size.height))")
-        #expect(!png.isEmpty)
-    }
-
-    private static func windowScene() async -> UIWindowScene? {
-        for _ in 0..<50 {
-            let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
-            if let active = scenes.first(where: { $0.activationState == .foregroundActive }) {
-                return active
-            }
-            try? await Task.sleep(for: .milliseconds(100))
-        }
-        return UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
-    }
-
-    private static func outputDirectory() throws -> URL {
-        #if targetEnvironment(simulator)
-        let directory = URL(fileURLWithPath: #filePath)
-            .deletingLastPathComponent()
-            .deletingLastPathComponent()
-            .appendingPathComponent("build", isDirectory: true)
-            .appendingPathComponent("screenshots", isDirectory: true)
-            .appendingPathComponent("friends", isDirectory: true)
-        #else
-        let directory = FileManager.default.temporaryDirectory
-            .appendingPathComponent("friends-shots", isDirectory: true)
-        #endif
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        return directory
     }
 }

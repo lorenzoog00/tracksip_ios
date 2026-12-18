@@ -76,8 +76,7 @@ struct YourCodeContent: View {
             bar
             card
             Text("Point any phone camera at it. It opens your profile.")
-                .dsText(.footnote)
-                .foregroundStyle(DSColor.textSecondary)
+                .dsText(.footnote, color: DSColor.textSecondary)
                 .multilineTextAlignment(.center)
             VStack(spacing: DSSpacing.xs) {
                 Button("Share my link", action: onShare)
@@ -93,8 +92,7 @@ struct YourCodeContent: View {
         HStack(spacing: DSSpacing.xs) {
             DSIconButton(systemName: "xmark", label: "Close", action: onClose)
             Text("Your code")
-                .dsText(.headline)
-                .foregroundStyle(DSColor.textPrimary)
+                .dsText(.headline, color: DSColor.textPrimary)
                 .frame(maxWidth: .infinity)
                 .accessibilityAddTraits(.isHeader)
             Color.clear

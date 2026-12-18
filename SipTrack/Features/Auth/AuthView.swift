@@ -77,7 +77,8 @@ struct AuthView: View {
             .disabled(!canSubmit)
         }
         .animation(.easeInOut(duration: 0.2), value: isSignUp)
-        .navigationTitle(isSignUp ? "Create Account" : "Sign In")
+        // No title in the bar: the segmented control and the heading under it already
+        // say which form this is.
         .navigationBarTitleDisplayMode(.inline)
         .onChange(of: isSignUp) { _, _ in errorMsg = nil }
         .sheet(isPresented: $showForgotPassword) {

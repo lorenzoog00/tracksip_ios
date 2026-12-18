@@ -39,9 +39,7 @@ struct MonthlyStats {
     var avgMeanBAC: Double     = 0
     var favoriteDrink: String? = nil
     var recordNight: (name: String, date: Date, total: Int)? = nil
-    var quietestNight: (name: String, date: Date, total: Int)? = nil
     var drinksByType: [(name: String, count: Int)] = []
-    var drinksByWeek: [(week: String, count: Int)] = []
 }
 
 struct AnalyticsEngine {
@@ -57,17 +55,8 @@ struct AnalyticsEngine {
         stats.totalEvents = finished.count
         stats.totalDrinks = relevant.reduce(0) { $0 + $1.quantity }
         stats.avgDrinksPerNight = finished.isEmpty ? 0 : Double(stats.totalDrinks) / Double(finished.count)
-        stats.totalAlcoholG = relevant.reduce(0.0) { sum, e in
-            let dt = drinkTypes.first { $0.id == e.drinkTypeId }
-            let vol = e.volumeOverrideMl ?? dt?.defaultVolumeMl ?? 0
-            let abv = e.abvOverride ?? dt?.defaultAbv ?? 0
-            return sum + BACCalculator.calculateAlcohol(volumeMl: vol, abv: abv, quantity: e.quantity)
-        }
-        stats.totalCalories = relevant.reduce(0.0) { sum, e in
-            let dt = drinkTypes.first { $0.id == e.drinkTypeId }
-            let vol = e.volumeOverrideMl ?? dt?.defaultVolumeMl ?? 0
-            return sum + (dt?.calories(volumeMl: vol, quantity: e.quantity) ?? 0)
-        }
+        stats.totalAlcoholG = totalAlcoholG(relevant, drinkTypes: drinkTypes)
+        stats.totalCalories = NightStats.totalCalories(relevant, drinkTypes: drinkTypes)
         stats.avgMeanBAC = computeAvgMeanBAC(events: finished, entries: relevant, drinkTypes: drinkTypes, profile: profile)
         stats.favoriteDrink = favoriteDrink(entries: relevant, drinkTypes: drinkTypes)
         stats.busiestDay = busiestDay(events: finished, entries: relevant)
@@ -95,23 +84,12 @@ struct AnalyticsEngine {
         stats.totalEvents = finished.count
         stats.totalDrinks = relevant.reduce(0) { $0 + $1.quantity }
         stats.avgDrinksPerNight = Double(stats.totalDrinks) / Double(finished.count)
-        stats.totalAlcoholG = relevant.reduce(0.0) { sum, e in
-            let dt = drinkTypes.first { $0.id == e.drinkTypeId }
-            let vol = e.volumeOverrideMl ?? dt?.defaultVolumeMl ?? 0
-            let abv = e.abvOverride ?? dt?.defaultAbv ?? 0
-            return sum + BACCalculator.calculateAlcohol(volumeMl: vol, abv: abv, quantity: e.quantity)
-        }
-        stats.totalCalories = relevant.reduce(0.0) { sum, e in
-            let dt = drinkTypes.first { $0.id == e.drinkTypeId }
-            let vol = e.volumeOverrideMl ?? dt?.defaultVolumeMl ?? 0
-            return sum + (dt?.calories(volumeMl: vol, quantity: e.quantity) ?? 0)
-        }
+        stats.totalAlcoholG = totalAlcoholG(relevant, drinkTypes: drinkTypes)
+        stats.totalCalories = NightStats.totalCalories(relevant, drinkTypes: drinkTypes)
         stats.avgMeanBAC = computeAvgMeanBAC(events: finished, entries: relevant, drinkTypes: drinkTypes, profile: profile)
         stats.favoriteDrink = favoriteDrink(entries: relevant, drinkTypes: drinkTypes)
         stats.recordNight = recordNight(events: finished, entries: relevant)
-        stats.quietestNight = quietestNight(events: finished, entries: relevant)
         stats.drinksByType = drinksByType(entries: relevant, drinkTypes: drinkTypes)
-        stats.drinksByWeek = drinksByWeek(entries: relevant)
         return stats
     }
 
@@ -132,17 +110,8 @@ struct AnalyticsEngine {
         stats.totalEvents = finished.count
         stats.totalDrinks = relevant.reduce(0) { $0 + $1.quantity }
         stats.avgDrinksPerNight = finished.isEmpty ? 0 : Double(stats.totalDrinks) / Double(finished.count)
-        stats.totalAlcoholG = relevant.reduce(0.0) { sum, e in
-            let dt = drinkTypes.first { $0.id == e.drinkTypeId }
-            let vol = e.volumeOverrideMl ?? dt?.defaultVolumeMl ?? 0
-            let abv = e.abvOverride ?? dt?.defaultAbv ?? 0
-            return sum + BACCalculator.calculateAlcohol(volumeMl: vol, abv: abv, quantity: e.quantity)
-        }
-        stats.totalCalories = relevant.reduce(0.0) { sum, e in
-            let dt = drinkTypes.first { $0.id == e.drinkTypeId }
-            let vol = e.volumeOverrideMl ?? dt?.defaultVolumeMl ?? 0
-            return sum + (dt?.calories(volumeMl: vol, quantity: e.quantity) ?? 0)
-        }
+        stats.totalAlcoholG = totalAlcoholG(relevant, drinkTypes: drinkTypes)
+        stats.totalCalories = NightStats.totalCalories(relevant, drinkTypes: drinkTypes)
         stats.drinksByType = drinksByType(entries: relevant, drinkTypes: drinkTypes)
         stats.avgMeanBAC = computeAvgMeanBAC(events: finished, entries: relevant, drinkTypes: drinkTypes, profile: profile)
 
@@ -163,6 +132,16 @@ struct AnalyticsEngine {
     }
 
     // MARK: - Helpers
+
+    /// Grams of alcohol in these drinks, each at the size and strength it was logged at.
+    private static func totalAlcoholG(_ entries: [DrinkEntry], drinkTypes: [DrinkType]) -> Double {
+        entries.reduce(0.0) { sum, e in
+            let dt = drinkTypes.first { $0.id == e.drinkTypeId }
+            let vol = e.volumeOverrideMl ?? dt?.defaultVolumeMl ?? 0
+            let abv = e.abvOverride ?? dt?.defaultAbv ?? 0
+            return sum + BACCalculator.calculateAlcohol(volumeMl: vol, abv: abv, quantity: e.quantity)
+        }
+    }
 
     static func computeAvgMeanBAC(events: [NightEvent], entries: [DrinkEntry], drinkTypes: [DrinkType], profile: UserProfile) -> Double {
         let means: [Double] = events.compactMap { event in
@@ -219,32 +198,12 @@ struct AnalyticsEngine {
         return (b.event.displayName, b.event.startTime, b.total)
     }
 
-    private static func quietestNight(events: [NightEvent], entries: [DrinkEntry]) -> (name: String, date: Date, total: Int)? {
-        var best: (event: NightEvent, total: Int)?
-        for event in events {
-            let total = entries.filter { $0.eventId == event.id }.reduce(0) { $0 + $1.quantity }
-            if best == nil || total < best!.total { best = (event, total) }
-        }
-        guard let b = best else { return nil }
-        return (b.event.displayName, b.event.startTime, b.total)
-    }
-
     private static func drinksByType(entries: [DrinkEntry], drinkTypes: [DrinkType]) -> [(name: String, count: Int)] {
         var counts: [String: Int] = [:]
         for e in entries { counts[e.drinkTypeId, default: 0] += e.quantity }
         return counts
             .compactMap { id, count in drinkTypes.first { $0.id == id }.map { ($0.name, count) } }
             .sorted { $0.count > $1.count }
-    }
-
-    private static func drinksByWeek(entries: [DrinkEntry]) -> [(week: String, count: Int)] {
-        // Keyed by week number, not the label — "Week 10" sorts before "Week 9" as a string.
-        var counts: [Int: Int] = [:]
-        let cal = Calendar.current
-        for e in entries {
-            counts[cal.component(.weekOfYear, from: e.timestamp), default: 0] += e.quantity
-        }
-        return counts.sorted { $0.key < $1.key }.map { (week: "Week \($0.key)", count: $0.value) }
     }
 
     private static func isoWeek(_ date: Date) -> String {

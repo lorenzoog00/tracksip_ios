@@ -244,17 +244,111 @@ struct DeepLinkTests {
         #expect(PendingLinkGate.decide(signedIn: false, sessionStored: true, tabsShowing: true) == .wait)
     }
 
-    @Test func aLinkForSocialIsDroppedWhenTheTabsAreNotShowing() {
-        // Signed out for real, tabs or no tabs ("Not now" on the welcome shows them).
-        #expect(PendingLinkGate.decide(signedIn: false, sessionStored: false, tabsShowing: false) == .drop)
-        #expect(PendingLinkGate.decide(signedIn: false, sessionStored: false, tabsShowing: true) == .drop)
+    @Test func aLinkForSocialIsHeldWhileNobodyIsSignedInOnTheTabs() {
+        // Signed out for real, tabs or no tabs ("Not now" on the welcome shows them): the
+        // invite waits for the account they are about to make.
+        #expect(PendingLinkGate.decide(signedIn: false, sessionStored: false, tabsShowing: false) == .hold)
+        #expect(PendingLinkGate.decide(signedIn: false, sessionStored: false, tabsShowing: true) == .hold)
         // Signed in, but on onboarding, restoring the profile or behind the update wall.
-        #expect(PendingLinkGate.decide(signedIn: true, sessionStored: true, tabsShowing: false) == .drop)
-        #expect(PendingLinkGate.decide(signedIn: true, sessionStored: false, tabsShowing: false) == .drop)
+        #expect(PendingLinkGate.decide(signedIn: true, sessionStored: true, tabsShowing: false) == .hold)
+        #expect(PendingLinkGate.decide(signedIn: true, sessionStored: false, tabsShowing: false) == .hold)
     }
 
     @Test func aLinkForSocialSwitchesToSocialOnceSignedInOnTheTabs() {
         #expect(PendingLinkGate.decide(signedIn: true, sessionStored: true, tabsShowing: true) == .showSocial)
         #expect(PendingLinkGate.decide(signedIn: true, sessionStored: false, tabsShowing: true) == .showSocial)
+    }
+
+    // MARK: - A friend link kept through sign-up
+
+    /// A holder over a suite of its own, emptied when `body` ends.
+    private func withHolder(_ body: (HeldFriendLink, UserDefaults) throws -> Void) throws {
+        let name = "DeepLinkTests.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        try body(HeldFriendLink(defaults: defaults), defaults)
+    }
+
+    /// Nothing left on the phone under the holder's key.
+    private func nothingStored(in defaults: UserDefaults) -> Bool {
+        defaults.object(forKey: HeldFriendLink.key) == nil
+    }
+
+    private let opened = Date(timeIntervalSince1970: 1_800_000_000)
+
+    @Test func aHeldLinkIsTakenOnce() throws {
+        try withHolder { held, _ in
+            #expect(held.take(now: opened) == nil)
+            held.hold("ana_9", now: opened)
+            #expect(held.take(now: opened.addingTimeInterval(3600)) == "ana_9")
+            #expect(held.take(now: opened.addingTimeInterval(3600)) == nil)
+        }
+    }
+
+    @Test func aHeldLinkOutlivesTheHolderThatKeptIt() throws {
+        // A relaunch: another holder over the same defaults finds it.
+        try withHolder { held, defaults in
+            held.hold("ana_9", now: opened)
+            #expect(HeldFriendLink(defaults: defaults).take(now: opened.addingTimeInterval(86400)) == "ana_9")
+            #expect(held.take(now: opened.addingTimeInterval(86400)) == nil)
+        }
+    }
+
+    @Test func aHeldLinkExpiresAfterAWeek() throws {
+        try withHolder { held, defaults in
+            held.hold("ana_9", now: opened)
+            #expect(held.take(now: opened.addingTimeInterval(7 * 86400 + 1)) == nil)
+            // And it is gone, not just hidden.
+            #expect(nothingStored(in: defaults))
+            #expect(held.take(now: opened) == nil)
+            // Just under a week still counts.
+            held.hold("ana_9", now: opened)
+            #expect(held.take(now: opened.addingTimeInterval(7 * 86400 - 1)) == "ana_9")
+        }
+    }
+
+    @Test func anInvalidUsernameIsNeverHeld() throws {
+        try withHolder { held, defaults in
+            for name in ["ab", "no spaces", "Ana_9", "lorenzo!", "", String(repeating: "a", count: 21)] {
+                held.hold(name, now: opened)
+                #expect(nothingStored(in: defaults))
+            }
+            #expect(held.take(now: opened) == nil)
+            // Nor does it replace a valid one.
+            held.hold("ana_9", now: opened)
+            held.hold("no way!", now: opened)
+            #expect(held.take(now: opened) == "ana_9")
+        }
+    }
+
+    @Test func theSameLinkHeldTwiceIsTakenOnce() throws {
+        try withHolder { held, _ in
+            held.hold("ana_9", now: opened)
+            held.hold("ana_9", now: opened.addingTimeInterval(60))
+            #expect(held.take(now: opened.addingTimeInterval(120)) == "ana_9")
+            #expect(held.take(now: opened.addingTimeInterval(120)) == nil)
+            // Held again, it keeps the time it was first opened.
+            held.hold("ana_9", now: opened)
+            held.hold("ana_9", now: opened.addingTimeInterval(6 * 86400))
+            #expect(held.take(now: opened.addingTimeInterval(7 * 86400 + 1)) == nil)
+        }
+    }
+
+    @Test func aNewerLinkReplacesTheHeldOne() throws {
+        try withHolder { held, _ in
+            held.hold("ana_9", now: opened)
+            held.hold("lorenzo", now: opened.addingTimeInterval(60))
+            #expect(held.take(now: opened.addingTimeInterval(120)) == "lorenzo")
+            #expect(held.take(now: opened.addingTimeInterval(120)) == nil)
+        }
+    }
+
+    @Test func clearingEmptiesTheHolder() throws {
+        try withHolder { held, defaults in
+            held.hold("ana_9", now: opened)
+            held.clear()
+            #expect(nothingStored(in: defaults))
+            #expect(held.take(now: opened) == nil)
+        }
     }
 }

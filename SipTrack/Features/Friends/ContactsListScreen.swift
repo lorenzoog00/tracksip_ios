@@ -70,9 +70,7 @@ struct ContactsListContent: View {
             }
             checkAgain
         }
-        .padding(.horizontal, DSSpacing.m)
-        .padding(.top, DSSpacing.xs)
-        .padding(.bottom, DSSpacing.l)
+        .dsScreenColumn()
     }
 
     @ViewBuilder
@@ -112,14 +110,12 @@ struct ContactsListContent: View {
                 .disabled(isChecking)
             if find.checkAgainFailed {
                 Text("Couldn't check your contacts. Try again.")
-                    .dsText(.footnote)
-                    .foregroundStyle(DSColor.danger)
+                    .dsText(.footnote, color: DSColor.danger)
                     .frame(maxWidth: .infinity)
                     .multilineTextAlignment(.center)
             } else if find.checkAgainLimited {
                 Text("You've already checked today. Try again tomorrow.")
-                    .dsText(.footnote)
-                    .foregroundStyle(DSColor.textSecondary)
+                    .dsText(.footnote, color: DSColor.textSecondary)
                     .frame(maxWidth: .infinity)
                     .multilineTextAlignment(.center)
             }

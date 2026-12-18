@@ -94,12 +94,17 @@ class Scopes(unittest.TestCase):
         self.assertEqual(counts('a\r\nb\r\nc\r\n', lock.APP_STATE)['app_state_lines'], 3)
         self.assertEqual(counts('a\nb\nc', lock.APP_STATE)['app_state_lines'], 3)
 
+    def test_every_line_of_the_app_counts_toward_its_size(self):
+        files = {OLD_VIEW: 'a\nb', 'SipTrack/Features/Friends/FriendsView.swift': 'import SwiftUI\n\n// c',
+                 'SipTrack/DesignSystem/Tokens/DSSize.swift': 'd', 'Firebase/FirebaseManager.swift': 'e\nf'}
+        self.assertEqual(lock.measure(files)[0]['swift_lines'], 6)
+
     def test_tokens_hold_the_literals(self):
         text = '.font(.system(size: size, weight: weight))\nColor(hex: "#000")\n.padding(4)'
         path = 'SipTrack/DesignSystem/Tokens/DSTextStyle.swift'
         result, refused = lock.measure({path: text})
         self.assertEqual(refused, [])
-        self.assertFalse(any(result.values()))
+        self.assertFalse(any(value for name, value in result.items() if name != 'swift_lines'))
 
     def test_nothing_is_allowed_in_the_new_folders(self):
         text = 'import SwiftUI\n.padding(12)\n.font(.system(size: 14))\nHaptics.shared.tap()\nTask.sleep(1)'
@@ -108,8 +113,8 @@ class Scopes(unittest.TestCase):
             result, refused = lock.measure({path: text})
             self.assertEqual(len(refused), 4)
             self.assertTrue(refused[0].startswith(f'{path}:'))
-            # Refused, so not added to the counts the baseline holds.
-            self.assertFalse(any(result.values()))
+            # Refused, so not added to the counts the baseline holds; only its size is.
+            self.assertEqual({name: value for name, value in result.items() if value}, {'swift_lines': 5})
 
     def test_a_store_in_a_feature_may_wait_but_not_reach_for_a_singleton(self):
         path = 'SipTrack/Features/Friends/FindFriendsStore.swift'
