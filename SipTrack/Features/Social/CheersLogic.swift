@@ -96,15 +96,36 @@ nonisolated enum Cheers {
     static let outTooLine = "Post a photo at the same time and you cheers"
 }
 
-/// The same night's earlier photos of a post, newest first: stacked in its corner.
-nonisolated enum EarlierPhotos {
-    static func of(_ item: PhotoFeedItem, in posts: [PhotoFeedItem]) -> [PhotoPost] {
-        posts.filter {
-            $0.post.owner == item.post.owner && $0.post.startedAt == item.post.startedAt
-                && $0.post.takenAt < item.post.takenAt
+/// A night's photos are one card on the feed: its newest photo leads, and a swipe goes to the
+/// earlier ones, with page dots under them (Instagram's carousel).
+nonisolated enum NightPhotoPages {
+    private static func sameNight(_ a: PhotoFeedItem, _ b: PhotoFeedItem) -> Bool {
+        a.post.owner == b.post.owner && a.post.startedAt == b.post.startedAt
+    }
+
+    /// The feed's cards: each night's newest photo, in the order the posts came.
+    static func leads(_ posts: [PhotoFeedItem]) -> [PhotoFeedItem] {
+        posts.filter { item in
+            !posts.contains { sameNight($0, item) && $0.post.takenAt > item.post.takenAt }
         }
-        .sorted { $0.post.takenAt > $1.post.takenAt }
-        .map(\.post)
+    }
+
+    /// A card's pages, newest first: the photo leading it, then its night's earlier ones.
+    static func pages(of lead: PhotoFeedItem, in posts: [PhotoFeedItem]) -> [PhotoFeedItem] {
+        let earlier = posts
+            .filter { sameNight($0, lead) && $0.post.takenAt < lead.post.takenAt }
+            .sorted { $0.post.takenAt > $1.post.takenAt }
+        return [lead] + earlier
+    }
+
+    /// For each post, the card it shows on: its night's lead.
+    static func leadIds(_ posts: [PhotoFeedItem]) -> [String: String] {
+        let leads = leads(posts)
+        var ids: [String: String] = [:]
+        for item in posts {
+            ids[item.id] = leads.first { sameNight($0, item) }?.id ?? item.id
+        }
+        return ids
     }
 }
 

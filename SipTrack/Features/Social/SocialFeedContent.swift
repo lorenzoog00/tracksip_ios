@@ -81,6 +81,9 @@ struct SocialFeedContent<Card: View>: View {
     let posts: [PhotoFeedItem]
     /// ¡Salud! pairs, each shown above the newer of its two posts.
     var cheers: [CheersPair] = []
+    /// Each post's card, when a night's photos share one (`NightPhotoPages.leadIds`): a ¡Salud!
+    /// shows above the card its newer post is on.
+    var cheersRow: [String: String] = [:]
     let footer: SocialFeedFooter
     /// The post whose photo is pinched: it draws over its neighbours and the feed holds still.
     var zoomedPostId: String?
@@ -145,7 +148,7 @@ struct SocialFeedContent<Card: View>: View {
                            onDiscard: { actions.discardFailed(pending.collapsed) })
         }
         ForEach(posts) { item in
-            ForEach(cheers.filter { $0.newerPostId == item.id }) { pair in
+            ForEach(cheers.filter { (cheersRow[$0.newerPostId] ?? $0.newerPostId) == item.id }) { pair in
                 CheersPairRow(pair: pair) { actions.openCheers(pair) }
             }
             card(item)
