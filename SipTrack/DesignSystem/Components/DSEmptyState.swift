@@ -26,18 +26,15 @@ struct DSEmptyState<Actions: View>: View {
             VStack(spacing: DSSpacing.xs) {
                 if let systemImage {
                     Image(systemName: systemImage)
-                        .dsText(.largeTitle, weight: .regular)
-                        .foregroundStyle(DSColor.textTertiary)
+                        .dsText(.largeTitle, weight: .regular, color: DSColor.textTertiary)
                         .accessibilityHidden(true)
                 }
                 Text(title)
-                    .dsText(.title)
-                    .foregroundStyle(DSColor.textPrimary)
+                    .dsText(.title, color: DSColor.textPrimary)
                     .fixedSize(horizontal: false, vertical: true)
                 if let message {
                     Text(message)
-                        .dsText(.body)
-                        .foregroundStyle(DSColor.textSecondary)
+                        .dsText(.body, color: DSColor.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }

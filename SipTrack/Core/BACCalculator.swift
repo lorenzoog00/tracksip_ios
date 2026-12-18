@@ -59,7 +59,7 @@ nonisolated struct BACRemovalImpact: Equatable, Sendable {
 // Numbers traced to: Searle 2015 (PMC4361698), JAAPL 2017, Jones 1996 / 2010,
 // Frezza NEJM 1990, Bissinger 2020 (PMC7518982), Maskell 2022, Norberg 2003,
 // Mitchell 2014 (acer.12355), Sjögren 1996, Plawecki 2008.
-// See LearnView (in-app) and .planning/research/BAC-ACCURACY-RESEARCH.md.
+// See LearnScreen (in-app) and .planning/research/BAC-ACCURACY-RESEARCH.md.
 
 struct BACCalculator {
 

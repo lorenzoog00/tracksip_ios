@@ -17,36 +17,20 @@ import UIKit
 @Suite(.serialized)
 @MainActor
 struct SummaryScreenshotTests {
-    private static let width: CGFloat = 375
-    /// Taller than any page; a page that reports more is drawn cut.
-    private static let maxHeight: CGFloat = 6000
-
-    private static let sizes: [(name: String, text: DynamicTypeSize)] = [
-        ("default", .large),
-        ("ax3", .accessibility3),
-    ]
-
     @Test func rendersEveryKindOfNight() async throws {
-        let connected = await Self.windowScene()
-        let scene = try #require(connected, "Tests must run hosted in the app")
-        let directory = try Self.outputDirectory()
         let pages = Self.pages()
         #expect(pages.count == 5)
-        for page in pages {
-            for size in Self.sizes {
-                let image = try await Self.render(page.view, text: size.text, in: scene)
-                try Self.save(image, as: "\(page.name)-\(size.name).png", in: directory)
-            }
-        }
+        // Each page as tall as its content.
+        try await ScreenshotRig.shoot(pages.map { (name: $0.name, view: AnyView($0.view.fixedSize(horizontal: false, vertical: true))) },
+                                      into: "summary")
     }
 
     /// The top of the screen as a phone shows it: pushed in a navigation stack, under the
     /// real bar (the system's back, share), at an iPhone's size.
     @Test func rendersTheScreenUnderItsBar() async throws {
-        let connected = await Self.windowScene()
-        let scene = try #require(connected, "Tests must run hosted in the app")
-        let directory = try Self.outputDirectory()
-        for size in Self.sizes {
+        let scene = try await ScreenshotRig.windowScene()
+        let directory = try ScreenshotRig.outputDirectory("summary")
+        for size in ScreenshotRig.sizes {
             let screen = NavigationStack(path: .constant([0])) {
                 Color.clear
                     .navigationDestination(for: Int.self) { _ in
@@ -58,16 +42,13 @@ struct SummaryScreenshotTests {
                         .summaryToolbar(canExportReport: true, onShareCard: {}, onExportReport: {})
                     }
             }
-            .frame(width: Self.width, height: Self.phoneHeight)
+            .frame(width: ScreenshotRig.width, height: ScreenshotRig.phoneHeight)
             .environment(\.dynamicTypeSize, size.text)
             .preferredColorScheme(.dark)
-            let image = try await Self.draw(AnyView(screen), height: Self.phoneHeight, in: scene)
-            try Self.save(image, as: "bar-\(size.name).png", in: directory)
+            let image = try await ScreenshotRig.draw(screen, height: ScreenshotRig.phoneHeight, in: scene)
+            try ScreenshotRig.save(image, as: "bar-\(size.name).png", in: directory)
         }
     }
-
-    /// An iPhone's screen height, without its status bar and home indicator.
-    private static let phoneHeight: CGFloat = 760
 
     // MARK: - Nights
 
@@ -245,119 +226,6 @@ struct SummaryScreenshotTests {
             ("long-name", AnyView(SummaryContent(snapshot: longName, notes: .constant(""),
                                                  notesSaved: false, actions: .inert))),
         ]
-    }
-
-    // MARK: - Drawing
-
-    private final class FlatWindow: UIWindow {
-        override var safeAreaInsets: UIEdgeInsets { .zero }
-    }
-
-    /// The page at its own height, on the app's background.
-    private static func render(_ page: AnyView, text: DynamicTypeSize,
-                               in scene: UIWindowScene) async throws -> UIImage {
-        let content = page
-            .fixedSize(horizontal: false, vertical: true)
-            .frame(width: width, alignment: .topLeading)
-            .background(DSColor.background)
-            .environment(\.dynamicTypeSize, text)
-            .preferredColorScheme(.dark)
-        let measuring = UIHostingController(rootView: content)
-        measuring.safeAreaRegions = []
-        let fitted = measuring.sizeThatFits(in: CGSize(width: width, height: 10_000)).height
-        let height = fitted.isFinite && fitted >= 1 ? min(fitted.rounded(.up), maxHeight) : maxHeight
-
-        // A window much taller than a screen draws nothing (at 3x it passes the layer size
-        // limit), so a tall page is drawn a slice at a time and the slices are joined.
-        var slices: [UIImage] = []
-        var top: CGFloat = 0
-        while top < height {
-            let sliceHeight = min(Self.sliceHeight, height - top)
-            let slice = content
-                .frame(height: height, alignment: .top)
-                .offset(y: -top)
-                .frame(height: sliceHeight, alignment: .top)
-                .clipped()
-            slices.append(try await draw(AnyView(slice), height: sliceHeight, in: scene))
-            top += sliceHeight
-        }
-        let format = UIGraphicsImageRendererFormat()
-        format.scale = slices.first?.scale ?? 2
-        format.preferredRange = .standard
-        return UIGraphicsImageRenderer(size: CGSize(width: width, height: height), format: format).image { _ in
-            var y: CGFloat = 0
-            for slice in slices {
-                slice.draw(at: CGPoint(x: 0, y: y))
-                y += slice.size.height
-            }
-        }
-    }
-
-    /// The tallest slice drawn at once.
-    private static let sliceHeight: CGFloat = 1600
-
-    /// One slice of a page, in a window of its own size.
-    private static func draw(_ content: AnyView, height: CGFloat, in scene: UIWindowScene) async throws -> UIImage {
-        let hosting = UIHostingController(rootView: content)
-        hosting.safeAreaRegions = []
-        hosting.view.backgroundColor = .black
-        let bounds = CGRect(x: 0, y: 0, width: width, height: height)
-
-        let window = FlatWindow(windowScene: scene)
-        window.frame = bounds
-        window.backgroundColor = .black
-        window.overrideUserInterfaceStyle = .dark
-        window.windowLevel = UIWindow.Level(rawValue: UIWindow.Level.alert.rawValue + 1)
-        window.rootViewController = hosting
-        window.isHidden = false
-        defer {
-            window.isHidden = true
-            window.rootViewController = nil
-        }
-        window.layoutIfNeeded()
-        try await Task.sleep(for: .milliseconds(500))
-        window.layoutIfNeeded()
-
-        let format = UIGraphicsImageRendererFormat()
-        format.scale = min(scene.screen.scale, 2)
-        format.preferredRange = .standard
-        return UIGraphicsImageRenderer(bounds: bounds, format: format).image { _ in
-            _ = window.drawHierarchy(in: bounds, afterScreenUpdates: true)
-        }
-    }
-
-    private static func save(_ image: UIImage, as name: String, in directory: URL) throws {
-        let png = try #require(image.pngData(), "\(name): no PNG")
-        try png.write(to: directory.appendingPathComponent(name), options: .atomic)
-        print("SUMMARY-SHOT \(name) \(Int(image.size.width))x\(Int(image.size.height))")
-        #expect(!png.isEmpty)
-    }
-
-    private static func windowScene() async -> UIWindowScene? {
-        for _ in 0..<50 {
-            let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
-            if let active = scenes.first(where: { $0.activationState == .foregroundActive }) {
-                return active
-            }
-            try? await Task.sleep(for: .milliseconds(100))
-        }
-        return UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
-    }
-
-    private static func outputDirectory() throws -> URL {
-        #if targetEnvironment(simulator)
-        let directory = URL(fileURLWithPath: #filePath)
-            .deletingLastPathComponent()
-            .deletingLastPathComponent()
-            .appendingPathComponent("build", isDirectory: true)
-            .appendingPathComponent("screenshots", isDirectory: true)
-            .appendingPathComponent("summary", isDirectory: true)
-        #else
-        let directory = FileManager.default.temporaryDirectory
-            .appendingPathComponent("summary-shots", isDirectory: true)
-        #endif
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        return directory
     }
 }
 

@@ -62,9 +62,7 @@ struct NightGlass: View {
         .onChange(of: pours) { _, _ in sloshedAt = Date() }
         .sheet(isPresented: $showLearnView) {
             NavigationStack {
-                LearnView()
-                    .navigationTitle("Alcohol & BAC Guide")
-                    .navigationBarTitleDisplayMode(.inline)
+                LearnScreen()
                     .toolbar {
                         ToolbarItem(placement: .confirmationAction) {
                             Button("Done") { showLearnView = false }
