@@ -45,4 +45,8 @@ nonisolated enum DSSize {
     static let sparklineMark: CGFloat = 5
     /// The least height of a field that takes several lines, such as a note.
     static let textArea: CGFloat = 88
+    /// The height of a goal's progress bar.
+    static let goalBar: CGFloat = 4
+    /// The side of a colour swatch in a picker.
+    static let swatch: CGFloat = 36
 }
