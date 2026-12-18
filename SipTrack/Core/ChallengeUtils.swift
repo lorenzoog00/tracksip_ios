@@ -93,12 +93,7 @@ struct ChallengeUtils {
             let (ws, we) = weekBounds(for: start)
             let relevant = events.filter { $0.startTime >= ws && $0.startTime <= we }
             let ids = Set(relevant.map(\.id))
-            let cal = entries.filter { ids.contains($0.eventId) }.reduce(0.0) { sum, e in
-                let dt = drinkTypes.first { $0.id == e.drinkTypeId }
-                let vol = e.volumeOverrideMl ?? dt?.defaultVolumeMl ?? 0
-                return sum + (dt?.calories(volumeMl: vol, quantity: e.quantity) ?? 0)
-            }
-            return cal
+            return NightStats.totalCalories(entries.filter { ids.contains($0.eventId) }, drinkTypes: drinkTypes)
 
         case .maxMonthlyAvgBAC:
             let relevant = events.filter { $0.startTime >= start && $0.startTime <= end && $0.endTime != nil }
