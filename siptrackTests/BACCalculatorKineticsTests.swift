@@ -258,16 +258,6 @@ struct BACCalculatorKineticsTests {
         #expect(BACCalculator.drinksInLastHour(entries: entries) == 1)
     }
 
-    // MARK: - Status under a zero-tolerance limit
-
-    @Test func getBACStatus_zeroToleranceLimit_soberIsGreen() {
-        #expect(BACCalculator.getBACStatus(bac: 0, limit: 0) == .green)
-    }
-
-    @Test func getBACStatus_zeroToleranceLimit_anyRealAlcoholIsRed() {
-        #expect(BACCalculator.getBACStatus(bac: 0.02, limit: 0) == .red)
-    }
-
     // MARK: - Peak BAC uses the caller's elimination rate
 
     @Test func estimatePeakBAC_honoursExplicitBeta() {

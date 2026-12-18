@@ -15,12 +15,10 @@ struct DSSearchField: View {
     var body: some View {
         HStack(spacing: DSSpacing.xs) {
             Image(systemName: "magnifyingglass")
-                .dsText(.body)
-                .foregroundStyle(DSColor.textTertiary)
+                .dsText(.body, color: DSColor.textTertiary)
                 .accessibilityHidden(true)
             TextField("", text: $text, prompt: Text(prompt).foregroundStyle(DSColor.textTertiary))
-                .dsText(.body)
-                .foregroundStyle(DSColor.textPrimary)
+                .dsText(.body, color: DSColor.textPrimary)
                 .tint(DSColor.textPrimary)
                 .focused($isFocused)
                 .accessibilityLabel(prompt)
@@ -29,8 +27,7 @@ struct DSSearchField: View {
                     text = ""
                 } label: {
                     Image(systemName: "xmark.circle.fill")
-                        .dsText(.body)
-                        .foregroundStyle(DSColor.textTertiary)
+                        .dsText(.body, color: DSColor.textTertiary)
                         .dsTouchTarget(width: DSTextStyle.body.size, height: DSTextStyle.body.size)
                 }
                 .buttonStyle(DSPlainButtonStyle())

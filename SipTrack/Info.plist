@@ -86,8 +86,6 @@
 	<true/>
 	<key>TikTokAppID</key>
 	<string>7709968334468612104</string>
-	<key>TikTokAccessToken</key>
-	<string>$(TIKTOK_APP_SECRET)</string>
 	<key>SKAdNetworkItems</key>
 	<array>
 		<dict>

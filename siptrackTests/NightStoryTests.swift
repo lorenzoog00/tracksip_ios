@@ -60,7 +60,7 @@ struct NightStoryTests {
         #expect(assets.map(\.id) == [saved.id])
         #expect(abs(assets[0].timestamp.timeIntervalSince(taken)) < 0.01)
         #expect(NightPhotoStore.assets(eventId: eventId + "-other").isEmpty)
-        NightPhotoStore.delete(saved)
+        NightPhotoStore.delete(id: saved.id)
         #expect(!NightPhotoStore.hasMedia(eventId: eventId))
     }
 

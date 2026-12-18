@@ -221,9 +221,7 @@ struct FriendProfileContent: View {
                 relationshipSection
             }
         }
-        .padding(.horizontal, DSSpacing.m)
-        .padding(.top, DSSpacing.m)
-        .padding(.bottom, DSSpacing.l)
+        .dsScreenColumn(top: DSSpacing.m)
         .frame(maxWidth: .infinity)
     }
 
@@ -271,8 +269,7 @@ struct FriendProfileContent: View {
                 DSStatCell(value: (inWindow ? stats.favoriteDrink : nil) ?? "—", label: "Favorite drink")
             }
             Text("Averages and favorite from the last 90 days. On Tracksip since \(stats.memberSince.formatted(.dateTime.month(.wide).year())).")
-                .dsText(.footnote)
-                .foregroundStyle(DSColor.textSecondary)
+                .dsText(.footnote, color: DSColor.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.horizontal, DSSpacing.xxs)
                 .padding(.top, DSSpacing.xs)
@@ -326,8 +323,7 @@ struct FriendProfileContent: View {
         VStack(spacing: DSSpacing.s) {
             if let mutualLine {
                 Text(mutualLine)
-                    .dsText(.footnote)
-                    .foregroundStyle(DSColor.textSecondary)
+                    .dsText(.footnote, color: DSColor.textSecondary)
                     .multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -367,8 +363,7 @@ struct FriendProfileContent: View {
         case .accepted:
             // Accepted here, until the friends listener has it and the profile switches.
             Label("Friends", systemImage: "checkmark")
-                .dsText(.headline)
-                .foregroundStyle(DSColor.textSecondary)
+                .dsText(.headline, color: DSColor.textSecondary)
                 .frame(maxWidth: .infinity, minHeight: DSSize.button)
                 .background(DSColor.surface, in: RoundedRectangle(cornerRadius: DSRadius.control, style: .continuous))
         case .friend:
@@ -382,8 +377,7 @@ struct FriendProfileContent: View {
             ProgressView()
                 .tint(DSColor.textSecondary)
             Text("Loading stats…")
-                .dsText(.footnote)
-                .foregroundStyle(DSColor.textSecondary)
+                .dsText(.footnote, color: DSColor.textSecondary)
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, DSSpacing.m)

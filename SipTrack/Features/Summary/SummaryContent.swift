@@ -39,7 +39,6 @@ struct SummaryContent: View {
     private let actions: SummaryActions
     @State private var showsBurns: Bool
     @Namespace private var photoTransition
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// - Parameter showsBurns: Whether the calories' activities start open. They start
@@ -59,7 +58,7 @@ struct SummaryContent: View {
             hero
             DSStatGrid {
                 ForEach(snapshot.stats) { stat in
-                    DSStatCell(value: stat.value, label: stat.label, tone: stat.isWater ? .water : .neutral)
+                    DSStatCell(value: stat.value, label: stat.label, tone: stat.tone)
                 }
             }
             .padding(.top, snapshot.peak == nil && snapshot.curve == nil ? DSSpacing.m : DSSpacing.s)
@@ -88,13 +87,11 @@ struct SummaryContent: View {
     private var titleBlock: some View {
         VStack(alignment: .leading, spacing: DSSpacing.xxs) {
             Text(snapshot.title)
-                .dsText(.largeTitle)
-                .foregroundStyle(DSColor.textPrimary)
+                .dsText(.largeTitle, color: DSColor.textPrimary)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityAddTraits(.isHeader)
             Text(snapshot.dateLine)
-                .dsText(.footnote)
-                .foregroundStyle(DSColor.textSecondary)
+                .dsText(.footnote, color: DSColor.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -102,71 +99,19 @@ struct SummaryContent: View {
         .padding(.top, DSSpacing.xs)
     }
 
-    /// The peak over its curve, in one card. With a curve, the whole card opens the full
-    /// chart.
+    /// The peak over its curve (`NightCurveCard`), as the night in progress draws its level.
     @ViewBuilder
     private var hero: some View {
         if snapshot.peak != nil || snapshot.curve != nil {
-            Group {
-                if let curve = snapshot.curve {
-                    Button { actions.openChart(nil) } label: {
-                        heroCard
-                            .contentShape(RoundedRectangle(cornerRadius: DSRadius.card, style: .continuous))
-                    }
-                    .buttonStyle(DSPlainButtonStyle())
-                    .accessibilityElement(children: .ignore)
-                    .accessibilityLabel(heroAccessibilityLabel(curve))
-                    .accessibilityHint("Opens the full chart")
-                    .accessibilityAddTraits(.isButton)
-                } else {
-                    heroCard
-                }
-            }
+            NightCurveCard(
+                headline: snapshot.peak.map {
+                    NightCurveCard.Headline(label: "Peak", value: $0.value, detail: Text($0.detail),
+                                            spoken: "Peak \($0.value), \($0.detail)")
+                },
+                curve: snapshot.curve, open: { actions.openChart(nil) }
+            )
             .padding(.top, DSSpacing.m)
         }
-    }
-
-    private var heroCard: some View {
-        VStack(alignment: .leading, spacing: DSSpacing.s) {
-            if let peak = snapshot.peak {
-                DSStatHero(label: "Peak", value: peak.value, detail: Text(peak.detail))
-            }
-            if let curve = snapshot.curve {
-                VStack(spacing: DSSpacing.xxs) {
-                    DSSparkline(values: curve.values, marks: curve.drinks, from: curve.start, to: curve.end)
-                    curveFooter(curve)
-                }
-            }
-        }
-        .padding(DSSpacing.m)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(DSColor.surface, in: RoundedRectangle(cornerRadius: DSRadius.card, style: .continuous))
-    }
-
-    /// When the night started and ended, under the curve, with what touching it does.
-    private func curveFooter(_ curve: SummarySnapshot.Curve) -> some View {
-        HStack(spacing: DSSpacing.xs) {
-            if !dynamicTypeSize.isAccessibilitySize {
-                Text(NightReview.time(curve.start))
-                    .foregroundStyle(DSColor.textTertiary)
-            }
-            Spacer(minLength: 0)
-            Label("Full chart", systemImage: "arrow.up.left.and.arrow.down.right")
-                .foregroundStyle(DSColor.textSecondary)
-            Spacer(minLength: 0)
-            if !dynamicTypeSize.isAccessibilitySize {
-                Text(NightReview.time(curve.end))
-                    .foregroundStyle(DSColor.textTertiary)
-            }
-        }
-        .dsText(.footnote)
-        .lineLimit(1)
-    }
-
-    private func heroAccessibilityLabel(_ curve: SummarySnapshot.Curve) -> String {
-        let span = "Alcohol curve, \(NightReview.time(curve.start)) to \(NightReview.time(curve.end))"
-        guard let peak = snapshot.peak else { return span }
-        return "Peak \(peak.value), \(peak.detail). \(span)"
     }
 
     // MARK: The morning and the story
@@ -258,16 +203,14 @@ struct SummaryContent: View {
         }
     }
 
-    /// "Story · 6 photos"; "moments" once a clip is among them.
+    /// "Story · 6 photos".
     static func storyTitle(_ story: SummarySnapshot.Story) -> String {
-        let total = story.photoCount + story.clipCount
-        guard total > 0 else { return "Story" }
-        if story.clipCount == 0 { return "Story · \(total) \(total == 1 ? "photo" : "photos")" }
-        return "Story · \(total) \(total == 1 ? "moment" : "moments")"
+        let total = story.photoCount
+        return total > 0 ? "Story · \(total) \(total == 1 ? "photo" : "photos")" : "Story"
     }
 
     static func storySubtitle(_ story: SummarySnapshot.Story) -> String? {
-        if story.photoCount + story.clipCount == 0 { return "Replay the night with your photos and clips." }
+        if story.photoCount == 0 { return "Replay the night with your photos." }
         return story.created ? nil : "Ready to make"
     }
 
@@ -297,17 +240,13 @@ struct SummaryContent: View {
         if let comparison = snapshot.comparison {
             DSSectionLabel("Compared with your last \(comparison.count) nights")
             DSStatGrid {
-                DSStatCell(value: Self.decimal(comparison.pace), label: "Standard drinks per hour",
-                           detail: "Usual \(Self.decimal(comparison.usualPace))")
-                DSStatCell(value: Self.decimal(comparison.water), label: "Glasses of water per drink",
-                           detail: "Usual \(Self.decimal(comparison.usualWater))", tone: .water)
+                DSStatCell(value: NightFormat.decimal(comparison.pace), label: "Standard drinks per hour",
+                           detail: "Usual \(NightFormat.decimal(comparison.usualPace))")
+                DSStatCell(value: NightFormat.decimal(comparison.water), label: "Glasses of water per drink",
+                           detail: "Usual \(NightFormat.decimal(comparison.usualWater))", tone: .water)
             }
             footnote("Pace uses the full logged duration. Your usual is the median. One glass is 250 mL.")
         }
-    }
-
-    private static func decimal(_ value: Double) -> String {
-        String(format: "%.1f", value)
     }
 
     /// What is looked at least, each behind a row: the log on a page of its own, and the
@@ -371,8 +310,7 @@ struct SummaryContent: View {
             .hidden()
             .overlay {
                 TextEditor(text: $notes)
-                    .dsText(.body)
-                    .foregroundStyle(DSColor.textPrimary)
+                    .dsText(.body, color: DSColor.textPrimary)
                     .scrollContentBackground(.hidden)
                     .scrollDisabled(true)
                     .accessibilityLabel("Notes")
@@ -381,8 +319,7 @@ struct SummaryContent: View {
             .background(DSColor.surface, in: RoundedRectangle(cornerRadius: DSRadius.control, style: .continuous))
         if notesSaved {
             Label("Saved", systemImage: "checkmark")
-                .dsText(.footnote)
-                .foregroundStyle(DSColor.textSecondary)
+                .dsText(.footnote, color: DSColor.textSecondary)
                 .padding(.horizontal, DSSpacing.xxs)
                 .padding(.top, DSSpacing.xs)
         }
@@ -390,8 +327,7 @@ struct SummaryContent: View {
 
     private func footnote(_ text: String) -> some View {
         Text(text)
-            .dsText(.footnote)
-            .foregroundStyle(DSColor.textSecondary)
+            .dsText(.footnote, color: DSColor.textSecondary)
             .fixedSize(horizontal: false, vertical: true)
             .padding(.horizontal, DSSpacing.xxs)
             .padding(.top, DSSpacing.xs)
@@ -429,13 +365,13 @@ struct SummaryStoryThumbnail: View {
                             .transition(reduceMotion ? .identity : .opacity)
                     }
                 }
-                .overlay(alignment: .bottom) { badges }
+                .overlay(alignment: .bottomLeading) { timeBadge }
                 .clipShape(RoundedRectangle(cornerRadius: DSRadius.inner, style: .continuous))
                 .contentShape(Rectangle())
                 .matchedTransitionSource(id: asset.id, in: namespace)
         }
         .buttonStyle(DSPlainButtonStyle())
-        .accessibilityLabel("Open \(asset.isVideo ? "clip" : "photo") at \(NightReview.time(asset.timestamp))")
+        .accessibilityLabel("Open photo at \(NightReview.time(asset.timestamp))")
         .task(id: asset.id) {
             for await thumbnail in NightPhotoStore.thumbnail(for: asset.id, size: CGSize(width: 420, height: 740)) {
                 guard !Task.isCancelled else { return }
@@ -446,29 +382,21 @@ struct SummaryStoryThumbnail: View {
         }
     }
 
-    /// The time on the bottom left and, on a clip, a play mark on the right. They keep one
-    /// size at every text size, since the button's label already says both.
-    private var badges: some View {
-        HStack(spacing: DSSpacing.xxs) {
-            Text(NightReview.time(asset.timestamp))
-                .monospacedDigit()
-                .padding(.horizontal, DSSpacing.xs)
-                .padding(.vertical, DSSpacing.xxs)
-                .background(DSColor.background.opacity(DSOpacity.pressed), in: Capsule())
-            Spacer(minLength: 0)
-            if asset.isVideo {
-                Image(systemName: "play.fill")
-                    .padding(DSSpacing.xxs)
-                    .background(DSColor.background.opacity(DSOpacity.pressed), in: Circle())
-            }
-        }
-        .dsText(.caption)
-        .dynamicTypeSize(.large)
-        .lineLimit(1)
-        .minimumScaleFactor(0.8)
-        .foregroundStyle(DSColor.textPrimary)
-        .padding(DSSpacing.xxs)
-        .accessibilityHidden(true)
+    /// The time on the bottom left. It keeps one size at every text size, since the
+    /// button's label already says it.
+    private var timeBadge: some View {
+        Text(NightReview.time(asset.timestamp))
+            .monospacedDigit()
+            .padding(.horizontal, DSSpacing.xs)
+            .padding(.vertical, DSSpacing.xxs)
+            .background(DSColor.background.opacity(DSOpacity.pressed), in: Capsule())
+            .dsText(.caption)
+            .dynamicTypeSize(.large)
+            .lineLimit(1)
+            .minimumScaleFactor(0.8)
+            .foregroundStyle(DSColor.textPrimary)
+            .padding(DSSpacing.xxs)
+            .accessibilityHidden(true)
     }
 }
 

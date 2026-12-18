@@ -14,6 +14,13 @@ struct SignInProviderButtons: View {
     /// Firebase has the account. RootView moves on by itself; a pushed form pops here.
     var onSignedIn: () -> Void = {}
 
+    /// One height for both buttons. Apple's own button keeps its title on one line and
+    /// sizes it from the button's height, so Google's label follows the same rule: it
+    /// grows with large text up to half again the usual height, then shrinks to fit on
+    /// one line instead of wrapping. Never below the usual height, at small text too.
+    @ScaledMetric(relativeTo: .headline) private var scaledHeight = DSSize.button
+    private var height: CGFloat { max(DSSize.button, min(scaledHeight, DSSize.button * 1.5)) }
+
     var body: some View {
         VStack(spacing: DSSpacing.xs) {
             // Apple's own button, white: the screen's primary one.
@@ -23,7 +30,7 @@ struct SignInProviderButtons: View {
                 Task { await finishApple(result) }
             }
             .signInWithAppleButtonStyle(.white)
-            .frame(height: DSSize.button)
+            .frame(height: height)
             .clipShape(RoundedRectangle(cornerRadius: DSRadius.control, style: .continuous))
             .disabled(isLoading)
 
@@ -31,13 +38,21 @@ struct SignInProviderButtons: View {
                 Task { await signInWithGoogle() }
             } label: {
                 HStack(spacing: DSSpacing.xs) {
-                    GoogleGLogo()
+                    // Google's own G, as its branding rules ask: a vector in the asset catalog.
+                    Image("GoogleG")
+                        .resizable()
+                        .scaledToFit()
                         .frame(width: DSSize.buttonMark, height: DSSize.buttonMark)
                         .accessibilityHidden(true)
                     Text("Continue with Google")
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.5)
                 }
+                // Takes the height offered below, so the background is exactly `height`.
+                .frame(maxHeight: .infinity)
             }
             .buttonStyle(.dsSecondary)
+            .frame(height: height)
             .disabled(isLoading)
         }
     }
@@ -45,6 +60,7 @@ struct SignInProviderButtons: View {
     private func finishApple(_ result: Result<ASAuthorization, Error>) async {
         isLoading = true
         errorMessage = nil
+        defer { isLoading = false }
         do {
             let credential = try AppleSignInCoordinator.shared.handle(result: result)
             try await firebase.signInWithCredential(credential)
@@ -56,18 +72,17 @@ struct SignInProviderButtons: View {
                 errorMessage = friendlyAuthError(error)
             }
         }
-        isLoading = false
     }
 
     private func signInWithGoogle() async {
         isLoading = true
         errorMessage = nil
+        defer { isLoading = false }
         do {
             let plistPath = Bundle.main.path(forResource: "GoogleService-Info", ofType: "plist")
             let plistDict = plistPath.flatMap { NSDictionary(contentsOfFile: $0) }
             guard let clientID = plistDict?["CLIENT_ID"] as? String else {
                 errorMessage = "CLIENT_ID not found in GoogleService-Info.plist — make sure the plist is added to the app target."
-                isLoading = false
                 return
             }
             GIDSignIn.sharedInstance.configuration = GIDConfiguration(clientID: clientID)
@@ -78,7 +93,6 @@ struct SignInProviderButtons: View {
             let result = try await GIDSignIn.sharedInstance.signIn(withPresenting: anchor)
             guard let idToken = result.user.idToken?.tokenString else {
                 errorMessage = "Google did not return an ID token. Please try again."
-                isLoading = false
                 return
             }
             let credential = GoogleAuthProvider.credential(
@@ -93,6 +107,5 @@ struct SignInProviderButtons: View {
         } catch {
             errorMessage = friendlyAuthError(error)
         }
-        isLoading = false
     }
 }

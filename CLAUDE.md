@@ -18,7 +18,7 @@
 
 ## App walkthrough
 
-`siptrackUITests/AppWalkthroughUITests.swift` is a UI test that launches the real app in the CI simulator and uses it without an account: the welcome, "Not now", each tab of the bottom bar, the two ways to Create Account and back, a friend link. The step "Walk through the app (UI test)" of `ci.yml` runs it on every pull request, after the unit tests.
+`siptrackUITests/AppWalkthroughUITests.swift` is a UI test that launches the real app in the CI simulator and uses it without an account: the welcome, "Not now", each tab of the bottom bar, the two ways to Create Account and back, a friend link. The step "Walk through the app (UI test)" of `ci.yml` runs it on every pull request, once the unit tests have passed.
 
 - Each step is saved as a numbered PNG in `build/screenshots/walkthrough/`, in the `screenshots` artifact of the run. `steps.txt` there says what each step found, `hierarchy/` holds the app's accessibility tree at each step, and `monitor/load.txt` how loaded the Mac was meanwhile (`scripts/watch-simulator-load.sh`): a step that timed out waiting for the app on a runner with a load average in the hundreds says nothing about the app. Look at the PNGs after a change to a screen the walk visits: a green walk only says the labels were found.
 - A failed walk shows as a warning on the run and does not fail the job, until it has stayed green over a few pull requests. Then remove `continue-on-error` from the step.
@@ -28,6 +28,10 @@
 - There is no Swift compiler outside CI, and the Build step compiles this file with everything else: a mistake in it fails the build for the whole pull request.
 - The unit-test step keeps `-skip-testing:siptrackUITests`, so its test count does not include the walk.
 
+## New screens
+
+A new or rebuilt screen follows the `new-screen` skill (`.claude/skills/new-screen/SKILL.md`): Mobbin references first, then `python3 scripts/new-screen.py <Name> [--section Folder]`, which writes the screen, its content view and its screenshot test on the design system.
+
 ## Architecture lock
 
 `scripts/architecture-lock.py` runs in the Ubuntu job of `ci.yml`. It counts what the refactor is removing and compares each count with `scripts/architecture-lock.json`, which the script writes itself:
@@ -35,13 +39,10 @@
 - In every Swift file of `SipTrack/` and `Firebase/`: `Font.system(size:)`, `Color(hex:`, a corner radius written as a number, a padding written as a number.
 - In `SipTrack/Views/`: `.shared` and `Task.sleep`.
 - The line count of `SipTrack/State/AppState.swift`.
+- The lines of Swift under `SipTrack/` (`swift_lines`): the app may only get smaller. A screen pays for its lines by using the design system and by deleting the view it replaces.
 
-A count may only go down. One that rises fails the pull request. One that falls fails it too, until the baseline is lowered in the same pull request:
+A count may only go down. One that rises fails the pull request. One that falls passes, and the script reports the gain.
 
-```
-python3 scripts/architecture-lock.py --update
-```
-
-`--update` only lowers numbers. Do not raise one by hand.
+A branch never changes `scripts/architecture-lock.json`: run the script to check, never with `--update`, and when you merge `origin/dev` take dev's copy (`git checkout origin/dev -- scripts/architecture-lock.json`). The baseline is lowered on `dev`, several merges at a time, with `--update`, which only lowers numbers. Do not raise one by hand.
 
 In `SipTrack/DesignSystem/` and `SipTrack/Features/` the limit is zero, and the script prints each offending line: styles come from the tokens (`DSColor`, `dsText`, `DSSpacing`, `DSRadius`, `DSSize`), no file uses `.shared`, and no file that imports SwiftUI calls `Task.sleep`. `SipTrack/DesignSystem/Tokens/` is left out: it is where the literal values live.

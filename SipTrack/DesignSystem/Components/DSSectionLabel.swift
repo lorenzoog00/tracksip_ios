@@ -22,15 +22,13 @@ struct DSSectionLabel: View {
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: DSSpacing.xs) {
             Text(title)
-                .dsText(.caption)
-                .foregroundStyle(DSColor.textSecondary)
+                .dsText(.caption, color: DSColor.textSecondary)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .accessibilityAddTraits(.isHeader)
             if let actionTitle, let action {
                 Button(action: action) {
                     Text(actionTitle)
-                        .dsText(.footnote, weight: .medium)
-                        .foregroundStyle(DSColor.textSecondary)
+                        .dsText(.footnote, weight: .medium, color: DSColor.textSecondary)
                         .dsTouchTarget(height: DSTextStyle.footnote.size)
                 }
                 .buttonStyle(DSPlainButtonStyle())

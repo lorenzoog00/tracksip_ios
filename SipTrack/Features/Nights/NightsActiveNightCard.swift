@@ -13,12 +13,6 @@ nonisolated struct NightsActiveNight {
 
     var bacText: String { String(format: "%.3f", bac) }
     var drinksText: String { drinks == 1 ? "1 drink" : "\(drinks) drinks" }
-
-    /// "45m" under an hour, "1h 20m" from there.
-    static func elapsedText(minutes: Int) -> String {
-        let minutes = max(0, minutes)
-        return minutes >= 60 ? "\(minutes / 60)h \(minutes % 60)m" : "\(minutes)m"
-    }
 }
 
 /// The running night at the top of Nights: live in green, the alcohol level in its stage's
@@ -39,8 +33,7 @@ struct NightsActiveNightCard: View {
         VStack(alignment: .leading, spacing: DSSpacing.xs) {
             HStack(alignment: .firstTextBaseline, spacing: DSSpacing.xs) {
                 Text("● Live")
-                    .dsText(.footnote, weight: .semibold)
-                    .foregroundStyle(DSColor.success)
+                    .dsText(.footnote, weight: .semibold, color: DSColor.success)
                 Spacer(minLength: 0)
                 Text(night.elapsed)
                     .dsText(.footnote)
@@ -50,9 +43,8 @@ struct NightsActiveNightCard: View {
             level
             footer
         }
-        .padding(DSSpacing.m)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(DSColor.surface, in: shape)
+        .dsCard()
         .contentShape(shape)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Live night, \(night.name). \(night.stageName), \(night.bacText) percent. \(night.drinksText), \(night.elapsed).")
@@ -118,8 +110,7 @@ struct NightsActiveNightCard: View {
 
     private var nameText: some View {
         Text(night.name)
-            .dsText(.body, weight: .medium)
-            .foregroundStyle(DSColor.textSecondary)
+            .dsText(.body, weight: .medium, color: DSColor.textSecondary)
     }
 
     private var drinksLine: some View {
@@ -133,7 +124,6 @@ struct NightsActiveNightCard: View {
 
     private var chevron: some View {
         Image(systemName: "chevron.right")
-            .dsText(.footnote, weight: .semibold)
-            .foregroundStyle(DSColor.textTertiary)
+            .dsText(.footnote, weight: .semibold, color: DSColor.textTertiary)
     }
 }
