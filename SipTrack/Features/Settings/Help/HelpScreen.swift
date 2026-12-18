@@ -1,0 +1,59 @@
+import SwiftUI
+
+// MARK: - Help
+
+/// Getting started, the guide, the legal pages and which build this is. The admin's photo
+/// review sits here too, for the accounts in `AdminAccess`.
+struct HelpScreen: View {
+    @EnvironmentObject private var appState: AppState
+    @Environment(SettingsEnvironment.self) private var settings
+
+    var body: some View {
+        SettingsScrollPage("Help") {
+            SettingsSection("Learn") {
+                if appState.currentUserId != nil {
+                    // A Route, so its own "Show me" links stay on the same stack.
+                    NavigationLink(value: Route.gettingStarted) {
+                        SettingsRowLabel("Getting started", icon: "flag.fill")
+                    }
+                    .buttonStyle(.dsListRow)
+                }
+                SettingsLinkRow("Alcohol & BAC guide", icon: "book.fill") {
+                    LearnView()
+                }
+            }
+            SettingsSection("Legal") {
+                SettingsWebRow("Privacy Policy", url: SettingsLinks.privacyPolicy)
+                SettingsWebRow("Terms of Use", url: SettingsLinks.termsOfUse)
+            }
+            // Hidden admin tools, shown only to `AdminAccess.uids`. The server checks its own
+            // admin list on every call, so this only hides the row.
+            if AdminAccess.canReviewPhotos(uid: appState.currentUserId) {
+                SettingsSection("Admin") {
+                    SettingsLinkRow("Review photos", icon: "photo.badge.checkmark") {
+                        PhotoReviewView()
+                    }
+                }
+            }
+            versionRow
+        }
+    }
+
+    /// Which build this actually is. Without it there is no way to tell a TestFlight build
+    /// from the App Store one from inside the app, and a fix sitting in TestFlight looks
+    /// exactly like a fix that does not work. Tap to copy, so a bug report can say which
+    /// build it came from.
+    private var versionRow: some View {
+        Button {
+            settings.copy(AppVersion.current)
+        } label: {
+            Text(AppVersion.settingsFooter)
+                .dsText(.footnote)
+                .foregroundStyle(DSColor.textTertiary)
+                .frame(maxWidth: .infinity, minHeight: DSSize.touchTarget)
+        }
+        .buttonStyle(DSPlainButtonStyle())
+        .padding(.top, DSSpacing.m)
+        .accessibilityLabel("App version \(AppVersion.current). Double tap to copy.")
+    }
+}

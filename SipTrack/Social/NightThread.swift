@@ -234,6 +234,16 @@ nonisolated enum ThreadValue {
         }
     }
 
+    /// An https URL with a host, as photo and activity rows carry their image URLs.
+    static func httpsURL(_ value: Any?) -> URL? {
+        guard let string = value as? String,
+              let url = URL(string: string),
+              url.scheme?.lowercased() == "https",
+              url.host()?.isEmpty == false
+        else { return nil }
+        return url
+    }
+
     /// ms since 1970, or a Firestore Timestamp.
     static func date(_ value: Any?) -> Date? {
         if let timestamp = value as? Timestamp { return timestamp.dateValue() }
