@@ -31,13 +31,31 @@ nonisolated enum DSColor {
     /// paints its BAC, its word and the camera on a live night. Sober is teal, so it never
     /// reads as live green; Danger is the one dark enough for white on it.
     nonisolated enum Stage {
-        static let sober = DSColor.rgb(0x5EE0C8)
-        static let buzzed = DSColor.rgb(0xFFD60A)
-        static let tipsy = DSColor.rgb(0xFFA502)
-        static let impaired = DSColor.rgb(0xFF6348)
-        static let drunk = DSColor.rgb(0xFF4757)
-        static let veryDrunk = DSColor.rgb(0xE0245E)
-        static let danger = DSColor.rgb(0xB71540)
+        /// The same seven as 0xRRGGBB, for what leaves the app as text (`hex`): the Live
+        /// Activity's colour and the BAC history the lock screen syncs.
+        nonisolated enum RGB {
+            static let sober: UInt32 = 0x5EE0C8
+            static let buzzed: UInt32 = 0xFFD60A
+            static let tipsy: UInt32 = 0xFFA502
+            static let impaired: UInt32 = 0xFF6348
+            static let drunk: UInt32 = 0xFF4757
+            static let veryDrunk: UInt32 = 0xE0245E
+            static let danger: UInt32 = 0xB71540
+        }
+
+        static let sober = DSColor.rgb(RGB.sober)
+        static let buzzed = DSColor.rgb(RGB.buzzed)
+        static let tipsy = DSColor.rgb(RGB.tipsy)
+        static let impaired = DSColor.rgb(RGB.impaired)
+        static let drunk = DSColor.rgb(RGB.drunk)
+        static let veryDrunk = DSColor.rgb(RGB.veryDrunk)
+        static let danger = DSColor.rgb(RGB.danger)
+
+        /// "#5EE0C8".
+        static func hex(_ value: UInt32) -> String {
+            String(format: "#%06X", value & 0xFFFFFF)
+        }
+
         /// Text and icons on the six lighter stages.
         static let onLight = DSColor.rgb(0x000000, opacity: 0.82)
         /// Text and icons on Danger.
