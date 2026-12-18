@@ -43,13 +43,6 @@ nonisolated enum PhotoPosting {
         if !hasUsername { return noUsernameLine }
         return nil
     }
-
-    /// The same for VoiceOver, as a hint; empty when the photo posts.
-    static func spokenHint(isIncognito: Bool, hasUsername: Bool) -> String {
-        if isIncognito { return "Incognito. Photos stay on your phone." }
-        if !hasUsername { return "Pick a username to post. Photos stay on your phone." }
-        return ""
-    }
 }
 
 /// The one-time "Your night photos now post to your friends" notice stands between the

@@ -36,17 +36,6 @@ enum Sex: String, Codable, CaseIterable {
     case preferNotToSay  = "Prefer not to say"
 }
 
-enum SubscriptionTier: String, Codable {
-    case free = "free"
-    case pro  = "pro"
-}
-
-enum SubscriptionPeriod: String, Codable {
-    case monthly  = "monthly"
-    case yearly   = "yearly"
-    case lifetime = "lifetime"
-}
-
 struct NotificationPreferences: Codable {
     var enabled: Bool          = true
     var drinksPerHour: Int     = 2
@@ -80,13 +69,8 @@ struct UserProfile: Codable {
     var notifications: NotificationPreferences = NotificationPreferences()
     var disclaimerAcceptedAt: Date?
     var onboardingComplete: Bool               = false
-    var subscriptionTier: SubscriptionTier     = .free
-    var subscriptionPeriod: SubscriptionPeriod?
-    var subscriptionStartedAt: Date?
     var liveActivityDrinkIds: [String]         = ["beer", "red-wine", "tequila"]
     var favoriteDrinkIds: [String]             = []
-    var aiReportsUsedThisMonth: Int            = 0
-    var aiReportMonthKey: String               = "" // format: "2026-05"
     var aiReportsEnabled: Bool?                = nil
     var incognitoByDefault: Bool               = false
     /// "Show my stats to friends": off deletes `profile_stats/{uid}` and stops publishing.
@@ -117,9 +101,8 @@ struct UserProfile: Codable {
         case countryDetectionLastDismissedCode, countryDetectionDisabled, countryDetectionDismissedAt
         case waterSuggestions, hapticsEnabled, waterReminderIntervalMinutes
         case notifications, disclaimerAcceptedAt, onboardingComplete
-        case subscriptionTier, subscriptionPeriod, subscriptionStartedAt
         case liveActivityDrinkIds, favoriteDrinkIds
-        case aiReportsUsedThisMonth, aiReportMonthKey, aiReportsEnabled
+        case aiReportsEnabled
         case incognitoByDefault, shareStatsWithFriends
         case showBACOnPhotos, photoPostsNoticeSeen, showCalories
     }
@@ -159,13 +142,8 @@ extension UserProfile {
         notifications                       = try c.decodeIfPresent(NotificationPreferences.self, forKey: .notifications) ?? notifications
         disclaimerAcceptedAt                = try c.decodeIfPresent(Date.self, forKey: .disclaimerAcceptedAt)
         onboardingComplete                  = try c.decodeIfPresent(Bool.self, forKey: .onboardingComplete) ?? onboardingComplete
-        subscriptionTier                    = try c.decodeIfPresent(SubscriptionTier.self, forKey: .subscriptionTier) ?? subscriptionTier
-        subscriptionPeriod                  = try c.decodeIfPresent(SubscriptionPeriod.self, forKey: .subscriptionPeriod)
-        subscriptionStartedAt               = try c.decodeIfPresent(Date.self, forKey: .subscriptionStartedAt)
         liveActivityDrinkIds                = try c.decodeIfPresent([String].self, forKey: .liveActivityDrinkIds) ?? liveActivityDrinkIds
         favoriteDrinkIds                    = try c.decodeIfPresent([String].self, forKey: .favoriteDrinkIds) ?? favoriteDrinkIds
-        aiReportsUsedThisMonth              = try c.decodeIfPresent(Int.self, forKey: .aiReportsUsedThisMonth) ?? aiReportsUsedThisMonth
-        aiReportMonthKey                    = try c.decodeIfPresent(String.self, forKey: .aiReportMonthKey) ?? aiReportMonthKey
         aiReportsEnabled                    = try c.decodeIfPresent(Bool.self, forKey: .aiReportsEnabled)
         incognitoByDefault                  = try c.decodeIfPresent(Bool.self, forKey: .incognitoByDefault) ?? incognitoByDefault
         shareStatsWithFriends               = try c.decodeIfPresent(Bool.self, forKey: .shareStatsWithFriends) ?? shareStatsWithFriends

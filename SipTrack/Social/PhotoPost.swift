@@ -53,7 +53,7 @@ nonisolated struct PhotoPost: Identifiable, Equatable {
     /// only drops that (the feed falls back to the photos as posted). Docs are written by
     /// the server, but numbers are still range-checked so nothing here can trap later.
     static func parse(_ dict: [String: Any], id: String, owner: String, startedAt: Int64) -> PhotoPost? {
-        guard let mainURL = httpsURL(dict["main_url"]),
+        guard let mainURL = ThreadValue.httpsURL(dict["main_url"]),
               let takenAt = ThreadValue.date(dict["taken_at"]),
               takenAt.timeIntervalSince1970.isFinite
         else { return nil }
@@ -66,9 +66,9 @@ nonisolated struct PhotoPost: Identifiable, Equatable {
             startedAt: startedAt,
             takenAt: takenAt,
             mainURL: mainURL,
-            insetURL: httpsURL(dict["inset_url"]),
-            mainFeedURL: httpsURL(dict["main_feed_url"]),
-            insetFeedURL: httpsURL(dict["inset_feed_url"]),
+            insetURL: ThreadValue.httpsURL(dict["inset_url"]),
+            mainFeedURL: ThreadValue.httpsURL(dict["main_feed_url"]),
+            insetFeedURL: ThreadValue.httpsURL(dict["inset_feed_url"]),
             preview: previewData(dict["preview"]),
             drinkName: dict["drink_name"] as? String,
             drinkIcon: dict["drink_icon"] as? String,
@@ -90,15 +90,6 @@ nonisolated struct PhotoPost: Identifiable, Equatable {
         }
         guard let data = Data(base64Encoded: text), !data.isEmpty else { return nil }
         return data
-    }
-
-    private static func httpsURL(_ value: Any?) -> URL? {
-        guard let string = value as? String,
-              let url = URL(string: string),
-              url.scheme?.lowercased() == "https",
-              url.host()?.isEmpty == false
-        else { return nil }
-        return url
     }
 }
 

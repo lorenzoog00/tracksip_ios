@@ -133,19 +133,6 @@ struct SipTrackLiveActivity: Widget {
     }
 }
 
-/// `siptrack://camera?event=<id>`, handled by the app's `onOpenURL`. No longer drawn by
-/// the Live Activity (it uses OpenNightCameraIntent); kept so links from older builds'
-/// cards still open the camera.
-enum CameraLink {
-    static func url(eventId: String) -> URL {
-        var components = URLComponents()
-        components.scheme = "siptrack"
-        components.host = "camera"
-        components.queryItems = [URLQueryItem(name: "event", value: eventId)]
-        return components.url ?? URL(string: "siptrack://camera")!
-    }
-}
-
 // MARK: - Lock screen view
 
 private struct LockScreenView: View {

@@ -12,8 +12,8 @@ extension AppState {
         updateUserProfile(profile)
     }
 
-    /// A switch bound to one profile setting, saved as it flips.
-    func settingBinding(_ keyPath: WritableKeyPath<UserProfile, Bool>) -> Binding<Bool> {
+    /// A control bound to one profile setting, saved as it changes.
+    func settingBinding<Value>(_ keyPath: WritableKeyPath<UserProfile, Value>) -> Binding<Value> {
         Binding(
             get: { self.userProfile[keyPath: keyPath] },
             set: { value in self.updateSetting { $0[keyPath: keyPath] = value } }
