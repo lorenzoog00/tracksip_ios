@@ -85,6 +85,51 @@ nonisolated enum GuidedSetup {
     }
 }
 
+/// What the guided sign-up asks about the body, held by the flow so Back from the
+/// disclaimer finds it as typed.
+struct AboutYouEntry: Equatable {
+    enum Field { case weight, height, birthYear }
+
+    var sex: Sex = .male
+    var weight = ""
+    var height = ""
+    var birthYear = ""
+    /// Height and birth year are shown.
+    var showsMore = false
+
+    var weightKg: Double? { GuidedSetup.weightKg(weight) }
+    var heightCm: Double? { GuidedSetup.heightCm(height) }
+
+    func birthYearValue(currentYear: Int) -> Int? {
+        GuidedSetup.birthYear(birthYear, currentYear: currentYear)
+    }
+
+    /// Continue needs a weight the estimate can use; height and birth year may stay empty.
+    func isValid(currentYear: Int) -> Bool {
+        weightKg != nil && problem(with: .height, currentYear: currentYear) == nil
+            && problem(with: .birthYear, currentYear: currentYear) == nil
+    }
+
+    /// Why a field's text is not accepted, or nil. An empty field says nothing yet.
+    func problem(with field: Field, currentYear: Int) -> String? {
+        let check: (text: String, accepted: Bool, message: String) = switch field {
+        case .weight: (weight, weightKg != nil, "Enter a weight between 30 and 300 kg.")
+        case .height: (height, heightCm != nil, "Enter a height between 100 and 250 cm.")
+        case .birthYear: (birthYear, birthYearValue(currentYear: currentYear) != nil, "Enter a year like 1995.")
+        }
+        return GuidedSetup.optionalEntryIsValid(check.text, hasValue: check.accepted) ? nil : check.message
+    }
+
+    /// Writes what was entered onto `profile`; nothing without a usable weight.
+    func write(to profile: inout UserProfile, currentYear: Int) {
+        guard let weightKg else { return }
+        profile.sex = sex
+        profile.weightKg = weightKg
+        if let heightCm { profile.heightCm = heightCm }
+        if let year = birthYearValue(currentYear: currentYear) { profile.birthYear = year }
+    }
+}
+
 /// What the guided sign-up has saved on this phone, per account, so a step finished
 /// before the app was closed isn't asked again. The disclaimer and the number are known
 /// from the account itself.

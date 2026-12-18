@@ -88,13 +88,9 @@ struct WelcomeView: View {
     private var actions: some View {
         VStack(spacing: DSSpacing.xs) {
             if let errorMessage {
-                Text(errorMessage)
-                    .dsText(.footnote)
-                    .foregroundStyle(DSColor.danger)
+                OnboardingFieldNote(errorMessage, color: DSColor.danger)
                     .multilineTextAlignment(.center)
-                    .fixedSize(horizontal: false, vertical: true)
             }
-
             SignInProviderButtons(isLoading: $isLoading, errorMessage: $errorMessage) {
                 appState.shouldShowAuth = false
             }

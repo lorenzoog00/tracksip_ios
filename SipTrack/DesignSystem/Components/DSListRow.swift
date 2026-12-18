@@ -46,6 +46,7 @@ struct DSListRow<Leading: View, Trailing: View>: View {
     private let size: DSListRowSize
     private let titleWeight: Font.Weight
     private let subtitleLineLimit: Int?
+    private let titleLineLimit: Int?
     private let accessory: DSListAccessory
     private let leading: Leading
     private let trailing: Trailing
@@ -55,8 +56,9 @@ struct DSListRow<Leading: View, Trailing: View>: View {
     ///   - subtitle: A `Text`, so that part of it can carry its own colour ("Live" in green).
     ///   - titleWeight: `.semibold` for a person's name; a setting keeps the default.
     ///   - subtitleLineLimit: `nil` lets a longer explanation wrap.
+    ///   - titleLineLimit: `nil` lets a title the person wrote, such as a night's name, wrap.
     init(_ title: String, subtitle: Text? = nil, size: DSListRowSize = .regular,
-         titleWeight: Font.Weight = .medium, subtitleLineLimit: Int? = 1,
+         titleWeight: Font.Weight = .medium, subtitleLineLimit: Int? = 1, titleLineLimit: Int? = 1,
          accessory: DSListAccessory = .none,
          @ViewBuilder leading: () -> Leading, @ViewBuilder trailing: () -> Trailing) {
         self.title = title
@@ -64,6 +66,7 @@ struct DSListRow<Leading: View, Trailing: View>: View {
         self.size = size
         self.titleWeight = titleWeight
         self.subtitleLineLimit = subtitleLineLimit
+        self.titleLineLimit = titleLineLimit
         self.accessory = accessory
         self.leading = leading()
         self.trailing = trailing()
@@ -77,7 +80,7 @@ struct DSListRow<Leading: View, Trailing: View>: View {
                     Text(title)
                         .dsText(.body, weight: titleWeight)
                         .foregroundStyle(DSColor.textPrimary)
-                        .lineLimit(isStacked ? nil : 1)
+                        .lineLimit(isStacked ? nil : titleLineLimit)
                         .fixedSize(horizontal: false, vertical: true)
                     if let subtitle {
                         subtitle
@@ -130,32 +133,32 @@ struct DSListRow<Leading: View, Trailing: View>: View {
 
 extension DSListRow where Leading == EmptyView {
     init(_ title: String, subtitle: Text? = nil, size: DSListRowSize = .regular,
-         titleWeight: Font.Weight = .medium, subtitleLineLimit: Int? = 1,
+         titleWeight: Font.Weight = .medium, subtitleLineLimit: Int? = 1, titleLineLimit: Int? = 1,
          accessory: DSListAccessory = .none,
          @ViewBuilder trailing: () -> Trailing) {
         self.init(title, subtitle: subtitle, size: size, titleWeight: titleWeight,
-                  subtitleLineLimit: subtitleLineLimit, accessory: accessory,
+                  subtitleLineLimit: subtitleLineLimit, titleLineLimit: titleLineLimit, accessory: accessory,
                   leading: { EmptyView() }, trailing: trailing)
     }
 }
 
 extension DSListRow where Trailing == EmptyView {
     init(_ title: String, subtitle: Text? = nil, size: DSListRowSize = .regular,
-         titleWeight: Font.Weight = .medium, subtitleLineLimit: Int? = 1,
+         titleWeight: Font.Weight = .medium, subtitleLineLimit: Int? = 1, titleLineLimit: Int? = 1,
          accessory: DSListAccessory = .none,
          @ViewBuilder leading: () -> Leading) {
         self.init(title, subtitle: subtitle, size: size, titleWeight: titleWeight,
-                  subtitleLineLimit: subtitleLineLimit, accessory: accessory,
+                  subtitleLineLimit: subtitleLineLimit, titleLineLimit: titleLineLimit, accessory: accessory,
                   leading: leading, trailing: { EmptyView() })
     }
 }
 
 extension DSListRow where Leading == EmptyView, Trailing == EmptyView {
     init(_ title: String, subtitle: Text? = nil, size: DSListRowSize = .regular,
-         titleWeight: Font.Weight = .medium, subtitleLineLimit: Int? = 1,
+         titleWeight: Font.Weight = .medium, subtitleLineLimit: Int? = 1, titleLineLimit: Int? = 1,
          accessory: DSListAccessory = .none) {
         self.init(title, subtitle: subtitle, size: size, titleWeight: titleWeight,
-                  subtitleLineLimit: subtitleLineLimit, accessory: accessory,
+                  subtitleLineLimit: subtitleLineLimit, titleLineLimit: titleLineLimit, accessory: accessory,
                   leading: { EmptyView() }, trailing: { EmptyView() })
     }
 }
