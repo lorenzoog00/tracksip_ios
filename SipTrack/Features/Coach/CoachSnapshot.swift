@@ -131,7 +131,7 @@ extension CoachSnapshot {
                 let found = facts(event)
                 return CoachReportItem.Night(
                     title: CoachFormat.nightTitle(event.displayName, start: event.startTime),
-                    peak: SummaryFormat.bac(found.peak),
+                    peak: NightFormat.bac(found.peak),
                     detail: CoachFormat.nightDetail(drinks: found.drinks, start: event.startTime, end: event.endTime)
                 )
             }
@@ -170,7 +170,7 @@ enum CoachFormat {
     static func nightDetail(drinks: Int, start: Date, end: Date?) -> String {
         let count = drinks == 1 ? "1 drink" : "\(drinks) drinks"
         guard let end else { return count }
-        return "\(count) · \(SummaryFormat.duration(end.timeIntervalSince(start)))"
+        return "\(count) · \(NightFormat.duration(end.timeIntervalSince(start)))"
     }
 
     /// The first sentence of `text` and what follows it. A text of one sentence has no rest.
