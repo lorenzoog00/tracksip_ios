@@ -18,9 +18,11 @@
 
 ## What CI runs
 
-A pull request into `dev` only builds the app and its tests: a green check there means it compiles, not that the tests pass. The unit tests and the walkthrough run on the `dev` → `main` release pull request.
+A pull request into `dev` only builds the app and its tests: a green check there means it compiles, not that the tests pass. All the unit tests and the walkthrough run on the `dev` → `main` release pull request.
 
-- To run them on a `dev` pull request, add the label `run-tests` and push again. Do it for changes to logic the tests cover, such as BAC, nights or sync.
+- A screen pull request: add the label `screenshots` and push again. Only the screenshot suites run (about 26 tests instead of over 1,000, no walkthrough), and their PNGs land in the `screenshots` artifact as before.
+- A screenshot suite is a test file that writes to `build/screenshots` and whose suite is named after the file, like `SettingsScreenshotTests` in `SettingsScreenshotTests.swift`. A new one is picked up without touching `ci.yml`.
+- A change to logic the tests cover, such as BAC, nights or sync: add the label `run-tests` and push again, to run everything. It wins over `screenshots`.
 - A test that fails on the release pull request may come from any pull request merged since the last release. Fix it in `dev` before the release merges.
 - Setting the repository variable `RUN_IOS_TESTS` to `true` runs them on every pull request again.
 

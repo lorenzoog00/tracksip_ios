@@ -61,14 +61,18 @@ jobs:
     # changes the Xcode project.
     timeout-minutes: 150
 
-    # A pull request into dev only builds (the app and its tests, so a test that no
-    # longer compiles still fails it). The unit tests and the walkthrough run on the
-    # release pull request into main, on a manual run, on a pull request labeled
-    # run-tests, and everywhere when the repository variable RUN_IOS_TESTS is 'true'.
-    # The simulator steps took 30 min to 2.5 h on GitHub's Macs and often hung, which
-    # held a Mac and left every other pull request waiting; a build takes about 5.
+    # How much of the simulator work a run does (IOS_TESTS):
+    # - full: every unit test, then the walkthrough. The release pull request into
+    #   main, a manual run, a pull request labeled run-tests, and every run when the
+    #   repository variable RUN_IOS_TESTS is 'true'.
+    # - screenshots: only the screenshot suites, the before/after PNGs of a screen.
+    #   A pull request labeled screenshots (and not run-tests).
+    # - none: build only, the app and its tests, so a test that no longer compiles
+    #   still fails. Every other pull request into dev.
+    # The full run took 30 min to 2.5 h on GitHub's Macs and often hung, holding a
+    # Mac while every other pull request waited; a build takes about 5 minutes.
     env:
-      IOS_TESTS: ${{ github.event_name != 'pull_request' || github.base_ref == 'main' || vars.RUN_IOS_TESTS == 'true' || contains(github.event.pull_request.labels.*.name, 'run-tests') }}
+      IOS_TESTS: ${{ (github.event_name != 'pull_request' || github.base_ref == 'main' || vars.RUN_IOS_TESTS == 'true' || contains(github.event.pull_request.labels.*.name, 'run-tests')) && 'full' || (contains(github.event.pull_request.labels.*.name, 'screenshots') && 'screenshots' || 'none') }}
 
     steps:
       - uses: actions/checkout@v4
@@ -215,15 +219,29 @@ jobs:
       # try that ends with exit 65 and no failing test or reason as hung. A try in which
       # a test failed is never run again.
       - name: Tests skipped on this pull request
-        if: ${{ env.IOS_TESTS != 'true' }}
-        run: echo "::notice title=Built only::The unit tests and the walkthrough run on the release pull request into main. Add the run-tests label and push again to run them here."
+        if: ${{ env.IOS_TESTS == 'none' }}
+        run: echo "::notice title=Built only::The tests run on the release pull request into main. Label this pull request screenshots (the screen PNGs only) or run-tests (everything) and push again to run them here."
 
+      # The screenshot suites are the test files that write to build/screenshots; each
+      # one's suite is named after its file (DesignSystemGalleryTests.swift holds
+      # DesignSystemGalleryTests), so a new screen's suite joins without editing this.
       - name: Test
-        if: ${{ env.IOS_TESTS == 'true' }}
+        if: ${{ env.IOS_TESTS != 'none' }}
         env:
           SIMULATOR_UDID: ${{ steps.sim.outputs.udid }}
         run: |
-          bash scripts/run-simulator-tests.sh xcodebuild test-without-building \
+          only=()
+          if [ "$IOS_TESTS" = screenshots ]; then
+            for file in $(grep -l "build/screenshots" siptrackTests/*.swift); do
+              only+=("-only-testing:siptrackTests/$(basename "$file" .swift)")
+            done
+            if [ ${#only[@]} -eq 0 ]; then
+              echo "::error::No screenshot suites found in siptrackTests."
+              exit 1
+            fi
+            echo "Screenshot suites only: ${only[*]}"
+          fi
+          bash scripts/run-simulator-tests.sh xcodebuild test-without-building "${only[@]}" \
             -project siptrack.xcodeproj \
             -scheme siptrack \
             -destination "id=${{ steps.sim.outputs.udid }}" \
@@ -251,7 +269,7 @@ jobs:
       # upload should not wait on a step that cannot stop it.
       - name: Walk through the app (UI test)
         id: walkthrough
-        if: ${{ !cancelled() && steps.build.outcome == 'success' && github.event_name != 'push' && env.IOS_TESTS == 'true' }}
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && github.event_name != 'push' && env.IOS_TESTS == 'full' }}
         continue-on-error: true
         timeout-minutes: 35
         env:
