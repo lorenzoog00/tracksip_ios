@@ -54,7 +54,7 @@ struct ActivityView: View {
         }
         .navigationDestination(isPresented: openedProfileBinding) {
             if let openedProfile {
-                FriendProfileView(profile: openedProfile)
+                FriendProfileScreen(profile: openedProfile)
                     .endsAboveAppTabBar()
             }
         }

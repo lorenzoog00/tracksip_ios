@@ -9,7 +9,8 @@ import Testing
 import UIKit
 @testable import siptrack
 
-/// Draws every state of the Friends screen for a look without a device, each at the default
+/// Draws every state of the Friends screen, a friend's profile and the add-friend sheet for a
+/// look without a device, each at the default
 /// text size and at a large accessibility one. Each state is built from the fake services
 /// and a hand-made snapshot, so nothing here builds a `FriendsStore` or touches Firebase.
 /// The PNGs land in `build/screenshots/friends/`, uploaded with the `screenshots` artifact.
@@ -36,6 +37,22 @@ struct FriendsScreenshotTests {
         for page in pages {
             for size in Self.sizes {
                 let image = try await Self.render(page.view, text: size.text, in: scene)
+                try Self.save(image, as: "\(page.name)-\(size.name).png", in: directory)
+            }
+        }
+    }
+
+    /// A friend's profile, and the sheet a shared link opens. The feed's night card draws
+    /// its curve in over about a second and a half, so these pages wait longer.
+    @Test func rendersAProfileAndTheAddFriendSheet() async throws {
+        let connected = await Self.windowScene()
+        let scene = try #require(connected, "Tests must run hosted in the app")
+        let directory = try Self.outputDirectory()
+        let pages = Self.profilePages()
+        #expect(pages.count == 7)
+        for page in pages {
+            for size in Self.sizes {
+                let image = try await Self.render(page.view, text: size.text, in: scene, settle: .seconds(2))
                 try Self.save(image, as: "\(page.name)-\(size.name).png", in: directory)
             }
         }
@@ -175,6 +192,79 @@ struct FriendsScreenshotTests {
         return pages
     }
 
+    // MARK: - Profile pages
+
+    private static let stats = ProfileStats(
+        nights: 27, avgDrinks: 4.2, avgWater: 1.5, favoriteDrink: "Margarita",
+        memberSince: Date(timeIntervalSince1970: 1_740_787_200)
+    )
+
+    /// One of Ana's nights, from minutes ago: a rise to the peak and a slow fall, sampled
+    /// every 5 minutes, four drinks.
+    private static func night(startedMinutesAgo: Double, endedMinutesAgo: Double?, peak: Double,
+                              now: Date) -> FeedItem {
+        let start = now.addingTimeInterval(-startedMinutesAgo * 60)
+        let end = endedMinutesAgo.map { now.addingTimeInterval(-$0 * 60) }
+        let last = end ?? now.addingTimeInterval(-10 * 60)
+        let count = Int(((end ?? now).timeIntervalSince(start) / SharedNight.sampleInterval).rounded(.up)) + 2
+        let samples = (0..<count).map { i -> Double in
+            let t = Double(i) / Double(max(count - 1, 1))
+            return max(0, peak * (t < 0.4 ? t / 0.4 : 1 - (t - 0.4) * 0.6))
+        }
+        let drinks = ["Beer", "Margarita", "Beer", "Tequila"].enumerated().map { index, name in
+            SharedDrink(name: name, icon: name == "Beer" ? "beer-outline" : "wine-outline",
+                        at: start.addingTimeInterval(Double(index + 1) * 15 * 60))
+        }
+        let shared = SharedNight(startedAt: start, endedAt: end, lastDrinkAt: last,
+                                 expiresAt: (end ?? now).addingTimeInterval(SharedNight.lifetime),
+                                 samples: samples, drinks: drinks)
+        return FeedItem(profile: ana, night: shared)
+    }
+
+    private static func profile(_ person: FriendProfile, _ relation: FriendProfileRelation,
+                                stats: FriendProfileState.StatsDisplay = .loading,
+                                mutualLine: String? = nil, nights: [FeedItem] = [],
+                                now: Date = Date()) -> AnyView {
+        AnyView(FriendProfileContent(
+            profile: person, relation: relation, stats: stats, mutualLine: mutualLine,
+            nights: nights, now: now, isBusy: false,
+            onAdd: {}, onAccept: {}, onCancel: {}, onOpenNight: { _ in }
+        ))
+    }
+
+    private static func addFriend(_ lookup: AddFriendLookup, _ relation: AddFriendRelation? = nil,
+                                  errorText: String? = nil) -> AnyView {
+        AnyView(AddFriendContent(
+            lookup: lookup, relation: relation, errorText: errorText, isBusy: false,
+            onClose: {}, onRetry: {}, onAdd: {}, onAccept: {}, onReport: { _ in }, onBlock: { _ in }
+        ))
+    }
+
+    private static func profilePages() -> [(name: String, view: AnyView)] {
+        let now = Date()
+        let live = night(startedMinutesAgo: 150, endedMinutesAgo: nil, peak: 0.07, now: now)
+        let lastNight = night(startedMinutesAgo: 20 * 60, endedMinutesAgo: 15 * 60, peak: 0.09, now: now)
+        // Past its 24 hours: the profile leaves it out.
+        let expired = night(startedMinutesAgo: 40 * 60, endedMinutesAgo: 36 * 60, peak: 0.05, now: now)
+        #expect(FeedOrdering.sections([live, lastNight, expired], now: now).live.count == 1)
+        #expect(FeedOrdering.sections([live, lastNight, expired], now: now).recent.count == 1)
+
+        return [
+            // Out right now, with last night still in its 24 hours under it.
+            ("profile-live", profile(ana, .friend, stats: .filled(stats), nights: [live, lastNight, expired],
+                                     now: now)),
+            ("profile-last-24h", profile(ana, .friend, stats: .filled(stats), nights: [lastNight], now: now)),
+            // A friend with no stats and no night: both say so.
+            ("profile-nothing", profile(regina, .friend, stats: .empty, nights: [expired], now: now)),
+            ("profile-stranger", profile(pablo, .add,
+                                         mutualLine: FriendProfileState.mutualLine(
+                                             .mutualFriends(count: 3, via: "anapaula")))),
+            ("profile-requested", profile(outgoing, .pending)),
+            ("add-friend", addFriend(.found(diego), .stranger)),
+            ("add-friend-failed", addFriend(.failed, errorText: "The Internet connection appears to be offline.")),
+        ]
+    }
+
     // MARK: - Drawing
 
     private final class FlatWindow: UIWindow {
@@ -182,8 +272,9 @@ struct FriendsScreenshotTests {
     }
 
     /// The page at its own height, on the app's background.
-    private static func render(_ page: AnyView, text: DynamicTypeSize,
-                               in scene: UIWindowScene) async throws -> UIImage {
+    /// - Parameter settle: How long the page runs before it is drawn, for its animations.
+    private static func render(_ page: AnyView, text: DynamicTypeSize, in scene: UIWindowScene,
+                               settle: Duration = .milliseconds(500)) async throws -> UIImage {
         let content = page
             .frame(width: width, alignment: .topLeading)
             .background(DSColor.background)
@@ -211,7 +302,7 @@ struct FriendsScreenshotTests {
             window.rootViewController = nil
         }
         window.layoutIfNeeded()
-        try await Task.sleep(for: .milliseconds(500))
+        try await Task.sleep(for: settle)
         window.layoutIfNeeded()
 
         let format = UIGraphicsImageRendererFormat()

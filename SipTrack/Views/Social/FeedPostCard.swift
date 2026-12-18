@@ -14,6 +14,7 @@ struct FeedPostCard: View {
     let onOpenProfile: (() -> Void)?
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     private static let radius: CGFloat = 20
     private static let maxChips = 3
@@ -102,30 +103,26 @@ struct FeedPostCard: View {
 
     // MARK: - Header
 
+    /// At the accessibility text sizes the BAC goes under the name and the drinks go one
+    /// to a line, so neither is cut.
+    private var isStacked: Bool {
+        dynamicTypeSize.isAccessibilitySize
+    }
+
     private func header(live: Bool, bac: Double, color: Color) -> some View {
-        HStack(alignment: .center, spacing: 10) {
-            // 40 pt avatar: 44 × 44 to tap.
-            profileButton(growX: 2, growY: 2) { AvatarView(profile: item.profile, size: 40) }
-            VStack(alignment: .leading, spacing: 3) {
-                // A ~20 pt line, maybe a short "@ana": 44 pt tall and wide at least.
-                // The status line below sits over the overlap, so a tap on its text
-                // still opens the night.
-                profileButton(growX: 10, growY: 12) {
-                    Text(isMine ? "You" : "@\(item.profile.username)")
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(AppColors.text)
-                        .lineLimit(1)
-                }
-                HStack(spacing: 6) {
-                    if live { LiveDot() }
-                    Text(statusText(live: live))
-                        .font(.caption)
-                        .foregroundStyle(live ? AppColors.success : AppColors.textSecondary)
-                        .lineLimit(1)
-                }
+        let arrangement = isStacked
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+            : AnyLayout(HStackLayout(alignment: .center, spacing: 10))
+        return arrangement {
+            HStack(alignment: .center, spacing: 10) {
+                // 40 pt avatar: 44 × 44 to tap.
+                profileButton(growX: 2, growY: 2) { AvatarView(profile: item.profile, size: 40) }
+                names(live: live)
             }
-            Spacer(minLength: 8)
-            VStack(alignment: .trailing, spacing: 1) {
+            if !isStacked {
+                Spacer(minLength: 8)
+            }
+            VStack(alignment: isStacked ? .leading : .trailing, spacing: 1) {
                 Text(FriendNightFormat.bac(bac))
                     .font(.system(size: 22, weight: .bold, design: .rounded).monospacedDigit())
                     .foregroundStyle(color)
@@ -135,6 +132,29 @@ struct FeedPostCard: View {
                 Text(live ? "BAC now" : "peak")
                     .font(.caption2)
                     .foregroundStyle(AppColors.textSecondary)
+            }
+        }
+    }
+
+    private func names(live: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            // A ~20 pt line, maybe a short "@ana": 44 pt tall and wide at least.
+            // The status line below sits over the overlap, so a tap on its text
+            // still opens the night.
+            profileButton(growX: 10, growY: 12) {
+                Text(isMine ? "You" : "@\(item.profile.username)")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(AppColors.text)
+                    .lineLimit(isStacked ? nil : 1)
+                    .fixedSize(horizontal: false, vertical: isStacked)
+            }
+            HStack(spacing: 6) {
+                if live { LiveDot() }
+                Text(statusText(live: live))
+                    .font(.caption)
+                    .foregroundStyle(live ? AppColors.success : AppColors.textSecondary)
+                    .lineLimit(isStacked ? nil : 1)
+                    .fixedSize(horizontal: false, vertical: isStacked)
             }
         }
     }
@@ -164,7 +184,10 @@ struct FeedPostCard: View {
         if !all.isEmpty {
             let visible = Array(all.prefix(Self.maxChips))
             let hidden = all.count - visible.count
-            HStack(spacing: 6) {
+            let arrangement = isStacked
+                ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6))
+                : AnyLayout(HStackLayout(spacing: 6))
+            arrangement {
                 ForEach(Array(visible.enumerated()), id: \.element.id) { index, chip in
                     DrinkChip(model: chip, index: index)
                         .transition(reduceMotion ? .opacity : .scale.combined(with: .opacity))
@@ -186,7 +209,7 @@ struct FeedPostCard: View {
                 Image(systemName: "clock")
                     .font(.system(size: 11, weight: .semibold))
                 Text("Last: \(last.name) · \(FriendNightFormat.ago(now.timeIntervalSince(last.at)))")
-                    .lineLimit(1)
+                    .lineLimit(isStacked ? nil : 1)
             }
             .font(.caption)
             .foregroundStyle(AppColors.textSecondary)

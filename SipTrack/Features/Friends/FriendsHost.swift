@@ -93,7 +93,7 @@ struct FriendsHost<Content: View>: View {
             }
             .navigationDestination(isPresented: openedBinding) {
                 if let opened {
-                    FriendProfileView(profile: opened.profile, suggestion: opened.reason)
+                    FriendProfileScreen(profile: opened.profile, suggestion: opened.reason)
                         .endsAboveAppTabBar()
                 }
             }
