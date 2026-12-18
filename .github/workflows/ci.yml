@@ -66,6 +66,19 @@ jobs:
     # changes the project, is the only way there.
     timeout-minutes: 150
 
+    # How much of the simulator work a run does (IOS_TESTS):
+    # - full: every unit test, then the walkthrough. The release pull request into
+    #   main, a manual run, a pull request labeled run-tests, and every run when the
+    #   repository variable RUN_IOS_TESTS is 'true'.
+    # - screenshots: only the screenshot suites, the before/after PNGs of a screen.
+    #   A pull request labeled screenshots (and not run-tests).
+    # - none: build only, the app and its tests, so a test that no longer compiles
+    #   still fails. Every other pull request into dev.
+    # The full run took 30 min to 2.5 h on GitHub's Macs and often hung, holding a
+    # Mac while every other pull request waited; a build takes about 5 minutes.
+    env:
+      IOS_TESTS: ${{ (github.event_name != 'pull_request' || github.base_ref == 'main' || vars.RUN_IOS_TESTS == 'true' || contains(github.event.pull_request.labels.*.name, 'run-tests')) && 'full' || (contains(github.event.pull_request.labels.*.name, 'screenshots') && 'screenshots' || 'none') }}
+
     steps:
       - uses: actions/checkout@v4
 
@@ -184,17 +197,36 @@ jobs:
       # waits for it to finish booting before each try (SIMULATOR_UDID), and counts a
       # try that ends with exit 65 and no failing test or reason as hung. A try in which
       # a test failed is never run again.
+      - name: Say the tests were skipped
+        if: ${{ env.IOS_TESTS == 'none' }}
+        run: echo "::notice title=Built only::The tests run on the release pull request into main. Label this pull request screenshots (the screen PNGs only) or run-tests (everything) and push again to run them here."
+
       # The step's own limit is the script's worst case with some room: two tries of
       # at most 30 min, each after a boot of at most 5 min, the reset between them
       # (about 6 min) and under a minute to stop each try, about 78 min in all. It only steps in if the script overruns, as it
       # did on PR 175 (run 50087175338), when waiting on a stuck xcodebuild took 56 min.
+      # The screenshot suites are the test files that write to build/screenshots; each
+      # one's suite is named after its file (DesignSystemGalleryTests.swift holds
+      # DesignSystemGalleryTests), so a new screen's suite joins without editing this.
       - name: Test
         id: test
+        if: ${{ env.IOS_TESTS != 'none' }}
         timeout-minutes: 90
         env:
           SIMULATOR_UDID: ${{ steps.sim.outputs.udid }}
         run: |
-          bash scripts/run-simulator-tests.sh xcodebuild test-without-building \
+          only=()
+          if [ "$IOS_TESTS" = screenshots ]; then
+            for file in $(grep -l "build/screenshots" siptrackTests/*.swift); do
+              only+=("-only-testing:siptrackTests/$(basename "$file" .swift)")
+            done
+            if [ ${#only[@]} -eq 0 ]; then
+              echo "::error::No screenshot suites found in siptrackTests."
+              exit 1
+            fi
+            echo "Screenshot suites only: ${only[*]}"
+          fi
+          bash scripts/run-simulator-tests.sh xcodebuild test-without-building "${only[@]}" \
             -project siptrack.xcodeproj \
             -scheme siptrack \
             -destination "id=${{ steps.sim.outputs.udid }}" \
@@ -222,7 +254,7 @@ jobs:
       # upload should not wait on a step that cannot stop it.
       - name: Walk through the app (UI test)
         id: walkthrough
-        if: ${{ !cancelled() && steps.test.outcome == 'success' && github.event_name != 'push' }}
+        if: ${{ !cancelled() && steps.test.outcome == 'success' && github.event_name != 'push' && env.IOS_TESTS == 'full' }}
         continue-on-error: true
         timeout-minutes: 35
         env:
