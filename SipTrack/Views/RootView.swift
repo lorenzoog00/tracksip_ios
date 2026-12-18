@@ -514,6 +514,12 @@ struct RootView: View {
         }
         .onChange(of: router.cameraRequest) { _, _ in handleCameraRequest() }
         .task(id: pendingCamera?.id) { await presentPendingCamera() }
+        // Night photos saved where their night's listing doesn't look go to that night,
+        // once a launch, after the phone's files are read.
+        .task(id: appState.localDataReady) {
+            guard appState.localDataReady else { return }
+            await NightPhotoRecovery.adoptOnce(appState: appState)
+        }
         .onAppear {
             handleCameraRequest()
             handleFriendLink()
