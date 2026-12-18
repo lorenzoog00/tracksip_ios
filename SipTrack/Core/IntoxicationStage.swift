@@ -27,10 +27,12 @@ extension IntoxicationStage {
         all.last(where: { bac >= $0.minBAC }) ?? all[0]
     }
 
-    /// How full the night screen's glass is, 0...1. Every level gets the same height, so the
-    /// low ones, where most nights are, stay readable.
-    static func glassFill(for bac: Double) -> Double {
+    /// How much of the night ring is filled, 0...1 (`NightRing`). Seven equal segments, one a
+    /// stage, so the low ones, where most nights are, stay readable; the current one fills by
+    /// how far through its range the BAC is. Danger closes the ring.
+    static func ringFill(for bac: Double) -> Double {
         guard bac.isFinite, bac > 0, let index = all.lastIndex(where: { bac >= $0.minBAC }) else { return 0 }
+        if index == all.count - 1 { return 1 }
         let level = all[index]
         let within = min(1, (bac - level.minBAC) / (level.maxBAC - level.minBAC))
         return (Double(index) + within) / Double(all.count)

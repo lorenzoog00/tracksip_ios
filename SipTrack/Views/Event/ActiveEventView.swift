@@ -203,7 +203,7 @@ struct ActiveEventView: View {
         }
     }
 
-    /// The glass, the three buttons and tonight's log. A list, so the log can be swiped.
+    /// The ring, the three buttons and tonight's log. A list, so the log can be swiped.
     private func nightList(event: NightEvent, bacLimit: Double) -> some View {
         let bac = currentBAC
         let overLimit = event.drivingMode && bac >= bacLimit
@@ -219,12 +219,12 @@ struct ActiveEventView: View {
                     .nightRow()
             }
 
-            NightGlass(
+            NightRing(
                 bac: bac,
-                profile: appState.userProfile,
                 limit: event.drivingMode ? bacLimit : nil,
                 pours: drinkCount,
-                height: min(250, max(190, screenHeight * 0.32)),
+                start: event.startTime,
+                size: min(250, max(190, screenHeight * 0.32)),
                 isOnScreen: router.selectedTab == .home
             )
             .nightRow()
