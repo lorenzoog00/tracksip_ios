@@ -146,13 +146,13 @@ struct NightsScreenshotTests {
     private static let live = NightsActiveNight(
         name: "Night Out", bac: 0.064, stageName: "Tipsy",
         stageColor: IntoxicationStage.stage(for: 0.064).color, drinks: 3,
-        elapsed: NightsActiveNight.elapsedText(minutes: 80)
+        elapsed: FriendNightFormat.duration(80 * 60)
     )
 
     private static let longLive = NightsActiveNight(
         name: "Cumpleaños de Fernanda en la terraza del Hotel Condesa", bac: 0.287,
         stageName: "Very Drunk", stageColor: IntoxicationStage.stage(for: 0.287).color,
-        drinks: 104, elapsed: NightsActiveNight.elapsedText(minutes: 26 * 60 + 5)
+        drinks: 104, elapsed: FriendNightFormat.duration((26 * 60 + 5) * 60)
     )
 
     private static func pages() -> [(name: String, view: AnyView)] {
@@ -279,10 +279,12 @@ struct NightsContentTests {
     }
 
     @Test func aRunningNightSaysHowLongItHasRun() {
-        #expect(NightsActiveNight.elapsedText(minutes: 0) == "0m")
-        #expect(NightsActiveNight.elapsedText(minutes: 59) == "59m")
-        #expect(NightsActiveNight.elapsedText(minutes: 80) == "1h 20m")
-        #expect(NightsActiveNight.elapsedText(minutes: -5) == "0m")
+        // The running night, its card on Nights, the Summary and the PDF all write it so.
+        #expect(FriendNightFormat.duration(0) == "0m")
+        #expect(FriendNightFormat.duration(59 * 60 + 59) == "59m")
+        #expect(FriendNightFormat.duration(80 * 60) == "1h 20m")
+        #expect(FriendNightFormat.duration(2 * 3600) == "2h 0m")
+        #expect(FriendNightFormat.duration(-5 * 60) == "0m")
     }
 
     @Test func theRingNeverDrawsLessThanNothingOrMoreThanItself() {

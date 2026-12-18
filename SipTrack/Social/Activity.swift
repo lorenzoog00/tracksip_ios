@@ -78,14 +78,14 @@ nonisolated struct ActivityItem: Identifiable, Equatable, Sendable {
             guard let owner = pathSegment(data["owner"]),
                   let startedAt = millis(data["started_at"]),
                   let photoId = data["photo_id"] as? String,
-                  isPhotoId(photoId)
+                  PushRoute.isValidPhotoId(photoId)
             else { return nil }
             photo = ActivityPhoto(
                 owner: owner,
                 ownerName: data["owner_name"] as? String ?? "",
                 startedAt: startedAt,
                 photoId: photoId,
-                thumbURL: httpsURL(data["thumb_url"]),
+                thumbURL: ThreadValue.httpsURL(data["thumb_url"]),
                 preview: PhotoPost.previewData(data["preview"])
             )
         }
@@ -137,21 +137,6 @@ nonisolated struct ActivityItem: Identifiable, Equatable, Sendable {
               ms > 0
         else { return nil }
         return ms
-    }
-
-    /// Letters and digits only (no "/" or "_"), as `PushRoute` checks a push's photo id.
-    private static func isPhotoId(_ id: String) -> Bool {
-        !id.isEmpty && id.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber) }
-    }
-
-    /// An https URL with a host, as `PhotoPost` reads its photo URLs.
-    private static func httpsURL(_ value: Any?) -> URL? {
-        guard let string = value as? String,
-              let url = URL(string: string),
-              url.scheme?.lowercased() == "https",
-              url.host()?.isEmpty == false
-        else { return nil }
-        return url
     }
 
     /// A count from 0 up, capped so the Int conversion never traps.

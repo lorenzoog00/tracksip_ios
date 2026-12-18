@@ -226,10 +226,10 @@ struct SocialHubTests {
 
     // MARK: - Settings
 
-    @Test func accountRowSaysWhetherAPhoneIsAdded() {
-        #expect(SettingsCopy.accountDetail(isSignedIn: true, hasPhone: true) == "Phone added")
-        #expect(SettingsCopy.accountDetail(isSignedIn: true, hasPhone: false) == "Add phone")
-        #expect(SettingsCopy.accountDetail(isSignedIn: false, hasPhone: false) == "Sign in")
+    @Test func profileCardAsksForAPhoneOnlyWhenSignedInWithout() {
+        #expect(SettingsCopy.headerPill(isSignedIn: true, hasPhone: true) == nil)
+        #expect(SettingsCopy.headerPill(isSignedIn: true, hasPhone: false) == "Add phone")
+        #expect(SettingsCopy.headerPill(isSignedIn: false, hasPhone: false) == nil)
     }
 
     @Test func aiRowIsOffUntilTurnedOn() {
@@ -238,20 +238,27 @@ struct SocialHubTests {
         #expect(SettingsCopy.aiDetail(enabled: true) == "On")
     }
 
-    @Test func bodyRowShowsTheWeightAndTheLimitInUse() {
+    @Test func bodyAndLimitRowsShowTheWeightAndTheLimitInUse() {
         var profile = UserProfile()
         profile.weightKg = 62
         profile.bacLimit = 0.08
-        #expect(SettingsCopy.bodyDetail(profile) == "62 kg · 0.08%")
+        #expect(SettingsCopy.bodyDetail(profile) == "62 kg")
+        #expect(SettingsCopy.limitDetail(profile) == "0.08%")
         // With a country set, its limit for the driver type, not the manual one.
         profile.countryCode = "AR"
         profile.driverType = .novice
-        #expect(SettingsCopy.bodyDetail(profile) == "62 kg · 0.02%")
+        #expect(SettingsCopy.limitDetail(profile) == "0.02%")
     }
 
     @Test func profileCardShowsTheUsernameOnlyUnderAName() {
-        #expect(SettingsCopy.headerSubtitle(username: "lorenzo", hasName: true) == "@lorenzo · Edit profile")
-        #expect(SettingsCopy.headerSubtitle(username: "lorenzo", hasName: false) == "Edit profile")
+        #expect(SettingsCopy.headerSubtitle(username: "lorenzo", hasName: true) == "@lorenzo")
+        #expect(SettingsCopy.headerSubtitle(username: "lorenzo", hasName: false) == "Account")
+    }
+
+    @Test func lockScreenRowCountsThePlacesTaken() {
+        #expect(SettingsCopy.lockScreenDetail(chosen: 0) == "0 of 3")
+        #expect(SettingsCopy.lockScreenDetail(chosen: 2) == "2 of 3")
+        #expect(SettingsCopy.lockScreenDetail(chosen: 5) == "3 of 3")
     }
 
     @Test func aHalfTypedWeightIsNeverSaved() {

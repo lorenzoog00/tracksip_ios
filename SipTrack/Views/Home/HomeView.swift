@@ -167,14 +167,13 @@ private struct ActiveNight: View {
         let _ = appState.bacTick
         let bac = appState.currentBAC(for: event.id)
         let stage = IntoxicationStage.stage(for: bac)
-        let minutes = Int(max(0, -event.startTime.timeIntervalSinceNow) / 60)
         NightsActiveNightCard(night: NightsActiveNight(
             name: event.displayName,
             bac: bac,
             stageName: stage.name,
             stageColor: stage.color,
             drinks: appState.totalDrinks(for: event.id),
-            elapsed: NightsActiveNight.elapsedText(minutes: minutes)
+            elapsed: FriendNightFormat.duration(-event.startTime.timeIntervalSinceNow)
         ))
     }
 }
@@ -343,7 +342,6 @@ private struct NightTile: View {
     private var stats: [NightCardStat] {
         let drinks = appState.totalDrinks(for: event.id)
         let peak = appState.peakBAC(for: event)
-        let minutes = max(0, Int(event.duration / 60))
         var lines = [
             NightCardStat(value: "\(drinks)", label: drinks == 1 ? "drink" : "drinks"),
             NightCardStat(value: peak > 0 ? String(format: "%.3f", peak) : "–", label: "peak BAC"),
@@ -352,8 +350,7 @@ private struct NightTile: View {
             let calories = Int(appState.totalCalories(for: event.id).rounded())
             lines.append(NightCardStat(value: calories.formatted(), label: "cal"))
         }
-        lines.append(NightCardStat(value: minutes < 60 ? "\(minutes)m" : "\(minutes / 60)h \(minutes % 60)m",
-                                   label: "out"))
+        lines.append(NightCardStat(value: FriendNightFormat.duration(event.duration), label: "out"))
         return lines
     }
 }

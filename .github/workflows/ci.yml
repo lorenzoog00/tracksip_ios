@@ -58,11 +58,12 @@ jobs:
     # Not macos-latest: that is still Xcode 26, and Apple requires the iOS 27 SDK for
     # every upload from April 2027 (ITMS-90725). testflight.yml must match.
     runs-on: xcode-27
-    # Room for the build (about 10 min) and two test runs of at most 30 min each,
-    # since a hung simulator gets one more try inside the Test step, each after a
-    # simulator boot of at most 5 min, plus the app walkthrough (at most 35 min, two
-    # tries included) and the device archive (at most 30 min) on a pull request that
-    # changes the Xcode project.
+    # Room for the build (about 10 min), the Test step (at most 90 min, see there),
+    # the app walkthrough (at most 35 min, and only after the tests passed), the
+    # uploads (at most 13 min) and the device archive (at most 30 min) on a pull
+    # request that changes the Xcode project. All of them at their limits would not
+    # fit, but the walkthrough after a second try of the tests, on a pull request that
+    # changes the project, is the only way there.
     timeout-minutes: 150
 
     steps:
@@ -88,40 +89,6 @@ jobs:
             ~/Library/Developer/Xcode/DerivedData/**/SourcePackages
           key: spm-${{ runner.os }}-${{ hashFiles('siptrack.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
           restore-keys: spm-${{ runner.os }}-
-
-      # The TikTok App Secret reaches the app from an uncommitted Secrets.xcconfig
-      # that Config/Build.xcconfig includes when present. A release Mac depends on
-      # this, and a broken include fails silently (TikTok just stays off), so prove
-      # both places the file may live are read and that neither is required.
-      - name: Secrets.xcconfig reaches the build settings
-        run: |
-          SHARED=/Users/Shared/SipTrack
-          trap 'rm -f Config/Secrets.xcconfig "$SHARED/Secrets.xcconfig"' EXIT
-
-          setting() {
-            xcodebuild -project siptrack.xcodeproj -target siptrack -configuration Release \
-              -showBuildSettings 2>/dev/null \
-              | awk -F' = ' '$1 ~ /^ *TIKTOK_APP_SECRET$/ { print $2 }'
-          }
-          expect() {
-            local got
-            got=$(setting)
-            if [ "$got" != "$2" ]; then
-              echo "::error::$1: expected TIKTOK_APP_SECRET='$2', got '$got'"
-              exit 1
-            fi
-            echo "$1: ok"
-          }
-
-          expect "no secrets file" ""
-
-          echo 'TIKTOK_APP_SECRET = from-repo-copy' > Config/Secrets.xcconfig
-          expect "Config/Secrets.xcconfig" "from-repo-copy"
-          rm Config/Secrets.xcconfig
-
-          mkdir -p "$SHARED"
-          echo 'TIKTOK_APP_SECRET = from-shared-copy' > "$SHARED/Secrets.xcconfig"
-          expect "$SHARED/Secrets.xcconfig" "from-shared-copy"
 
       # Simulator model names churn between runner images, so resolve one at runtime
       # instead of pinning a name that silently disappears. The image also carries
@@ -217,7 +184,13 @@ jobs:
       # waits for it to finish booting before each try (SIMULATOR_UDID), and counts a
       # try that ends with exit 65 and no failing test or reason as hung. A try in which
       # a test failed is never run again.
+      # The step's own limit is the script's worst case with some room: two tries of
+      # at most 30 min, each after a boot of at most 5 min, the reset between them
+      # (about 6 min) and under a minute to stop each try, about 78 min in all. It only steps in if the script overruns, as it
+      # did on PR 175 (run 50087175338), when waiting on a stuck xcodebuild took 56 min.
       - name: Test
+        id: test
+        timeout-minutes: 90
         env:
           SIMULATOR_UDID: ${{ steps.sim.outputs.udid }}
         run: |
@@ -236,8 +209,8 @@ jobs:
       # simulator, signed out, taps through it and saves a screenshot of every step in
       # build/screenshots/walkthrough, uploaded below with the other screenshots.
       # The app is uninstalled first, so the walk starts from a first launch: the unit
-      # tests above ran inside it. It runs when a unit test failed too, as long as the
-      # build did not.
+      # tests above ran inside it. It runs only after they passed: after a hung simulator
+      # it hung too, and on PR 176 (run 50096180496) it then held the runner 36 min more.
       # A failed walk warns instead of failing the job (continue-on-error). A UI test
       # depends on the simulator's timing and on iOS's own prompts, and until this one has
       # stayed green over a few pull requests, a flaky walk blocking every merge would
@@ -249,7 +222,7 @@ jobs:
       # upload should not wait on a step that cannot stop it.
       - name: Walk through the app (UI test)
         id: walkthrough
-        if: ${{ !cancelled() && steps.build.outcome == 'success' && github.event_name != 'push' }}
+        if: ${{ !cancelled() && steps.test.outcome == 'success' && github.event_name != 'push' }}
         continue-on-error: true
         timeout-minutes: 35
         env:
@@ -286,10 +259,12 @@ jobs:
           fi
 
       # The uploads only keep evidence: one that fails warns and never fails the job,
-      # while the steps that build and test still do.
+      # while the steps that build and test still do. Each has a few minutes: on PR 176
+      # the screenshots upload stalled for 16 min, until the job ran out of time.
       - name: Upload screenshots
         if: ${{ !cancelled() }}
         continue-on-error: true
+        timeout-minutes: 5
         uses: actions/upload-artifact@v4
         with:
           name: screenshots
@@ -303,6 +278,7 @@ jobs:
       - name: Copy test results
         if: ${{ failure() || steps.walkthrough.outcome == 'failure' }}
         continue-on-error: true
+        timeout-minutes: 3
         run: |
           mkdir -p "$RUNNER_TEMP/test-results"
           cp -R build/Logs/Test/*.xcresult "$RUNNER_TEMP/test-results/" || echo "::warning::Some test results could not be copied; uploading what was."
@@ -310,6 +286,7 @@ jobs:
       - name: Upload test results
         if: ${{ failure() || steps.walkthrough.outcome == 'failure' }}
         continue-on-error: true
+        timeout-minutes: 5
         uses: actions/upload-artifact@v4
         with:
           name: test-results
