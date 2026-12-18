@@ -174,8 +174,8 @@ struct DrinkLookupTests {
     }
 
     @Test func aMissingRemainingCountIsNotAFailure() throws {
-        // Pro has no per-kind ceiling for reports and may grow one here later;
-        // a null allowance must not break the fill.
+        // The server may leave the count out; a missing allowance must not
+        // break the fill.
         let (_, remaining) = try DrinkLookup.parse(["drink": payload["drink"]!])
         #expect(remaining == nil)
     }

@@ -17,26 +17,11 @@ import UIKit
 @Suite(.serialized)
 @MainActor
 struct NightsScreenshotTests {
-    private static let width: CGFloat = 375
-    /// Taller than any page; a page that reports more is drawn cut.
-    private static let maxHeight: CGFloat = 6000
-
-    private static let sizes: [(name: String, text: DynamicTypeSize)] = [
-        ("default", .large),
-        ("ax3", .accessibility3),
-    ]
-
     @Test func rendersEveryStateOfTheNightsScreen() async throws {
-        let connected = await Self.windowScene()
-        let scene = try #require(connected, "Tests must run hosted in the app")
-        let directory = try Self.outputDirectory()
         let pages = Self.pages()
         #expect(pages.count == 8)
-        for page in pages {
-            for size in Self.sizes {
-                let image = try await Self.render(page.view, text: size.text, in: scene)
-                try Self.save(image, as: "\(page.name)-\(size.name).png", in: directory)
-            }
+        try await ScreenshotRig.shoot(pages, into: "nights") { view, text, scene in
+            try await Self.render(view, text: text, in: scene)
         }
     }
 
@@ -233,10 +218,6 @@ struct NightsScreenshotTests {
 
     // MARK: - Drawing
 
-    private final class FlatWindow: UIWindow {
-        override var safeAreaInsets: UIEdgeInsets { .zero }
-    }
-
     /// Where the page ended up inside the navigation stack.
     private final class Placed {
         var frame: CGRect = .zero
@@ -253,16 +234,13 @@ struct NightsScreenshotTests {
     private static func render(_ page: AnyView, text: DynamicTypeSize,
                                in scene: UIWindowScene) async throws -> UIImage {
         let content = page
-            .frame(width: width, alignment: .topLeading)
+            .frame(width: ScreenshotRig.width, alignment: .topLeading)
             .background(DSColor.background)
-        let measuring = UIHostingController(rootView: content
+        let height = ScreenshotRig.fittedHeight(of: content
             .environment(\.dynamicTypeSize, text)
             .preferredColorScheme(.dark))
-        measuring.safeAreaRegions = []
-        let fitted = measuring.sizeThatFits(in: CGSize(width: width, height: 10_000)).height
-        let height = fitted.isFinite && fitted >= 1 ? min(fitted.rounded(.up), maxHeight) : maxHeight
         let placed = Placed()
-        let hosting = UIHostingController(rootView: NavigationStack {
+        let stack = NavigationStack {
             content
                 .fixedSize(horizontal: false, vertical: true)
                 .onGeometryChange(for: CGRect.self) { proxy in
@@ -279,74 +257,16 @@ struct NightsScreenshotTests {
         // The ring draws itself in on appearing; the picture wants it drawn.
         .transaction { $0.animation = nil }
         .environment(\.dynamicTypeSize, text)
-        .preferredColorScheme(.dark))
-        hosting.safeAreaRegions = []
-        hosting.view.backgroundColor = .black
-        let windowBounds = CGRect(x: 0, y: 0, width: width, height: height + slack)
-
-        let window = FlatWindow(windowScene: scene)
-        window.frame = windowBounds
-        window.backgroundColor = .black
-        window.overrideUserInterfaceStyle = .dark
-        window.windowLevel = UIWindow.Level(rawValue: UIWindow.Level.alert.rawValue + 1)
-        window.rootViewController = hosting
-        window.isHidden = false
-        defer {
-            window.isHidden = true
-            window.rootViewController = nil
-        }
-        window.layoutIfNeeded()
+        .preferredColorScheme(.dark)
         // Longer than the ring's own animation, should it run after all.
-        try await Task.sleep(for: .milliseconds(1_500))
-        window.layoutIfNeeded()
-
-        // The page's own word on where it is; the bare measure if it never said.
-        let reported = placed.frame.height >= 1
-        let top = reported ? placed.frame.minY : 0
-        let drawn = reported ? min(placed.frame.height.rounded(.up), maxHeight) : height
-        print("NIGHTS-PLACED top \(top) height \(drawn) measured \(height) reported \(reported)")
-        let bounds = CGRect(x: 0, y: 0, width: width, height: drawn)
-
-        let format = UIGraphicsImageRendererFormat()
-        format.scale = min(scene.screen.scale, 2)
-        format.preferredRange = .standard
-        return UIGraphicsImageRenderer(bounds: bounds, format: format).image { _ in
-            _ = window.drawHierarchy(in: windowBounds.offsetBy(dx: 0, dy: -top), afterScreenUpdates: true)
+        return try await ScreenshotRig.draw(stack, height: height + slack, in: scene, settle: .milliseconds(1_500)) {
+            // The page's own word on where it is; the bare measure if it never said.
+            let reported = placed.frame.height >= 1
+            let top = reported ? placed.frame.minY : 0
+            let drawn = reported ? min(placed.frame.height.rounded(.up), ScreenshotRig.maxHeight) : height
+            print("NIGHTS-PLACED top \(top) height \(drawn) measured \(height) reported \(reported)")
+            return (top: top, height: drawn)
         }
-    }
-
-    private static func save(_ image: UIImage, as name: String, in directory: URL) throws {
-        let png = try #require(image.pngData(), "\(name): no PNG")
-        try png.write(to: directory.appendingPathComponent(name), options: .atomic)
-        print("NIGHTS-SHOT \(name) \(Int(image.size.width))x\(Int(image.size.height))")
-        #expect(!png.isEmpty)
-    }
-
-    private static func windowScene() async -> UIWindowScene? {
-        for _ in 0..<50 {
-            let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
-            if let active = scenes.first(where: { $0.activationState == .foregroundActive }) {
-                return active
-            }
-            try? await Task.sleep(for: .milliseconds(100))
-        }
-        return UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
-    }
-
-    private static func outputDirectory() throws -> URL {
-        #if targetEnvironment(simulator)
-        let directory = URL(fileURLWithPath: #filePath)
-            .deletingLastPathComponent()
-            .deletingLastPathComponent()
-            .appendingPathComponent("build", isDirectory: true)
-            .appendingPathComponent("screenshots", isDirectory: true)
-            .appendingPathComponent("nights", isDirectory: true)
-        #else
-        let directory = FileManager.default.temporaryDirectory
-            .appendingPathComponent("nights-shots", isDirectory: true)
-        #endif
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        return directory
     }
 }
 

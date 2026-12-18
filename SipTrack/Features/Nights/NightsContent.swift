@@ -59,9 +59,7 @@ struct NightsContent<Header: View, Notices: View, Hero: View, Card: View>: View 
                 NightsAccountPrompt()
             }
         }
-        .padding(.horizontal, DSSpacing.m)
-        .padding(.top, DSSpacing.xs)
-        .padding(.bottom, DSSpacing.l)
+        .dsScreenColumn()
     }
 
     // MARK: - Your nights
@@ -110,8 +108,7 @@ struct NightsContent<Header: View, Notices: View, Hero: View, Card: View>: View 
 
     private var nightsLabel: some View {
         Text("Your nights")
-            .dsText(.caption)
-            .foregroundStyle(DSColor.textSecondary)
+            .dsText(.caption, color: DSColor.textSecondary)
             .lineLimit(1)
             .fixedSize()
             .accessibilityAddTraits(.isHeader)
@@ -128,8 +125,7 @@ struct NightsContent<Header: View, Notices: View, Hero: View, Card: View>: View 
     private var calendarLink: some View {
         NavigationLink(value: Route.calendar) {
             Text("Calendar")
-                .dsText(.footnote, weight: .medium)
-                .foregroundStyle(DSColor.textSecondary)
+                .dsText(.footnote, weight: .medium, color: DSColor.textSecondary)
                 .lineLimit(1)
                 .fixedSize()
                 .dsTouchTarget(height: DSTextStyle.footnote.size)
