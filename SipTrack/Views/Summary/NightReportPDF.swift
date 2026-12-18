@@ -74,11 +74,7 @@ struct NightReportPDFPage: View {
         let f = AppDates.formatter("MMMM d, yyyy")
         return f.string(from: data.event.startTime)
     }
-    private var durationStr: String {
-        let d = data.event.duration
-        let h = Int(d / 3600); let m = Int((d.truncatingRemainder(dividingBy: 3600)) / 60)
-        return h > 0 ? "\(h)h \(m)m" : "\(m)m"
-    }
+    private var durationStr: String { FriendNightFormat.duration(data.event.duration) }
     private var ageStr: String {
         guard let by = data.userProfile.birthYear else { return "N/A" }
         return "\(Calendar.current.component(.year, from: Date()) - by)"

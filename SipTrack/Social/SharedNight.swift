@@ -161,7 +161,7 @@ nonisolated struct SharedNight: Equatable {
 
         var samples: [Double] = []
         for raw in rawSamples {
-            guard let v = SharedNight.number(raw), v.isFinite else { return nil }
+            guard let v = ThreadValue.number(raw), v.isFinite else { return nil }
             samples.append(min(max(v, 0), SharedNight.maxSampleBAC))
         }
 
@@ -219,22 +219,11 @@ nonisolated struct SharedNight: Equatable {
 
     /// A time in ms if it is finite and inside 2020-01-01 ... `latest`.
     private static func time(_ value: Any?, latest: Double) -> Double? {
-        guard let v = number(value), v.isFinite, v >= earliestMs, v <= latest else { return nil }
+        guard let v = ThreadValue.number(value), v.isFinite, v >= earliestMs, v <= latest else { return nil }
         return v
     }
 
     private static func date(ms: Double) -> Date {
         Date(timeIntervalSince1970: ms / 1000)
-    }
-
-    /// Firestore hands numbers back as Int, Int64 or Double depending on the value.
-    private static func number(_ value: Any?) -> Double? {
-        switch value {
-        case let v as Double: return v
-        case let v as Int: return Double(v)
-        case let v as Int64: return Double(v)
-        case let v as NSNumber: return v.doubleValue
-        default: return nil
-        }
     }
 }

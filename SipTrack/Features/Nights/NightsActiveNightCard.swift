@@ -13,12 +13,6 @@ nonisolated struct NightsActiveNight {
 
     var bacText: String { String(format: "%.3f", bac) }
     var drinksText: String { drinks == 1 ? "1 drink" : "\(drinks) drinks" }
-
-    /// "45m" under an hour, "1h 20m" from there.
-    static func elapsedText(minutes: Int) -> String {
-        let minutes = max(0, minutes)
-        return minutes >= 60 ? "\(minutes / 60)h \(minutes % 60)m" : "\(minutes)m"
-    }
 }
 
 /// The running night at the top of Nights: live in green, the alcohol level in its stage's

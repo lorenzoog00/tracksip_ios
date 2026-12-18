@@ -28,7 +28,7 @@ A pull request into `dev` only builds the app and its tests: a green check there
 
 ## App walkthrough
 
-`siptrackUITests/AppWalkthroughUITests.swift` is a UI test that launches the real app in the CI simulator and uses it without an account: the welcome, "Not now", each tab of the bottom bar, the two ways to Create Account and back, a friend link. The step "Walk through the app (UI test)" of `ci.yml` runs it after the unit tests, on the pull requests that run them (see "What CI runs").
+`siptrackUITests/AppWalkthroughUITests.swift` is a UI test that launches the real app in the CI simulator and uses it without an account: the welcome, "Not now", each tab of the bottom bar, the two ways to Create Account and back, a friend link. The step "Walk through the app (UI test)" of `ci.yml` runs it once the unit tests have passed, on the pull requests that run all of them (see "What CI runs").
 
 - Each step is saved as a numbered PNG in `build/screenshots/walkthrough/`, in the `screenshots` artifact of the run. `steps.txt` there says what each step found, `hierarchy/` holds the app's accessibility tree at each step, and `monitor/load.txt` how loaded the Mac was meanwhile (`scripts/watch-simulator-load.sh`): a step that timed out waiting for the app on a runner with a load average in the hundreds says nothing about the app. Look at the PNGs after a change to a screen the walk visits: a green walk only says the labels were found.
 - A failed walk shows as a warning on the run and does not fail the job, until it has stayed green over a few pull requests. Then remove `continue-on-error` from the step.
