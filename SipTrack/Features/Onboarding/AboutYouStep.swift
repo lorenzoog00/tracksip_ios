@@ -1,42 +1,12 @@
 import SwiftUI
 
-/// What the guided sign-up asks about the body, held by the flow so Back from the
-/// disclaimer finds it as typed.
-struct AboutYouEntry: Equatable {
-    var sex: Sex = .male
-    var weight = ""
-    var height = ""
-    var birthYear = ""
-    /// Height and birth year are shown.
-    var showsMore = false
-
-    var weightKg: Double? { GuidedSetup.weightKg(weight) }
-    var heightCm: Double? { GuidedSetup.heightCm(height) }
-
-    func birthYearValue(currentYear: Int) -> Int? {
-        GuidedSetup.birthYear(birthYear, currentYear: currentYear)
-    }
-
-    var heightValid: Bool { GuidedSetup.optionalEntryIsValid(height, hasValue: heightCm != nil) }
-
-    func birthYearValid(currentYear: Int) -> Bool {
-        GuidedSetup.optionalEntryIsValid(birthYear, hasValue: birthYearValue(currentYear: currentYear) != nil)
-    }
-
-    func isValid(currentYear: Int) -> Bool {
-        weightKg != nil && heightValid && birthYearValid(currentYear: currentYear)
-    }
-}
-
 /// Step 2, "About you": sex and weight, with height and birth year behind a row. Continue
 /// stays off until the weight is one the estimate can use.
 struct AboutYouStep: View {
     @Binding var entry: AboutYouEntry
     let onContinue: () -> Void
 
-    @FocusState private var focus: Field?
-
-    private enum Field { case weight, height, birthYear }
+    @FocusState private var focus: AboutYouEntry.Field?
 
     private var currentYear: Int { Calendar.current.component(.year, from: Date()) }
 
@@ -45,22 +15,12 @@ struct AboutYouStep: View {
                              message: "Your weight and sex set how your level is estimated.") {
             VStack(alignment: .leading, spacing: DSSpacing.m) {
                 labelled("Biological sex") { sexMenu }
-                labelled("Weight") {
-                    numberField("e.g. 70", text: $entry.weight, unit: "kg", field: .weight,
-                                invalid: weightError != nil)
-                    if let weightError { OnboardingFieldError(weightError) }
-                }
+                numberField("Weight", prompt: "e.g. 70", unit: "kg", field: .weight, text: $entry.weight)
                 if entry.showsMore {
-                    labelled("Height · optional") {
-                        numberField("e.g. 175", text: $entry.height, unit: "cm", field: .height,
-                                    invalid: showsHeightError)
-                        if showsHeightError { OnboardingFieldError("Enter a height between 100 and 250 cm.") }
-                    }
-                    labelled("Birth year · optional") {
-                        numberField("e.g. 1995", text: $entry.birthYear, unit: nil, field: .birthYear,
-                                    invalid: showsBirthYearError)
-                        if showsBirthYearError { OnboardingFieldError("Enter a year like 1995.") }
-                    }
+                    numberField("Height · optional", prompt: "e.g. 175", unit: "cm", field: .height,
+                                text: $entry.height)
+                    numberField("Birth year · optional", prompt: "e.g. 1995", unit: nil, field: .birthYear,
+                                text: $entry.birthYear)
                 } else {
                     DSListGroup {
                         Button {
@@ -114,30 +74,23 @@ struct AboutYouStep: View {
         .accessibilityValue(entry.sex.rawValue)
     }
 
-    private func numberField(_ prompt: String, text: Binding<String>, unit: String?,
-                             field: Field, invalid: Bool) -> some View {
-        HStack(spacing: DSSpacing.xs) {
-            TextField(prompt, text: text)
-                .keyboardType(field == .weight ? .decimalPad : .numberPad)
-                .focused($focus, equals: field)
-            if let unit {
-                Text(unit)
-                    .foregroundStyle(DSColor.textSecondary)
+    /// A field with its unit, and what is wrong with it once it is left, so "7" on the way
+    /// to "70" isn't called wrong.
+    private func numberField(_ label: String, prompt: String, unit: String?, field: AboutYouEntry.Field,
+                             text: Binding<String>) -> some View {
+        let problem = focus == field ? nil : entry.problem(with: field, currentYear: currentYear)
+        return labelled(label) {
+            HStack(spacing: DSSpacing.xs) {
+                TextField(prompt, text: text)
+                    .keyboardType(field == .weight ? .decimalPad : .numberPad)
+                    .focused($focus, equals: field)
+                if let unit {
+                    Text(unit)
+                        .foregroundStyle(DSColor.textSecondary)
+                }
             }
+            .onboardingField(invalid: problem != nil)
+            if let problem { OnboardingFieldError(problem) }
         }
-        .onboardingField(invalid: invalid)
     }
-
-    // MARK: - Errors, once a field is left
-
-    /// Only once the field is left, so "7" on the way to "70" isn't called wrong.
-    private var weightError: String? {
-        guard focus != .weight,
-              !entry.weight.trimmingCharacters(in: .whitespaces).isEmpty,
-              entry.weightKg == nil else { return nil }
-        return "Enter a weight between 30 and 300 kg."
-    }
-
-    private var showsHeightError: Bool { focus != .height && !entry.heightValid }
-    private var showsBirthYearError: Bool { focus != .birthYear && !entry.birthYearValid(currentYear: currentYear) }
 }

@@ -7,8 +7,6 @@ struct ChooseUsernameView: View {
     enum Mode { case create, rename }
 
     var mode: Mode = .create
-    /// Room kept under the form, so it scrolls clear of Social's floating camera.
-    var bottomRoom: CGFloat = 0
     /// Create mode in the guided sign-up: the username is claimed (and the photo tried),
     /// so the flow moves on. Social needs none: its profile listener does that.
     var onClaimed: (() -> Void)? = nil
@@ -28,83 +26,44 @@ struct ChooseUsernameView: View {
     @State private var pickedImage: UIImage?
     @FocusState private var focused: Bool
 
-    private static let allowed = Set("abcdefghijklmnopqrstuvwxyz0123456789._")
-
-    private var isValid: Bool {
-        (3...20).contains(username.count) && username.allSatisfy { Self.allowed.contains($0) }
-    }
-
-    /// Live hint under the field, mirroring the server rules.
-    private var hint: String {
-        if username.isEmpty { return "3-20 characters: lowercase letters, numbers, . and _" }
-        if username.count < 3 { return "Too short. Use at least 3 characters." }
-        if username.count > 20 { return "Too long. Use at most 20 characters." }
-        if !username.allSatisfy({ Self.allowed.contains($0) }) {
-            return "Only lowercase letters, numbers, . and _ are allowed."
-        }
-        return "Looks good."
-    }
-
-    private var hintColor: Color {
-        username.isEmpty || isValid ? DSColor.textSecondary : DSColor.danger
-    }
+    private var isValid: Bool { FriendLink.isValid(username) }
 
     var body: some View {
-        ZStack {
-            DSColor.background.ignoresSafeArea()
+        let hint = UsernameHint.line(for: username)
+        OnboardingScrollingLayout {
+            OnboardingHeading(title: mode == .create ? "Choose a username" : "Change username",
+                              message: "This is how friends find you.")
 
-            ScrollView {
-                VStack(alignment: .leading, spacing: DSSpacing.l) {
-                    OnboardingHeading(title: mode == .create ? "Choose a username" : "Change username",
-                                      message: "This is how friends find you.")
+            if mode == .create {
+                photoPicker
+                    .frame(maxWidth: .infinity)
+            }
 
-                    if mode == .create {
-                        photoPicker
-                            .frame(maxWidth: .infinity)
-                    }
-
-                    VStack(alignment: .leading, spacing: DSSpacing.xs) {
-                        HStack(spacing: DSSpacing.xxs) {
-                            Text("@")
-                                .foregroundStyle(DSColor.textSecondary)
-                            TextField("username", text: $username)
-                                .focused($focused)
-                                .textInputAutocapitalization(.never)
-                                .autocorrectionDisabled()
-                                .submitLabel(.done)
-                                .onSubmit { submit() }
-                        }
-                        .onboardingField(invalid: errorMessage != nil)
-
-                        Text(hint)
-                            .dsText(.footnote)
-                            .foregroundStyle(hintColor)
-                            .fixedSize(horizontal: false, vertical: true)
-
-                        if let errorMessage {
-                            OnboardingFieldError(errorMessage)
-                        }
-                    }
-
-                    VStack(spacing: DSSpacing.xs) {
-                        Button(action: submit) {
-                            if isSubmitting {
-                                ProgressView().tint(DSColor.onPrimary)
-                            } else {
-                                Text(mode == .create ? "Continue" : "Save")
-                            }
-                        }
-                        .buttonStyle(.dsPrimary)
-                        .disabled(!isValid || isSubmitting)
-
-                        if let onSkip, claimFailed, !isSubmitting {
-                            OnboardingTextButton("Skip for now", action: onSkip)
-                        }
-                    }
+            VStack(alignment: .leading, spacing: DSSpacing.xs) {
+                HStack(spacing: DSSpacing.xxs) {
+                    Text("@")
+                        .foregroundStyle(DSColor.textSecondary)
+                    TextField("username", text: $username)
+                        .focused($focused)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .submitLabel(.done)
+                        .onSubmit { submit() }
                 }
-                .padding(.horizontal, DSSpacing.l)
-                .padding(.top, DSSpacing.m)
-                .padding(.bottom, bottomRoom)
+                .onboardingField(invalid: errorMessage != nil)
+                OnboardingFieldNote(hint.text, color: hint.isProblem ? DSColor.danger : DSColor.textSecondary)
+                if let errorMessage {
+                    OnboardingFieldError(errorMessage)
+                }
+            }
+
+            VStack(spacing: DSSpacing.xs) {
+                OnboardingPrimaryButton(mode == .create ? "Continue" : "Save", isLoading: isSubmitting,
+                                        action: submit)
+                    .disabled(!isValid || isSubmitting)
+                if let onSkip, claimFailed, !isSubmitting {
+                    OnboardingTextButton("Skip for now", action: onSkip)
+                }
             }
         }
         .navigationTitle(mode == .rename ? "Username" : "")

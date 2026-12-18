@@ -1,50 +1,5 @@
 import SwiftUI
 
-/// A step of the Getting Started checklist. (Not `SignUpStep`: that is the guided sign-up's.)
-enum SetupStep: Int, CaseIterable, Identifiable {
-    case water = 0
-    case calories = 1
-    case analysis = 2
-    case firstNight = 3
-    case logDrink = 4
-
-    var id: Self { self }
-    var flag: Int { 1 << rawValue }
-
-    var title: String {
-        switch self {
-        case .water: return "Water reminders"
-        case .calories: return "Drink calories"
-        case .analysis: return "AI night analysis"
-        case .firstNight: return "Track your first night"
-        case .logDrink: return "Log a drink"
-        }
-    }
-
-    var icon: String {
-        switch self {
-        case .water: return "drop.fill"
-        case .calories: return "flame.fill"
-        case .analysis: return "sparkles"
-        case .firstNight: return "moon.stars.fill"
-        case .logDrink: return "wineglass.fill"
-        }
-    }
-
-    static func progressKey(userID: String) -> String {
-        "getting-started.v1.\(userID)"
-    }
-
-    /// The steps on the list, without the calorie one for people who have turned calories off.
-    static func steps(showsCalories: Bool) -> [Self] {
-        showsCalories ? allCases : allCases.filter { $0 != .calories }
-    }
-
-    static func remaining(in progress: Int, showsCalories: Bool) -> [Self] {
-        steps(showsCalories: showsCalories).filter { progress & $0.flag == 0 }
-    }
-}
-
 /// The row on Nights that opens Getting Started, while a step is left.
 struct GettingStartedCard: View {
     @EnvironmentObject private var appState: AppState
@@ -180,7 +135,11 @@ struct GettingStartedView: View {
 
             if isExpanded {
                 VStack(alignment: .leading, spacing: DSSpacing.s) {
-                    controls(for: step)
+                    Text(step.explanation)
+                        .dsText(.body)
+                        .foregroundStyle(DSColor.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    links(for: step)
                     if !isComplete {
                         Button("Mark done") { complete(step) }
                             .buttonStyle(.dsPill(.primary))
@@ -194,66 +153,51 @@ struct GettingStartedView: View {
     }
 
     @ViewBuilder
-    private func controls(for step: SetupStep) -> some View {
+    private func links(for step: SetupStep) -> some View {
         switch step {
         case .water:
-            explanation("Set an interval, like 25 minutes. Logging water restarts the timer.")
             guideLink("Show me water reminders", to: .guidedProfile(.water))
         case .calories:
-            explanation("Enter calories per serving from the label, or set a nightly calorie warning.")
             guideLink("Show me calories per serving", to: .guidedDrinkCalories)
             guideLink("Show me the nightly calorie limit", to: .guidedProfile(.calories))
         case .analysis:
-            explanation("Turn on AI reports to review your drinking pace in the night summary.")
             guideLink("Show me where to enable AI reports", to: .guidedProfile(.analysis))
         case .firstNight:
-            explanation("Start a night to track drinks, water and food. End it to see your summary.")
-            if let active = appState.activeEvent {
-                guideLink("Show me where to log water", to: .guidedEvent(active.id, .water))
-            } else {
-                startNightLink(for: .water)
-            }
+            nightLink("Show me where to log water", to: .water)
         case .logDrink:
-            explanation("Tap to log. Hold any drink for Standard, Large, or Other (mL).")
-            if let active = appState.activeEvent {
-                guideLink("Show me where to log a drink", to: .guidedEvent(active.id, .drinks))
-            } else {
-                startNightLink(for: .drinks)
+            nightLink("Show me where to log a drink", to: .drinks)
+        }
+    }
+
+    /// Into the live night; without one, how to start a night, with the same place marked.
+    @ViewBuilder
+    private func nightLink(_ title: String, to target: EventGuideTarget) -> some View {
+        if let active = appState.activeEvent {
+            guideLink(title, to: .guidedEvent(active.id, target))
+        } else {
+            Button { newNightGuide = target } label: {
+                GuideLinkLabel(title: "Show me how to start a night")
             }
+            .buttonStyle(DSPlainButtonStyle())
         }
-    }
-
-    private func explanation(_ text: String) -> some View {
-        Text(text)
-            .dsText(.body)
-            .foregroundStyle(DSColor.textSecondary)
-            .fixedSize(horizontal: false, vertical: true)
-    }
-
-    private func startNightLink(for target: EventGuideTarget) -> some View {
-        Button { newNightGuide = target } label: {
-            GuideLinkLabel(title: "Show me how to start a night")
-        }
-        .buttonStyle(DSPlainButtonStyle())
     }
 
     @ViewBuilder
     private func guideLink(_ title: String, to route: Route) -> some View {
-        if host.pushes(route) {
-            NavigationLink(value: route) {
-                GuideLinkLabel(title: title)
+        Group {
+            if host.pushes(route) {
+                NavigationLink(value: route) {
+                    GuideLinkLabel(title: title)
+                }
+            } else {
+                // The night screen from another tab: switch to Nights and open it there, as
+                // the live night pill does.
+                Button { router.pendingEventRoute = route } label: {
+                    GuideLinkLabel(title: title)
+                }
             }
-            .buttonStyle(DSPlainButtonStyle())
-        } else {
-            // The night screen from another tab: switch to Nights and open it there, as
-            // the live night pill does.
-            Button {
-                router.pendingEventRoute = route
-            } label: {
-                GuideLinkLabel(title: title)
-            }
-            .buttonStyle(DSPlainButtonStyle())
         }
+        .buttonStyle(DSPlainButtonStyle())
     }
 
     // MARK: - All done
@@ -286,17 +230,13 @@ struct GettingStartedView: View {
     }
 
     private func complete(_ step: SetupStep) {
-        let wasIncomplete = !self.remaining.isEmpty
-        let updatedProgress = progress | step.flag
-        let remaining = SetupStep.remaining(in: updatedProgress, showsCalories: appState.showsCalories)
-        let justFinished = wasIncomplete && remaining.isEmpty
-
+        let result = SetupStep.checkingOff(step, in: progress, showsCalories: appState.showsCalories)
         withAnimation(reduceMotion ? nil : .spring(duration: 0.42)) {
-            progress = updatedProgress
-            expandedStep = remaining.first
-            if justFinished { showCelebration = true }
+            progress = result.progress
+            expandedStep = result.next
+            if result.finishedList { showCelebration = true }
         }
-        playHaptic(justFinished ? .success : .selection)
+        playHaptic(result.finishedList ? .success : .selection)
     }
 }
 

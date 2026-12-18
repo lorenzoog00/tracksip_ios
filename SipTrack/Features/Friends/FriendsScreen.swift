@@ -129,8 +129,7 @@ struct FriendsContent: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             Text("Friends")
-                .dsText(.largeTitle)
-                .foregroundStyle(DSColor.textPrimary)
+                .dsText(.largeTitle, color: DSColor.textPrimary)
                 .padding(.bottom, DSSpacing.s)
                 .accessibilityAddTraits(.isHeader)
             DSSearchField(text: $query, prompt: "Search by username")

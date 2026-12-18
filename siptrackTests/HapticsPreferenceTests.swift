@@ -122,13 +122,8 @@ struct HapticsPreferenceTests {
         )
         p.disclaimerAcceptedAt = day.addingTimeInterval(86_400)
         p.onboardingComplete = true
-        p.subscriptionTier = .pro
-        p.subscriptionPeriod = .yearly
-        p.subscriptionStartedAt = day.addingTimeInterval(172_800)
         p.liveActivityDrinkIds = ["vodka", "gin"]
         p.favoriteDrinkIds = ["whisky"]
-        p.aiReportsUsedThisMonth = 3
-        p.aiReportMonthKey = "2026-10"
         p.aiReportsEnabled = true
         p.incognitoByDefault = true
         p.shareStatsWithFriends = false
@@ -160,13 +155,8 @@ struct HapticsPreferenceTests {
         #expect(d.notifications.stageChangeWarning == false)
         #expect(d.disclaimerAcceptedAt == day.addingTimeInterval(86_400))
         #expect(d.onboardingComplete == true)
-        #expect(d.subscriptionTier == .pro)
-        #expect(d.subscriptionPeriod == SubscriptionPeriod.yearly)
-        #expect(d.subscriptionStartedAt == day.addingTimeInterval(172_800))
         #expect(d.liveActivityDrinkIds == ["vodka", "gin"])
         #expect(d.favoriteDrinkIds == ["whisky"])
-        #expect(d.aiReportsUsedThisMonth == 3)
-        #expect(d.aiReportMonthKey == "2026-10")
         #expect(d.aiReportsEnabled == true)
         #expect(d.incognitoByDefault == true)
         #expect(d.shareStatsWithFriends == false)
@@ -179,7 +169,7 @@ struct HapticsPreferenceTests {
         // Fails the day a property is added to UserProfile without this test being extended,
         // which is also the day CodingKeys / init(from:) need checking.
         let storedPropertyCount = Mirror(reflecting: UserProfile()).children.count
-        #expect(storedPropertyCount == 29, "UserProfile gained or lost a stored property: update fullyPopulatedProfile(), expectEveryOtherPropertyIntact(_:), CodingKeys and init(from:)")
+        #expect(storedPropertyCount == 24, "UserProfile gained or lost a stored property: update fullyPopulatedProfile(), expectEveryOtherPropertyIntact(_:), CodingKeys and init(from:)")
 
         let data = try JSONEncoder().encode(fullyPopulatedProfile())
         let decoded = try JSONDecoder().decode(UserProfile.self, from: data)

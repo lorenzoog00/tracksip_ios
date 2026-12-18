@@ -10,7 +10,6 @@ enum AppColors {
     static let border          = Color(hex: "#2A2A3A")
     static let rimLight        = Color.white.opacity(0.09)   // top-edge glass highlight
     static let text            = Color(hex: "#F5F5F7")
-    static let textWarm        = Color(hex: "#D8CAAA")       // warm off-white for headings
     static let textSecondary   = Color(hex: "#8E8E9A")
     static let textTertiary    = Color(hex: "#5A5A6A")
     static let accent          = Color(hex: "#F0A830")
@@ -20,9 +19,7 @@ enum AppColors {
     static let danger          = Color(hex: "#FF4757")
     static let dangerDim       = Color(hex: "#FF4757").opacity(0.15)
     static let success         = Color(hex: "#2ED573")
-    static let successDim      = Color(hex: "#2ED573").opacity(0.15)
     static let water           = Color(hex: "#40AAFF")
-    static let waterDim        = Color(hex: "#40AAFF").opacity(0.15)
     static let overlay         = Color.black.opacity(0.6)
 }
 

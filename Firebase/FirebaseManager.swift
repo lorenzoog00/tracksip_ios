@@ -3,7 +3,6 @@ import UIKit
 import FirebaseAuth
 import FirebaseFirestore
 import FirebaseCrashlytics
-import CryptoKit
 import Combine
 import AuthenticationServices
 import GoogleSignIn
@@ -197,10 +196,6 @@ final class FirebaseManager: ObservableObject {
         Crashlytics.crashlytics().setUserID("")
         try? auth.signOut()
         userDidSignOut.send()
-    }
-
-    func refreshSession() async {
-        try? await auth.currentUser?.reload()
     }
 
     // MARK: - OAuth (Google, Apple)
@@ -749,7 +744,6 @@ final class FirebaseManager: ObservableObject {
             return PulledData(events: [], entries: [], drinkTypes: [], challenges: [], profile: nil, coachReports: [])
         }
         let currentYear = Calendar.current.component(.year, from: Date())
-        let iso = ISO8601DateFormatter()
 
         let eDocs   = try? await col("night_events")?.getDocuments()
         let entDocs = try? await col("drink_entries")?.getDocuments()
@@ -835,9 +829,6 @@ final class FirebaseManager: ObservableObject {
             up.heightCm  = d["height_cm"] as? Double
             up.birthYear = (d["age"] as? Int).map { currentYear - $0 }
             up.onboardingComplete = d["onboarding_complete"] as? Bool ?? false
-            if let t   = d["subscription_tier"] as? String,   let tier   = SubscriptionTier(rawValue: t)     { up.subscriptionTier   = tier }
-            if let per = d["subscription_period"] as? String, let period = SubscriptionPeriod(rawValue: per) { up.subscriptionPeriod = period }
-            if let s   = d["subscription_started_at"] as? String { up.subscriptionStartedAt = iso.date(from: s) }
             if let ts  = d["disclaimer_accepted_at"] as? Double  { up.disclaimerAcceptedAt = Date(timeIntervalSince1970: ts / 1000) }
             up.countryCode = d["country_code"] as? String
             up.countryDetectionLastDismissedCode = d["country_detection_last_dismissed"] as? String
@@ -958,30 +949,6 @@ final class FirebaseManager: ObservableObject {
         return doc?.data()?["report"] as? String
     }
 
-    func pullCoachReports() async -> [CoachReport] {
-        guard let uid = currentUserId() else { return [] }
-        let snap = try? await db.collection("users").document(uid)
-            .collection("ai_coach_reports").getDocuments()
-        return snap?.documents.compactMap { doc -> CoachReport? in
-            let d = doc.data()
-            guard let typeStr    = d["type"] as? String,
-                  let type       = ReportType(rawValue: typeStr),
-                  let startMs    = d["period_start"] as? Double,
-                  let endMs      = d["period_end"] as? Double,
-                  let createdMs  = d["created_at"] as? Double else { return nil }
-            return CoachReport(
-                id: doc.documentID,
-                type: type,
-                periodStart: Date(timeIntervalSince1970: startMs / 1000),
-                periodEnd: Date(timeIntervalSince1970: endMs / 1000),
-                report: d["report"] as? String,
-                createdAt: Date(timeIntervalSince1970: createdMs / 1000),
-                eventAId: d["event_a_id"] as? String,
-                eventBId: d["event_b_id"] as? String
-            )
-        } ?? []
-    }
-
     // MARK: - AI Report (Firestore trigger)
 
     func requestAiReport(eventId: String, data: [String: Any]) async throws {
@@ -1013,14 +980,6 @@ final class FirebaseManager: ObservableObject {
             #endif
             return false
         }
-    }
-
-    var appAccountToken: UUID? {
-        guard let uid = currentUserId() else { return nil }
-        let hex = Array(sha256(uid).prefix(32))
-        let parts = [String(hex[0..<8]), String(hex[8..<12]), String(hex[12..<16]),
-                     String(hex[16..<20]), String(hex[20..<32])]
-        return UUID(uuidString: parts.joined(separator: "-"))
     }
 
     @discardableResult
@@ -1313,19 +1272,6 @@ final class FirebaseManager: ObservableObject {
     /// had their own broken copy of this lookup.
     static func presentationAnchor() async throws -> UIViewController {
         try await PresentationAnchor.waitingForDismissal()
-    }
-
-    // MARK: - Nonce helpers
-
-    private func randomNonceString(length: Int = 32) -> String {
-        var bytes = [UInt8](repeating: 0, count: length)
-        _ = SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes)
-        let chars = "0123456789ABCDEFGHIJKLMNOPQRSTUVXYZabcdefghijklmnopqrstuvwxyz-._"
-        return bytes.map { String(chars[chars.index(chars.startIndex, offsetBy: Int($0) % chars.count)]) }.joined()
-    }
-
-    private func sha256(_ input: String) -> String {
-        SHA256.hash(data: Data(input.utf8)).compactMap { String(format: "%02x", $0) }.joined()
     }
 }
 
