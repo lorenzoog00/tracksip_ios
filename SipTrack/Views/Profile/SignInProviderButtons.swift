@@ -17,9 +17,9 @@ struct SignInProviderButtons: View {
     /// One height for both buttons. Apple's own button keeps its title on one line and
     /// sizes it from the button's height, so Google's label follows the same rule: it
     /// grows with large text up to half again the usual height, then shrinks to fit on
-    /// one line instead of wrapping.
+    /// one line instead of wrapping. Never below the usual height, at small text too.
     @ScaledMetric(relativeTo: .headline) private var scaledHeight = DSSize.button
-    private var height: CGFloat { min(scaledHeight, DSSize.button * 1.5) }
+    private var height: CGFloat { max(DSSize.button, min(scaledHeight, DSSize.button * 1.5)) }
 
     var body: some View {
         VStack(spacing: DSSpacing.xs) {
@@ -48,6 +48,8 @@ struct SignInProviderButtons: View {
                         .lineLimit(1)
                         .minimumScaleFactor(0.5)
                 }
+                // Takes the height offered below, so the background is exactly `height`.
+                .frame(maxHeight: .infinity)
             }
             .buttonStyle(.dsSecondary)
             .frame(height: height)
