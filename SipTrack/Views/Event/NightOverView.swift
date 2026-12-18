@@ -118,7 +118,7 @@ struct NightOverView: View {
             let color = IntoxicationStage.stage(for: summary.glassBAC).color
             // Drains counter-clockwise, back to 12 o'clock.
             let fill = IntoxicationStage.ringFill(for: summary.glassBAC) * (1 - NightOverTiming.drain(t))
-            let line = NightRing.lineWidth(for: rect.width)
+            let line = BACRing.Size.night(rect.width).lineWidth
             ZStack {
                 NightRingArcs(fill: 1, lineWidth: line)
                     .stroke(DSColor.textPrimary.opacity(0.11), style: StrokeStyle(lineWidth: line, lineCap: .round))
@@ -140,7 +140,7 @@ struct NightOverView: View {
     private func glassNumber(diameter: CGFloat) -> some View {
         VStack(spacing: 0) {
             Text(BACText.friendly(summary.bacNow))
-                .font(.system(size: diameter * NightRing.numberScale, weight: .bold, design: .rounded))
+                .font(.system(size: BACRing.Size.night(diameter).numberSize, weight: .bold, design: .rounded))
                 .monospacedDigit()
                 .lineLimit(1)
                 .minimumScaleFactor(0.6)

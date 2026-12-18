@@ -25,19 +25,14 @@ struct NightRing: View {
 
     /// The ring at the accessibility text sizes: no bigger, so the screen still holds it.
     static let accessibilityDiameter: CGFloat = 262
-    /// The stroke: 16 pt, and 20 at the accessibility size.
-    static func lineWidth(for diameter: CGFloat) -> CGFloat { diameter >= accessibilityDiameter ? 20 : 16 }
-    /// The number, as a share of the diameter.
-    static let numberScale: CGFloat = 0.31
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var showLearnView = false
 
     private var stage: IntoxicationStage { IntoxicationStage.stage(for: bac) }
-    private var fill: Double { IntoxicationStage.ringFill(for: bac) }
     private var diameter: CGFloat { dynamicTypeSize.isAccessibilitySize ? Self.accessibilityDiameter : size }
-    private var line: CGFloat { Self.lineWidth(for: diameter) }
+    private var line: CGFloat { BACRing.Size.night(diameter).lineWidth }
     /// The pulse and the halo, when a drink is logged on screen and motion is on.
     private var moves: Bool { isOnScreen && !reduceMotion }
 
@@ -70,74 +65,31 @@ struct NightRing: View {
         let haloWidth = line + 22
         let moving = self.moves
         let spring = Self.pulseSpring
-        return ZStack {
-            NightRingArcs(fill: 1, lineWidth: line)
-                .stroke(style: StrokeStyle(lineWidth: line, lineCap: .round))
-                .foregroundStyle(DSColor.textPrimary.opacity(0.11))
-
-            NightRingArcs(fill: fill, lineWidth: line)
-                .stroke(style: StrokeStyle(lineWidth: line, lineCap: .round))
-                .animation(levelAnimation, value: fill)
-                .foregroundStyle(stage.color)
-                // A new stage fades in; no haptic: crossing a stage is not an achievement.
-                .animation(.easeInOut(duration: 0.6), value: stage.name)
-
-            if let limit {
-                NightRingTick(fill: IntoxicationStage.ringFill(for: limit), lineWidth: line)
-                    .stroke(DSColor.textPrimary, style: StrokeStyle(lineWidth: 3, lineCap: .round))
-            }
-
-            number
-        }
-        .frame(width: diameter, height: diameter)
-        .keyframeAnimator(initialValue: NightRingPulse(), trigger: pours) { content, pulse in
-            content
-                .scaleEffect(pulse.scale)
-                .background {
-                    Circle()
-                        .stroke(haloColor, lineWidth: haloWidth)
-                        .blur(radius: 10)
-                        .opacity(pulse.halo)
+        return BACRing(bac: bac, limit: limit, size: .night(diameter))
+            .keyframeAnimator(initialValue: NightRingPulse(), trigger: pours) { content, pulse in
+                content
+                    .scaleEffect(pulse.scale)
+                    .background {
+                        Circle()
+                            .stroke(haloColor, lineWidth: haloWidth)
+                            .blur(radius: 10)
+                            .opacity(pulse.halo)
+                    }
+            } keyframes: { _ in
+                KeyframeTrack(\.scale) {
+                    SpringKeyframe(moving ? 1.06 : 1, duration: 0.15, spring: spring)
+                    SpringKeyframe(1, duration: 0.5, spring: spring)
                 }
-        } keyframes: { _ in
-            KeyframeTrack(\.scale) {
-                SpringKeyframe(moving ? 1.06 : 1, duration: 0.15, spring: spring)
-                SpringKeyframe(1, duration: 0.5, spring: spring)
+                KeyframeTrack(\.halo) {
+                    LinearKeyframe(moving ? 0.45 : 0, duration: 0.15, timingCurve: .easeOut)
+                    LinearKeyframe(0, duration: 0.75, timingCurve: .easeOut)
+                }
             }
-            KeyframeTrack(\.halo) {
-                LinearKeyframe(moving ? 0.45 : 0, duration: 0.15, timingCurve: .easeOut)
-                LinearKeyframe(0, duration: 0.75, timingCurve: .easeOut)
-            }
-        }
-        .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .global) }) { Self.frameOnScreen = $0 }
-        .onDisappear { Self.frameOnScreen = nil }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Blood alcohol \(BACText.friendly(bac)) percent, \(stage.name)")
-        .accessibilityValue(limit.map { "Driving limit \(String(format: "%.2f", $0)) percent" } ?? "")
+            .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .global) }) { Self.frameOnScreen = $0 }
+            .onDisappear { Self.frameOnScreen = nil }
     }
 
     private static let pulseSpring = Spring(response: 0.35, dampingRatio: 0.55)
-
-    private var levelAnimation: Animation {
-        reduceMotion ? .easeInOut(duration: 0.3) : .spring(response: 0.9, dampingFraction: 0.65)
-    }
-
-    private var number: some View {
-        VStack(spacing: 0) {
-            Text(BACText.friendly(bac))
-                .font(.system(size: diameter * Self.numberScale, weight: .bold, design: .rounded))
-                .monospacedDigit()
-                .contentTransition(.numericText(value: bac))
-                .animation(.snappy, value: bac)
-                .lineLimit(1)
-                .minimumScaleFactor(0.6)
-            Text("BAC")
-                .dsText(.footnote, weight: .semibold, color: DSColor.textSecondary)
-                .dynamicTypeSize(...DynamicTypeSize.accessibility1)
-        }
-        .foregroundStyle(DSColor.textPrimary)
-        .frame(width: diameter - 2 * line - DSSpacing.m)
-    }
 
     // MARK: Under the ring
 
@@ -181,6 +133,97 @@ struct NightRing: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel("What the levels mean")
+    }
+}
+
+// MARK: - The ring itself
+
+/// The seven-segment ring with the BAC inside, at any size: the night screen's hero
+/// (`NightRing`) and Social's photo stamp (`.stamp`). Filled clockwise
+/// from 12 o'clock in the current stage's colour; the stages ahead stay grey.
+struct BACRing: View {
+    let bac: Double
+    /// The driving limit, a white tick across the ring.
+    var limit: Double? = nil
+    let size: Size
+
+    struct Size {
+        let diameter: CGFloat
+        let lineWidth: CGFloat
+        let numberSize: CGFloat
+        /// "BAC" under the number; only where there is room.
+        let showsLabel: Bool
+        /// A black 55% disc behind the ring, so it reads over a photo.
+        let onDisc: Bool
+
+        /// The night screen: 16 pt stroke, 20 from the accessibility size (262 pt); the number
+        /// 0.31 of the diameter.
+        static func night(_ diameter: CGFloat) -> Size {
+            Size(diameter: diameter, lineWidth: diameter >= NightRing.accessibilityDiameter ? 20 : 16,
+                 numberSize: diameter * 0.31, showsLabel: true, onDisc: false)
+        }
+
+        /// The stamp on a photo post: 78 pt, a 7 pt stroke and a 21 pt number, on a dark disc.
+        static let stamp = Size(diameter: 78, lineWidth: 7, numberSize: 21, showsLabel: false, onDisc: true)
+    }
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var stage: IntoxicationStage { IntoxicationStage.stage(for: bac) }
+    private var fill: Double { IntoxicationStage.ringFill(for: bac) }
+    private var line: CGFloat { size.lineWidth }
+
+    var body: some View {
+        ZStack {
+            if size.onDisc {
+                Circle().fill(DSColor.background.opacity(0.55))
+            }
+
+            NightRingArcs(fill: 1, lineWidth: line)
+                .stroke(style: StrokeStyle(lineWidth: line, lineCap: .round))
+                .foregroundStyle(DSColor.textPrimary.opacity(0.11))
+
+            NightRingArcs(fill: fill, lineWidth: line)
+                .stroke(style: StrokeStyle(lineWidth: line, lineCap: .round))
+                .animation(levelAnimation, value: fill)
+                .foregroundStyle(stage.color)
+                // A new stage fades in; no haptic: crossing a stage is not an achievement.
+                .animation(.easeInOut(duration: 0.6), value: stage.name)
+
+            if let limit {
+                NightRingTick(fill: IntoxicationStage.ringFill(for: limit), lineWidth: line)
+                    .stroke(DSColor.textPrimary, style: StrokeStyle(lineWidth: 3, lineCap: .round))
+            }
+
+            number
+        }
+        .frame(width: size.diameter, height: size.diameter)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Blood alcohol \(BACText.friendly(bac)) percent, \(stage.name)")
+        .accessibilityValue(limit.map { "Driving limit \(String(format: "%.2f", $0)) percent" } ?? "")
+    }
+
+    private var levelAnimation: Animation {
+        reduceMotion ? .easeInOut(duration: 0.3) : .spring(response: 0.9, dampingFraction: 0.65)
+    }
+
+    private var number: some View {
+        VStack(spacing: 0) {
+            Text(BACText.friendly(bac))
+                .font(.system(size: size.numberSize, weight: .bold, design: .rounded))
+                .monospacedDigit()
+                .contentTransition(.numericText(value: bac))
+                .animation(.snappy, value: bac)
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
+            if size.showsLabel {
+                Text("BAC")
+                    .dsText(.footnote, weight: .semibold, color: DSColor.textSecondary)
+                    .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+            }
+        }
+        .foregroundStyle(DSColor.textPrimary)
+        .frame(width: max(0, size.diameter - 2 * line - DSSpacing.xs))
     }
 }
 

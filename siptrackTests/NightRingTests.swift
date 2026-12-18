@@ -54,6 +54,15 @@ struct NightRingTests {
         #expect(IntoxicationStage.ringFill(for: .nan) == 0)
     }
 
+    /// The sizes from the spec: Social reuses the ring at the stamp's.
+    @Test func ringSizes() {
+        let stamp = BACRing.Size.stamp
+        #expect(stamp.diameter == 78 && stamp.lineWidth == 7 && stamp.numberSize == 21)
+        #expect(stamp.onDisc && !stamp.showsLabel)
+        #expect(BACRing.Size.night(230).lineWidth == 16)
+        #expect(BACRing.Size.night(NightRing.accessibilityDiameter).lineWidth == 20)
+    }
+
     @Test func oneSegmentAStage() {
         #expect(NightRingSegments.count == IntoxicationStage.all.count)
     }

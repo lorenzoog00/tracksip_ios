@@ -27,4 +27,20 @@ struct NightHeroScreenshotTests {
             ("driving", Self.hero(0.03, pours: 1, limit: 0.05)),
         ], into: "night-hero")
     }
+
+    /// The same ring at the size of Social's photo stamp, over a mid-grey "photo".
+    @Test func rendersTheStampRing() async throws {
+        func stamp(_ bac: Double) -> AnyView {
+            AnyView(
+                BACRing(bac: bac, size: .stamp)
+                    .padding(DSSpacing.l)
+                    .background(DSColor.surfaceRaised)
+            )
+        }
+        try await ScreenshotRig.shoot([
+            ("stamp-buzzed", stamp(0.04)),
+            ("stamp-impaired", stamp(0.11)),
+            ("stamp-danger", stamp(0.36)),
+        ], into: "night-hero")
+    }
 }
