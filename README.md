@@ -17,38 +17,32 @@ Swift 5.0. App Group `group.lorenzoog.siptrack` backs storage shared between the
 
 ## Dependencies
 
-Remote (SPM): `firebase-ios-sdk`, `GoogleSignIn-iOS`, `swift-package-manager-google-mobile-ads`.
+Remote (SPM): `firebase-ios-sdk`, `GoogleSignIn-iOS`, `facebook-ios-sdk`, `tiktok-business-ios-sdk`, `PhoneNumberKit`.
 Local (SPM): `SipTrackActivityKit/` — Live Activity attributes shared by the app and the widget extension.
 
 ## Configuration
 
 **Firebase** — `GoogleService-Info.plist` at the repo root. Firestore, Auth (Google + Apple Sign-In), and Crashlytics. Rules in `firestore.rules`, project config in `firebase.json`.
 
-**StoreKit** — three products, defined in App Store Connect and mirrored in `Siptrack.storekit` for local testing:
+The app is free: there are no in-app purchases and no ads.
 
-- `com.lorenzoog.siptrack.pro.monthly` — auto-renewable subscription
-- `com.lorenzoog.siptrack.pro.yearly` — auto-renewable subscription
-- `com.lorenzoog.siptrack.pro.lifetime` — non-consumable
-
-To test purchases locally: Edit Scheme → Run → Options → StoreKit Configuration → `Siptrack.storekit`.
-
-**Cloud Functions** ? `functions/` (Node 24). Authenticated, App Check protected `requestReport` and `deleteAccount` callables replace direct Firestore report triggers. See [release steps](docs/RELEASE.md) for Apple purchase verification, secrets, deployment, and test commands.
+**Cloud Functions** — `functions/` (Node 24). Authenticated, App Check protected `requestReport` and `deleteAccount` callables replace direct Firestore report triggers. See [release steps](docs/RELEASE.md) for secrets, deployment, and test commands.
 
 ## Layout
 
 ```
 SipTrack/
-├── SipTrackApp.swift       Entry point, injects StoreManager + AppState
+├── SipTrackApp.swift       Entry point, injects AppState and the stores
 ├── Core/                   BAC engine, intoxication stages, warnings, analytics
 ├── Models/                 DrinkType, NightEvent, UserProfile, Challenge
 ├── State/AppState.swift    Central @MainActor ObservableObject
 ├── Storage/AppStorage.swift JSON persistence in the App Group container
-├── Store/StoreManager.swift StoreKit 2 — products, purchase, restore
-├── Ads/                    Google Mobile Ads banner/native + consent
+├── Store/AppStoreUpdate.swift App Store version check
+├── Ads/                    Meta and TikTok install attribution, tracking prompt
 ├── Navigation/Route.swift  NavigationStack route enum
 └── Views/                  Home, Event, Summary, Calendar, Dashboard,
                             Challenges, Coach, Drinks, Entry, Onboarding,
-                            Profile, Subscription
+                            Profile, Settings, Social
 Firebase/                   FirebaseManager — auth, Firestore sync
 SipTrackWidgets/            Widget bundle + Live Activity UI
 SipTrackActivityKit/        Shared Live Activity attributes (SPM, iOS 16+)
@@ -73,7 +67,7 @@ Drinks consumed fast enough to trip gulp detection switch to instant Widmark abs
 
 `siptrackTests/` covers the BAC math and report logic: `BACCalculatorCoreTests`, `BACCalculatorKineticsTests`, `BACCalculatorFoodTests`, `DrinkServingSizeTests`, `AIInsightsTests`, `NightPickerTests`. Run with Cmd-U.
 
-Views, `AppState`, Firebase sync, `StoreManager`, ads, and the Watch/widget targets are not currently covered.
+Views, `AppState`, Firebase sync, ad attribution, and the Watch/widget targets are not currently covered.
 
 ## Docs
 
