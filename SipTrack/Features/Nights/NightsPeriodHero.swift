@@ -119,12 +119,10 @@ struct NightsPeriodHero: View {
                     Image(systemName: "chevron.down")
                         .imageScale(.small)
                 }
-                .dsText(.footnote, weight: .semibold)
-                .foregroundStyle(DSColor.textPrimary)
+                .dsText(.footnote, weight: .semibold, color: DSColor.textPrimary)
                 .minimumScaleFactor(0.6)
                 Text(detail)
-                    .dsText(.footnote)
-                    .foregroundStyle(DSColor.textSecondary)
+                    .dsText(.footnote, color: DSColor.textSecondary)
                     .minimumScaleFactor(0.6)
             }
             .lineLimit(1)

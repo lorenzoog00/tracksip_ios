@@ -168,8 +168,7 @@ struct AddFriendContent: View {
             content
             if let errorText {
                 Text(errorText)
-                    .dsText(.footnote)
-                    .foregroundStyle(DSColor.danger)
+                    .dsText(.footnote, color: DSColor.danger)
                     .multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -181,8 +180,7 @@ struct AddFriendContent: View {
         HStack(spacing: DSSpacing.xs) {
             DSIconButton(systemName: "xmark", label: "Close", action: onClose)
             Text("Add friend")
-                .dsText(.headline)
-                .foregroundStyle(DSColor.textPrimary)
+                .dsText(.headline, color: DSColor.textPrimary)
                 .frame(maxWidth: .infinity)
                 .accessibilityAddTraits(.isHeader)
             if case .found(let profile) = lookup, relation?.offersReport == true {
@@ -260,8 +258,7 @@ struct AddFriendContent: View {
 
     private func note(_ text: String) -> some View {
         Text(text)
-            .dsText(.body)
-            .foregroundStyle(DSColor.textSecondary)
+            .dsText(.body, color: DSColor.textSecondary)
             .multilineTextAlignment(.center)
             .fixedSize(horizontal: false, vertical: true)
     }
