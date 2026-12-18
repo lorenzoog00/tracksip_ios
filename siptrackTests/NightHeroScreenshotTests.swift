@@ -2,8 +2,9 @@ import SwiftUI
 import Testing
 @testable import siptrack
 
-/// Draws the top of the night screen, the BAC in its stage's colour, at Buzzed, Impaired and
-/// Danger, each at the default text size and at AX3, into `build/screenshots/night-hero/`,
+/// Draws the top of the night screen, the BAC in its stage's colour, at Buzzed, Drunk and
+/// Danger, and a driving night with its limit line, each at the default text size and at AX3,
+/// into `build/screenshots/night-hero/`,
 /// which is `night-hero/` of the `screenshots` artifact. CI runs the files that name that
 /// folder. The first CI run of a change to it is the "before".
 @Suite(.serialized)
@@ -17,9 +18,9 @@ struct NightHeroScreenshotTests {
         return profile
     }
 
-    private static func hero(_ bac: Double) -> AnyView {
+    private static func hero(_ bac: Double, limit: Double? = nil) -> AnyView {
         AnyView(
-            NightGlass(bac: bac, profile: profile, limit: nil, pours: 0, height: 230, isOnScreen: false)
+            NightGlass(bac: bac, profile: profile, limit: limit, pours: 0, height: 230, isOnScreen: false)
                 .padding(.vertical, DSSpacing.l)
         )
     }
@@ -27,8 +28,9 @@ struct NightHeroScreenshotTests {
     @Test func rendersTheHeroAtThreeStages() async throws {
         try await ScreenshotRig.shoot([
             ("buzzed", Self.hero(0.04)),
-            ("impaired", Self.hero(0.11)),
+            ("drunk", Self.hero(0.19)),
             ("danger", Self.hero(0.36)),
+            ("driving", Self.hero(0.03, limit: 0.05)),
         ], into: "night-hero")
     }
 }
