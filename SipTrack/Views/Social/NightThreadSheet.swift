@@ -10,7 +10,6 @@ struct NightThreadSheet: View {
     let highlightCommentId: String?
     /// The photo opened from the feed, drawn above its comments; nil for comments alone.
     var opened: PhotoFeedItem?
-    var earlier: [PhotoPost] = []
 
     @EnvironmentObject private var friends: FriendsStore
     @Environment(\.socialServices) private var services
@@ -24,12 +23,11 @@ struct NightThreadSheet: View {
     @State private var holdsStore = false
 
     init(key: NightKey, ownerName: String, highlightCommentId: String? = nil,
-         opened: PhotoFeedItem? = nil, earlier: [PhotoPost] = []) {
+         opened: PhotoFeedItem? = nil) {
         self.key = key
         self.ownerName = ownerName
         self.highlightCommentId = highlightCommentId
         self.opened = opened
-        self.earlier = earlier
         let myUid = FirebaseManager.shared.currentUserId() ?? ""
         _store = ObservedObject(wrappedValue: NightThreadStore.store(for: key, myUid: myUid))
     }
@@ -115,7 +113,7 @@ struct NightThreadSheet: View {
     private func lead(now: Date) -> AnyView? {
         guard let opened else { return nil }
         let store = self.store
-        let lead = OpenedPhotoLead(item: opened, now: now, mine: store.myReaction, earlier: earlier,
+        let lead = OpenedPhotoLead(item: opened, now: now, mine: store.myReaction,
                                    react: { reaction in Task { await store.react(reaction) } },
                                    close: { dismiss() })
         return AnyView(lead)

@@ -1,7 +1,8 @@
 import SwiftUI
 
-/// The seven type styles. One typeface, SF Pro: no serif, no rounded, no tracked capitals.
-/// Each size is the one at the default text size and grows with the person's text size.
+/// The seven type styles. One typeface, SF Pro: no serif, no tracked capitals. A BAC that a
+/// screen is about takes SF Pro Rounded (`dsNumber`), the friendly numerals. Each size is
+/// the one at the default text size and grows with the person's text size.
 nonisolated enum DSTextStyle: CaseIterable, Sendable {
     /// The one number a screen is about.
     case display
@@ -66,19 +67,21 @@ struct DSTextStyleModifier: ViewModifier {
     private let style: DSTextStyle
     private let weight: Font.Weight
     private let color: Color?
+    private let design: Font.Design
     @ScaledMetric private var size: CGFloat
 
-    init(_ style: DSTextStyle, weight: Font.Weight? = nil, color: Color? = nil) {
+    init(_ style: DSTextStyle, weight: Font.Weight? = nil, color: Color? = nil, design: Font.Design = .default) {
         self.style = style
         self.weight = weight ?? style.weight
         self.color = color
+        self.design = design
         _size = ScaledMetric(wrappedValue: style.size, relativeTo: style.scalesWith)
     }
 
     @ViewBuilder
     func body(content: Content) -> some View {
         let styled = content
-            .font(.system(size: size, weight: weight))
+            .font(.system(size: size, weight: weight, design: design))
             .textCase(style.isUppercase ? .uppercase : nil)
         if let color {
             styled.foregroundStyle(color)
@@ -96,5 +99,12 @@ extension View {
     /// keeps the colour around it.
     func dsText(_ style: DSTextStyle, weight: Font.Weight? = nil, color: Color? = nil) -> some View {
         modifier(DSTextStyleModifier(style, weight: weight, color: color))
+    }
+
+    /// A BAC in one of the type styles, in SF Pro Rounded with digits of one width, so it
+    /// reads friendly and does not jump as it changes. Write it with `BACText.friendly`.
+    func dsNumber(_ style: DSTextStyle, weight: Font.Weight? = nil, color: Color? = nil) -> some View {
+        modifier(DSTextStyleModifier(style, weight: weight, color: color, design: .rounded))
+            .monospacedDigit()
     }
 }

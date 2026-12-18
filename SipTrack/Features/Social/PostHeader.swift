@@ -89,8 +89,7 @@ struct PostHeader<Trailing: View>: View {
     }
 }
 
-/// A post's big photo, small and tilted: the earlier photos stacked on a post, and the two
-/// photos of a ¡Salud!.
+/// A post's big photo, small: the two photos of a ¡Salud!, tilted towards each other.
 struct PostThumb: View {
     let post: PhotoPost
     let width: CGFloat
@@ -107,36 +106,6 @@ struct PostThumb: View {
     }
 }
 
-/// The earlier photos of the same night, stacked in a corner of a post: up to two, tilted,
-/// and "+3" for the rest. Who posted them and when are in the post's own label.
-struct EarlierPhotosStack: View {
-    let posts: [PhotoPost]
-
-    private static var shown: Int { 2 }
-
-    var body: some View {
-        let front = Array(posts.prefix(Self.shown))
-        let more = posts.count - front.count
-        ZStack(alignment: .bottomTrailing) {
-            ForEach(Array(front.enumerated().reversed()), id: \.element.id) { index, post in
-                PostThumb(post: post, width: DSSize.avatar)
-                    .rotationEffect(.degrees(index == 0 ? -6 : 8))
-                    .offset(x: CGFloat(index) * DSSpacing.s)
-            }
-            if more > 0 {
-                Text(verbatim: "+\(more)")
-                    .dsText(.footnote, weight: .bold)
-                    .foregroundStyle(DSColor.textPrimary)
-                    .padding(.horizontal, DSSpacing.xxs)
-                    .background(DSColor.background, in: Capsule())
-            }
-        }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(posts.count == 1 ? "1 earlier photo from this night"
-                                             : "\(posts.count) earlier photos from this night")
-    }
-}
-
 /// The head of an opened photo: who and when with ✕ to close, then the photos, double tapped
 /// for 🍻 like on the feed. The reactions and comments follow it (`CommentsSheetContent`).
 struct OpenedPhotoLead: View {
@@ -144,7 +113,6 @@ struct OpenedPhotoLead: View {
     let now: Date
     /// My reaction on it: a double tap never takes 🍻 back.
     let mine: Reaction?
-    var earlier: [PhotoPost] = []
     var react: (Reaction) -> Void = { _ in }
     var zoom: (Bool) -> Void = { _ in }
     let close: () -> Void
@@ -159,7 +127,7 @@ struct OpenedPhotoLead: View {
             }
             VStack(spacing: .zero) {
                 PostPhoto(post: item.post, accessibilityText: photoText, pop: pop,
-                          onDoubleTap: doubleTap, onZoom: zoom, earlier: earlier)
+                          onDoubleTap: doubleTap, onZoom: zoom)
                     .zIndex(1)
                 PostStamp(row: PostStampRow(item.post, night: item.night))
             }

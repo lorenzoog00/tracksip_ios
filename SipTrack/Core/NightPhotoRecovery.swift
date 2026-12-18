@@ -21,7 +21,7 @@ nonisolated enum NightPhotoRecovery {
     }
 
     /// What one pass found and did, for the log.
-    struct Report: Equatable, Sendable {
+    struct Report: Codable, Equatable, Sendable {
         /// Folders under the root.
         var folders = 0
         /// Folders of a night this app knows, and the photos in them.
@@ -170,6 +170,29 @@ nonisolated enum NightPhotoRecovery {
 extension NightPhotoRecovery {
     @MainActor private static var hasRun = false
 
+    /// The last launch's search, kept for Help → "Photos on this phone".
+    struct LastSearch: Codable, Equatable, Sendable {
+        var at: Date
+        /// Nights this app knew when it looked.
+        var nights: Int
+        /// False when it looked before the account's nights came from the cloud (it gives
+        /// up waiting after 60 s): a night not yet here could not take its photos.
+        var hadCloudNights: Bool
+        var report: Report
+    }
+
+    static let lastSearchKey = "nightPhotos.lastSearch"
+
+    static func saveLastSearch(_ search: LastSearch, to defaults: UserDefaults = .standard) {
+        guard let data = try? JSONEncoder().encode(search) else { return }
+        defaults.set(data, forKey: lastSearchKey)
+    }
+
+    static func lastSearch(in defaults: UserDefaults = .standard) -> LastSearch? {
+        guard let data = defaults.data(forKey: lastSearchKey) else { return nil }
+        return try? JSONDecoder().decode(LastSearch.self, from: data)
+    }
+
     /// The pass, once a launch, off the main thread. Waits up to a minute for the first
     /// cloud merge, so that the folder of a night not loaded yet is not taken for an orphan.
     @MainActor static func adoptOnce(appState: AppState) async {
@@ -187,8 +210,12 @@ extension NightPhotoRecovery {
         let nights = appState.events.map { Night(id: $0.id, start: $0.startTime, end: $0.endTime) }
         let root = NightPhotoStore.rootFolder
         let report = await Task.detached(priority: .utility) {
-            NightPhotoRecovery.adopt(root: root, nights: nights)
+            // Up to 1.0.31 the folder was left out of the iCloud backup.
+            NightPhotoStore.includeInBackup(root: root)
+            return NightPhotoRecovery.adopt(root: root, nights: nights)
         }.value
+        saveLastSearch(LastSearch(at: .now, nights: nights.count,
+                                  hadCloudNights: appState.hasAppliedCloudData, report: report))
         NSLog("NIGHT_PHOTOS adopted %ld photos from %ld folders; %ld folders, %ld of %ld known nights holding %ld photos; %ld orphan folders with %ld photos, %ld left in place (in no night), %ld moves failed, %ld other files",
               report.adopted, report.adoptedFromFolders, report.folders, report.knownFolders, nights.count,
               report.photosInKnownFolders, report.orphanFolders, report.orphanPhotos, report.leftInPlace,

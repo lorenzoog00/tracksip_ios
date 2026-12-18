@@ -205,9 +205,11 @@ jobs:
       # at most 30 min, each after a boot of at most 5 min, the reset between them
       # (about 6 min) and under a minute to stop each try, about 78 min in all. It only steps in if the script overruns, as it
       # did on PR 175 (run 50087175338), when waiting on a stuck xcodebuild took 56 min.
-      # The screenshot suites are the test files that write to build/screenshots; each
-      # one's suite is named after its file (DesignSystemGalleryTests.swift holds
-      # DesignSystemGalleryTests), so a new screen's suite joins without editing this.
+      # The screenshot suites are the test files that write to build/screenshots, plus every
+      # *ScreenshotTests.swift: a screen made with the new-screen recipe saves through
+      # ScreenshotRig and never names the folder. Each one's suite is named after its file
+      # (DesignSystemGalleryTests.swift holds DesignSystemGalleryTests), so a new screen's
+      # suite joins without editing this.
       - name: Test
         id: test
         if: ${{ env.IOS_TESTS != 'none' }}
@@ -217,7 +219,7 @@ jobs:
         run: |
           only=()
           if [ "$IOS_TESTS" = screenshots ]; then
-            for file in $(grep -l "build/screenshots" siptrackTests/*.swift); do
+            for file in $({ grep -l "build/screenshots" siptrackTests/*.swift; ls siptrackTests/*ScreenshotTests.swift; } | sort -u); do
               only+=("-only-testing:siptrackTests/$(basename "$file" .swift)")
             done
             if [ ${#only[@]} -eq 0 ]; then
