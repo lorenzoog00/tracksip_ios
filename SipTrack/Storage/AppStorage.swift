@@ -361,12 +361,6 @@ final class DataStore {
 
     // MARK: - Data Management
 
-    func pruneOldEvents(olderThan cutoff: Date) {
-        let events = loadEvents()
-        let toDelete = events.filter { $0.endTime != nil && $0.endTime! < cutoff }
-        for event in toDelete { deleteEvent(event.id) }
-    }
-
     /// What a sign-out removes from this phone.
     ///
     /// The photos of a night stay. They exist on this phone only, so the nights that

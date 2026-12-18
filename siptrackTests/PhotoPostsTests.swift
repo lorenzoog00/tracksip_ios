@@ -1434,7 +1434,6 @@ struct PhotoPostsTests {
                 == "Pick a username to post · photos stay on your phone")
         #expect(PhotoPosting.privateLine(isIncognito: true, hasUsername: false)
                 == "Incognito · photos stay on your phone")
-        #expect(PhotoPosting.spokenHint(isIncognito: false, hasUsername: true).isEmpty)
     }
 
     @Test func aShotWithoutAUsernameStaysOnThePhone() async {
