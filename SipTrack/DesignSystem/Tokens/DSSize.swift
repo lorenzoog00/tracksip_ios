@@ -17,6 +17,8 @@ nonisolated enum DSSize {
     static let iconTile: CGFloat = 30
     static let avatar: CGFloat = 38
     static let avatarLarge: CGFloat = 52
+    /// A brand mark beside a button's label, such as Google's G.
+    static let buttonMark: CGFloat = 20
     /// The photo at the top of someone's profile.
     static let avatarProfile: CGFloat = 112
     static let row: CGFloat = 56
@@ -41,6 +43,16 @@ nonisolated enum DSSize {
     static let sparkline: CGFloat = 56
     static let sparklineStroke: CGFloat = 2.5
     static let sparklineMark: CGFloat = 5
+    /// The plot of a chart in a card, such as the weekly bars of Stats.
+    static let chart: CGFloat = 160
+    /// The column of names before the bars of a list such as drinks by type.
+    static let typeLabel: CGFloat = 88
+    /// A day of a month's grid.
+    static let calendarDay: CGFloat = 40
     /// The least height of a field that takes several lines, such as a note.
     static let textArea: CGFloat = 88
+    /// The height of a goal's progress bar.
+    static let goalBar: CGFloat = 4
+    /// The side of a colour swatch in a picker.
+    static let swatch: CGFloat = 36
 }

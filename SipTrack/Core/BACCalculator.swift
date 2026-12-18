@@ -1,7 +1,5 @@
 import Foundation
 
-enum BACStatus { case green, amber, red }
-
 struct BACDataPoint: Identifiable {
     let id = UUID()
     let date: Date
@@ -97,9 +95,6 @@ struct BACCalculator {
     // Time over which a meal's effect on gastric emptying linearly decays back to empty.
     private static let stomachDecayMinutes = 150.0
 
-    // Population coefficient of variation for combined Widmark output (Searle 2015).
-    private static let bacCV = 0.20
-
     // MARK: - Michaelis–Menten elimination constants
 
     // Michaelis constant: BAC at which elimination runs at half Vmax. Human curve-fit
@@ -192,22 +187,6 @@ struct BACCalculator {
             return forrestR(weightKg: profile.weightKg, heightCm: h, sex: profile.sex)
         }
         return widmarkR(sex: profile.sex)
-    }
-
-    // MARK: - Closed-form estimate (legacy API)
-
-    // Single-shot Widmark estimate. Kept for callers that don't have per-drink data.
-    static func estimateBAC(
-        alcoholGrams: Double,
-        weightKg: Double,
-        sex: Sex,
-        durationHours: Double,
-        r: Double? = nil
-    ) -> Double {
-        guard weightKg > 0 else { return 0 }
-        let rFactor = r ?? widmarkR(sex: sex)
-        let bac = (alcoholGrams / (weightKg * 1000 * rFactor)) * 100
-        return max(0, bac - eliminationRate(sex: sex) * durationHours)
     }
 
     // MARK: - Per-drink first-order absorption model
@@ -545,13 +524,6 @@ struct BACCalculator {
         return inWindow.reduce(0.0) { $0 + $1.bac } / Double(inWindow.count)
     }
 
-    // MARK: - Uncertainty band (population CV ≈ 20% per Searle 2015)
-
-    static func uncertaintyBand(point: Double) -> (low: Double, high: Double) {
-        guard point > 0 else { return (0, 0) }
-        return (max(0, point * (1 - bacCV)), point * (1 + bacCV))
-    }
-
     // MARK: - Alcohol content
 
     static func calculateAlcohol(volumeMl: Double, abv: Double, quantity: Int) -> Double {
@@ -587,14 +559,6 @@ struct BACCalculator {
         return hoursToReduceBAC(from: bac, to: bacFloor, beta: eliminationRate(profile: profile))
     }
 
-    static func getBACStatus(bac: Double, limit: Double) -> BACStatus {
-        // Thresholded so a 0.00 zero-tolerance limit doesn't report red at BAC 0.
-        let threshold = drivingThreshold(limit: limit)
-        if bac >= threshold { return .red }
-        if bac >= threshold * 0.8 { return .amber }
-        return .green
-    }
-
     // MARK: - Hydration (UI/coaching only — does NOT modify BAC)
 
     static func computeHydrationRatio(waterEntries: [WaterEntry], drinkCount: Int) -> Double {
@@ -602,10 +566,6 @@ struct BACCalculator {
         let glasses = waterEntries.reduce(0.0) { $0 + $1.volumeMl } / 250.0
         return glasses / Double(drinkCount)
     }
-
-    // Water intake does not pharmacokinetically lower BAC. The pharmacology literature
-    // is consistent on this. Function retained for API compatibility; returns input.
-    static func applyHydration(bac: Double, ratio: Double) -> Double { bac }
 
     enum HydrationLevel: String {
         case none = "none", behind = "behind", balanced = "balanced", great = "great"
