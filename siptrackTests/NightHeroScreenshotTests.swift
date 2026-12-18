@@ -3,8 +3,9 @@ import Testing
 @testable import siptrack
 
 /// Draws the top of the night screen, the BAC in its stage's colour, at Buzzed, Impaired and
-/// Danger, each at the default text size and at AX3, into `night-hero/` of the `screenshots`
-/// artifact. The first CI run of a change to it is the "before".
+/// Danger, each at the default text size and at AX3, into `build/screenshots/night-hero/`,
+/// which is `night-hero/` of the `screenshots` artifact. CI runs the files that name that
+/// folder. The first CI run of a change to it is the "before".
 @Suite(.serialized)
 @MainActor
 struct NightHeroScreenshotTests {
