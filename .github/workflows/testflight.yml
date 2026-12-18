@@ -27,16 +27,41 @@ concurrency:
   group: testflight
   cancel-in-progress: false
 
-# A manual run can be started from any branch in the Actions tab; both jobs
-# skip unless it is main, so a dev or feature branch never reaches TestFlight.
+# Releases are built, signed and uploaded on a Mac by Build Hub
+# (builder.tenapatricio.com), which watches this workflow and starts once the
+# `check` job passes. The GitHub-hosted archive below is kept as a fallback:
+# it runs only when the repository variable GITHUB_MAC_UPLOAD is 'true', or
+# when started by hand from the Actions tab. Turning the variable on while
+# Build Hub's trigger is also on uploads every release twice, and the second
+# upload of the same version is rejected.
+#
+# The release PR into main already ran ci.yml, simulator tests included, so a
+# Build Hub release does not run it again: that would park every release in
+# the GitHub macOS queue before the Mac could start. Merge a release PR only
+# once its checks are green; main has no branch protection to enforce it.
+# The GitHub-hosted fallback still runs ci.yml first.
+#
+# A manual run can be started from any branch in the Actions tab; every job
+# skips unless it is main, so a dev or feature branch never reaches TestFlight.
 jobs:
-  checks:
+  # Build Hub's trigger: it starts the Mac build when this job passes.
+  check:
     if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "Release $GITHUB_SHA handed to Build Hub."
+
+  checks:
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      (vars.GITHUB_MAC_UPLOAD == 'true' || github.event_name == 'workflow_dispatch')
     uses: ./.github/workflows/ci.yml
 
   upload:
     needs: checks
-    if: github.ref == 'refs/heads/main'
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      (vars.GITHUB_MAC_UPLOAD == 'true' || github.event_name == 'workflow_dispatch')
     name: Archive & upload
     # Xcode 27, for the iOS 27 SDK Apple requires from April 2027; same as ci.yml.
     runs-on: xcode-27
