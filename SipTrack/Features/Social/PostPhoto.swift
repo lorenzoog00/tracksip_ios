@@ -16,8 +16,8 @@ struct PostPhoto: View {
     let onDoubleTap: () -> Void
     /// A pinch began (true) or ended (false).
     let onZoom: (Bool) -> Void
-    /// The earlier photos of the same night, newest first: stacked in the other top corner.
-    var earlier: [PhotoPost] = []
+    /// Where this photo is among its night's, in the card's pager; nil when it is the only one.
+    var pager: PhotoPager? = nil
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
@@ -49,22 +49,10 @@ struct PostPhoto: View {
 
     var body: some View {
         let shape = PostStamp.photoShape
-        // The earlier photos sit in the top corner the small photo isn't in.
-        let stackOnLeft = post.insetURL != nil && corner == .topTrailing
-        let stackAlignment: Alignment = stackOnLeft ? .topLeading : .topTrailing
         Color.clear
             .aspectRatio(3 / 4, contentMode: .fit)
             .frame(maxWidth: .infinity)
             .overlay { GeometryReader { layers(in: $0.size) } }
-            .overlay(alignment: stackAlignment) {
-                if !earlier.isEmpty {
-                    EarlierPhotosStack(posts: earlier)
-                        .padding(DSSpacing.s)
-                        .padding(stackOnLeft ? .leading : .trailing, DSSpacing.xs)
-                        .allowsHitTesting(false)
-                        .opacity(insetHidden ? 0 : 1)
-                }
-            }
             .overlay { ReactionPop(trigger: pop, reduceMotion: reduceMotion) }
             .clipShape(shape)
             .contentShape(shape)
@@ -87,6 +75,7 @@ struct PostPhoto: View {
             }
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(failed.isEmpty ? accessibilityText : accessibilityText + ", photo didn't load")
+            .accessibilityValue(pager.map { "Photo \($0.index + 1) of \($0.count)" } ?? "")
             .accessibilityAddTraits(.isImage)
             .accessibilityActions { voiceOverActions }
             .accessibilityFocused($focused)
@@ -136,7 +125,8 @@ struct PostPhoto: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .simultaneousGesture(dragGesture(from: topLeft, in: size))
+                // In a night of several photos a sideways swipe turns the page instead.
+                .simultaneousGesture(dragGesture(from: topLeft, in: size), including: pager == nil ? .all : .none)
                 .onChange(of: drag == nil) { _, cleared in
                     // Also when the system cut the drag off and its end never ran.
                     if cleared, dragBlocksTap { releaseDrag() }
@@ -280,6 +270,46 @@ struct PostPhoto: View {
                 for url in failed { reloads[url, default: 0] &+= 1 }
             }
         }
+        if let pager {
+            if pager.index < pager.count - 1 {
+                Button("Next photo") { pager.select(pager.index + 1) }
+            }
+            if pager.index > 0 {
+                Button("Previous photo") { pager.select(pager.index - 1) }
+            }
+        }
+    }
+}
+
+/// A night's photos on one card, newest first, and which of them is on show.
+struct PhotoPager {
+    let posts: [PhotoPost]
+    let index: Int
+    /// Shows another of them: the card's pager scrolls to it, or a swipe already did.
+    let select: (Int) -> Void
+
+    var count: Int { posts.count }
+}
+
+/// A night's photos as one card: holds which one is on show and hands `card` the photo with
+/// its pager (nil for a night of one photo). Back to the newest whenever the card is new.
+struct NightPhotoCarousel<Card: View>: View {
+    /// Newest first (`NightPhotoPages.pages`).
+    let pages: [PhotoFeedItem]
+    @ViewBuilder let card: (PhotoFeedItem, PhotoPager?) -> Card
+
+    @State private var index = 0
+
+    var body: some View {
+        if let first = pages.first {
+            let shown = min(index, pages.count - 1)
+            card(pages.indices.contains(shown) ? pages[shown] : first,
+                 pages.count > 1 ? PhotoPager(posts: pages.map(\.post), index: shown, select: select) : nil)
+        }
+    }
+
+    private func select(_ page: Int) {
+        index = min(max(page, 0), pages.count - 1)
     }
 }
 
