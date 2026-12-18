@@ -81,12 +81,12 @@ struct SummaryScreenshotTests {
 
     /// Up to `peak` at `peakAt` hours in, then down.
     private static func curve(until end: Double, drinks: [Double], peak: Double = 0.094,
-                              peakAt: Double = 3.5) -> SummarySnapshot.Curve {
+                              peakAt: Double = 3.5) -> NightCurve {
         let values = stride(from: 0.0, through: end, by: 1.0 / 6).map { hours -> (date: Date, value: Double) in
             let bac = hours < peakAt ? peak * sin(.pi / 2 * hours / peakAt) : max(0, peak - 0.015 * (hours - peakAt))
             return (date: time(hours), value: bac)
         }
-        return SummarySnapshot.Curve(values: values, drinks: drinks.map { time($0) }, start: time(0), end: time(end))
+        return NightCurve(values: values, drinks: drinks.map { time($0) }, start: time(0), end: time(end))
     }
 
     private static let moments: [SummarySnapshot.Moment] = [
@@ -127,25 +127,25 @@ struct SummaryScreenshotTests {
     private static var typical: SummarySnapshot {
         let previews = [
             StoryAsset(id: "p1", timestamp: time(0.4), isVideo: false),
-            StoryAsset(id: "p2", timestamp: time(2.2), isVideo: true),
+            StoryAsset(id: "p2", timestamp: time(2.2), isVideo: false),
             StoryAsset(id: "p3", timestamp: time(5.1), isVideo: false),
         ]
         return SummarySnapshot(
             title: "Wedding",
             dateLine: SummaryFormat.dateLine(start: time(0), end: time(5.5)),
-            peak: SummarySnapshot.Peak(value: SummaryFormat.bac(0.094),
+            peak: SummarySnapshot.Peak(value: NightFormat.bac(0.094),
                                        detail: SummaryFormat.peakDetail(bac: 0.094, at: time(3.5))),
             curve: curve(until: 5.5, drinks: typicalDrinks),
             stats: [
-                SummarySnapshot.Stat(id: "drinks", value: "7", label: "Drinks"),
-                SummarySnapshot.Stat(id: "duration", value: SummaryFormat.duration(5.5 * 3600), label: "Duration"),
-                SummarySnapshot.Stat(id: "water", value: "3", label: "Water", isWater: true),
-                SummarySnapshot.Stat(id: "calories", value: "910", label: "Calories"),
-                SummarySnapshot.Stat(id: "standard", value: "8.4", label: "Standard drinks"),
-                SummarySnapshot.Stat(id: "pace", value: SummaryFormat.duration(30 * 60), label: "Per drink"),
+                NightStatCell(id: "drinks", value: "7", label: "Drinks"),
+                NightStatCell(id: "duration", value: NightFormat.duration(5.5 * 3600), label: "Duration"),
+                NightStatCell(id: "water", value: "3", label: "Water", tone: .water),
+                NightStatCell(id: "calories", value: "910", label: "Calories"),
+                NightStatCell(id: "standard", value: "8.4", label: "Standard drinks"),
+                NightStatCell(id: "pace", value: NightFormat.duration(30 * 60), label: "Per drink"),
             ],
             story: SummarySnapshot.Story(
-                photoCount: 5, clipCount: 1, created: true, previews: previews, hasSavedVideo: true,
+                photoCount: 6, created: true, previews: previews, hasSavedVideo: true,
                 thumbnails: [
                     "p1": photo(UIColor(red: 0.55, green: 0.30, blue: 0.45, alpha: 1)),
                     "p2": photo(UIColor(red: 0.20, green: 0.35, blue: 0.55, alpha: 1)),
@@ -169,17 +169,17 @@ struct SummaryScreenshotTests {
         SummarySnapshot(
             title: "Friday drinks",
             dateLine: SummaryFormat.dateLine(start: time(0), end: time(3)),
-            peak: SummarySnapshot.Peak(value: SummaryFormat.bac(0.061),
+            peak: SummarySnapshot.Peak(value: NightFormat.bac(0.061),
                                        detail: SummaryFormat.peakDetail(bac: 0.061, at: time(2))),
             curve: curve(until: 3, drinks: [0, 0.7, 1.4, 2], peak: 0.061, peakAt: 2),
             stats: [
-                SummarySnapshot.Stat(id: "drinks", value: "4", label: "Drinks"),
-                SummarySnapshot.Stat(id: "duration", value: SummaryFormat.duration(3 * 3600), label: "Duration"),
-                SummarySnapshot.Stat(id: "water", value: "0", label: "Water", isWater: true),
-                SummarySnapshot.Stat(id: "standard", value: "4.2", label: "Standard drinks"),
-                SummarySnapshot.Stat(id: "pace", value: SummaryFormat.duration(40 * 60), label: "Per drink"),
+                NightStatCell(id: "drinks", value: "4", label: "Drinks"),
+                NightStatCell(id: "duration", value: NightFormat.duration(3 * 3600), label: "Duration"),
+                NightStatCell(id: "water", value: "0", label: "Water", tone: .water),
+                NightStatCell(id: "standard", value: "4.2", label: "Standard drinks"),
+                NightStatCell(id: "pace", value: NightFormat.duration(40 * 60), label: "Per drink"),
             ],
-            story: SummarySnapshot.Story(photoCount: 0, clipCount: 0, created: false, previews: [],
+            story: SummarySnapshot.Story(photoCount: 0, created: false, previews: [],
                                          hasSavedVideo: false),
             morning: .checkIn,
             moments: [moments[0]],
@@ -199,9 +199,9 @@ struct SummaryScreenshotTests {
             peak: nil,
             curve: nil,
             stats: [
-                SummarySnapshot.Stat(id: "drinks", value: "0", label: "Drinks"),
-                SummarySnapshot.Stat(id: "duration", value: SummaryFormat.duration(190 * 60), label: "Duration"),
-                SummarySnapshot.Stat(id: "water", value: "2", label: "Water", isWater: true),
+                NightStatCell(id: "drinks", value: "0", label: "Drinks"),
+                NightStatCell(id: "duration", value: NightFormat.duration(190 * 60), label: "Duration"),
+                NightStatCell(id: "water", value: "2", label: "Water", tone: .water),
             ],
             story: nil,
             morning: .hidden,
@@ -221,7 +221,7 @@ struct SummaryScreenshotTests {
             title: "Lalo's 30th birthday at the rooftop bar downtown with everyone from work",
             dateLine: base.dateLine, peak: base.peak, curve: base.curve, stats: base.stats,
             story: SummarySnapshot.Story(
-                photoCount: 2, clipCount: 0, created: false,
+                photoCount: 2, created: false,
                 previews: [StoryAsset(id: "l1", timestamp: time(1), isVideo: false),
                            StoryAsset(id: "l2", timestamp: time(4), isVideo: false)],
                 hasSavedVideo: false
@@ -365,28 +365,27 @@ struct SummaryScreenshotTests {
 @MainActor
 struct SummaryFormatTests {
     @Test func writesLengthsInHoursAndMinutes() {
-        #expect(SummaryFormat.duration(5.5 * 3600) == "5h 30m")
-        #expect(SummaryFormat.duration(2 * 3600) == "2h")
-        #expect(SummaryFormat.duration(45 * 60) == "45m")
-        #expect(SummaryFormat.duration(10) == "1m")
+        #expect(NightFormat.duration(5.5 * 3600) == "5h 30m")
+        #expect(NightFormat.duration(2 * 3600) == "2h")
+        #expect(NightFormat.duration(45 * 60) == "45m")
+        #expect(NightFormat.duration(10) == "1m")
     }
 
     @Test func writesTheLevelWithThreeDecimals() {
-        #expect(SummaryFormat.bac(0.0941) == "0.094%")
+        #expect(NightFormat.bac(0.0941) == "0.094%")
         #expect(SummaryFormat.peakDetail(bac: 0.17, at: Date()).hasPrefix("Drunk · at "))
     }
 
     @Test func namesTheStoryByWhatIsInIt() {
-        func story(_ photos: Int, _ clips: Int, created: Bool = true) -> SummarySnapshot.Story {
-            SummarySnapshot.Story(photoCount: photos, clipCount: clips, created: created, previews: [],
-                                  hasSavedVideo: false)
+        func story(_ photos: Int, created: Bool = true) -> SummarySnapshot.Story {
+            SummarySnapshot.Story(photoCount: photos, created: created, previews: [], hasSavedVideo: false)
         }
-        #expect(SummaryContent.storyTitle(story(0, 0)) == "Story")
-        #expect(SummaryContent.storyTitle(story(1, 0)) == "Story · 1 photo")
-        #expect(SummaryContent.storyTitle(story(5, 1)) == "Story · 6 moments")
-        #expect(SummaryContent.storySubtitle(story(0, 0)) == "Replay the night with your photos and clips.")
-        #expect(SummaryContent.storySubtitle(story(2, 0, created: false)) == "Ready to make")
-        #expect(SummaryContent.storySubtitle(story(2, 0)) == nil)
+        #expect(SummaryContent.storyTitle(story(0)) == "Story")
+        #expect(SummaryContent.storyTitle(story(1)) == "Story · 1 photo")
+        #expect(SummaryContent.storyTitle(story(6)) == "Story · 6 photos")
+        #expect(SummaryContent.storySubtitle(story(0)) == "Replay the night with your photos.")
+        #expect(SummaryContent.storySubtitle(story(2, created: false)) == "Ready to make")
+        #expect(SummaryContent.storySubtitle(story(2)) == nil)
     }
 
     @Test func leavesRoomAboveTheCurvesPeak() {

@@ -54,6 +54,7 @@ const nightStart = require("./night-start");
 const nightEnd = require("./night-end");
 const {setAvatar, verdictOf} = require("./avatar");
 const nightPhotos = require("./night-photos");
+const {clientConfig} = require("./client-config");
 const {
   requireAdmin,
   listPendingPhotos,
@@ -77,6 +78,9 @@ const adminUids = defineString("ADMIN_UIDS", {default: ""});
 // APNs auth key (.p8) for lock-screen pushes. Separate from the App Store
 // Connect key above: Apple issues push keys under Certificates, IDs & Profiles.
 const apnsKey = defineSecret("APNS_AUTH_KEY");
+// Handed to the app by getClientConfig: the repo is public, so it cannot
+// ship inside the build.
+const tiktokAppSecret = defineSecret("TIKTOK_APP_SECRET");
 const apnsKeyId = defineString("APNS_KEY_ID");
 const appleTeamId = defineString("APPLE_TEAM_ID", {default: "6T5DB8M42N"});
 const liveActivityTopic = defineString("LIVE_ACTIVITY_TOPIC", {
@@ -728,6 +732,13 @@ exports.generateLibraryPhoto = onDocumentCreated(
       if (!item || item.photoStatus !== "generating") return;
       await runLibraryPhoto(event.params.itemId);
     },
+);
+
+// No account is asked for: the app calls this on first launch, before sign-in.
+// App Check is the gate, so it must stay enforced.
+exports.getClientConfig = onCall(
+    {secrets: [tiktokAppSecret], timeoutSeconds: 10, enforceAppCheck: true},
+    async () => clientConfig({tiktokAppSecret: tiktokAppSecret.value()}),
 );
 
 exports.listPendingPhotos = onCall(

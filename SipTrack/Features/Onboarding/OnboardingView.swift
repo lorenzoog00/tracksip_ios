@@ -38,7 +38,7 @@ struct OnboardingView: View {
             if let plan, index < plan.count {
                 VStack(spacing: 0) {
                     OnboardingProgressBar(count: plan.count, current: index,
-                                          onBack: GuidedSetup.canGoBack(from: index, in: plan) ? { goBack() } : nil)
+                                          onBack: GuidedSetup.canGoBack(from: index, in: plan) ? { index -= 1 } : nil)
                     step(plan[index])
                         .id(plan[index])
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -99,10 +99,6 @@ struct OnboardingView: View {
         if steps.isEmpty { finish() }
     }
 
-    private func goBack() {
-        index -= 1
-    }
-
     private func advance() {
         guard let plan else { return }
         if index + 1 < plan.count {
@@ -114,16 +110,8 @@ struct OnboardingView: View {
 
     private func saveBody() {
         let year = Calendar.current.component(.year, from: Date())
-        guard let weight = entry.weightKg, entry.isValid(currentYear: year) else { return }
-        let height = entry.heightCm
-        let birthYear = entry.birthYearValue(currentYear: year)
-        let sex = entry.sex
-        appState.updateSetting { profile in
-            profile.sex = sex
-            profile.weightKg = weight
-            if let height { profile.heightCm = height }
-            if let birthYear { profile.birthYear = birthYear }
-        }
+        guard entry.isValid(currentYear: year) else { return }
+        appState.updateSetting { entry.write(to: &$0, currentYear: year) }
         savedBody = true
         if let uid = firebase.currentUserId() { GuidedSetupProgress.markBodyDone(uid: uid) }
         advance()
@@ -149,12 +137,8 @@ struct OnboardingView: View {
         guard !finished else { return }
         finished = true
         var profile = appState.userProfile
-        let year = Calendar.current.component(.year, from: Date())
-        if savedBody, let weight = entry.weightKg {
-            profile.sex = entry.sex
-            profile.weightKg = weight
-            if let height = entry.heightCm { profile.heightCm = height }
-            if let birthYear = entry.birthYearValue(currentYear: year) { profile.birthYear = birthYear }
+        if savedBody {
+            entry.write(to: &profile, currentYear: Calendar.current.component(.year, from: Date()))
         }
         if let disclaimerAcceptedAt {
             profile.disclaimerAcceptedAt = disclaimerAcceptedAt

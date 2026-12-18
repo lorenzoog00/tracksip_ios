@@ -11,22 +11,31 @@ struct NightLog {
     var stomachState: StomachState { event.stomachState ?? .empty }
     /// When that stomach state was set: the night's start unless the night says otherwise.
     var stomachStateTimestamp: Date { event.stomachStateTimestamp ?? event.startTime }
+
+    /// The same night with one more `dtId` logged at `time`, for the numbers before a drink.
+    func adding(_ dtId: String, volumeOverrideMl: Double?, at time: Date) -> NightLog {
+        let drink = DrinkEntry(
+            id: "__projected__", eventId: event.id, drinkTypeId: dtId, timestamp: time,
+            quantity: 1, comment: nil, volumeOverrideMl: volumeOverrideMl, abvOverride: nil
+        )
+        return NightLog(event: event, entries: entries + [drink], water: water, food: food)
+    }
+
+    /// The same night without its last drink, for the numbers just before it.
+    var withoutLastDrink: NightLog {
+        NightLog(event: event, entries: Array(entries.dropLast()), water: water, food: food)
+    }
 }
 
 /// The night's numbers, worked out from its logs alone: the BAC now and ahead, the peak, the
 /// totals. Nothing here reads the phone, the clock aside, or changes anything.
 enum NightStats {
-    /// BAC right now, with the night's water, food and stomach.
-    static func currentBAC(_ log: NightLog, drinkTypes: [DrinkType], profile: UserProfile) -> Double {
+    /// BAC at `time`, with the night's food and stomach.
+    static func currentBAC(_ log: NightLog, drinkTypes: [DrinkType], profile: UserProfile, asOf time: Date = .now) -> Double {
         BACCalculator.currentBAC(
-            entries: log.entries,
-            waterEntries: log.water,
-            drinkTypes: drinkTypes,
-            profile: profile,
-            eventStart: log.event.startTime,
-            stomachState: log.stomachState,
-            stomachStateTimestamp: log.stomachStateTimestamp,
-            foodEntries: log.food
+            entries: log.entries, waterEntries: log.water, drinkTypes: drinkTypes, profile: profile,
+            eventStart: log.event.startTime, stomachState: log.stomachState,
+            stomachStateTimestamp: log.stomachStateTimestamp, foodEntries: log.food, asOf: time
         )
     }
 
@@ -35,26 +44,7 @@ enum NightStats {
         _ log: NightLog, addingDrinkTypeId dtId: String, volumeOverrideMl: Double?,
         drinkTypes: [DrinkType], profile: UserProfile
     ) -> Double {
-        let hypothetical = DrinkEntry(
-            id: "__projected__",
-            eventId: log.event.id,
-            drinkTypeId: dtId,
-            timestamp: Date(),
-            quantity: 1,
-            comment: nil,
-            volumeOverrideMl: volumeOverrideMl,
-            abvOverride: nil
-        )
-        return BACCalculator.currentBAC(
-            entries: log.entries + [hypothetical],
-            waterEntries: log.water,
-            drinkTypes: drinkTypes,
-            profile: profile,
-            eventStart: log.event.startTime,
-            stomachState: log.stomachState,
-            stomachStateTimestamp: log.stomachStateTimestamp,
-            foodEntries: log.food
-        )
+        currentBAC(log.adding(dtId, volumeOverrideMl: volumeOverrideMl, at: Date()), drinkTypes: drinkTypes, profile: profile)
     }
 
     /// Peak BAC still ahead tonight, optionally with one more drink logged at `now`.
@@ -62,24 +52,48 @@ enum NightStats {
         _ log: NightLog, addingDrinkTypeId dtId: String?, volumeOverrideMl: Double?, now: Date,
         drinkTypes: [DrinkType], profile: UserProfile
     ) -> Double {
-        var eventEntries = log.entries
-        if let dtId {
-            eventEntries.append(DrinkEntry(
-                id: "__projected__", eventId: log.event.id, drinkTypeId: dtId, timestamp: now,
-                quantity: 1, comment: nil, volumeOverrideMl: volumeOverrideMl, abvOverride: nil
-            ))
-        }
-        let points = BACCalculator.bacTimeline(
-            entries: eventEntries, drinkTypes: drinkTypes, profile: profile,
+        let night = dtId.map { log.adding($0, volumeOverrideMl: volumeOverrideMl, at: now) } ?? log
+        return BACCalculator.futurePeakBAC(
+            timeline(night, drinkTypes: drinkTypes, profile: profile), from: now,
+            currentBAC: currentBAC(night, drinkTypes: drinkTypes, profile: profile, asOf: now)
+        )
+    }
+
+    /// The night's whole BAC curve, past and ahead, with its food and stomach.
+    static func timeline(_ log: NightLog, drinkTypes: [DrinkType], profile: UserProfile) -> [BACDataPoint] {
+        BACCalculator.bacTimeline(
+            entries: log.entries, drinkTypes: drinkTypes, profile: profile,
             eventStart: log.event.startTime, stomachState: log.stomachState,
             stomachStateTimestamp: log.stomachStateTimestamp, foodEntries: log.food
         )
-        let nowBAC = BACCalculator.currentBAC(
-            entries: eventEntries, waterEntries: [], drinkTypes: drinkTypes, profile: profile,
-            eventStart: log.event.startTime, stomachState: log.stomachState,
-            stomachStateTimestamp: log.stomachStateTimestamp, foodEntries: log.food, asOf: now
+    }
+
+    /// What the drink just logged, the night's last, should warn about: read with the BAC
+    /// the screen shows, food and stomach included, with and without that drink.
+    static func warningContext(
+        afterLastDrinkIn log: NightLog, bacLimit: Double, showsCalories: Bool,
+        drinkTypes: [DrinkType], profile: UserProfile
+    ) -> WarningContext {
+        let bac = currentBAC(log, drinkTypes: drinkTypes, profile: profile)
+        let previousBAC = currentBAC(log.withoutLastDrink, drinkTypes: drinkTypes, profile: profile)
+        return WarningContext(
+            currentBAC: bac,
+            previousBAC: previousBAC,
+            drivingMode: log.event.drivingMode,
+            bacLimit: bacLimit,
+            drinksLastHour: BACCalculator.drinksInLastHour(entries: log.entries),
+            totalCalories: totalCalories(log.entries, drinkTypes: drinkTypes),
+            showsCalories: showsCalories,
+            previousStage: IntoxicationStage.stage(for: previousBAC),
+            currentStage: IntoxicationStage.stage(for: bac),
+            prefs: profile.notifications,
+            eliminationRate: BACCalculator.eliminationRate(profile: profile)
         )
-        return BACCalculator.futurePeakBAC(points, from: now, currentBAC: nowBAC)
+    }
+
+    /// True when the night's water is behind its drinks.
+    static func isBehindOnWater(_ log: NightLog) -> Bool {
+        BACCalculator.hydrationLevel(waterEntries: log.water, drinkCount: totalDrinks(log.entries)) == .behind
     }
 
     /// The night's estimated peak BAC, worked out as the calendar does: drinks only.
@@ -115,6 +129,20 @@ enum NightStats {
     /// Drinks logged, counting each serving of a round.
     static func totalDrinks(_ entries: [DrinkEntry]) -> Int {
         entries.reduce(0) { $0 + $1.quantity }
+    }
+
+    /// Minutes from one drink to the next, on average; nil with fewer than two. From the
+    /// first to the last, so the hours after the last one don't stretch it.
+    static func minutesPerDrink(_ entries: [DrinkEntry]) -> Double? {
+        let count = totalDrinks(entries)
+        guard count > 1, let first = entries.map(\.timestamp).min(), let last = entries.map(\.timestamp).max(),
+              last > first else { return nil }
+        return last.timeIntervalSince(first) / 60 / Double(count - 1)
+    }
+
+    /// The highest point of a night's curve, the part still ahead included; nil while it is flat.
+    static func peak(_ timeline: [BACDataPoint]) -> BACDataPoint? {
+        timeline.filter { $0.bac > 0 }.max { $0.bac < $1.bac }
     }
 
     /// Calories of these drinks, each scaled by the size it was logged at.
