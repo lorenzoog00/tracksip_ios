@@ -50,6 +50,8 @@ A screen that replaces an old view keeps the old view's `Route` and swaps only t
 
 ## 5. Screenshots, before and after
 
+Name the test file `siptrackTests/<Screen>ScreenshotTests.swift`, holding a suite of the same name, as the generator does. CI's `screenshots` label runs only the suites whose file ends in `ScreenshotTests.swift` or mentions `build/screenshots`. A test that only calls `ScreenshotRig` under any other name is skipped, and no folder appears in the artifact.
+
 A rebuilt screen gets two CI runs on its pull request:
 
 1. **Before**: commit only a test that draws the *old* view into `"<folder>/before"`, with the page names the new one will use, and push that commit alone (`git push origin <sha>:<branch>`). Wait for that run: a later push cancels it.
