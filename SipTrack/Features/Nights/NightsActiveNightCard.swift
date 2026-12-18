@@ -11,7 +11,7 @@ nonisolated struct NightsActiveNight {
     /// How long the night has run: "1h 20m".
     var elapsed: String
 
-    var bacText: String { String(format: "%.3f", bac) }
+    var bacText: String { BACText.friendly(bac) }
     var drinksText: String { drinks == 1 ? "1 drink" : "\(drinks) drinks" }
 }
 
@@ -68,8 +68,7 @@ struct NightsActiveNightCard: View {
     private var levelText: some View {
         HStack(alignment: .firstTextBaseline, spacing: 0) {
             Text(night.bacText)
-                .dsText(.display)
-                .monospacedDigit()
+                .dsNumber(.display)
             Text("%")
                 .dsText(.title)
         }
