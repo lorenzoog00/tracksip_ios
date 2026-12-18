@@ -434,6 +434,11 @@ private struct GalleryStats: View {
                 DSStatCell(value: "1 of 4", label: "Water", tone: .water)
                 DSStatCell(value: "0.094%", label: "Peak", tone: .alcohol)
             }
+            HStack(spacing: DSSpacing.l) {
+                DSStatInline("Drink", value: "4")
+                DSStatInline("Out", value: "2:04")
+                DSStatInline("BAC", value: "0.05", order: .valueFirst, tone: .alcohol)
+            }
         }
     }
 }

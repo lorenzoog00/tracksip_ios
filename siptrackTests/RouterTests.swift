@@ -271,4 +271,15 @@ struct RouterTests {
         #expect(asked.commands == [.end(eventId: "night-1")])
         #expect(router.pendingEventRoute == nil)
     }
+
+    @Test func aPushedFriendLinkIsMarkedAsTheAccountsAndASharedOneIsNot() {
+        let router = Router()
+        router.open(push: .add(username: "ana"))
+        #expect(router.pendingFriendLink == "ana")
+        #expect(router.friendLinkFromPush)
+
+        router.open(.addFriend(username: "bea"))
+        #expect(router.pendingFriendLink == "bea")
+        #expect(!router.friendLinkFromPush)
+    }
 }
