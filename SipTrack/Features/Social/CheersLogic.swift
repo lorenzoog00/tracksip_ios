@@ -1,4 +1,3 @@
-import CoreGraphics
 import Foundation
 
 // The decisions behind direction A's "now" (the owner's pick, 2026-12-17), apart from the views
@@ -127,31 +126,6 @@ nonisolated enum NightPhotoPages {
             ids[item.id] = leads.first { sameNight($0, item) }?.id ?? item.id
         }
         return ids
-    }
-}
-
-/// Where a sideways drag on a card's photo takes it: a quarter of the photo's width, or a
-/// flick that would carry it that far, turns the page; at either end the photo only gives.
-nonisolated enum PhotoPaging {
-    /// The share of the width a drag must reach.
-    static let turnShare: CGFloat = 0.25
-
-    /// Sideways more than up or down: a page turn, not the feed's scroll.
-    static func isSideways(_ translation: CGSize) -> Bool {
-        abs(translation.width) > abs(translation.height)
-    }
-
-    /// +1 to the next (earlier) photo, -1 back, 0 to stay.
-    static func step(translation: CGFloat, predicted: CGFloat, width: CGFloat) -> Int {
-        let reach = abs(predicted) > abs(translation) ? predicted : translation
-        guard width > 0, abs(reach) >= width * turnShare else { return 0 }
-        return reach < 0 ? 1 : -1
-    }
-
-    /// How far the photo follows the finger: a third of the way past the first or last page.
-    static func offset(_ translation: CGFloat, index: Int, count: Int) -> CGFloat {
-        let pastEnd = (index == 0 && translation > 0) || (index >= count - 1 && translation < 0)
-        return pastEnd ? translation / 3 : translation
     }
 }
 

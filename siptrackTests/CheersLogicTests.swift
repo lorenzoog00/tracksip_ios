@@ -3,13 +3,12 @@
 //  siptrackTests
 //
 
-import CoreGraphics
 import Foundation
 import Testing
 @testable import siptrack
 
-/// Direction A's "now": the ¡Salud! pairs, the invite to one, a night's photos as one card, the
-/// page turns and the out-tonight words.
+/// Direction A's "now": the ¡Salud! pairs, the invite to one, a night's photos as one card and
+/// the out-tonight words.
 @MainActor
 struct CheersLogicTests {
     private let now = SocialShots.now
@@ -119,21 +118,6 @@ struct CheersLogicTests {
         #expect(leads["a1"] == "a3")
         #expect(leads["a3"] == "a3")
         #expect(leads["a4"] == "a4")
-    }
-
-    @Test func aSidewaysDragTurnsAPageOnlyPastAQuarter() {
-        #expect(PhotoPaging.isSideways(CGSize(width: -40, height: 10)))
-        #expect(!PhotoPaging.isSideways(CGSize(width: 10, height: -40)))
-        // A swipe to the left goes to the next (earlier) photo, to the right back.
-        #expect(PhotoPaging.step(translation: -100, predicted: -100, width: 343) == 1)
-        #expect(PhotoPaging.step(translation: 100, predicted: 100, width: 343) == -1)
-        #expect(PhotoPaging.step(translation: -40, predicted: -40, width: 343) == 0)
-        // A flick counts by where it would carry the photo.
-        #expect(PhotoPaging.step(translation: -40, predicted: -300, width: 343) == 1)
-        // Past either end the photo follows a third of the way; in between all of it.
-        #expect(PhotoPaging.offset(30, index: 0, count: 3) == 10)
-        #expect(PhotoPaging.offset(-30, index: 2, count: 3) == -10)
-        #expect(PhotoPaging.offset(-30, index: 0, count: 3) == -30)
     }
 
     // MARK: - Out tonight

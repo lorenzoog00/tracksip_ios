@@ -80,7 +80,7 @@ struct SocialAfterScreenshotTests {
             let shown = min(page, pages.count - 1)
             return PostCard(item: pages[shown], now: SocialShots.now, social: social,
                             actions: PostActions(openProfile: {}),
-                            pager: pages.count > 1 ? PhotoPager(index: shown, count: pages.count, turn: { _ in }) : nil)
+                            pager: pages.count > 1 ? PhotoPager(posts: pages.map(\.post), index: shown, select: { _ in }) : nil)
         }
         func feed(_ posts: [PhotoFeedItem], footer: SocialFeedFooter, live: [FeedItem] = [],
                   requests: Int = 0, pending: SocialPendingRows = SocialPendingRows(),

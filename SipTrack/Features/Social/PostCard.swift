@@ -44,6 +44,10 @@ struct PostCard: View {
     @Environment(\.socialServices) private var services
     /// The last double tap: pulses its pill and pops 🍻 on the photo.
     @State private var bump: ReactionBump?
+    /// The night's photo the pager rests on.
+    @State private var shownPage: Int?
+    /// A photo is pinched: the pager holds still and lets it grow past its edges.
+    @State private var zooming = false
 
     var body: some View {
         let live = item.night.isLive(now: now)
@@ -51,18 +55,14 @@ struct PostCard: View {
             PostHeader(item: item, now: now, openNight: actions.openNight, openProfile: actions.openProfile) {
                 menu
             }
-            // The photo and its stamp, one card. Each page its own: after a swipe the next photo
-            // and its stamp fade in over the last, in place (a slide would cross the screen: the
-            // card isn't clipped, so a pinched photo can grow over the feed).
-            ZStack {
-                VStack(spacing: .zero) {
-                    PostPhoto(post: item.post, accessibilityText: photoText(live: live), pop: bump?.id ?? 0,
-                              onDoubleTap: doubleTap, onZoom: actions.zoom, pager: pager)
-                        .zIndex(1)
-                    PostStamp(row: PostStampRow(item.post, night: item.night))
+            // The photo and its stamp, one card; a night's photos side by side in the system's
+            // pager, which tells a sideways swipe from the feed's scroll.
+            Group {
+                if let pager {
+                    pages(pager, live: live)
+                } else {
+                    photoCard(item.post, live: live)
                 }
-                .id(item.post.id)
-                .transition(.opacity)
             }
             // A pinched photo grows over the header and the reactions.
             .zIndex(1)
@@ -100,6 +100,50 @@ struct PostCard: View {
                 .contentShape(Rectangle())
         }
         .accessibilityLabel("More options")
+    }
+
+    // MARK: - The photos
+
+    private func photoCard(_ post: PhotoPost, live: Bool) -> some View {
+        VStack(spacing: .zero) {
+            PostPhoto(post: post, accessibilityText: photoText(live: live), pop: bump?.id ?? 0,
+                      onDoubleTap: doubleTap, onZoom: zoom, pager: pager)
+                .zIndex(1)
+            PostStamp(row: PostStampRow(post, night: item.night))
+        }
+    }
+
+    /// The night's photos, newest first, a swipe apart; the header, stamp and reactions are the
+    /// photo's the pager rests on (`pager.select`).
+    private func pages(_ pager: PhotoPager, live: Bool) -> some View {
+        ScrollView(.horizontal) {
+            LazyHStack(alignment: .top, spacing: DSSpacing.xl) {
+                ForEach(pager.posts.indices, id: \.self) { page in
+                    photoCard(pager.posts[page], live: live)
+                        .containerRelativeFrame(.horizontal)
+                }
+            }
+            .scrollTargetLayout()
+        }
+        .scrollTargetBehavior(.viewAligned)
+        .scrollIndicators(.hidden)
+        .scrollPosition(id: $shownPage)
+        .scrollClipDisabled(zooming)
+        .scrollDisabled(zooming)
+        .onAppear { shownPage = pager.index }
+        .onChange(of: shownPage) { _, page in
+            if let page, page != pager.index { pager.select(page) }
+        }
+        // VoiceOver's Next photo and Previous photo.
+        .onChange(of: pager.index) { _, page in
+            guard shownPage != page else { return }
+            withAnimation(reduceMotion ? nil : .snappy(duration: 0.3)) { shownPage = page }
+        }
+    }
+
+    private func zoom(_ on: Bool) {
+        zooming = on
+        actions.zoom(on)
     }
 
     // MARK: - Under the photo
