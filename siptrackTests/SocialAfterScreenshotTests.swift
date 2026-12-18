@@ -1,0 +1,194 @@
+//
+//  SocialAfterScreenshotTests.swift
+//  siptrackTests
+//
+
+import Foundation
+import SwiftUI
+import Testing
+import UIKit
+@testable import siptrack
+
+/// The rebuilt Social feed in direction A ("now"), from its content views and hand-made data:
+/// the full feed (out tonight, "leo is out too", a ¡Salud! row, earlier photos stacked), one
+/// post, the top bar (wordmark, night pill, bell), the stamp's four states (with BAC, without, first drink, drink 9), the opened
+/// photo, the ¡Salud! moment, posts on their way, posts that failed, each
+/// empty state, the screens before the feed and the comment sheet, at the default text size
+/// and at AX3. PNGs in `build/screenshots/social/after/`. Only a missing image fails.
+@Suite(.serialized)
+@MainActor
+struct SocialAfterScreenshotTests {
+    /// Photos from the cache the posts were drawn into, and no haptics.
+    private static let services = SocialServices(
+        cachedPhoto: { source, _ in PostedPhotoCache.shared.image(for: source.postedURL) }
+    )
+
+    @Test func rendersTheRebuiltFeed() async throws {
+        let connected = await SocialShots.windowScene()
+        let scene = try #require(connected, "Tests must run hosted in the app")
+        let asset = try #require(NightPhotoStore.save(
+            SocialShots.photo(.systemPurple, .systemYellow, label: "Tequila"),
+            eventId: "shot-night", takenAt: SocialShots.now.addingTimeInterval(-60)))
+        defer { NightPhotoStore.delete(id: asset.id) }
+
+        let anaNight = SocialShots.night(startedMinutesAgo: 95, peak: 0.062)
+        let friendPost = SocialShots.post("after-ana", by: SocialShots.ana, night: anaNight, minutesAgo: 4,
+                                          drink: "Margarita", icon: "wine-outline", number: 3, bac: 0.061)
+        let marcoNight = SocialShots.night(startedMinutesAgo: 400, endedMinutesAgo: 130, peak: 0.04)
+        let oldPost = SocialShots.post("after-marco", by: SocialShots.marco, night: marcoNight, minutesAgo: 190,
+                                       drink: "Beer", icon: "beer-outline", number: 2, bac: 0.032, inset: false,
+                                       colors: (.systemGreen, .systemBlue))
+        // Two earlier photos of Ana's night, stacked on her newest.
+        let anaEarlier = [
+            SocialShots.post("after-ana-2", by: SocialShots.ana, night: anaNight, minutesAgo: 35,
+                             drink: "Beer", icon: "beer-outline", number: 2, bac: 0.04, colors: (.systemRed, .systemYellow)),
+            SocialShots.post("after-ana-1", by: SocialShots.ana, night: anaNight, minutesAgo: 70,
+                             drink: "Beer", icon: "beer-outline", number: 1, bac: 0.02, colors: (.systemTeal, .systemBlue)),
+            SocialShots.post("after-ana-0", by: SocialShots.ana, night: anaNight, minutesAgo: 80,
+                             drink: "Water", icon: "water-outline", number: 1, bac: 0.01, colors: (.systemMint, .systemGray)),
+        ]
+        // Mine a minute after Ana's: a ¡Salud!.
+        let myNight = SocialShots.night(startedMinutesAgo: 60, peak: 0.03)
+        let myPost = SocialShots.post("after-me", by: SocialShots.me, night: myNight, minutesAgo: 3,
+                                      drink: "Mezcal", icon: "wine-outline", number: 2, bac: nil,
+                                      colors: (.systemPink, .systemPurple), isMine: true)
+        let allPosts = [myPost, friendPost] + anaEarlier + [oldPost]
+        // The stamp row's states: with BAC (Ana's post), without, the first drink, drink 9.
+        let sofiaNight = SocialShots.night(startedMinutesAgo: 80, peak: 0.03)
+        let noBAC = SocialShots.post("stamp-no-bac", by: SocialShots.sofia, night: sofiaNight, minutesAgo: 0,
+                                     drink: "Beer", icon: "beer-outline", number: 4, bac: nil,
+                                     colors: (.systemOrange, .systemBrown))
+        let diegoNight = SocialShots.night(startedMinutesAgo: 25, peak: 0.01)
+        let firstDrink = SocialShots.post("stamp-first", by: SocialShots.diego, night: diegoNight, minutesAgo: 5,
+                                          drink: "Aperol Spritz", icon: "sunny", number: 1, bac: 0.012,
+                                          colors: (.systemYellow, .systemRed))
+        let longNight = SocialShots.night(startedMinutesAgo: 275, peak: 0.09)
+        let ninth = SocialShots.post("stamp-ninth", by: SocialShots.marco, night: longNight, minutesAgo: 5,
+                                     drink: "Mezcal", icon: "flask-outline", number: 9, bac: 0.094,
+                                     colors: (.systemIndigo, .systemPink))
+        let pair = try #require(Cheers.pairs(in: allPosts).first)
+        let posting = SocialShots.queued(.uploading, attempts: 1, assetId: asset.id)
+        let waiting = SocialShots.queued(.waiting, attempts: 2, assetId: asset.id, photoId: "waiting")
+        let failed = SocialShots.queued(.failed, attempts: 5, assetId: asset.id)
+
+        let comments = Self.comments(on: friendPost)
+        let busy = PostSocial(counts: [.beer: 4, .water: 1], mine: .beer, commentCount: 3, latestComment: comments.last)
+        let quiet = PostSocial()
+        func card(_ item: PhotoFeedItem, _ social: PostSocial) -> PostCard {
+            PostCard(item: item, now: SocialShots.now, social: social, actions: PostActions(openProfile: {}),
+                     earlier: EarlierPhotos.of(item, in: allPosts))
+        }
+        func feed(_ posts: [PhotoFeedItem], footer: SocialFeedFooter, live: [FeedItem] = [],
+                  requests: Int = 0, pending: SocialPendingRows = SocialPendingRows(),
+                  outToo: FriendProfile? = nil) -> some View {
+            SocialFeedContent(now: SocialShots.now, requestCount: requests, liveRow: live, pending: pending,
+                              myProfile: SocialShots.me, outToo: outToo, posts: posts,
+                              cheers: Cheers.pairs(in: posts), footer: footer) { item in
+                card(item, item.id == friendPost.id ? busy : quiet)
+            }
+        }
+        // The top bar with stand-ins of the pill's and the bell's sizes: the real ones read the
+        // live night and the activity store.
+        func topBar(night: Bool) -> some View {
+            SocialTopBar {
+                if night {
+                    HStack(spacing: DSSpacing.xs) {
+                        LiveDot()
+                        Text("Your night · 1 h 12 min").dsText(.footnote, weight: .semibold)
+                    }
+                    .padding(.horizontal, DSSpacing.s)
+                    .frame(minHeight: DSSize.pill)
+                    .background(DSColor.surface, in: Capsule())
+                }
+            } bell: {
+                DSIconButton(systemName: "bell", label: "Activity") {}
+            }
+            .padding(.horizontal, DSSpacing.m)
+            .dynamicTypeSize(...DynamicTypeSize.accessibility2)
+        }
+        func sheet(_ rows: [CommentRowModel], opened: Bool = false) -> some View {
+            CommentsSheetContent(title: NightThreadCopy.title(isOwn: false, ownerName: SocialShots.ana.username),
+                                 now: SocialShots.now, rows: rows, counts: busy.counts, mine: busy.mine,
+                                 reactors: ["diego.r", "sofia_m", "marco"],
+                                 emptyMessage: NightThreadCopy.empty(isOwn: false, ownerName: SocialShots.ana.username),
+                                 draft: .constant(""), picked: .constant([]),
+                                 profile: { name in
+                                     [SocialShots.ana, SocialShots.diego, SocialShots.sofia, SocialShots.marco]
+                                         .first { $0.username == name }
+                                         ?? FriendProfile(uid: name, username: name, photoURL: nil, avatarColor: "")
+                                 },
+                                 lead: opened ? AnyView(OpenedPhotoLead(item: friendPost, now: SocialShots.now,
+                                                                        mine: busy.mine,
+                                                                        earlier: EarlierPhotos.of(friendPost, in: allPosts),
+                                                                        close: {})) : nil)
+        }
+
+        for text in [DynamicTypeSize.large, .accessibility3] {
+            let size = SocialShots.sizeName(text)
+            let pages: [(String, AnyView, CGFloat?)] = [
+                ("full-feed", AnyView(feed([myPost, friendPost, oldPost], footer: .none, live: SocialShots.liveRow,
+                                           requests: 2, pending: SocialPendingRows(cards: [posting]),
+                                           outToo: SocialShots.diego)), text.isAccessibilitySize ? 6000 : 3600),
+                ("top-bar", AnyView(VStack(spacing: DSSpacing.l) { topBar(night: true); topBar(night: false) }), nil),
+                ("opened-photo", AnyView(sheet(Self.rows(comments), opened: true)), text.isAccessibilitySize ? 2600 : 1400),
+                ("cheers", AnyView(CheersScreen(pair: pair, onCheers: {}, onContinue: {})), 812),
+                ("cheers-done", AnyView(CheersScreen(pair: pair, cheered: true, onCheers: {}, onContinue: {})), 812),
+                ("one-post", AnyView(card(friendPost, busy).padding(DSSpacing.m)), nil),
+                ("stamp-bac", AnyView(card(friendPost, quiet).padding(DSSpacing.m)), nil),
+                ("stamp-no-bac", AnyView(card(noBAC, quiet).padding(DSSpacing.m)), nil),
+                ("stamp-first-drink", AnyView(card(firstDrink, quiet).padding(DSSpacing.m)), nil),
+                ("stamp-drink-9", AnyView(card(ninth, quiet).padding(DSSpacing.m)), nil),
+                ("posting", AnyView(
+                    VStack(spacing: DSSpacing.xl) {
+                        PendingPostCard(post: posting, profile: SocialShots.me, onDelete: {})
+                        PendingPostCard(post: waiting, profile: SocialShots.me, onDelete: {})
+                    }
+                    .padding(DSSpacing.m)
+                ), nil),
+                ("failed", AnyView(
+                    VStack(spacing: DSSpacing.xl) {
+                        PendingPostCard(post: failed, profile: SocialShots.me, onDelete: {})
+                        FailedPostsRow(posts: [failed, failed], onRetry: {}, onDiscard: {})
+                    }
+                    .padding(DSSpacing.m)
+                ), nil),
+                ("empty-no-friends", AnyView(feed([], footer: .noFriends)), 812),
+                ("empty-no-photos", AnyView(feed([], footer: .noFriendPhotos, live: SocialShots.liveRow)), 812),
+                ("loading", AnyView(feed([], footer: .loading)), 812),
+                ("signed-out", AnyView(NavigationStack { SocialSignedOutContent() }), 812),
+                ("connecting", AnyView(SocialConnectingContent()), 812),
+                ("could-not-connect", AnyView(SocialCouldNotConnectContent {}), 812),
+                ("comments", AnyView(sheet(Self.rows(comments))), 700),
+                ("comments-empty", AnyView(sheet([])), 700),
+            ]
+            for (name, page, height) in pages {
+                let screen = page.environment(\.socialServices, Self.services)
+                let image = try await SocialShots.render(screen, text: text, height: height, in: scene)
+                try SocialShots.save(image, as: "\(name)-\(size).png", in: "after")
+            }
+        }
+    }
+
+    /// Three comments on Ana's photo: hers, a friend's mentioning her, and mine still sending.
+    private static func comments(on item: PhotoFeedItem) -> [ThreadComment] {
+        let ago = { (minutes: Double) in SocialShots.now.addingTimeInterval(-minutes * 60) }
+        return [
+            ThreadComment(id: "c1", uid: "ana", username: "anapaula", text: "Best margarita in town, no contest",
+                          mentions: [], at: ago(3)),
+            ThreadComment(id: "c2", uid: "diego", username: "diego.r", text: "@anapaula save me one, on my way",
+                          mentions: [ThreadMention(uid: "ana", username: "anapaula")], at: ago(2)),
+            ThreadComment(id: "c3", uid: "me", username: "lorenzo", text: "Pace yourselves 💧",
+                          mentions: [], at: ago(0), isPending: true),
+        ]
+    }
+
+    private static func rows(_ comments: [ThreadComment]) -> [CommentRowModel] {
+        let people = [SocialShots.ana, SocialShots.diego, SocialShots.me]
+        return comments.map { comment in
+            let author = people.first { $0.uid == comment.uid } ?? SocialShots.me
+            return CommentRowModel(id: comment.id, comment: comment, name: comment.username, author: author,
+                                   isOwner: comment.uid == "ana", canDelete: comment.uid == "me" && !comment.isPending,
+                                   canReport: comment.uid != "me")
+        }
+    }
+}

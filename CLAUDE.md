@@ -16,9 +16,19 @@
 - A file of `SipTrack/` that the Watch app also compiles goes in the set for the "SipTrack Watch Watch App" target. That target does not own the folder, so there an entry adds the file.
 - A pull request that changes `siptrack.xcodeproj` is also archived for a device, unsigned, by `ci.yml`.
 
+## What CI runs
+
+A pull request into `dev` only builds the app and its tests: a green check there means it compiles, not that the tests pass. All the unit tests and the walkthrough run on the `dev` → `main` release pull request.
+
+- A screen pull request: add the label `screenshots` and push again. Only the screenshot suites run (about 26 tests instead of over 1,000, no walkthrough), and their PNGs land in the `screenshots` artifact as before.
+- A screenshot suite is a test file that writes to `build/screenshots` and whose suite is named after the file, like `SettingsScreenshotTests` in `SettingsScreenshotTests.swift`. A new one is picked up without touching `ci.yml`.
+- A change to logic the tests cover, such as BAC, nights or sync: add the label `run-tests` and push again, to run everything. It wins over `screenshots`.
+- A test that fails on the release pull request may come from any pull request merged since the last release. Fix it in `dev` before the release merges.
+- Setting the repository variable `RUN_IOS_TESTS` to `true` runs them on every pull request again.
+
 ## App walkthrough
 
-`siptrackUITests/AppWalkthroughUITests.swift` is a UI test that launches the real app in the CI simulator and uses it without an account: the welcome, "Not now", each tab of the bottom bar, the two ways to Create Account and back, a friend link. The step "Walk through the app (UI test)" of `ci.yml` runs it on every pull request, once the unit tests have passed.
+`siptrackUITests/AppWalkthroughUITests.swift` is a UI test that launches the real app in the CI simulator and uses it without an account: the welcome, "Not now", each tab of the bottom bar, the two ways to Create Account and back, a friend link. The step "Walk through the app (UI test)" of `ci.yml` runs it once the unit tests have passed, on the pull requests that run all of them (see "What CI runs").
 
 - Each step is saved as a numbered PNG in `build/screenshots/walkthrough/`, in the `screenshots` artifact of the run. `steps.txt` there says what each step found, `hierarchy/` holds the app's accessibility tree at each step, and `monitor/load.txt` how loaded the Mac was meanwhile (`scripts/watch-simulator-load.sh`): a step that timed out waiting for the app on a runner with a load average in the hundreds says nothing about the app. Look at the PNGs after a change to a screen the walk visits: a green walk only says the labels were found.
 - A failed walk shows as a warning on the run and does not fail the job, until it has stayed green over a few pull requests. Then remove `continue-on-error` from the step.
