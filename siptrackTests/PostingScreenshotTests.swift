@@ -35,9 +35,8 @@ struct PostingScreenshotTests {
     /// the bar's raised centre. At this simulator's own screen size, so the toast window (the
     /// whole screen) lines up with the drawing under it.
     @Test func rendersPostedToastAboveTheTabBar() async throws {
-        let connected = await Self.windowScene()
-        let scene = try #require(connected, "Tests must run hosted in the app")
-        let directory = try Self.outputDirectory()
+        let scene = try await ScreenshotRig.windowScene()
+        let directory = try ScreenshotRig.outputDirectory("posting")
         let state = Self.appStateWithNight()
         // The bar draws the tab the Router says is on screen.
         let router = Router()
@@ -86,16 +85,15 @@ struct PostingScreenshotTests {
                 Self.toastWindows(in: scene).forEach {
                     $0.traitOverrides.remove(UITraitPreferredContentSizeCategory.self)
                 }
-                try Self.save(image, as: "posted-toast-over-tabbar-\(phone.name)-\(size.name).png", in: directory)
+                try ScreenshotRig.save(image, as: "posted-toast-over-tabbar-\(phone.name)-\(size.name).png", in: directory)
             }
         }
     }
 
     /// A post on its way in each state, from a real photo on this phone.
     @Test func rendersPendingPostStates() async throws {
-        let connected = await Self.windowScene()
-        let scene = try #require(connected, "Tests must run hosted in the app")
-        let directory = try Self.outputDirectory()
+        let scene = try await ScreenshotRig.windowScene()
+        let directory = try ScreenshotRig.outputDirectory("posting")
         let state = Self.appStateWithNight()
         let friends = FriendsStore(appState: state)
         let asset = try #require(NightPhotoStore.save(Self.samplePhoto(), eventId: "shot-night",
@@ -134,7 +132,7 @@ struct PostingScreenshotTests {
                 .preferredColorScheme(.dark)
                 let image = try await Self.render(content, phone: Self.small, in: scene)
                 let size = text == .large ? "default" : "ax3"
-                try Self.save(image, as: "pending-\(entry.name)-375-\(size).png", in: directory)
+                try ScreenshotRig.save(image, as: "pending-\(entry.name)-375-\(size).png", in: directory)
             }
         }
     }
@@ -142,9 +140,8 @@ struct PostingScreenshotTests {
     /// The preview after the shutter: ready to post, posting, posted, still posting, a
     /// turned-down post, and the Save variant for a photo that stays on the phone.
     @Test func rendersPostPreview() async throws {
-        let connected = await Self.windowScene()
-        let scene = try #require(connected, "Tests must run hosted in the app")
-        let directory = try Self.outputDirectory()
+        let scene = try await ScreenshotRig.windowScene()
+        let directory = try ScreenshotRig.outputDirectory("posting")
         let photo = Self.samplePhoto()
         let selfie = Self.samplePhoto()
         let shot = TakenShot(main: photo, inset: selfie,
@@ -171,7 +168,7 @@ struct PostingScreenshotTests {
                 .preferredColorScheme(.dark)
                 let image = try await Self.render(screen, phone: Self.small, in: scene)
                 let size = text == .large ? "default" : "ax3"
-                try Self.save(image, as: "preview-\(state.name)-375-\(size).png", in: directory)
+                try ScreenshotRig.save(image, as: "preview-\(state.name)-375-\(size).png", in: directory)
             }
         }
     }
@@ -261,39 +258,5 @@ struct PostingScreenshotTests {
                 _ = overlay.drawHierarchy(in: overlay.frame, afterScreenUpdates: true)
             }
         }
-    }
-
-    private static func save(_ image: UIImage, as name: String, in directory: URL) throws {
-        let png = try #require(image.pngData(), "\(name): no PNG")
-        try png.write(to: directory.appendingPathComponent(name), options: .atomic)
-        print("POSTING-SHOT \(name)")
-        #expect(!png.isEmpty)
-    }
-
-    private static func windowScene() async -> UIWindowScene? {
-        for _ in 0..<50 {
-            let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
-            if let active = scenes.first(where: { $0.activationState == .foregroundActive }) {
-                return active
-            }
-            try? await Task.sleep(for: .milliseconds(100))
-        }
-        return UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
-    }
-
-    private static func outputDirectory() throws -> URL {
-        #if targetEnvironment(simulator)
-        let directory = URL(fileURLWithPath: #filePath)
-            .deletingLastPathComponent()
-            .deletingLastPathComponent()
-            .appendingPathComponent("build", isDirectory: true)
-            .appendingPathComponent("screenshots", isDirectory: true)
-            .appendingPathComponent("posting", isDirectory: true)
-        #else
-        let directory = FileManager.default.temporaryDirectory
-            .appendingPathComponent("posting-shots", isDirectory: true)
-        #endif
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        return directory
     }
 }
