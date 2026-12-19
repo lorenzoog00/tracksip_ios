@@ -32,39 +32,111 @@ struct PostActions {
 }
 
 /// One photo on the feed, after BeReal: who posted it, "● Live" while their night is on and how
-/// long ago, the photos (a swipe away from the night's earlier ones, with dots under them), the
-/// reactions and comments under them, and the newest comments. ⋯ holds Delete on mine, Report and Block on a
-/// friend's.
+/// long ago, the photo and its stamp, the reactions and comments under them, and the newest
+/// comments. An ended night's photos share one card, a swipe apart with dots under them, and
+/// its header says when the night ended. ⋯ holds Delete on mine, Report and Block on a friend's.
 struct PostCard: View {
     let item: PhotoFeedItem
     let now: Date
     let social: PostSocial
     let actions: PostActions
+    /// Where this photo is among its night's, from `NightPhotoCarousel`; nil when it is alone.
+    var pager: PhotoPager? = nil
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.socialServices) private var services
     /// The last double tap: pulses its pill and pops 🍻 on the photo.
     @State private var bump: ReactionBump?
+    /// The night's photo the pager rests on.
+    @State private var shownPage: Int?
+    /// A photo is pinched: the pager holds still and lets it grow past its edges.
+    @State private var zooming = false
+
+    init(item: PhotoFeedItem, now: Date, social: PostSocial, actions: PostActions, pager: PhotoPager? = nil) {
+        self.item = item
+        self.now = now
+        self.social = social
+        self.actions = actions
+        self.pager = pager
+        // The pager's first layout already rests on its page.
+        _shownPage = State(initialValue: pager?.index)
+    }
 
     var body: some View {
         let live = item.night.isLive(now: now)
         VStack(alignment: .leading, spacing: DSSpacing.s) {
-            PostHeader(item: item, now: now, openNight: actions.openNight, openProfile: actions.openProfile) {
+            PostHeader(item: item, now: now, openNight: actions.openNight, openProfile: actions.openProfile,
+                       saysNightEnd: pager != nil) {
                 menu
             }
-            // The photo and its stamp, one card. A pinched photo grows over the header and the
-            // reactions.
-            VStack(spacing: .zero) {
-                PostPhoto(post: item.post, accessibilityText: photoText(live: live), pop: bump?.id ?? 0,
-                          onDoubleTap: doubleTap, onZoom: actions.zoom)
-                    .zIndex(1)
-                PostStamp(row: PostStampRow(item.post, night: item.night))
+            // The photo and its stamp, one card; an ended night's photos side by side in the
+            // system's pager, which tells a sideways swipe from the feed's scroll.
+            Group {
+                if let pager {
+                    pages(pager, live: live)
+                } else {
+                    photoCard(item.post, live: live, pager: nil)
+                }
             }
+            // A pinched photo grows over the header and the reactions.
             .zIndex(1)
+            if let pager {
+                // The photo says "Photo 2 of 4" to VoiceOver itself.
+                DSPageDots(count: pager.count, index: pager.index)
+                    .frame(maxWidth: .infinity)
+                    .accessibilityHidden(true)
+            }
             footer
             CommentPreviewLines(preview: social.preview, open: actions.readThread)
         }
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: social.preview)
+    }
+
+    // MARK: - The photos
+
+    /// A photo and its stamp: each page of a night has its own, so the stamp follows the swipe.
+    /// `pager` says which page this is, so VoiceOver reads each page's own number.
+    private func photoCard(_ post: PhotoPost, live: Bool, pager: PhotoPager?) -> some View {
+        VStack(spacing: .zero) {
+            PostPhoto(post: post, accessibilityText: photoText(post, live: live), pop: bump?.id ?? 0,
+                      onDoubleTap: doubleTap, onZoom: zoom, pager: pager)
+                .zIndex(1)
+            PostStamp(row: PostStampRow(post, night: item.night))
+        }
+    }
+
+    /// The night's photos in the order they were taken, a swipe apart; the header, reactions
+    /// and comments are those of the photo the pager rests on (`pager.select`).
+    private func pages(_ pager: PhotoPager, live: Bool) -> some View {
+        ScrollView(.horizontal) {
+            LazyHStack(alignment: .top, spacing: DSSpacing.xl) {
+                ForEach(pager.posts.indices, id: \.self) { page in
+                    photoCard(pager.posts[page], live: live,
+                              pager: PhotoPager(posts: pager.posts, index: page, select: pager.select))
+                        .containerRelativeFrame(.horizontal)
+                }
+            }
+            .scrollTargetLayout()
+        }
+        .scrollTargetBehavior(.viewAligned)
+        .scrollIndicators(.hidden)
+        .scrollPosition(id: $shownPage)
+        .scrollClipDisabled(zooming)
+        .scrollDisabled(zooming)
+        .onAppear { shownPage = pager.index }
+        .onChange(of: shownPage) { _, page in
+            if let page, page != pager.index { pager.select(page) }
+        }
+        // VoiceOver's Next photo and Previous photo.
+        .onChange(of: pager.index) { _, page in
+            guard shownPage != page else { return }
+            withAnimation(reduceMotion ? nil : .snappy(duration: 0.3)) { shownPage = page }
+        }
+    }
+
+    private func zoom(_ on: Bool) {
+        zooming = on
+        actions.zoom(on)
     }
 
     private var menu: some View {
@@ -126,9 +198,9 @@ struct PostCard: View {
     }
 
     /// "@mariana's photo, live, 4 minutes ago": the stamp row under it says the rest.
-    private func photoText(live: Bool) -> String {
+    private func photoText(_ post: PhotoPost, live: Bool) -> String {
         let who = item.isMine ? "Your photo" : "@\(item.profile.username)'s photo"
-        let when = PostStatusLabel.spokenText(takenAt: item.post.takenAt, nightIsLive: live, now: now)
+        let when = PostStatusLabel.spokenText(takenAt: post.takenAt, nightIsLive: live, now: now)
         return "\(who), \(when)"
     }
 }
