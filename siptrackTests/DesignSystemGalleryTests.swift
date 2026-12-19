@@ -64,7 +64,6 @@ struct DesignSystemGalleryTests {
             ("segmented-control", AnyView(GalleryPage("Segmented control") { GallerySegmentedControls() })),
             ("search-field", AnyView(GalleryPage("Search field") { GallerySearchFields() })),
             ("avatar", AnyView(GalleryPage("Avatar") { GalleryAvatars() })),
-            ("page-dots", AnyView(GalleryPage("Page dots") { GalleryPageDots() })),
             ("empty-state", AnyView(GalleryPage("Empty state") { GalleryEmptyStates() })),
             ("card", AnyView(GalleryPage("Card, screen column, coloured text") { GalleryCards() })),
             ("screen-friends", AnyView(GalleryPage("Mockup: Friends") { GalleryFriendsScreen() })),
@@ -462,18 +461,6 @@ private struct GallerySearchFields: View {
         VStack(alignment: .leading, spacing: DSSpacing.m) {
             DSSearchField(text: .constant(""), prompt: "Search by username")
             DSSearchField(text: .constant("mari"), prompt: "Search by username")
-        }
-    }
-}
-
-/// Under a carousel: the first of two pages, the third of four, the last of five.
-private struct GalleryPageDots: View {
-    var body: some View {
-        VStack(alignment: .leading, spacing: DSSpacing.m) {
-            DSPageDots(count: 2, index: 0)
-            DSPageDots(count: 4, index: 2)
-            DSPageDots(count: 5, index: 4)
-            GalleryNote("A night's photos on one post: swipe for the earlier ones")
         }
     }
 }

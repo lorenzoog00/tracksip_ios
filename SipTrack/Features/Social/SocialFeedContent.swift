@@ -81,9 +81,6 @@ struct SocialFeedContent<Card: View>: View {
     let posts: [PhotoFeedItem]
     /// ¡Salud! pairs, each shown above the newer of its two posts.
     var cheers: [CheersPair] = []
-    /// Each post's card, when a night's photos share one (`NightPhotoPages.leadIds`): a ¡Salud!
-    /// shows above the card its newer post is on.
-    var cheersRow: [String: String] = [:]
     let footer: SocialFeedFooter
     /// The post whose photo is pinched: it draws over its neighbours and the feed holds still.
     var zoomedPostId: String?
@@ -96,23 +93,24 @@ struct SocialFeedContent<Card: View>: View {
     @ViewBuilder let card: (PhotoFeedItem) -> Card
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    private static var topID: String { "socialTop" }
+    /// Back to the top goes to the scroll's top edge, under the top bar's inset: scrolling to a
+    /// row anchored it at the scroll view's own top, behind the bar (the cut-off avatar on 1.0.33).
+    @State private var position = ScrollPosition(edge: .top)
 
     var body: some View {
         if scrolls {
-            ScrollViewReader { proxy in
-                ScrollView {
-                    LazyVStack(alignment: .leading, spacing: DSSpacing.xl) { rows }
-                        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { actions.widthChanged($0) }
-                        .padding(.horizontal, DSSpacing.m)
-                        .padding(.vertical, DSSpacing.s)
-                }
-                .scrollClipDisabled(zoomedPostId != nil)
-                .scrollDisabled(zoomedPostId != nil)
-                .onChange(of: scrollToTopTrigger) { _, _ in
-                    withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.35)) {
-                        proxy.scrollTo(Self.topID, anchor: .top)
-                    }
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: DSSpacing.xl) { rows }
+                    .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { actions.widthChanged($0) }
+                    .padding(.horizontal, DSSpacing.m)
+                    .padding(.vertical, DSSpacing.s)
+            }
+            .scrollPosition($position)
+            .scrollClipDisabled(zoomedPostId != nil)
+            .scrollDisabled(zoomedPostId != nil)
+            .onChange(of: scrollToTopTrigger) { _, _ in
+                withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.35)) {
+                    position.scrollTo(edge: .top)
                 }
             }
             .background(DSColor.background)
@@ -126,7 +124,6 @@ struct SocialFeedContent<Card: View>: View {
 
     @ViewBuilder
     private var rows: some View {
-        Color.clear.frame(height: 0).id(Self.topID)
         if requestCount > 0 { requestsRow }
         if !liveRow.isEmpty {
             LiveNowRow(items: liveRow, now: now, onOpen: actions.openLive)
@@ -148,7 +145,7 @@ struct SocialFeedContent<Card: View>: View {
                            onDiscard: { actions.discardFailed(pending.collapsed) })
         }
         ForEach(posts) { item in
-            ForEach(cheers.filter { (cheersRow[$0.newerPostId] ?? $0.newerPostId) == item.id }) { pair in
+            ForEach(cheers.filter { $0.newerPostId == item.id }) { pair in
                 CheersPairRow(pair: pair) { actions.openCheers(pair) }
             }
             card(item)
