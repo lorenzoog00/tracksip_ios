@@ -2,11 +2,13 @@ import SwiftUI
 
 // MARK: - Help
 
-/// Getting started, the guide, the legal pages and which build this is. The admin's photo
-/// review sits here too, for the accounts in `AdminAccess`.
+/// Getting started, the guide, the photos kept on this phone, the legal pages and which
+/// build this is. The admin's photo review sits here too, for the accounts in `AdminAccess`.
 struct HelpScreen: View {
     @EnvironmentObject private var appState: AppState
     @Environment(SettingsEnvironment.self) private var settings
+    /// What the night photos folder holds, read each time the page opens.
+    @State private var photoSurvey: NightPhotoSurvey.Result?
 
     var body: some View {
         SettingsScrollPage("Help") {
@@ -20,6 +22,13 @@ struct HelpScreen: View {
                 }
                 SettingsLinkRow("Alcohol & BAC guide", icon: "book.fill") {
                     LearnView()
+                }
+            }
+            SettingsSection("This phone") {
+                SettingsLinkRow("Photos on this phone", icon: "photo.on.rectangle",
+                                subtitle: PhotoStorageCopy.rowSubtitle(photoSurvey)) {
+                    PhotoStorageScreen(survey: photoSurvey ?? NightPhotoSurvey.Result(),
+                                       search: NightPhotoRecovery.lastSearch())
                 }
             }
             SettingsSection("Legal") {
@@ -36,6 +45,15 @@ struct HelpScreen: View {
                 }
             }
             versionRow
+        }
+        .task(id: appState.nightPhotoRevision) {
+            let nights = appState.events.map {
+                NightPhotoRecovery.Night(id: $0.id, start: $0.startTime, end: $0.endTime)
+            }
+            let root = NightPhotoStore.rootFolder
+            photoSurvey = await Task.detached(priority: .utility) {
+                NightPhotoSurvey.survey(root: root, nights: nights)
+            }.value
         }
     }
 

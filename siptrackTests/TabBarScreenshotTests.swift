@@ -110,6 +110,15 @@ struct TabBarScreenshotTests {
         let nudgedImage = try await Self.render(Self.overBackdrop(nudged, margin: margin, text: .large),
                                                 phone: phone, in: scene)
         try ScreenshotRig.save(nudgedImage, as: "bar-nights-night-nudge-default.png", in: directory)
+
+        // The camera in the night's stage colour: yellow, red-orange, and Danger's dark red
+        // with a white camera.
+        for (name, bac) in [("buzzed", 0.04), ("impaired", 0.11), ("danger", 0.36)] {
+            let staged = Self.bar(selected: .home, nightRunning: true, liveBAC: bac)
+            let stagedImage = try await Self.render(Self.overBackdrop(staged, margin: margin, text: .large),
+                                                    phone: phone, in: scene)
+            try ScreenshotRig.save(stagedImage, as: "bar-nights-camera-\(name)-default.png", in: directory)
+        }
         let requests = Self.bar(selected: .social, nightRunning: false, unseenActivity: 3)
         let requestsImage = try await Self.render(Self.overBackdrop(requests, margin: margin, text: .large),
                                                   phone: phone, in: scene)
@@ -234,11 +243,12 @@ struct TabBarScreenshotTests {
 
     private static let now = Date()
 
-    private static func bar(selected: AppTab, nightRunning: Bool, nudgesPhoto: Bool = false,
-                            unseenActivity: Int = 0) -> AppTabBar {
+    private static func bar(selected: AppTab, nightRunning: Bool, liveBAC: Double? = nil,
+                            nudgesPhoto: Bool = false, unseenActivity: Int = 0) -> AppTabBar {
         AppTabBar(
             selected: selected,
             nightRunning: nightRunning,
+            liveStage: liveBAC.map { IntoxicationStage.stage(for: $0) },
             profile: me,
             unseenActivity: unseenActivity,
             friendsOut: true,

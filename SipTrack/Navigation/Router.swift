@@ -46,6 +46,9 @@ final class Router {
     /// A friend link (universal or siptrack://u/) was opened: RootView switches to Social,
     /// which presents the add-friend sheet and clears this when it is dismissed.
     var pendingFriendLink: String? = nil
+    /// The pending friend link came from a tapped push ("a contact joined"), not a shared
+    /// link: it belongs to the signed-in account, so it is not kept through a sign-out.
+    private(set) var friendLinkFromPush = false
     /// An activity push was tapped (a reaction, comment, reply or mention on a photo, a
     /// friend request or an acceptance): RootView switches to Social, which opens the photo,
     /// the bell's list or the new friend's profile, and clears this.
@@ -75,6 +78,12 @@ final class Router {
         }
     }
 
+    /// A tapped push, through the same door, marking a friend link it carries as the account's.
+    func open(push route: PushRoute) {
+        open(DeepLink(push: route))
+        if case .add = route { friendLinkFromPush = true }
+    }
+
     /// True once for each time the friends list was asked for: the screen that pushes it
     /// calls this, so two taps on a push open one list.
     func takeOpenFriends() -> Bool {
@@ -95,6 +104,7 @@ final class Router {
         case .selectTab(let tab):
             selectedTab = tab
         case .addFriend(let username):
+            friendLinkFromPush = false
             pendingFriendLink = username
         case .activity(let activity):
             pendingActivity = activity

@@ -31,9 +31,7 @@ struct NightGlass: View {
     private var bandHeight: CGFloat { height / CGFloat(IntoxicationStage.all.count) }
 
     /// Dark text reads on every level's colour except the darkest one.
-    private var onLiquid: Color {
-        stage.name == "Danger" ? .white : Color.black.opacity(0.82)
-    }
+    private var onLiquid: Color { stage.onColor }
 
     var body: some View {
         VStack(spacing: 10) {
@@ -122,7 +120,7 @@ struct NightGlass: View {
             if let limit { limitLabel(limit) }
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Blood alcohol \(String(format: "%.3f", bac)) percent, \(stage.name)")
+        .accessibilityLabel("Blood alcohol \(BACText.friendly(bac)) percent, \(stage.name)")
     }
 
     private var levelAnimation: Animation {
@@ -131,7 +129,7 @@ struct NightGlass: View {
 
     private func number(_ color: Color) -> some View {
         VStack(spacing: 0) {
-            Text(String(format: "%.3f", bac))
+            Text(BACText.friendly(bac))
                 .font(.system(size: height * 0.17, weight: .bold, design: .rounded))
                 .monospacedDigit()
                 .contentTransition(.numericText(value: bac))

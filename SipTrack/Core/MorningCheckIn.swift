@@ -202,7 +202,7 @@ enum MorningCheckIn {
 
     /// Reads `requestReport`'s answer to a `morning` request: `{morning,
     /// remaining}` or `{pending: true}`. `remaining` is nil when absent or
-    /// null (Pro). Throws when `morning` is there but can't be read as a plan.
+    /// null. Throws when `morning` is there but can't be read as a plan.
     static func response(from result: [String: Any], eventId: String) throws -> Response {
         let remaining = result["remaining"] as? Int
         guard let doc = result["morning"], !(doc is NSNull) else {

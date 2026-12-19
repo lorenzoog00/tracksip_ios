@@ -94,6 +94,49 @@ struct DSStatCell: View {
     }
 }
 
+/// A number read in one line with its word, the way it is said: "Drink 4", "Out 2:04",
+/// "0.05 BAC". The word is grey, the number in its tone; for a row of small facts under
+/// something else, where a `DSStatCell` would be too big.
+struct DSStatInline: View {
+    /// Which comes first when it is read.
+    enum Order {
+        case labelFirst
+        case valueFirst
+    }
+
+    private let value: String
+    private let label: String
+    private let order: Order
+    private let tone: DSStatTone
+
+    init(_ label: String, value: String, order: Order = .labelFirst, tone: DSStatTone = .neutral) {
+        self.value = value
+        self.label = label
+        self.order = order
+        self.tone = tone
+    }
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: DSSpacing.xxs) {
+            if order == .labelFirst { word }
+            Text(value)
+                .dsText(.headline)
+                .monospacedDigit()
+                .foregroundStyle(tone.color)
+            if order == .valueFirst { word }
+        }
+        .lineLimit(1)
+        .fixedSize()
+        .accessibilityElement(children: .combine)
+    }
+
+    private var word: some View {
+        Text(label)
+            .dsText(.footnote)
+            .foregroundStyle(DSColor.textSecondary)
+    }
+}
+
 /// How the cells of a `DSStatGrid` fall into rows.
 nonisolated enum DSStatGridLayout {
     /// Two cells to a row; one at the accessibility text sizes, where two no longer fit.
