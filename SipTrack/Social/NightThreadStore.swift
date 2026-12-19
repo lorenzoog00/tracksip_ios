@@ -257,32 +257,17 @@ final class NightThreadStore: ObservableObject {
     func send(_ text: String) async -> Bool {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard hasUser, !isUnavailable, !trimmed.isEmpty else { return false }
-        let pending = ThreadComment(
-            id: "pending-\(UUID().uuidString)",
-            uid: myUid,
-            username: myUsername,
-            text: trimmed,
-            mentions: [],
-            at: Date(),
-            isPending: true
-        )
+        let pending = CommentSend.pending(trimmed, uid: myUid, username: myUsername, at: Date())
         comments.append(pending)
         defer { mutations &+= 1 }
         do {
             var sent = try await FirebaseManager.shared.addComment(key, text: trimmed)
             sent.uid = myUid
             if sent.username.isEmpty { sent.username = myUsername }
-            if let index = comments.firstIndex(where: { $0.id == pending.id }) {
-                // A refresh may already have brought the confirmed comment in.
-                if comments.contains(where: { $0.id == sent.id }) {
-                    comments.remove(at: index)
-                } else {
-                    comments[index] = sent
-                }
-            }
+            comments = CommentSend.confirm(sent, pendingId: pending.id, in: comments)
             return true
         } catch {
-            comments.removeAll { $0.id == pending.id }
+            comments = CommentSend.rollBack(pending.id, in: comments)
             showSocialNotice(title: "Couldn't send comment", message: error.localizedDescription)
             return false
         }

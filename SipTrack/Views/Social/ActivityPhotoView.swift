@@ -21,6 +21,8 @@ struct ActivityPhotoView: View {
     @State private var read: PostRead?
     /// The comment sheet: up by itself once, marked, then from the card, unmarked.
     @State private var thread: ActivityPhotoTarget?
+    /// The sheet came from the card's comment button: the keyboard comes up with it.
+    @State private var threadTyping = false
     /// The target whose sheet has been up: it comes up by itself only once.
     @State private var sheetShownFor: String?
     /// The night pushed from the card's "● Live".
@@ -93,7 +95,8 @@ struct ActivityPhotoView: View {
             NightThreadSheet(
                 key: sheet.key,
                 ownerName: ActivityPhotoResolve.ownerName(target: sheet, nights: nights),
-                highlightCommentId: sheet.commentId
+                highlightCommentId: sheet.commentId,
+                typing: threadTyping
             )
         }
         .friendActionDialogs(actions)
@@ -159,7 +162,7 @@ struct ActivityPhotoView: View {
             PhotoPostCard(
                 item: item,
                 now: now,
-                onOpenThread: { openThread() },
+                onOpenThread: { openThread(typing: $0) },
                 onOpenNight: { openedNight = FeedItem(profile: item.profile, night: item.night) },
                 // No profile of mine to open from here.
                 onOpenProfile: item.isMine ? nil : { openedProfile = item.profile },
@@ -192,14 +195,16 @@ struct ActivityPhotoView: View {
         try? await Task.sleep(for: .milliseconds(650))
         guard !Task.isCancelled, showsPhoto, onScreen, thread == nil, sheetShownFor != target.id else { return }
         sheetShownFor = target.id
+        threadTyping = false
         thread = target
     }
 
     /// The comment sheet again, from the card: nothing marked this time.
-    private func openThread() {
+    private func openThread(typing: Bool) {
         var sheet = target
         sheet.commentId = nil
         sheetShownFor = target.id
+        threadTyping = typing
         thread = sheet
     }
 

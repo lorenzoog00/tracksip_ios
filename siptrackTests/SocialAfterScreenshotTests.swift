@@ -11,8 +11,8 @@ import UIKit
 
 /// The rebuilt Social feed in direction A ("now"), from its content views and hand-made data:
 /// the full feed (out tonight, "leo is out too", a ¡Salud! row, a night's photos as one card with dots), one
-/// post, the top bar (wordmark, night pill, bell), the stamp's four states (with BAC, without, first drink, drink 9), the opened
-/// photo, the ¡Salud! moment, posts on their way, posts that failed, each
+/// post, the top bar (wordmark, night pill, bell), the stamp's four states (with BAC, without, first drink, drink 9), the ¡Salud!
+/// moment, posts on their way, posts that failed, each
 /// empty state, the screens before the feed and the comment sheet, at the default text size
 /// and at AX3. PNGs in `build/screenshots/social/after/`. Only a missing image fails.
 @Suite(.serialized)
@@ -72,7 +72,8 @@ struct SocialAfterScreenshotTests {
         let failed = SocialShots.queued(.failed, attempts: 5, assetId: asset.id)
 
         let comments = Self.comments(on: friendPost)
-        let busy = PostSocial(counts: [.beer: 4, .water: 1], mine: .beer, commentCount: 3, latestComment: comments.last)
+        let busy = PostSocial(counts: [.beer: 4, .water: 1], mine: .beer, commentCount: 3,
+                              preview: CommentPreview.make(latest: comments, sending: [], blocked: [], count: 3))
         let quiet = PostSocial()
         func card(_ item: PhotoFeedItem, _ social: PostSocial) -> PostCard {
             PostCard(item: item, now: SocialShots.now, social: social, actions: PostActions(openProfile: {}))
@@ -113,7 +114,7 @@ struct SocialAfterScreenshotTests {
                 .frame(maxHeight: .infinity, alignment: .top)
                 .safeAreaInset(edge: .top, spacing: 0) { topBar(night: true) }
         }
-        func sheet(_ rows: [CommentRowModel], opened: Bool = false) -> some View {
+        func sheet(_ rows: [CommentRowModel]) -> some View {
             CommentsSheetContent(title: NightThreadCopy.title(isOwn: false, ownerName: SocialShots.ana.username),
                                  now: SocialShots.now, rows: rows, counts: busy.counts, mine: busy.mine,
                                  reactors: ["diego.r", "sofia_m", "marco"],
@@ -123,10 +124,7 @@ struct SocialAfterScreenshotTests {
                                      [SocialShots.ana, SocialShots.diego, SocialShots.sofia, SocialShots.marco]
                                          .first { $0.username == name }
                                          ?? FriendProfile(uid: name, username: name, photoURL: nil, avatarColor: "")
-                                 },
-                                 lead: opened ? AnyView(OpenedPhotoLead(item: friendPost, now: SocialShots.now,
-                                                                        mine: busy.mine,
-                                                                        close: {})) : nil)
+                                 })
         }
 
         // The stamp at each level: its pill and tint, Sober to Danger.
@@ -146,7 +144,6 @@ struct SocialAfterScreenshotTests {
                 ("top-bar-over-feed", AnyView(overFeed()), 812),
                 ("top-bar-feed-top", AnyView(overFeed(scrolled: false)), 812),
                 ("stamp-levels", AnyView(levels.padding(DSSpacing.m)), nil),
-                ("opened-photo", AnyView(sheet(Self.rows(comments), opened: true)), text.isAccessibilitySize ? 2600 : 1400),
                 ("cheers", AnyView(CheersScreen(pair: pair, onCheers: {}, onContinue: {})), 812),
                 ("cheers-done", AnyView(CheersScreen(pair: pair, cheered: true, onCheers: {}, onContinue: {})), 812),
                 ("one-post", AnyView(card(friendPost, busy).padding(DSSpacing.m)), nil),

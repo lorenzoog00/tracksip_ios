@@ -5,7 +5,8 @@ import SwiftUI
 struct PhotoPostCard: View {
     let item: PhotoFeedItem
     let now: Date
-    let onOpenThread: () -> Void
+    /// The comments: true from the comment button, which brings the keyboard up with them.
+    let onOpenThread: (Bool) -> Void
     let onOpenNight: () -> Void
     /// nil on my own posts.
     let onOpenProfile: (() -> Void)?
@@ -21,7 +22,7 @@ struct PhotoPostCard: View {
     @State private var heldStore: NightThreadStore?
 
     init(item: PhotoFeedItem, now: Date,
-         onOpenThread: @escaping () -> Void, onOpenNight: @escaping () -> Void,
+         onOpenThread: @escaping (Bool) -> Void, onOpenNight: @escaping () -> Void,
          onOpenProfile: (() -> Void)?, onDelete: @escaping () -> Void,
          onReport: @escaping () -> Void, onBlock: @escaping () -> Void,
          onZoom: @escaping (Bool) -> Void = { _ in }) {
@@ -46,8 +47,11 @@ struct PhotoPostCard: View {
             now: now,
             social: PostSocial(counts: store.summary.counts, mine: store.myReaction,
                                commentCount: store.summary.visibleCommentCount(blocked: blocked),
-                               latestComment: store.summary.latest.last { !blocked.contains($0.uid) }),
-            actions: PostActions(openThread: onOpenThread, openNight: onOpenNight, openProfile: onOpenProfile,
+                               preview: CommentPreview.make(
+                                   latest: store.summary.latest, sending: store.comments.filter(\.isPending), blocked: blocked,
+                                   count: store.summary.visibleCommentCount(blocked: blocked))),
+            actions: PostActions(openThread: { onOpenThread(true) }, readThread: { onOpenThread(false) },
+                                 openNight: onOpenNight, openProfile: onOpenProfile,
                                  delete: onDelete, report: onReport, block: onBlock,
                                  react: { reaction in Task { await store.react(reaction) } },
                                  zoom: onZoom)

@@ -6,13 +6,16 @@ struct PostSocial: Equatable {
     var mine: Reaction? = nil
     /// nil when some may be from people I blocked: no number then (the sheet has it).
     var commentCount: Int? = 0
-    /// The newest comment from someone I haven't blocked.
-    var latestComment: ThreadComment? = nil
+    /// The newest comments from people I haven't blocked, and "View all N comments".
+    var preview = CommentPreview()
 }
 
 /// What a post's card asks of the screen it is on.
 struct PostActions {
+    /// The comment button: the comments, keyboard up.
     var openThread: () -> Void = {}
+    /// "View all" and the comment lines: the comments to read.
+    var readThread: () -> Void = {}
     /// The poster's night, from "Live".
     var openNight: () -> Void = {}
     /// nil on my own posts: there is no profile of mine to open from here.
@@ -30,7 +33,7 @@ struct PostActions {
 
 /// One photo on the feed, after BeReal: who posted it, "● Live" while their night is on and how
 /// long ago, the photos (a swipe away from the night's earlier ones, with dots under them), the
-/// reactions and comments under them, and the newest comment. ⋯ holds Delete on mine, Report and Block on a
+/// reactions and comments under them, and the newest comments. ⋯ holds Delete on mine, Report and Block on a
 /// friend's.
 struct PostCard: View {
     let item: PhotoFeedItem
@@ -59,12 +62,9 @@ struct PostCard: View {
             }
             .zIndex(1)
             footer
-            if let comment = social.latestComment {
-                latest(comment)
-                    .transition(.opacity)
-            }
+            CommentPreviewLines(preview: social.preview, open: actions.readThread)
         }
-        .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: social.latestComment?.id)
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: social.preview)
     }
 
     private var menu: some View {
@@ -112,28 +112,6 @@ struct PostCard: View {
             .accessibilityLabel(social.commentCount == nil ? "Comments" : (count == 1 ? "1 comment" : "\(count) comments"))
             .accessibilityHint("Opens the comments")
         }
-    }
-
-    /// The newest comment in one line under the photo, as BeReal does; it opens the rest.
-    private func latest(_ comment: ThreadComment) -> some View {
-        Button(action: actions.openThread) {
-            HStack(alignment: .firstTextBaseline, spacing: DSSpacing.xs) {
-                Text(CommentWords.attributed(comment, withName: true))
-                    .lineLimit(2)
-                    .multilineTextAlignment(.leading)
-                Spacer(minLength: 0)
-                Text(FriendNightFormat.ago(now.timeIntervalSince(comment.at)))
-                    .foregroundStyle(DSColor.textTertiary)
-                    .lineLimit(1)
-                    .fixedSize()
-            }
-            .dsText(.footnote)
-            .frame(maxWidth: .infinity, minHeight: DSSize.rowCompact, alignment: .leading)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(DSPlainButtonStyle())
-        .accessibilityLabel("Latest comment, @\(comment.username): \(comment.text)")
-        .accessibilityHint("Opens the comments")
     }
 
     // MARK: - Actions
