@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// A post on the feed or a pushed photo, with its thread: holds the photo's `NightThreadStore`
+/// A post on the feed or a pushed photo, with its thread: holds the photo's `ThreadStore`
 /// while on screen and hands its reactions and comments to `PostCard`.
 struct PhotoPostCard: View {
     let item: PhotoFeedItem
@@ -19,9 +19,9 @@ struct PhotoPostCard: View {
     var onZoom: (Bool) -> Void = { _ in }
 
     @EnvironmentObject private var friends: FriendsStore
-    @ObservedObject private var store: NightThreadStore
+    private let store: ThreadStore
     /// The store this card holds, released when it leaves the screen.
-    @State private var heldStore: NightThreadStore?
+    @State private var heldStore: ThreadStore?
 
     init(item: PhotoFeedItem, now: Date, pager: PhotoPager? = nil,
          onOpenThread: @escaping (Bool) -> Void, onOpenNight: @escaping () -> Void,
@@ -39,8 +39,7 @@ struct PhotoPostCard: View {
         self.onBlock = onBlock
         self.onZoom = onZoom
         // The photo's own thread, shared with its comment sheet through the store cache.
-        let myUid = FirebaseManager.shared.currentUserId() ?? ""
-        _store = ObservedObject(wrappedValue: NightThreadStore.store(for: item.threadKey, myUid: myUid))
+        store = ThreadStore.store(for: item.threadKey)
     }
 
     var body: some View {
