@@ -581,6 +581,8 @@ private struct AppTabBarHider: ViewModifier {
 struct AppTabBar: View {
     let selected: AppTab
     let nightRunning: Bool
+    /// The stage my running night is at: the camera takes its colour. Nil with no night.
+    let liveStage: IntoxicationStage?
     /// My avatar for Settings; a person glyph before a profile exists.
     let profile: FriendProfile?
     /// What came in since the activity bell was last opened (`ActivityStore.unseenCount`).
@@ -832,9 +834,11 @@ struct AppTabBar: View {
         return VStack(spacing: 3) {
             Image(systemName: center.symbol)
                 .font(.system(size: 21, weight: .semibold))
-                .foregroundStyle(Color.black)
+                .foregroundStyle(centerInk(center))
                 .frame(width: size, height: size)
                 .background(Circle().fill(centerFill(center)))
+                // A new stage fades in; it does not move, so Reduce Motion keeps it.
+                .animation(.easeInOut(duration: 0.6), value: liveStage?.name)
                 // In the tabs' icon slot, growing upwards so the name stays level.
                 .frame(height: named ? 28 : size, alignment: .bottom)
             if named {
@@ -881,8 +885,13 @@ struct AppTabBar: View {
         AppTabBarLayout.slot(at: finger.x, barWidth: barWidth) == AppTabBarLayout.centerSlot
     }
 
+    /// The camera in my night's stage colour (white where none is given); the moon amber.
     private func centerFill(_ center: AppTabBarCenter) -> Color {
-        center == .camera ? Color.white : Self.startNightColor
+        center == .camera ? (liveStage?.color ?? Color.white) : Self.startNightColor
+    }
+
+    private func centerInk(_ center: AppTabBarCenter) -> Color {
+        center == .camera ? (liveStage?.onColor ?? Color.black) : Color.black
     }
 }
 
@@ -946,9 +955,9 @@ struct AppTabBarMaterial: ViewModifier {
 
 /// What the live night pill says.
 nonisolated enum LiveNightPillText {
-    /// "0.035"
+    /// "0.03": the friendly BAC (`BACText`).
     static func bac(_ value: Double) -> String {
-        String(format: "%.3f", max(0, value))
+        BACText.friendly(value)
     }
 
     /// How long the night has run: "35m", "1h 29m". A start still ahead (the phone's clock
@@ -969,7 +978,7 @@ nonisolated enum LiveNightPillText {
         return minutes == 0 ? hrs : "\(hrs) \(mins)"
     }
 
-    /// VoiceOver's label: "Your night, BAC 0.035 percent, 1 hour 29 minutes", then the
+    /// VoiceOver's label: "Your night, BAC 0.03 percent, 1 hour 29 minutes", then the
     /// driving mode or incognito its icons show.
     static func label(bac: Double, since start: Date, now: Date,
                       drivingMode: Bool, incognito: Bool) -> String {
@@ -1012,7 +1021,7 @@ struct LiveNightPill: View {
         return HStack(spacing: 8) {
             liveDot
             Text(verbatim: "\(LiveNightPillText.bac(bac))%")
-                .font(.subheadline.weight(.bold).monospacedDigit())
+                .font(.system(.subheadline, design: .rounded, weight: .bold).monospacedDigit())
                 .foregroundStyle(stage.color)
             if night.drivingMode {
                 flag("car.fill")
@@ -1071,8 +1080,8 @@ struct LiveNightPillPlacement: ViewModifier {
 }
 
 /// The pill while a night runs; nothing, and no room taken, otherwise. With `bellAction`
-/// (Social's root) the row is always there, the activity bell at its right and the pill, if
-/// a night runs, centred clear of it.
+/// (Social's root) the row is always there: `SocialTopBar`, the wordmark at its left, the
+/// activity bell at its right and the pill, if a night runs, between them.
 struct LiveNightPillSlot: View {
     /// What tapping the bell does; nil leaves the pill alone, as on the other roots.
     let bellAction: (() -> Void)?
@@ -1080,9 +1089,7 @@ struct LiveNightPillSlot: View {
     @EnvironmentObject var appState: AppState
 
     /// The bell's circle from the edge of the screen, as the feed's margins.
-    private static let bellEdge: CGFloat = 16
-    /// The pill from each side of the bell's row: clear of the bell, and still centred.
-    private static let pillInset: CGFloat = 68
+    private static let bellEdge: CGFloat = DSSpacing.m
 
     /// The bell's touch area from the edge: it reaches past the circle all round.
     private static var bellPadding: CGFloat {
@@ -1096,21 +1103,15 @@ struct LiveNightPillSlot: View {
     var body: some View {
         if let bellAction {
             // As tall as the bell's touch area (or the pill), with the pill's own room over
-            // and under it.
-            ZStack {
+            // and under it, on the screen's black up under the status bar.
+            SocialTopBar(trailing: Self.bellPadding) {
                 if let night = appState.activeEvent {
                     LiveNightPill(night: night, bac: currentBAC(night))
-                        .padding(.horizontal, Self.pillInset)
                 }
-            }
-            .frame(maxWidth: .infinity, minHeight: ActivityBellButton.touchSize)
-            .overlay(alignment: .trailing) {
+            } bell: {
                 ActivityBellButton(action: bellAction)
-                    .padding(.trailing, Self.bellPadding)
             }
             .dynamicTypeSize(...DynamicTypeSize.accessibility2)
-            .padding(.top, 4)
-            .padding(.bottom, 8)
         } else if let night = appState.activeEvent {
             LiveNightPill(night: night, bac: currentBAC(night))
                 .modifier(LiveNightPillPlacement())

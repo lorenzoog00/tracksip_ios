@@ -144,7 +144,7 @@ struct NightOverView: View {
     /// The number as the night screen's glass shows it.
     private func glassNumber(height: CGFloat) -> some View {
         VStack(spacing: 0) {
-            Text(String(format: "%.3f", summary.bacNow))
+            Text(BACText.friendly(summary.bacNow))
                 .font(.system(size: height * 0.17, weight: .bold, design: .rounded))
                 .monospacedDigit()
             Text("BAC %")

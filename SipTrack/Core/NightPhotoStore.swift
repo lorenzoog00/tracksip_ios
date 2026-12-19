@@ -71,10 +71,6 @@ nonisolated enum NightPhotoStore {
         let folder = rootFolder.appendingPathComponent(folderName, isDirectory: true)
         do {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-            var values = URLResourceValues()
-            values.isExcludedFromBackup = true
-            var root = rootFolder
-            try? root.setResourceValues(values)
             let name = fileName(takenAt: date)
             guard let data = resized(image, maxSide: maxSide).jpegData(compressionQuality: 0.85) else { return nil }
             try data.write(to: folder.appendingPathComponent(name), options: [.atomic, .completeFileProtection])
@@ -115,6 +111,17 @@ nonisolated enum NightPhotoStore {
     }
 
     // MARK: - Files
+
+    /// Puts the folder back in the iCloud backup: up to 1.0.31 it was left out, so photos
+    /// were lost with a new or restored phone. Photos the person took are their own data,
+    /// which Apple's guidance says goes in the backup. Nothing happens without a folder.
+    static func includeInBackup(root: URL) {
+        var root = root
+        guard (try? root.resourceValues(forKeys: [.isExcludedFromBackupKey]))?.isExcludedFromBackup == true else { return }
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = false
+        try? root.setResourceValues(values)
+    }
 
     /// Application Support/Night Photos (`DataStore.nightPhotosRoot(in:)`).
     static var rootFolder: URL {

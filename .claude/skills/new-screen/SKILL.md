@@ -31,6 +31,10 @@ Replace the template's `Model` (a headline and items) with what the screen shows
 
 A `DSListRow` title is one line: keep it short and put the rest in `subtitle` ("Why food matters" / "First-pass metabolism"). State only a view needs, such as which row is open, is `@State` in the content, with its first value as an `init` argument so the test can draw it open.
 
+A form keeps what is typed in a `Draft` struct beside the content: the fields as `String`s, `isValid`, and `applied(to:)` that returns the saved value. The screen owns `@State var draft` and passes `$draft`; the test passes `.constant(draft)` and checks `isValid` and `applied` without a picture. A field is a row: `DSListRow("ABV (%)", trailing: { TextField(…).multilineTextAlignment(.trailing) })`, and so are a `Stepper` and a `DatePicker(…).labelsHidden()`. One choice of a few is a group of rows with `accessory: .symbol("checkmark")` on the chosen one.
+
+The preview costs about ten lines and the screenshot test already draws every state: leave it out when the screen would otherwise come out longer than the view it replaces.
+
 `Actions` holds one closure per thing a tap asks for (`open`, `delete`); the content calls them, the screen decides what they do. A link that only pushes can be a `NavigationLink(value: Route.x)` inside the content.
 
 ## 4. Its Route
@@ -45,6 +49,8 @@ Only for a screen pushed by value. One opened by a `NavigationLink { }` or a she
 A screen that replaces an old view keeps the old view's `Route` and swaps only the line in `RouteDestinationView`; then delete the old view in the same pull request. If an open pull request still writes the old name, leave `typealias OldView = NewScreen` beside the screen, with that pull request's number, instead of editing its files.
 
 ## 5. Screenshots, before and after
+
+Name the test file `siptrackTests/<Screen>ScreenshotTests.swift`, holding a suite of the same name, as the generator does. CI's `screenshots` label runs only the suites whose file ends in `ScreenshotTests.swift` or mentions `build/screenshots`. A test that only calls `ScreenshotRig` under any other name is skipped, and no folder appears in the artifact.
 
 A rebuilt screen gets two CI runs on its pull request:
 
