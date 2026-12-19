@@ -1,10 +1,13 @@
 {
+  "app_state_in_features": 19,
   "app_state_lines": 2632,
   "color_hex": 108,
+  "firebase_imports_outside_services": 12,
   "fixed_font_sizes": 577,
   "literal_corner_radii": 224,
   "literal_paddings": 608,
   "shared_in_views": 165,
   "swift_lines": 53143,
-  "task_sleep_in_views": 47
+  "task_sleep_in_views": 47,
+  "ui_imports_in_core_models": 9
 }

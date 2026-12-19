@@ -69,6 +69,23 @@ Drinks consumed fast enough to trip gulp detection switch to instant Widmark abs
 
 Views, `AppState`, Firebase sync, ad attribution, and the Watch/widget targets are not currently covered.
 
+## Production safety settings (`scripts/setup-ops.mjs`)
+
+Turns on, in the Firebase project `device-streaming-8326abff`: Firestore point-in-time recovery (7 days) and delete protection, a daily backup kept 7 days, an email channel, an alert on any ERROR log from the functions or their scheduled jobs (at most one email an hour), and an alert when `pushLiveActivities` has not run for 30 minutes.
+
+```powershell
+gcloud auth application-default login
+npm ci --prefix scripts
+node scripts/setup-ops.mjs --email <address>
+```
+
+Without `--apply` it only reads production and prints what it would change. Add `--apply` to make the changes; it then reads everything again and says whether anything is still different. Running it again changes nothing that is already right, so it is safe to rerun after someone edits an alert in the console.
+
+- The address is an argument only: it is never written to the repo, and the script prints it masked.
+- Errors that are known and harmless go in `KNOWN_NOISE` at the top of the script, with the reason; the next run updates the alert.
+- The alerts are found by their `setup-ops-key` label, so renaming one in the console does not make a second.
+- Tests: `node --test scripts/setup-ops.test.mjs` (Google faked, no packages needed).
+
 ## Docs
 
 - `product.md` — product spec

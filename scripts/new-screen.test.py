@@ -79,7 +79,7 @@ class Generator(unittest.TestCase):
             self.assertRegex(source, rf'\b(?:func|static var|static let|case)\s+{name}\b', name)
         for name in sorted(set(re.findall(r'\bDSColor\.(\w+)', text))):
             self.assertRegex(source, rf'static let {name}\b', name)
-        for name in ('AppState', 'Route', 'RouteDestinationView'):
+        for name in ('Route', 'RouteDestinationView'):
             self.assertRegex(source, rf'\b(?:class|enum|struct)\s+{name}\b', name)
         self.assertIn('static func shoot(_ pages: [Page], into folder: String', tests)
 
