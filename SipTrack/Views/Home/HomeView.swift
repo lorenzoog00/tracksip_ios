@@ -108,7 +108,7 @@ struct HomeView: View {
         if firebase.isSignedIn {
             // The morning after: from the night's morning time until the next
             // night starts, for the latest night with no plan yet.
-            if let checkInId = appState.morningCheckInEventId() {
+            if let checkInId = appState.reports.morningCheckInEventId() {
                 MorningCheckInCard(eventId: checkInId)
             }
             if let userID = appState.currentUserId {

@@ -90,7 +90,7 @@ final class AIInsightsTests: XCTestCase {
 
     func test_recoveryBrief_isRequested() {
         XCTAssertTrue(
-            AppState.canRequestRecoveryBrief(
+            ReportsStore.canRequestRecoveryBrief(
                 aiReportsEnabled: true,
                 signedIn: true, alreadyRequested: false
             )
@@ -99,7 +99,7 @@ final class AIInsightsTests: XCTestCase {
 
     func test_recoveryBrief_aiReportsOff_isNotRequested() {
         XCTAssertFalse(
-            AppState.canRequestRecoveryBrief(
+            ReportsStore.canRequestRecoveryBrief(
                 aiReportsEnabled: false,
                 signedIn: true, alreadyRequested: false
             ),
@@ -109,7 +109,7 @@ final class AIInsightsTests: XCTestCase {
 
     func test_recoveryBrief_signedOut_isNotRequested() {
         XCTAssertFalse(
-            AppState.canRequestRecoveryBrief(
+            ReportsStore.canRequestRecoveryBrief(
                 aiReportsEnabled: true,
                 signedIn: false, alreadyRequested: false
             )
@@ -118,7 +118,7 @@ final class AIInsightsTests: XCTestCase {
 
     func test_recoveryBrief_alreadyRequested_isNotRequestedAgain() {
         XCTAssertFalse(
-            AppState.canRequestRecoveryBrief(
+            ReportsStore.canRequestRecoveryBrief(
                 aiReportsEnabled: true,
                 signedIn: true, alreadyRequested: true
             ),

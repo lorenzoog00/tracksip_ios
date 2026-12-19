@@ -165,34 +165,3 @@ enum MorningPlanDisplay {
         plan.breakfast.photoUrl == nil || plan.activities.contains { $0.photoUrl == nil }
     }
 }
-
-extension AppState {
-    /// What the night summary shows for this night (`MorningSummaryRow`).
-    ///
-    /// "Later" asks the Home card's own question at the night's morning time, so
-    /// the "tomorrow morning" line follows exactly the same rules as the card
-    /// that will replace it.
-    func morningSummaryRow(eventId: String, now: Date = Date()) -> MorningSummaryRow {
-        guard let event = events.first(where: { $0.id == eventId }) else { return .hidden }
-        let hasOldReport = event.aiReport != nil || nightRecoveries.contains { $0.id == eventId }
-        let isCheckInNight = morningCheckInEventId(now: now) == eventId
-        var isCheckInNightLater = false
-        if !isCheckInNight, let end = event.endTime {
-            let morning = MorningCheckIn.morningTime(nightEnd: end)
-            isCheckInNightLater = now < morning && morningCheckInEventId(now: morning) == eventId
-        }
-        return .resolve(hasOldReport: hasOldReport, hasPlan: morningPlans[eventId] != nil,
-                        isCheckInNight: isCheckInNight, isCheckInNightLater: isCheckInNightLater)
-    }
-
-    /// The check-in's one-line recap of the night (`MorningPlanDisplay.recap`).
-    func morningRecap(for event: NightEvent) -> String {
-        let nightEntries = entries.filter { $0.eventId == event.id }
-        return MorningPlanDisplay.recap(
-            drinks: nightEntries.reduce(0) { $0 + $1.quantity },
-            topDrink: MorningPlanDisplay.topDrinkName(entries: nightEntries, drinkTypes: allDrinkTypes),
-            ended: (event.endTime ?? Date()).formatted(date: .omitted, time: .shortened),
-            waters: waterEntries.filter { $0.eventId == event.id }.count
-        )
-    }
-}

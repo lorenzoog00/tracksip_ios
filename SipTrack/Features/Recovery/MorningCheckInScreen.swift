@@ -26,12 +26,12 @@ struct MorningCheckInSheet: View {
     }
 }
 
-/// The morning check-in of one night. It reads the night and its plan's progress from the
-/// app's state for `MorningCheckInContent`, asks for the plan and pushes it when it arrives.
+/// The morning check-in of one night. It reads the night and its plan's progress from
+/// `ReportsStore` for `MorningCheckInContent`, asks for the plan and pushes it when it arrives.
 struct MorningCheckInScreen: View {
     let eventId: String
     let preselected: Symptom?
-    @EnvironmentObject private var appState: AppState
+    @Environment(ReportsStore.self) private var reports
     @Environment(Router.self) private var router
 
     var body: some View {
@@ -51,28 +51,28 @@ struct MorningCheckInScreen: View {
             }
         }
         // Pushed when the plan arrives. The plan view hides its back button.
-        .navigationDestination(isPresented: .constant(appState.morningPlans[eventId] != nil)) {
+        .navigationDestination(isPresented: .constant(reports.morningPlans[eventId] != nil)) {
             RecoveryPlanView(eventId: eventId, onDone: close)
         }
     }
 
     private var model: MorningCheckInContent.Model? {
-        guard let event = appState.events.first(where: { $0.id == eventId }) else { return nil }
+        guard let event = reports.night(eventId) else { return nil }
         return MorningCheckInContent.Model(
             label: MorningPlanDisplay.checkInLabel(nightStart: event.startTime),
-            recap: appState.morningRecap(for: event),
+            recap: reports.morningRecap(for: event),
             status: MorningCheckInContent.status(
-                building: appState.buildingMorningPlanFor == eventId,
-                aiEnabled: appState.userProfile.aiReportsEnabled == true,
-                unavailable: appState.morningPlanUnavailable.contains(eventId),
-                failed: appState.morningPlanFailed.contains(eventId)),
-            isBusy: appState.buildingMorningPlanFor != nil)
+                building: reports.buildingMorningPlanFor == eventId,
+                aiEnabled: reports.aiReportsEnabled,
+                unavailable: reports.morningPlanUnavailable.contains(eventId),
+                failed: reports.morningPlanFailed.contains(eventId)),
+            isBusy: reports.buildingMorningPlanFor != nil)
     }
 
     private var actions: MorningCheckInContent.Actions {
         MorningCheckInContent.Actions(
-            getPlan: { appState.requestMorningPlan(eventId: eventId, symptoms: $0) },
-            changeAnswers: { _ = appState.morningPlanUnavailable.remove(eventId) },
+            getPlan: { reports.requestMorningPlan(eventId: eventId, symptoms: $0) },
+            changeAnswers: { _ = reports.morningPlanUnavailable.remove(eventId) },
             close: close,
             enableAI: {
                 close()
