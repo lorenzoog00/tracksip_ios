@@ -11,8 +11,8 @@ import UIKit
 
 /// The rebuilt Social feed in direction A ("now"), from its content views and hand-made data:
 /// the full feed (out tonight, "leo is out too", a ¡Salud! row, a night's photos as one card with dots), one
-/// post, the top bar (wordmark, night pill, bell), the stamp's four states (with BAC, without, first drink, drink 9), the opened
-/// photo, the ¡Salud! moment, posts on their way, posts that failed, each
+/// post, the top bar (wordmark, night pill, bell), the stamp's four states (with BAC, without, first drink, drink 9), the ¡Salud!
+/// moment, posts on their way, posts that failed, each
 /// empty state, the screens before the feed and the comment sheet, at the default text size
 /// and at AX3. PNGs in `build/screenshots/social/after/`. Only a missing image fails.
 @Suite(.serialized)
@@ -72,15 +72,11 @@ struct SocialAfterScreenshotTests {
         let failed = SocialShots.queued(.failed, attempts: 5, assetId: asset.id)
 
         let comments = Self.comments(on: friendPost)
-        let busy = PostSocial(counts: [.beer: 4, .water: 1], mine: .beer, commentCount: 3, latestComment: comments.last)
+        let busy = PostSocial(counts: [.beer: 4, .water: 1], mine: .beer, commentCount: 3,
+                              preview: CommentPreview.make(latest: comments, sending: [], blocked: [], count: 3))
         let quiet = PostSocial()
-        // A night's photos are one card: `page` of them on show, with the dots under it.
-        func card(_ item: PhotoFeedItem, _ social: PostSocial, page: Int = 0) -> PostCard {
-            let pages = NightPhotoPages.pages(of: item, in: allPosts)
-            let shown = min(page, pages.count - 1)
-            return PostCard(item: pages[shown], now: SocialShots.now, social: social,
-                            actions: PostActions(openProfile: {}),
-                            pager: pages.count > 1 ? PhotoPager(posts: pages.map(\.post), index: shown, select: { _ in }) : nil)
+        func card(_ item: PhotoFeedItem, _ social: PostSocial) -> PostCard {
+            PostCard(item: item, now: SocialShots.now, social: social, actions: PostActions(openProfile: {}))
         }
         func feed(_ posts: [PhotoFeedItem], footer: SocialFeedFooter, live: [FeedItem] = [],
                   requests: Int = 0, pending: SocialPendingRows = SocialPendingRows(),
@@ -111,13 +107,14 @@ struct SocialAfterScreenshotTests {
         }
         // The feed scrolled a little under the bar, my live post first, as on the owner's phone
         // with 1.0.32: the bar must hide what passes under it.
-        func overFeed() -> some View {
+        // With `scrolled` false, the feed at its top: my live post's header whole under the bar.
+        func overFeed(scrolled: Bool = true) -> some View {
             feed([myPost, friendPost], footer: .none, scrolls: false)
-                .offset(y: -DSSpacing.xl * 2)
+                .offset(y: scrolled ? -DSSpacing.xl * 2 : .zero)
                 .frame(maxHeight: .infinity, alignment: .top)
                 .safeAreaInset(edge: .top, spacing: 0) { topBar(night: true) }
         }
-        func sheet(_ rows: [CommentRowModel], opened: Bool = false) -> some View {
+        func sheet(_ rows: [CommentRowModel]) -> some View {
             CommentsSheetContent(title: NightThreadCopy.title(isOwn: false, ownerName: SocialShots.ana.username),
                                  now: SocialShots.now, rows: rows, counts: busy.counts, mine: busy.mine,
                                  reactors: ["diego.r", "sofia_m", "marco"],
@@ -127,23 +124,26 @@ struct SocialAfterScreenshotTests {
                                      [SocialShots.ana, SocialShots.diego, SocialShots.sofia, SocialShots.marco]
                                          .first { $0.username == name }
                                          ?? FriendProfile(uid: name, username: name, photoURL: nil, avatarColor: "")
-                                 },
-                                 lead: opened ? AnyView(OpenedPhotoLead(item: friendPost, now: SocialShots.now,
-                                                                        mine: busy.mine,
-                                                                        close: {})) : nil)
+                                 })
         }
 
+        // The stamp at each level: its pill and tint, Sober to Danger.
+        let levels = VStack(spacing: DSSpacing.m) {
+            ForEach([0.01, 0.04, 0.06, 0.11, 0.19, 0.29, 0.36], id: \.self) { bac in
+                PostStamp(row: PostStampRow(drinkName: "Margarita", drinkIcon: "wine-outline", drinkNumber: 4,
+                                            takenAt: SocialShots.now, out: 124 * 60, bac: bac))
+            }
+        }
         for text in [DynamicTypeSize.large, .accessibility3] {
             let size = SocialShots.sizeName(text)
             let pages: [(String, AnyView, CGFloat?)] = [
-                ("full-feed", AnyView(feed([myPost, friendPost, oldPost], footer: .none, live: SocialShots.liveRow,
+                ("full-feed", AnyView(feed(allPosts, footer: .none, live: SocialShots.liveRow,
                                            requests: 2, pending: SocialPendingRows(cards: [posting]),
                                            outToo: SocialShots.diego, scrolls: false)), nil),
                 ("top-bar", AnyView(VStack(spacing: DSSpacing.l) { topBar(night: true); topBar(night: false) }), nil),
                 ("top-bar-over-feed", AnyView(overFeed()), 812),
-                ("night-photos", AnyView(card(friendPost, quiet).padding(DSSpacing.m)), nil),
-                ("night-photos-page-2", AnyView(card(friendPost, quiet, page: 1).padding(DSSpacing.m)), nil),
-                ("opened-photo", AnyView(sheet(Self.rows(comments), opened: true)), text.isAccessibilitySize ? 2600 : 1400),
+                ("top-bar-feed-top", AnyView(overFeed(scrolled: false)), 812),
+                ("stamp-levels", AnyView(levels.padding(DSSpacing.m)), nil),
                 ("cheers", AnyView(CheersScreen(pair: pair, onCheers: {}, onContinue: {})), 812),
                 ("cheers-done", AnyView(CheersScreen(pair: pair, cheered: true, onCheers: {}, onContinue: {})), 812),
                 ("one-post", AnyView(card(friendPost, busy).padding(DSSpacing.m)), nil),

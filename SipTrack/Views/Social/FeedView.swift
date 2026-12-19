@@ -2,7 +2,7 @@ import SwiftUI
 
 /// The feed's host: reads the stores and hands `SocialFeedContent` what to draw, then does
 /// what is tapped in it. Friends' nights open from the out-tonight row or a post's "Live"; a
-/// photo opens with its comments; a fresh ¡Salud! comes up full screen once.
+/// photo's comments come up in a sheet over the feed; a fresh ¡Salud! comes up full screen once.
 struct FeedView: View {
     @EnvironmentObject var friends: FriendsStore
     @EnvironmentObject var appState: AppState
@@ -19,10 +19,10 @@ struct FeedView: View {
     /// The camera or the new-night sheet of the bar is up, or on its way down.
     let barCoverUp: Bool
 
-    /// The photo opened with its comments, and its poster's name.
+    /// The photo whose comments are up, its poster's name, and whether the keyboard came too.
     @State private var thread: NightKey?
     @State private var threadOwnerName = ""
-    @State private var threadItem: PhotoFeedItem?
+    @State private var threadTyping = false
     /// The ¡Salud! up full screen, and the pairs already shown on this phone.
     @State private var cheersUp: CheersPair?
     @AppStorage("social.cheersShown") private var cheersShown = ""
@@ -72,9 +72,8 @@ struct FeedView: View {
                                            postedAwaiting: photoFeed.myPostedAwaiting, offline: postCenter.isOffline),
                 myProfile: friends.myProfile,
                 outToo: outToo,
-                posts: NightPhotoPages.leads(posts),
+                posts: posts,
                 cheers: pairs,
-                cheersRow: NightPhotoPages.leadIds(posts),
                 footer: SocialFeedFooter.pick(nightsKnown: friends.nightsKnown, hasFriends: !friends.friends.isEmpty,
                                               hasFriendPosts: posts.contains { !$0.isMine },
                                               friendPhotosLoaded: photoFeed.friendPhotosLoaded),
@@ -82,10 +81,7 @@ struct FeedView: View {
                 scrollToTopTrigger: reselect,
                 actions: feedActions(posts: posts)
             ) { item in
-                // A night's photos are one card: the newest, and a swipe to the earlier ones.
-                NightPhotoCarousel(pages: NightPhotoPages.pages(of: item, in: posts)) { page, pager in
-                    postCard(page, now: now, pager: pager, rowId: item.id)
-                }
+                postCard(item, now: now)
             }
             // Pull to refresh: dead photo listeners attach again and waiting posts go.
             .refreshable { await photoFeed.refresh() }
@@ -96,8 +92,8 @@ struct FeedView: View {
         .navigationDestination(isPresented: Binding(get: { openedProfile != nil }, set: { if !$0 { openedProfile = nil } })) {
             if let openedProfile { FriendProfileScreen(profile: openedProfile).endsAboveAppTabBar() }
         }
-        .sheet(item: $thread, onDismiss: { threadItem = nil }) { key in
-            NightThreadSheet(key: key, ownerName: threadOwnerName, opened: threadItem)
+        .sheet(item: $thread) { key in
+            NightThreadSheet(key: key, ownerName: threadOwnerName, typing: threadTyping)
         }
         .fullScreenCover(item: $cheersUp, onDismiss: showNextCheers) { pair in
             CheersCover(pair: pair, myUid: friends.currentUid ?? "")
@@ -164,10 +160,10 @@ struct FeedView: View {
         )
     }
 
-    /// A photo opened full height, with its reactions and comments.
-    private func open(_ item: PhotoFeedItem) {
+    /// A photo's comments over the feed; from the comment button with the keyboard up.
+    private func open(_ item: PhotoFeedItem, typing: Bool = false) {
         threadOwnerName = item.profile.username
-        threadItem = item
+        threadTyping = typing
         thread = item.threadKey
     }
 
@@ -192,13 +188,11 @@ struct FeedView: View {
         cheersUp = pair
     }
 
-    /// `item`, the photo on show of the card `rowId` leads: a pinch lifts the whole card.
-    private func postCard(_ item: PhotoFeedItem, now: Date, pager: PhotoPager?, rowId: String) -> some View {
+    private func postCard(_ item: PhotoFeedItem, now: Date) -> some View {
         PhotoPostCard(
             item: item,
             now: now,
-            pager: pager,
-            onOpenThread: { open(item) },
+            onOpenThread: { open(item, typing: $0) },
             onOpenNight: { openedNight = FeedItem(profile: item.profile, night: item.night) },
             onOpenProfile: item.isMine ? nil : { openedProfile = item.profile },
             onDelete: { confirmDelete(item.post) },
@@ -209,7 +203,7 @@ struct FeedView: View {
                 actions.reportPost(item.post, by: item.profile)
             },
             onBlock: { actions.blockTarget = item.profile },
-            onZoom: { zoom.set(rowId, zooming: $0) }
+            onZoom: { zoom.set(item.id, zooming: $0) }
         )
     }
 

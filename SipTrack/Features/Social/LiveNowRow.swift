@@ -45,10 +45,11 @@ nonisolated enum LiveNowLabel {
     }
 }
 
-/// Friends out tonight, above the photos, like story rings: a green ring and dot and how long
-/// they've been out while their night is live; dimmed with a grey ring and "ended 2h" once it
-/// has ended (for 24 hours), live first. No BAC here, never an order by drinks: only who is
-/// out (App Store 1.4.3). Tapping one shows their night in a half sheet.
+/// Friends out tonight, above the photos, like story rings (R1): while their night is live, a
+/// ring and the level's word in the colour of their level, and the green live dot; dimmed with
+/// a grey ring and "ended 2h" once it has ended (for 24 hours), live first. Never a BAC number
+/// and never an order by drinks or level (App Store 1.4.3). Tapping one shows their night in a
+/// half sheet.
 struct LiveNowRow: View {
     /// `PhotoFeedOrdering.liveRow`: one per friend, live first, then recently ended.
     let items: [FeedItem]
@@ -76,6 +77,7 @@ struct LiveNowRow: View {
 
     private func friend(_ item: FeedItem, column: CGFloat) -> some View {
         let live = item.night.isLive(now: now)
+        let stage = IntoxicationStage.stage(for: item.night.bac(at: now))
         return Button { onOpen(item) } label: {
             VStack(spacing: DSSpacing.xxs) {
                 DSAvatar(name: item.profile.username, colorHex: item.profile.avatarColor,
@@ -83,11 +85,7 @@ struct LiveNowRow: View {
                     .frame(width: LiveNowLayout.avatarSize, height: LiveNowLayout.avatarSize)
                     .scaleEffect(LiveNowLayout.avatarSize / DSSize.avatar)
                     .opacity(live ? 1 : LiveNowLayout.endedOpacity)
-                    .padding(LiveNowLayout.ringGap + LiveNowLayout.ringWidth)
-                    .overlay {
-                        Circle().strokeBorder(live ? DSColor.success : DSColor.textTertiary,
-                                              lineWidth: LiveNowLayout.ringWidth)
-                    }
+                    .avatarRing(live ? stage.color : DSColor.textTertiary)
                     .overlay(alignment: .bottomTrailing) {
                         if live {
                             Circle()
@@ -101,10 +99,10 @@ struct LiveNowRow: View {
                     .dsText(.footnote)
                     .foregroundStyle(live ? DSColor.textPrimary : DSColor.textSecondary)
                     .lineLimit(1)
-                Text(live ? OutTonightCopy.timeOut(since: item.night.startedAt, now: now)
+                Text(live ? stage.name
                           : LiveNowLabel.ended(since: item.night.endedAt ?? item.night.lastDrinkAt, now: now))
-                    .dsText(.footnote)
-                    .foregroundStyle(DSColor.textTertiary)
+                    .dsText(.footnote, weight: live ? .semibold : .regular)
+                    .foregroundStyle(live ? stage.color : DSColor.textTertiary)
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
             }
@@ -114,16 +112,29 @@ struct LiveNowRow: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(DSPlainButtonStyle())
-        .accessibilityLabel(spokenLabel(item, live: live))
+        .accessibilityLabel(spokenLabel(item, live: live, level: stage.name))
         .accessibilityHint("Shows their night")
     }
 
-    /// "@ana, out for 2 hours" or "@ana, ended 2h ago".
-    private func spokenLabel(_ item: FeedItem, live: Bool) -> String {
+    /// "@ana, Buzzed, out for 2 hours" or "@ana, ended 2h ago".
+    private func spokenLabel(_ item: FeedItem, live: Bool, level: String) -> String {
         let who = "@\(item.profile.username)"
-        if live { return "\(who), \(OutTonightCopy.spokenTimeOut(since: item.night.startedAt, now: now))" }
+        if live { return "\(who), \(level), \(OutTonightCopy.spokenTimeOut(since: item.night.startedAt, now: now))" }
         let ago = FriendNightFormat.ago(now.timeIntervalSince(item.night.endedAt ?? item.night.lastDrinkAt))
         return ago == "just now" ? "\(who), ended just now" : "\(who), ended \(ago)"
+    }
+}
+
+extension View {
+    /// R1's ring round an avatar, in `color`: the level's, grey once a night has ended. With no
+    /// colour (the BAC is hidden) its room is kept, so avatars with and without line up.
+    func avatarRing(_ color: Color?) -> some View {
+        padding(LiveNowLayout.ringGap + LiveNowLayout.ringWidth)
+            .overlay {
+                if let color {
+                    Circle().strokeBorder(color, lineWidth: LiveNowLayout.ringWidth)
+                }
+            }
     }
 }
 

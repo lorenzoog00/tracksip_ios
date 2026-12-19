@@ -26,10 +26,10 @@ struct CommentActions {
     var pick: (String) -> Void = { _ in }
 }
 
-/// A photo opened, or its comments: the photo itself at the top when `lead` is given (the
-/// opened photo of direction A), else a title; both reaction pills and the faces of who
-/// reacted; the comments as plain rows (bold name, grey time, the words); and a pill-shaped
-/// field with a round send button. A photo that is gone says so and nothing else.
+/// A photo's comments, as a sheet over the feed (BeReal, Instagram): a title; both reaction
+/// pills and the faces of who reacted; the comments as plain rows (bold name, grey time, the
+/// words); and a pill-shaped field with a round send button, above the keyboard. A photo that is
+/// gone says so and nothing else.
 struct CommentsSheetContent: View {
     let title: String
     let now: Date
@@ -52,9 +52,8 @@ struct CommentsSheetContent: View {
     /// The avatar beside a suggested name.
     var profile: (String) -> FriendProfile = { FriendProfile(uid: $0, username: $0, photoURL: nil, avatarColor: "") }
     var actions = CommentActions()
-    /// The opened photo with its header, scrolling with the comments; nil for a sheet of
-    /// comments alone, under a title.
-    var lead: AnyView?
+    /// Opened from the comment button: the field takes the keyboard at once.
+    var typing = false
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @FocusState private var composerFocused: Bool
@@ -69,18 +68,15 @@ struct CommentsSheetContent: View {
                 DSEmptyState(systemImage: "moon.zzz", title: NightThreadCopy.unavailable)
                     .frame(maxHeight: .infinity)
             } else {
-                if lead == nil {
-                    Text(title)
-                        .dsText(.headline)
-                        .foregroundStyle(DSColor.textPrimary)
-                        .lineLimit(1)
-                        .accessibilityAddTraits(.isHeader)
-                        .padding(.top, DSSpacing.l)
-                    reactions
-                        .padding(.horizontal, DSSpacing.m)
-                        .padding(.vertical, DSSpacing.s)
-                    Rectangle().fill(DSColor.separator).frame(height: DSSize.hairline)
-                }
+                Text(title)
+                    .dsText(.headline, color: DSColor.textPrimary)
+                    .lineLimit(1)
+                    .accessibilityAddTraits(.isHeader)
+                    .padding(.top, DSSpacing.l)
+                reactions
+                    .padding(.horizontal, DSSpacing.m)
+                    .padding(.vertical, DSSpacing.s)
+                Rectangle().fill(DSColor.separator).frame(height: DSSize.hairline)
                 comments
             }
         }
@@ -88,6 +84,7 @@ struct CommentsSheetContent: View {
             if !unavailable { composer }
         }
         .background(DSColor.background.ignoresSafeArea())
+        .onAppear { if typing && !unavailable { composerFocused = true } }
     }
 
     // MARK: - Header
@@ -129,11 +126,6 @@ struct CommentsSheetContent: View {
         ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0) {
-                    if let lead {
-                        lead
-                        reactions
-                            .padding(.vertical, DSSpacing.s)
-                    }
                     if rows.isEmpty { noRows.transition(.opacity) }
                     ForEach(rows) { row in
                         commentRow(row)
@@ -147,8 +139,8 @@ struct CommentsSheetContent: View {
                 .animation(listAnimation, value: rows.map(\.id))
                 .animation(listAnimation, value: rows.map(\.comment.isPending))
             }
-            // The opened photo starts at its top; comments alone start at the newest.
-            .defaultScrollAnchor(lead == nil ? .bottom : .top)
+            // The newest comments first in view, by the field.
+            .defaultScrollAnchor(.bottom)
             .scrollDismissesKeyboard(.interactively)
             // My comment just went out: bring it into view.
             .onChange(of: rows.last?.id) { _, _ in

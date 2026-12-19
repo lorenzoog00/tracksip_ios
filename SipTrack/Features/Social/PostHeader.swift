@@ -69,7 +69,9 @@ struct PostHeader<Trailing: View>: View {
     }
 
     private var avatar: some View {
+        // R1: the ring in the level of the photo's BAC; none when its owner hides the BAC.
         DSAvatar(name: item.profile.username, colorHex: item.profile.avatarColor, photoURL: item.profile.photoURL)
+            .avatarRing(item.post.bac.map { IntoxicationStage.stage(for: $0).color })
     }
 
     private var name: some View {
@@ -103,48 +105,5 @@ struct PostThumb: View {
                     .strokeBorder(DSColor.textPrimary, lineWidth: DSSize.hairline)
             }
             .accessibilityHidden(true)
-    }
-}
-
-/// The head of an opened photo: who and when with ✕ to close, then the photos, double tapped
-/// for 🍻 like on the feed. The reactions and comments follow it (`CommentsSheetContent`).
-struct OpenedPhotoLead: View {
-    let item: PhotoFeedItem
-    let now: Date
-    /// My reaction on it: a double tap never takes 🍻 back.
-    let mine: Reaction?
-    var react: (Reaction) -> Void = { _ in }
-    var zoom: (Bool) -> Void = { _ in }
-    let close: () -> Void
-
-    @Environment(\.socialServices) private var services
-    @State private var pop = 0
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: DSSpacing.s) {
-            PostHeader(item: item, now: now) {
-                DSIconButton(systemName: "xmark", label: "Close", action: close)
-            }
-            VStack(spacing: .zero) {
-                PostPhoto(post: item.post, accessibilityText: photoText, pop: pop,
-                          onDoubleTap: doubleTap, onZoom: zoom)
-                    .zIndex(1)
-                PostStamp(row: PostStampRow(item.post, night: item.night))
-            }
-            .zIndex(1)
-        }
-        .padding(.top, DSSpacing.m)
-    }
-
-    private func doubleTap() {
-        services.haptic(.light)
-        if mine != PhotoDoubleTap.reaction { react(PhotoDoubleTap.reaction) }
-        pop &+= 1
-    }
-
-    private var photoText: String {
-        let who = item.isMine ? "Your photo" : "@\(item.profile.username)'s photo"
-        let when = PostStatusLabel.spokenText(takenAt: item.post.takenAt, nightIsLive: item.night.isLive(now: now), now: now)
-        return "\(who), \(when)"
     }
 }

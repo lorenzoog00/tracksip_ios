@@ -43,7 +43,10 @@ struct PostStampTests {
         #expect(PostStampFormat.bac(0.0514) == "0.05")
         #expect(PostStampFormat.bac(0.061) == "0.06")
         #expect(PostStampFormat.bac(0) == "0.00")
+        // Floored: never the next level's first number before the level changes.
+        #expect(PostStampFormat.bac(0.049) == "0.04")
     }
+
 
     @Test func theDrinkLineNamesTheDrink() {
         #expect(PostStampFormat.drinkName("Margarita", number: 4) == "Margarita")
@@ -59,7 +62,7 @@ struct PostStampTests {
         let night = SocialShots.night(startedMinutesAgo: 126, peak: 0.06)
         let row = PostStampRow(post(minutesAgo: 2, night: night, name: "Margarita", icon: "wine-outline",
                                     number: 4, bac: 0.0514), night: night)
-        #expect(row.spokenText == "Margarita, drink 4, out 2 hours 4 minutes, 0.05 BAC")
+        #expect(row.spokenText == "Margarita, drink 4, out 2 hours 4 minutes, 0.05 BAC, Tipsy")
     }
 
     @Test func withoutBACThereIsNoBAC() {
