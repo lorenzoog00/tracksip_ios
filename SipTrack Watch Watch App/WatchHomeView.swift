@@ -1,5 +1,7 @@
 import SwiftUI
 
+/// The night at a glance, like the Lock Screen card: the BAC in its stage's colour, the
+/// stage, the drinks, and one tap for a drink, water or the end of the night.
 struct WatchHomeView: View {
 
     @ObservedObject var state = WatchState.shared
@@ -20,16 +22,16 @@ struct WatchHomeView: View {
         VStack(spacing: 10) {
             Image(systemName: "wineglass.fill")
                 .font(.system(size: 30))
-                .foregroundStyle(Color(red: 0.83, green: 0.68, blue: 0.33))
+                .foregroundStyle(Glance.textSecondary)
 
             Text("TrackSip")
                 .font(.system(size: 16, weight: .bold))
-                .foregroundStyle(.white)
+                .foregroundStyle(Glance.textPrimary)
 
             if !state.isPhoneReachable {
                 Text("iPhone not connected")
                     .font(.system(size: 10))
-                    .foregroundStyle(.gray)
+                    .foregroundStyle(Glance.textSecondary)
             }
 
             Button {
@@ -37,15 +39,17 @@ struct WatchHomeView: View {
             } label: {
                 if state.isSending {
                     ProgressView()
+                        .tint(Glance.background)
                         .frame(maxWidth: .infinity)
                 } else {
                     Text("Start Night")
                         .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(Glance.background)
                         .frame(maxWidth: .infinity)
                 }
             }
             .buttonStyle(.borderedProminent)
-            .tint(Color(red: 0.83, green: 0.68, blue: 0.33))
+            .tint(Glance.textPrimary)
             .disabled(state.isSending || !state.isPhoneReachable)
         }
         .padding(.horizontal, 4)
@@ -54,73 +58,47 @@ struct WatchHomeView: View {
     // MARK: - Active event
 
     private var activeView: some View {
-        VStack(spacing: 0) {
+        let stage = state.stage
+        return VStack(spacing: 0) {
             // Event name + live dot
             HStack(spacing: 5) {
                 Circle()
-                    .fill(Color(red: 0.22, green: 0.85, blue: 0.50))
+                    .fill(Glance.success)
                     .frame(width: 6, height: 6)
                 Text(state.eventName)
                     .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(.gray)
+                    .foregroundStyle(Glance.textSecondary)
                     .lineLimit(1)
             }
             .padding(.bottom, 4)
 
-            // BAC number
-            Text(String(format: "%.3f%%", state.currentBAC))
-                .font(.system(size: 28, weight: .black, design: .monospaced))
-                .foregroundStyle(state.bacColor)
+            Text(Glance.bac(state.currentBAC) + "%")
+                .font(.system(size: 28, weight: .bold, design: .rounded).monospacedDigit())
+                .foregroundStyle(stage.color)
                 .minimumScaleFactor(0.6)
 
-            // Stage name
-            Text(state.stageName)
-                .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(state.bacColor.opacity(0.8))
+            Text(stage.name.uppercased())
+                .font(.system(size: 11, weight: .heavy))
+                .tracking(1.0)
+                .foregroundStyle(stage.color)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
                 .padding(.bottom, 6)
 
-            // Drink count
             HStack(spacing: 4) {
                 Image(systemName: "wineglass.fill")
                     .font(.system(size: 11))
-                    .foregroundStyle(Color(red: 0.83, green: 0.68, blue: 0.33))
-                Text("\(state.drinkCount) drink\(state.drinkCount == 1 ? "" : "s")")
+                Text(Glance.drinks(state.drinkCount))
                     .font(.system(size: 12))
-                    .foregroundStyle(.white.opacity(0.75))
             }
+            .foregroundStyle(Glance.textSecondary)
             .padding(.bottom, 8)
 
             // Action buttons
             HStack(spacing: 6) {
-                Button {
-                    showAddDrink = true
-                } label: {
-                    Image(systemName: "plus")
-                        .font(.system(size: 14, weight: .bold))
-                        .frame(maxWidth: .infinity)
-                }
-                .buttonStyle(.borderedProminent)
-                .tint(Color(red: 0.83, green: 0.68, blue: 0.33))
-
-                Button {
-                    state.addWater()
-                } label: {
-                    Image(systemName: "drop.fill")
-                        .font(.system(size: 14))
-                        .frame(maxWidth: .infinity)
-                }
-                .buttonStyle(.bordered)
-                .tint(.cyan)
-
-                Button {
-                    showEndConfirm = true
-                } label: {
-                    Image(systemName: "stop.fill")
-                        .font(.system(size: 14))
-                        .frame(maxWidth: .infinity)
-                }
-                .buttonStyle(.bordered)
-                .tint(.red.opacity(0.8))
+                actionButton("plus", tint: Glance.textPrimary, prominent: true) { showAddDrink = true }
+                actionButton("drop.fill", tint: Glance.water) { state.addWater() }
+                actionButton("stop.fill", tint: Glance.danger) { showEndConfirm = true }
             }
         }
         .sheet(isPresented: $showAddDrink) {
@@ -129,6 +107,23 @@ struct WatchHomeView: View {
         .confirmationDialog("End night?", isPresented: $showEndConfirm) {
             Button("End Night", role: .destructive) { state.endEvent() }
             Button("Cancel", role: .cancel) {}
+        }
+    }
+
+    @ViewBuilder
+    private func actionButton(_ symbol: String, tint: Color, prominent: Bool = false,
+                              action: @escaping () -> Void) -> some View {
+        let button = Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: 14, weight: .bold))
+                .foregroundStyle(prominent ? Glance.background : tint)
+                .frame(maxWidth: .infinity)
+        }
+        .tint(tint)
+        if prominent {
+            button.buttonStyle(.borderedProminent)
+        } else {
+            button.buttonStyle(.bordered)
         }
     }
 }
