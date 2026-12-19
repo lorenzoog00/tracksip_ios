@@ -57,6 +57,9 @@ struct FeedView: View {
         TimelineView(.periodic(from: .now, by: 30)) { context in
             let now = context.date
             let posts = shownPosts(now: now)
+            // Live photos one by one; an ended night's photos on one card.
+            let cards = FeedCards.cards(posts, now: now)
+            let pages = Dictionary(cards.map { ($0.id, $0.pages) }, uniquingKeysWith: { first, _ in first })
             let pairs = Cheers.pairs(in: posts)
             let liveRow = PhotoFeedOrdering.liveRow(nights: friends.feed, now: now)
             let tonight: [CheersPair] = pairs.filter { now.timeIntervalSince($0.at) < Self.tonight }
@@ -72,8 +75,9 @@ struct FeedView: View {
                                            postedAwaiting: photoFeed.myPostedAwaiting, offline: postCenter.isOffline),
                 myProfile: friends.myProfile,
                 outToo: outToo,
-                posts: posts,
+                posts: cards.map(\.lead),
                 cheers: pairs,
+                cheersRow: FeedCards.cardIds(cards),
                 footer: SocialFeedFooter.pick(nightsKnown: friends.nightsKnown, hasFriends: !friends.friends.isEmpty,
                                               hasFriendPosts: posts.contains { !$0.isMine },
                                               friendPhotosLoaded: photoFeed.friendPhotosLoaded),
@@ -81,7 +85,9 @@ struct FeedView: View {
                 scrollToTopTrigger: reselect,
                 actions: feedActions(posts: posts)
             ) { item in
-                postCard(item, now: now)
+                NightPhotoCarousel(pages: pages[item.id] ?? [item]) { page, pager in
+                    postCard(page, now: now, pager: pager, cardId: item.id)
+                }
             }
             // Pull to refresh: dead photo listeners attach again and waiting posts go.
             .refreshable { await photoFeed.refresh() }
@@ -188,10 +194,13 @@ struct FeedView: View {
         cheersUp = pair
     }
 
-    private func postCard(_ item: PhotoFeedItem, now: Date) -> some View {
+    /// `item`, the photo on show of the card `cardId`: comments and reactions are that photo's,
+    /// and a pinch lifts the whole card.
+    private func postCard(_ item: PhotoFeedItem, now: Date, pager: PhotoPager?, cardId: String) -> some View {
         PhotoPostCard(
             item: item,
             now: now,
+            pager: pager,
             onOpenThread: { open(item, typing: $0) },
             onOpenNight: { openedNight = FeedItem(profile: item.profile, night: item.night) },
             onOpenProfile: item.isMine ? nil : { openedProfile = item.profile },
@@ -203,7 +212,7 @@ struct FeedView: View {
                 actions.reportPost(item.post, by: item.profile)
             },
             onBlock: { actions.blockTarget = item.profile },
-            onZoom: { zoom.set(item.id, zooming: $0) }
+            onZoom: { zoom.set(cardId, zooming: $0) }
         )
     }
 

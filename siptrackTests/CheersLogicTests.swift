@@ -7,7 +7,8 @@ import Foundation
 import Testing
 @testable import siptrack
 
-/// Direction A's "now": the ¡Salud! pairs, the invite to one, the out-tonight words.
+/// Direction A's "now": the ¡Salud! pairs, the invite to one, an ended night's photos on one card,
+/// the out-tonight words.
 @MainActor
 struct CheersLogicTests {
     private let now = SocialShots.now
@@ -98,6 +99,63 @@ struct CheersLogicTests {
         #expect(Cheers.apartLine(30).hasPrefix("You posted within a minute of each other."))
         #expect(Cheers.apartLine(60).hasPrefix("You posted a minute apart."))
         #expect(Cheers.apartLine(180).hasPrefix("You posted 3 minutes apart."))
+    }
+
+    // MARK: - An ended night on one card
+
+    @Test func liveNightsShowEachPhotoAndAnEndedNightIsOneCardFromItsFirstPhoto() {
+        let ended = SocialShots.night(startedMinutesAgo: 300, endedMinutesAgo: 40, peak: 0.06)
+        let ana2 = item("a2", by: SocialShots.ana, minutesAgo: 20)
+        let ana1 = item("a1", by: SocialShots.ana, minutesAgo: 60)
+        let diego3 = item("d3", by: SocialShots.diego, minutesAgo: 90, night: ended)
+        let diego2 = item("d2", by: SocialShots.diego, minutesAgo: 150, night: ended)
+        let diego1 = item("d1", by: SocialShots.diego, minutesAgo: 240, night: ended)
+        let cards = FeedCards.cards([ana2, ana1, diego3, diego2, diego1], now: now)
+        // Diego's card sits at his night's end, 40 minutes ago, between Ana's two live photos.
+        #expect(cards.map(\.id) == ["a2", "d3", "a1"])
+        #expect(cards[0].pages.map(\.id) == ["a2"])
+        #expect(cards[1].pages.map(\.id) == ["d1", "d2", "d3"])
+        #expect(cards[1].lead.id == "d3")
+        #expect(cards[1].at == ended.endedAt)
+        let ids = FeedCards.cardIds(cards)
+        #expect(ids["d1"] == "d3")
+        #expect(ids["d3"] == "d3")
+        #expect(ids["a1"] == "a1")
+    }
+
+    @Test func anEndedNightOfOnePhotoIsAPlainCardAtThePhotosTime() {
+        let ended = SocialShots.night(startedMinutesAgo: 300, endedMinutesAgo: 10, peak: 0.03)
+        let only = item("m1", by: SocialShots.marco, minutesAgo: 200, night: ended)
+        let live = item("a1", by: SocialShots.ana, minutesAgo: 60)
+        let cards = FeedCards.cards([live, only], now: now)
+        #expect(cards.map(\.id) == ["a1", "m1"])
+        #expect(cards[1].pages.map(\.id) == ["m1"])
+        #expect(cards[1].at == only.post.takenAt)
+    }
+
+    @Test func aNightThatEndsFoldsIntoTheCardOfItsNewestPhoto() {
+        var over = night
+        over.endedAt = now.addingTimeInterval(-5 * 60)
+        let live = [item("a3", by: SocialShots.ana, minutesAgo: 10), item("a2", by: SocialShots.ana, minutesAgo: 50),
+                    item("a1", by: SocialShots.ana, minutesAgo: 90)]
+        let ended = live.map { PhotoFeedItem(profile: $0.profile, night: over, post: $0.post, isMine: $0.isMine) }
+        #expect(FeedCards.cards(live, now: now).map(\.id) == ["a3", "a2", "a1"])
+        let folded = FeedCards.cards(ended, now: now)
+        // The newest photo's card stays where it was, and now opens on the night's first photo.
+        #expect(folded.map(\.id) == ["a3"])
+        #expect(folded[0].pages.map(\.id) == ["a1", "a2", "a3"])
+    }
+
+    @Test func twoEndedNightsOfOneFriendAreTwoCards() {
+        let earlier = SocialShots.night(startedMinutesAgo: 900, endedMinutesAgo: 700, peak: 0.04)
+        let later = SocialShots.night(startedMinutesAgo: 300, endedMinutesAgo: 100, peak: 0.05)
+        let posts = [item("l2", by: SocialShots.ana, minutesAgo: 150, night: later),
+                     item("l1", by: SocialShots.ana, minutesAgo: 250, night: later),
+                     item("e2", by: SocialShots.ana, minutesAgo: 750, night: earlier),
+                     item("e1", by: SocialShots.ana, minutesAgo: 850, night: earlier)]
+        let cards = FeedCards.cards(posts, now: now)
+        #expect(cards.map(\.id) == ["l2", "e2"])
+        #expect(cards.map { $0.pages.map(\.id) } == [["l1", "l2"], ["e1", "e2"]])
     }
 
     // MARK: - Out tonight

@@ -96,6 +96,59 @@ nonisolated enum Cheers {
     static let outTooLine = "Post a photo at the same time and you cheers"
 }
 
+/// One card of the feed: a photo, or the photos of a night that has ended.
+nonisolated struct FeedCard: Identifiable, Equatable {
+    /// Oldest first: the card opens on the night's first photo. One for a plain card.
+    let pages: [PhotoFeedItem]
+    /// The newest of them. Its id is the card's, so the card it was while the night was live
+    /// keeps its place in the list when the night's photos fold into it.
+    let lead: PhotoFeedItem
+    /// Where it sits in the feed: the photo's time, or the night's end.
+    let at: Date
+
+    var id: String { lead.id }
+}
+
+/// The owner on 1.0.34: live photos one by one in time order, and once a friend's night is
+/// over, the whole night on one card to swipe through.
+nonisolated enum FeedCards {
+    static func sameNight(_ a: PhotoFeedItem, _ b: PhotoFeedItem) -> Bool {
+        a.post.owner == b.post.owner && a.post.startedAt == b.post.startedAt
+    }
+
+    /// The feed's cards, newest first. While a night is live each photo is its own card. Once
+    /// it has ended its photos fold into one card at the night's end; an ended night of one
+    /// photo stays a plain card at the photo's time.
+    static func cards(_ posts: [PhotoFeedItem], now: Date) -> [FeedCard] {
+        var cards: [FeedCard] = []
+        var folded: Set<String> = []
+        for item in posts where !folded.contains(item.id) {
+            let night = item.night.isLive(now: now) ? [item]
+                : posts.filter { sameNight($0, item) }.sorted { $0.post.takenAt < $1.post.takenAt }
+            guard night.count > 1, let first = night.first, let lead = night.last else {
+                cards.append(FeedCard(pages: [item], lead: item, at: item.post.takenAt))
+                continue
+            }
+            folded.formUnion(night.map(\.id))
+            let end = max(first.night.endedAt ?? first.night.lastDrinkAt, lead.post.takenAt)
+            cards.append(FeedCard(pages: night, lead: lead, at: end))
+        }
+        // Newest first; cards at the same time keep the posts' order.
+        return cards.enumerated()
+            .sorted { $0.element.at != $1.element.at ? $0.element.at > $1.element.at : $0.offset < $1.offset }
+            .map(\.element)
+    }
+
+    /// For each photo, the card it shows on: a ¡Salud! shows above the card its newer photo is on.
+    static func cardIds(_ cards: [FeedCard]) -> [String: String] {
+        var ids: [String: String] = [:]
+        for card in cards {
+            for page in card.pages { ids[page.id] = card.id }
+        }
+        return ids
+    }
+}
+
 /// The "out tonight" strip's words: no BAC, only who is out and for how long.
 nonisolated enum OutTonightCopy {
     /// "Out tonight · 4" while someone is out; "Out earlier" when every night shown has ended.

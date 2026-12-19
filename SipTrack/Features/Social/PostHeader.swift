@@ -10,6 +10,8 @@ struct PostHeader<Trailing: View>: View {
     var openNight: (() -> Void)? = nil
     /// nil on my own posts: there is no profile of mine to open from here.
     var openProfile: (() -> Void)? = nil
+    /// An ended night's card: "ended 2h", as in the out-tonight strip, in place of the photo's time.
+    var saysNightEnd = false
     @ViewBuilder let trailing: () -> Trailing
 
     var body: some View {
@@ -31,9 +33,16 @@ struct PostHeader<Trailing: View>: View {
                         Text(verbatim: "·")
                             .accessibilityHidden(true)
                     }
-                    Text(PostStatusLabel.text(takenAt: item.post.takenAt, nightIsLive: false, now: now))
-                        .accessibilityLabel(PostStatusLabel.spokenText(takenAt: item.post.takenAt,
-                                                                       nightIsLive: false, now: now))
+                    if saysNightEnd && !live {
+                        let end = item.night.endedAt ?? item.night.lastDrinkAt
+                        let ago = FriendNightFormat.ago(now.timeIntervalSince(end))
+                        Text(LiveNowLabel.ended(since: end, now: now))
+                            .accessibilityLabel(ago == "just now" ? "ended just now" : "ended \(ago)")
+                    } else {
+                        Text(PostStatusLabel.text(takenAt: item.post.takenAt, nightIsLive: false, now: now))
+                            .accessibilityLabel(PostStatusLabel.spokenText(takenAt: item.post.takenAt,
+                                                                           nightIsLive: false, now: now))
+                    }
                 }
                 .dsText(.footnote)
                 .foregroundStyle(DSColor.textSecondary)

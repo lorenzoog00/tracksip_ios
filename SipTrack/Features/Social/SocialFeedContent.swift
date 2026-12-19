@@ -68,8 +68,9 @@ struct SocialPendingRows {
 }
 
 /// The Social feed, direction A ("now"): requests, friends out tonight, "leo is out too", my
-/// photos on their way, then every photo from friends' nights and mine, newest first, with a
-/// ¡Salud! row over two photos posted minutes apart.
+/// photos on their way, then the photos of friends' nights and mine, newest first (a live
+/// night's one by one, an ended night's on one card), with a ¡Salud! row over two photos posted
+/// minutes apart.
 struct SocialFeedContent<Card: View>: View {
     let now: Date
     var requestCount = 0
@@ -81,6 +82,9 @@ struct SocialFeedContent<Card: View>: View {
     let posts: [PhotoFeedItem]
     /// ¡Salud! pairs, each shown above the newer of its two posts.
     var cheers: [CheersPair] = []
+    /// Each photo's card, when an ended night's photos share one (`FeedCards.cardIds`): a ¡Salud!
+    /// shows above the card its newer photo is on.
+    var cheersRow: [String: String] = [:]
     let footer: SocialFeedFooter
     /// The post whose photo is pinched: it draws over its neighbours and the feed holds still.
     var zoomedPostId: String?
@@ -101,6 +105,9 @@ struct SocialFeedContent<Card: View>: View {
         if scrolls {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: DSSpacing.xl) { rows }
+                    // The position follows the cards by id, so the feed holds still when an
+                    // ended night's photos fold into one card above or under the one on show.
+                    .scrollTargetLayout()
                     .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { actions.widthChanged($0) }
                     .padding(.horizontal, DSSpacing.m)
                     .padding(.vertical, DSSpacing.s)
@@ -145,7 +152,7 @@ struct SocialFeedContent<Card: View>: View {
                            onDiscard: { actions.discardFailed(pending.collapsed) })
         }
         ForEach(posts) { item in
-            ForEach(cheers.filter { $0.newerPostId == item.id }) { pair in
+            ForEach(cheers.filter { (cheersRow[$0.newerPostId] ?? $0.newerPostId) == item.id }) { pair in
                 CheersPairRow(pair: pair) { actions.openCheers(pair) }
             }
             card(item)
