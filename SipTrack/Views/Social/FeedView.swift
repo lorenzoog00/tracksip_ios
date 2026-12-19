@@ -72,9 +72,8 @@ struct FeedView: View {
                                            postedAwaiting: photoFeed.myPostedAwaiting, offline: postCenter.isOffline),
                 myProfile: friends.myProfile,
                 outToo: outToo,
-                posts: NightPhotoPages.leads(posts),
+                posts: posts,
                 cheers: pairs,
-                cheersRow: NightPhotoPages.leadIds(posts),
                 footer: SocialFeedFooter.pick(nightsKnown: friends.nightsKnown, hasFriends: !friends.friends.isEmpty,
                                               hasFriendPosts: posts.contains { !$0.isMine },
                                               friendPhotosLoaded: photoFeed.friendPhotosLoaded),
@@ -82,10 +81,7 @@ struct FeedView: View {
                 scrollToTopTrigger: reselect,
                 actions: feedActions(posts: posts)
             ) { item in
-                // A night's photos are one card: the newest, and a swipe to the earlier ones.
-                NightPhotoCarousel(pages: NightPhotoPages.pages(of: item, in: posts)) { page, pager in
-                    postCard(page, now: now, pager: pager, rowId: item.id)
-                }
+                postCard(item, now: now)
             }
             // Pull to refresh: dead photo listeners attach again and waiting posts go.
             .refreshable { await photoFeed.refresh() }
@@ -192,12 +188,10 @@ struct FeedView: View {
         cheersUp = pair
     }
 
-    /// `item`, the photo on show of the card `rowId` leads: a pinch lifts the whole card.
-    private func postCard(_ item: PhotoFeedItem, now: Date, pager: PhotoPager?, rowId: String) -> some View {
+    private func postCard(_ item: PhotoFeedItem, now: Date) -> some View {
         PhotoPostCard(
             item: item,
             now: now,
-            pager: pager,
             onOpenThread: { open(item, typing: $0) },
             onOpenNight: { openedNight = FeedItem(profile: item.profile, night: item.night) },
             onOpenProfile: item.isMine ? nil : { openedProfile = item.profile },
@@ -209,7 +203,7 @@ struct FeedView: View {
                 actions.reportPost(item.post, by: item.profile)
             },
             onBlock: { actions.blockTarget = item.profile },
-            onZoom: { zoom.set(rowId, zooming: $0) }
+            onZoom: { zoom.set(item.id, zooming: $0) }
         )
     }
 

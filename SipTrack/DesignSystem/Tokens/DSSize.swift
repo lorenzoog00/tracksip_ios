@@ -31,8 +31,6 @@ nonisolated enum DSSize {
     static let shortcut: CGFloat = 48
     /// The dot that says something is live, or new.
     static let dot: CGFloat = 8
-    /// One of the dots under a carousel, the current page bright (`DSPageDots`).
-    static let pageDot: CGFloat = 6
     /// A thin bar of progress, such as which photo of several is on show.
     static let progressLine: CGFloat = 2
     /// A card of a sideways list, at the default text size. It grows with the text, its

@@ -14,9 +14,9 @@ nonisolated enum PostStampFormat {
         return "\(minutes / 60):" + String(format: "%02d", minutes % 60)
     }
 
-    /// "0.05": the label "BAC" goes after it.
+    /// "0.05": floored, so it never reads the next level early (0.049 is 0.04, Buzzed).
     static func bac(_ value: Double) -> String {
-        String(format: "%.2f", max(0, value))
+        BACText.friendly(value)
     }
 
     /// "Margarita"; "Drink" for a drink type since deleted; "No drinks yet" before the first.
@@ -31,11 +31,12 @@ nonisolated enum PostStampFormat {
         (number > 0 ? "Drinking now" : "Night just started") + " · " + time
     }
 
-    /// "Margarita, drink 4, out 2 hours 4 minutes, 0.05 BAC".
-    static func spoken(name: String?, number: Int, out: TimeInterval?, bac: Double?) -> String {
+    /// "Margarita, drink 4, out 2 hours 4 minutes, 0.05 BAC, Tipsy". On the main actor, where
+    /// the level table lives.
+    @MainActor static func spoken(name: String?, number: Int, out: TimeInterval?, bac: Double?) -> String {
         var parts = [number > 0 ? "\(drinkName(name, number: number)), drink \(number)" : drinkName(name, number: number)]
         if let out { parts.append("out " + spokenDuration(out)) }
-        if let bac { parts.append("\(self.bac(bac)) BAC") }
+        if let bac { parts.append("\(self.bac(bac)) BAC, \(IntoxicationStage.stage(for: bac).name)") }
         return parts.joined(separator: ", ")
     }
 
@@ -90,14 +91,17 @@ nonisolated struct PostStampRow: Equatable {
 
     var hasDrink: Bool { drinkNumber > 0 }
 
-    var spokenText: String {
+    @MainActor var spokenText: String {
         PostStampFormat.spoken(name: drinkName, number: drinkNumber, out: out, bac: bac)
     }
 }
 
 /// A post's stamp, the bottom of one card with the photo above it (the owner's pick): the
-/// drink in a tile with its name and "Drinking now · Sat 14 Dec, 23:48", then "Drink 4  Out 2:04  0.05 BAC" in one line, the BAC in amber and only when its owner
-/// shows it. The drink number never grows or takes a colour.
+/// drink in a tile with its name and "Drinking now · Sat 14 Dec, 23:48", then "Drink 4  Out 2:04
+/// 0.05 BAC" in one line. When the post's owner shows the BAC, the stamp names the level in a
+/// pill of its colour ("Tipsy") and takes a tint of it, so the card reads at a glance
+/// (American Airlines' status pill, The Outsiders' tinted readiness, Noom's level tags). The
+/// drink number never grows or takes a colour.
 struct PostStamp: View {
     let row: PostStampRow
 
@@ -108,16 +112,26 @@ struct PostStamp: View {
         style: .continuous)
 
     var body: some View {
+        let shape = UnevenRoundedRectangle(
+            cornerRadii: RectangleCornerRadii(topLeading: .zero, bottomLeading: DSRadius.card,
+                                              bottomTrailing: DSRadius.card, topTrailing: .zero),
+            style: .continuous)
         VStack(alignment: .leading, spacing: DSSpacing.s) {
             drink
             stats
         }
         .padding(DSSpacing.m)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(DSColor.surface, in: UnevenRoundedRectangle(
-            cornerRadii: RectangleCornerRadii(topLeading: .zero, bottomLeading: DSRadius.card,
-                                              bottomTrailing: DSRadius.card, topTrailing: .zero),
-            style: .continuous))
+        .background {
+            ZStack {
+                shape.fill(DSColor.surface)
+                // The level's tint over the surface, strongest by the pill.
+                if let stage {
+                    shape.fill(LinearGradient(colors: [stage.color.opacity(0.22), stage.color.opacity(0.06)],
+                                              startPoint: .topTrailing, endPoint: .bottomLeading))
+                }
+            }
+        }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(row.spokenText)
     }
@@ -142,7 +156,15 @@ struct PostStamp: View {
                     .lineLimit(2)
             }
             Spacer(minLength: .zero)
+            if let stage {
+                LevelPill(stage: stage)
+            }
         }
+    }
+
+    /// The level of the photo's BAC; nil when its owner hides the BAC.
+    private var stage: IntoxicationStage? {
+        row.bac.map { IntoxicationStage.stage(for: $0) }
     }
 
     /// One line; at large text sizes the facts that don't fit go under the others.
@@ -162,7 +184,7 @@ struct PostStamp: View {
             DSStatInline("Out", value: PostStampFormat.out(out))
         }
         if let bac = row.bac {
-            DSStatInline("BAC", value: PostStampFormat.bac(bac), order: .valueFirst, tone: .alcohol)
+            DSStatInline("BAC", value: PostStampFormat.bac(bac), order: .valueFirst)
         }
     }
 
@@ -170,5 +192,21 @@ struct PostStamp: View {
     private var symbol: String {
         guard row.hasDrink else { return "moon.stars" }
         return row.drinkIcon.map { FriendNightFormat.symbol(forIcon: $0) } ?? "wineglass"
+    }
+}
+
+/// A level's name in a pill of its colour: "Tipsy", "Buzzed". Dark words on it, white on Danger.
+struct LevelPill: View {
+    let stage: IntoxicationStage
+
+    var body: some View {
+        Text(stage.name)
+            .dsText(.footnote, weight: .bold)
+            .foregroundStyle(stage.onColor)
+            .lineLimit(1)
+            .fixedSize()
+            .padding(.horizontal, DSSpacing.xs)
+            .padding(.vertical, DSSpacing.xxs)
+            .background(stage.color, in: Capsule())
     }
 }
