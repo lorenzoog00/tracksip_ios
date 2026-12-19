@@ -1,7 +1,7 @@
 import Foundation
 import UIKit
 import Combine
-import FirebaseFirestore
+import Observation
 
 /// One photo on the feed, with the night it was posted to and who posted it.
 nonisolated struct PhotoFeedItem: Identifiable, Equatable {
@@ -163,56 +163,69 @@ private nonisolated struct PhotoNightTarget: Equatable {
     let startedAt: Int64
 }
 
-/// The photo listeners by night key. Removes any still attached when it goes (with its
+/// The photo listeners by night key. Stops any still running when it goes (with its
 /// store), so a store dropped with its view never leaves one running.
 private nonisolated final class PhotoListenerBag {
-    private var registrations: [String: ListenerRegistration] = [:]
+    private var watches: [String: ListenerWatch] = [:]
 
-    var keys: [String] { Array(registrations.keys) }
+    var keys: [String] { Array(watches.keys) }
 
-    func contains(_ key: String) -> Bool { registrations[key] != nil }
+    func contains(_ key: String) -> Bool { watches[key] != nil }
 
-    func set(_ registration: ListenerRegistration, for key: String) {
-        registrations[key]?.remove()
-        registrations[key] = registration
+    func set(_ watch: ListenerWatch, for key: String) {
+        watches[key]?.cancel()
+        watches[key] = watch
     }
 
     func remove(_ key: String) {
-        registrations[key]?.remove()
-        registrations[key] = nil
+        watches[key]?.cancel()
+        watches[key] = nil
     }
 
     func removeAll() {
-        registrations.values.forEach { $0.remove() }
-        registrations = [:]
+        watches.values.forEach { $0.cancel() }
+        watches = [:]
     }
 
     deinit {
-        registrations.values.forEach { $0.remove() }
+        watches.values.forEach { $0.cancel() }
     }
 }
 
-/// The photos of every night FriendsStore shows, friends' and mine, newest first. One
-/// listener per night (`night_photos/{uid}/nights/{startedAt}/photos`, the newest 50);
+/// The photos of every night FriendsStore shows, friends' and mine, newest first, with my
+/// own posts on their way. One listener per night (the newest 50, through `PhotoService`);
 /// the rules allow it only while that night is visible, so the nights come from
 /// FriendsStore and a listener goes when its night leaves. Owned by `SocialRootView`,
 /// which calls `start(friends:)`; from then on FriendsStore's `$feed`, `$myNights`,
-/// `$myProfile` and `$nightsKnown` drive it through Combine.
+/// `$myProfile` and `$nightsKnown` drive it through Combine, and the posting queue
+/// (`PhotoPostCenter`) brings my posts. The feed's screens act on my posts through it.
 @MainActor
-final class PhotoFeedStore: ObservableObject {
+@Observable
+final class FeedStore {
+    /// The backend every store made from here on uses. `AppContainer` sets the real one.
+    static var service: any PhotoService = NoPhotoService()
+    /// The posting queue every store made from here on follows. `AppContainer` sets the
+    /// app's; nil, a store shows no posts of mine on their way.
+    static var posting: PhotoPostCenter?
+
     /// Posted photos, newest first. Never includes my queued posts.
-    @Published private(set) var items: [PhotoFeedItem] = []
+    private(set) var items: [PhotoFeedItem] = []
     /// My posts still waiting, uploading or failed ("Posting…", "Couldn't post"), oldest
     /// first, without any the listeners already show as posted. Includes posts that went
     /// through but haven't been delivered yet, so a card never blinks out before its posted
     /// one shows. Empty while signed out.
-    @Published private(set) var myPending: [QueuedPost] = []
+    private(set) var myPending: [QueuedPost] = []
     /// Those of `myPending` that have posted, but whose answer couldn't be read: their
     /// cards say "Posted" until the listener brings the post.
-    @Published private(set) var myPostedAwaiting: Set<String> = []
+    private(set) var myPostedAwaiting: Set<String> = []
     /// Friends' nights are known and every one's photos have answered once: only then may
     /// the feed say it has no photos from friends. Stays true until the account changes.
-    @Published private(set) var friendPhotosLoaded = false
+    private(set) var friendPhotosLoaded = false
+    /// The phone has no network: a post waiting to go says "Waiting for network".
+    private(set) var isOffline = false
+    /// A post of mine the server turned down for good, until the feed has said so
+    /// (`clearRejection`).
+    private(set) var lastRejection: PostRejection?
 
     /// Newest posts listened to per night.
     private static let pageSize = 50
@@ -221,49 +234,57 @@ final class PhotoFeedStore: ObservableObject {
     /// fixes it); back off after that.
     private static let retryDelays: [UInt64] = [10, 120, 300, 900]
 
-    private weak var friends: FriendsStore?
-    private var cancellables: Set<AnyCancellable> = []
+    private let service: any PhotoService
+    private let posting: PhotoPostCenter?
+
+    @ObservationIgnored private weak var friends: FriendsStore?
+    @ObservationIgnored private var cancellables: Set<AnyCancellable> = []
+    @ObservationIgnored private var postingFollowed: Set<AnyCancellable> = []
 
     /// The signed-in uid the listeners belong to.
-    private var uid: String?
+    @ObservationIgnored private var uid: String?
     /// Bumped by every account change so a late callback from an old account is dropped.
-    private var session = 0
+    @ObservationIgnored private var session = 0
 
     /// Friends' nights and mine, as FriendsStore last published them.
-    private var nights: [FeedItem] = []
-    private var mine: [FeedItem] = []
-    private var blocked: Set<String> = []
+    @ObservationIgnored private var nights: [FeedItem] = []
+    @ObservationIgnored private var mine: [FeedItem] = []
+    @ObservationIgnored private var blocked: Set<String> = []
     /// Reported posts, kept per uid.
-    private var hidden: Set<String> = []
+    @ObservationIgnored private var hidden: Set<String> = []
     /// `PhotoPostCenter.pending` with its `awaitingFeed`, as last published.
-    private var centerPending: [QueuedPost] = []
+    @ObservationIgnored private var centerPending: [QueuedPost] = []
     /// `PhotoPostCenter.awaitingFeed`'s ids, as last published.
-    private var centerAwaiting: Set<String> = []
+    @ObservationIgnored private var centerAwaiting: Set<String> = []
     /// `PhotoPostCenter.confirmed`: my posts as the server answered, until the listener
     /// brings them.
-    private var centerConfirmed: [PhotoPost] = []
+    @ObservationIgnored private var centerConfirmed: [PhotoPost] = []
     /// FriendsStore's `nightsKnown` as last published.
-    private var nightsKnown = false
+    @ObservationIgnored private var nightsKnown = false
     /// Nights whose photo listener has answered at least once (posts or a failure).
-    private var answered: Set<String> = []
+    @ObservationIgnored private var answered: Set<String> = []
 
     /// The nights listened to now, by night key.
-    private var watched: [String: PhotoNightTarget] = [:]
+    @ObservationIgnored private var watched: [String: PhotoNightTarget] = [:]
     private let listeners = PhotoListenerBag()
     /// Which attach of each night's listener is current.
-    private var tokens: [String: UUID] = [:]
+    @ObservationIgnored private var tokens: [String: UUID] = [:]
     /// Delivered posts by night key, newest first.
-    private var posts: [String: [PhotoPost]] = [:]
+    @ObservationIgnored private var posts: [String: [PhotoPost]] = [:]
     /// Per-night back-off for listeners the server denied.
-    private var retries: [String: Task<Void, Never>] = [:]
-    private var failures: [String: Int] = [:]
+    @ObservationIgnored private var retries: [String: Task<Void, Never>] = [:]
+    @ObservationIgnored private var failures: [String: Int] = [:]
 
-    private var db: Firestore { Firestore.firestore() }
+    /// Starts nothing: a view may make one on every update and keep the first.
+    init(service: any PhotoService = FeedStore.service, posting: PhotoPostCenter? = FeedStore.posting) {
+        self.service = service
+        self.posting = posting
+    }
 
     // MARK: - Lifecycle
 
-    /// Follows `friends` from now on. Safe to call on every appearance: only the first
-    /// call subscribes.
+    /// Follows `friends` and the posting queue from now on. Safe to call on every
+    /// appearance: only the first call subscribes.
     func start(friends: FriendsStore) {
         guard self.friends !== friends else { return }
         reset(uid: nil)
@@ -275,22 +296,12 @@ final class PhotoFeedStore: ObservableObject {
         Publishers.CombineLatest4(friends.$feed, friends.$myNights, friends.$myProfile, friends.$nightsKnown)
             .sink { [weak self] feed, mine, _, nightsKnown in
                 guard let self, let store = self.friends else { return }
-                self.nightsKnown = nightsKnown
-                self.update(uid: store.currentUid, nights: feed, mine: mine,
-                            blocked: store.blockedUidSet)
+                self.show(uid: store.currentUid, nights: feed, mine: mine,
+                          blocked: store.blockedUidSet, nightsKnown: nightsKnown)
             }
             .store(in: &cancellables)
 
-        let center = PhotoPostCenter.shared
-        Publishers.CombineLatest3(center.$pending, center.$awaitingFeed, center.$confirmed)
-            .sink { [weak self] pending, awaiting, confirmed in
-                guard let self else { return }
-                self.centerPending = PhotoFeedOrdering.onTheirWay(pending: pending, awaitingFeed: awaiting)
-                self.centerAwaiting = Set(awaiting.map(\.photoId))
-                self.centerConfirmed = confirmed
-                self.rebuild()
-            }
-            .store(in: &cancellables)
+        followPosting()
 
         NotificationCenter.default
             .publisher(for: UIApplication.willEnterForegroundNotification)
@@ -298,12 +309,51 @@ final class PhotoFeedStore: ObservableObject {
             .store(in: &cancellables)
     }
 
+    /// Follows the posting queue's posts of mine, its network and its turned-down posts.
+    /// `start(friends:)` does; a test calls it without FriendsStore. Only the first call
+    /// subscribes.
+    func followPosting() {
+        guard let posting, postingFollowed.isEmpty else { return }
+        Publishers.CombineLatest3(posting.$pending, posting.$awaitingFeed, posting.$confirmed)
+            .sink { [weak self] pending, awaiting, confirmed in
+                guard let self else { return }
+                self.centerPending = PhotoFeedOrdering.onTheirWay(pending: pending, awaitingFeed: awaiting)
+                self.centerAwaiting = Set(awaiting.map(\.photoId))
+                self.centerConfirmed = confirmed
+                self.rebuild()
+            }
+            .store(in: &postingFollowed)
+        posting.$isOffline
+            .sink { [weak self] offline in
+                if self?.isOffline != offline { self?.isOffline = offline }
+            }
+            .store(in: &postingFollowed)
+        posting.$lastRejection
+            .sink { [weak self] rejection in
+                if self?.lastRejection != rejection { self?.lastRejection = rejection }
+            }
+            .store(in: &postingFollowed)
+    }
+
+    /// The nights FriendsStore shows, as it published them: whose photos to listen to.
+    func show(uid newUid: String?, nights newNights: [FeedItem], mine newMine: [FeedItem],
+              blocked newBlocked: Set<String>, nightsKnown known: Bool) {
+        nightsKnown = known
+        if newUid != uid { reset(uid: newUid) }
+        let signedIn = uid != nil
+        nights = signedIn ? newNights : []
+        mine = signedIn ? newMine : []
+        blocked = newBlocked
+        syncListeners()
+        rebuild()
+    }
+
     /// Pull to refresh: every dead photo listener is attached again now instead of waiting
     /// out its back-off, and my waiting posts go now. Async for `.refreshable`, whose
     /// action is a nonisolated async closure that has to await the main actor.
     func refresh() async {
         reattachDeadListeners()
-        PhotoPostCenter.shared.makeDueNow()
+        posting?.makeDueNow()
     }
 
     /// Hides a reported post at once, and on this phone for this account from now on.
@@ -321,16 +371,55 @@ final class PhotoFeedStore: ObservableObject {
         hidden.contains(postId)
     }
 
-    private func update(uid newUid: String?, nights newNights: [FeedItem], mine newMine: [FeedItem],
-                        blocked newBlocked: Set<String>) {
-        if newUid != uid { reset(uid: newUid) }
-        let signedIn = uid != nil
-        nights = signedIn ? newNights : []
-        mine = signedIn ? newMine : []
-        blocked = newBlocked
-        syncListeners()
-        rebuild()
+    // MARK: - My posts
+
+    /// Sends a failed post again.
+    func retry(_ localAssetId: String) {
+        posting?.retry(localAssetId)
     }
+
+    /// Sends these failed posts again.
+    func retry(localAssetIds: [String]) {
+        posting?.retry(localAssetIds: localAssetIds)
+    }
+
+    /// Drops these failed posts: they stay in the night, unposted.
+    func discard(localAssetIds: [String]) {
+        posting?.discard(localAssetIds: localAssetIds)
+    }
+
+    /// My waiting posts go now instead of waiting out their back-off.
+    func makeDueNow() {
+        posting?.makeDueNow()
+    }
+
+    /// Whether this post of mine was taken on this phone, so deleting it here can say so.
+    func isOnThisPhone(_ post: PhotoPost) -> Bool {
+        posting?.isOnThisPhone(post) ?? false
+    }
+
+    /// Deletes a posted photo of mine.
+    func deletePost(_ post: PhotoPost) async {
+        await posting?.deletePost(post)
+    }
+
+    /// Deletes a post of mine still on its way, or one that posted but the feed doesn't show yet.
+    func delete(localAssetId: String) async {
+        await posting?.delete(localAssetId: localAssetId)
+    }
+
+    /// The post of `localAssetId` went through, but the feed doesn't show it yet.
+    func isAwaitingFeed(localAssetId: String) -> Bool {
+        posting?.awaitingFeed.contains { $0.localAssetId == localAssetId } ?? false
+    }
+
+    /// The feed has said `lastRejection`: it isn't owed any more.
+    func clearRejection() {
+        posting?.lastRejection = nil
+        lastRejection = nil
+    }
+
+    // MARK: - Showing
 
     /// A new account (or none): every listener and post goes, and that account's hidden
     /// posts are read.
@@ -415,23 +504,19 @@ final class PhotoFeedStore: ObservableObject {
         // A callback already queued by the listener this replaces must not touch the new one.
         let token = UUID()
         tokens[key] = token
-        let registration = db.collection("night_photos").document(target.owner)
-            .collection("nights").document(String(target.startedAt))
-            .collection("photos")
-            .order(by: "taken_at", descending: true)
-            .limit(to: Self.pageSize)
-            .addSnapshotListener { [weak self] snap, error in
-                let failed = error != nil || snap == nil
-                let delivered = (snap?.documents ?? []).compactMap { doc in
-                    PhotoPost.parse(doc.data(), id: doc.documentID,
-                                    owner: target.owner, startedAt: target.startedAt)
-                }
-                Task { @MainActor [weak self] in
-                    guard let self, self.session == s, self.tokens[key] == token else { return }
-                    self.apply(delivered, failed: failed, key: key, target: target, session: s)
+        let watch = service.watchPhotos(owner: target.owner, startedAt: target.startedAt,
+                                        limit: Self.pageSize) { [weak self] update in
+            Task { @MainActor [weak self] in
+                guard let self, self.session == s, self.tokens[key] == token else { return }
+                switch update {
+                case .value(let delivered):
+                    self.apply(delivered, failed: false, key: key, target: target, session: s)
+                case .ended:
+                    self.apply([], failed: true, key: key, target: target, session: s)
                 }
             }
-        listeners.set(registration, for: key)
+        }
+        listeners.set(watch, for: key)
     }
 
     private func apply(_ delivered: [PhotoPost], failed: Bool, key: String,
@@ -450,7 +535,7 @@ final class PhotoFeedStore: ObservableObject {
             posts[key] = delivered
             // A queued or failed post of mine that shows up here did post.
             if target.owner == uid {
-                PhotoPostCenter.shared.reconcile(with: delivered)
+                posting?.reconcile(with: delivered)
             }
         }
         rebuild()
