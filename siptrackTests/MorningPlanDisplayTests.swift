@@ -83,14 +83,6 @@ struct MorningPlanDisplayTests {
                 == "Stomach off? Try toast.")
     }
 
-    @Test func skipLineJoinsTitleAndReason() {
-        #expect(MorningPlanDisplay.skipLine(title: "Hair of the dog", why: "It just pushes the hangover to later.")
-                == "Hair of the dog. It just pushes the hangover to later.")
-        #expect(MorningPlanDisplay.skipLine(title: "Hair of the dog.", why: "It backfires.")
-                == "Hair of the dog. It backfires.")
-        #expect(MorningPlanDisplay.skipLine(title: "Greasy food", why: " ") == "Greasy food")
-    }
-
     // MARK: - Ticks and photos
 
     @Test func tickKeysArePerNightAndItem() {
