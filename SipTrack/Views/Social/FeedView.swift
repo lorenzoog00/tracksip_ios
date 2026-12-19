@@ -8,7 +8,7 @@ struct FeedView: View {
     @EnvironmentObject var appState: AppState
     @Environment(Router.self) private var router
     /// The photos, owned by SocialRootView.
-    @ObservedObject var photoFeed: PhotoFeedStore
+    let photoFeed: FeedStore
     /// Opens user search.
     let onAddFriend: () -> Void
     /// Opens the friend requests.
@@ -36,15 +36,14 @@ struct FeedView: View {
     @State private var deleting: Set<String> = []
     @StateObject private var actions = FriendActionCoordinator()
     @StateObject private var zoom = PhotoZoom()
-    @ObservedObject private var postCenter = PhotoPostCenter.shared
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.displayScale) private var displayScale
     /// The photos' width, so photos loaded ahead are loaded at the size their cards ask for.
     @State private var photoWidth: CGFloat = 0
 
-    init(photoFeed: PhotoFeedStore, isCovered: Binding<Bool>, barCoverUp: Bool,
+    init(photoFeed: FeedStore, isCovered: Binding<Bool>, barCoverUp: Bool,
          onAddFriend: @escaping () -> Void, onOpenRequests: @escaping () -> Void) {
-        self._photoFeed = ObservedObject(wrappedValue: photoFeed)
+        self.photoFeed = photoFeed
         self._isCovered = isCovered
         self.barCoverUp = barCoverUp
         self.onAddFriend = onAddFriend
@@ -72,7 +71,7 @@ struct FeedView: View {
                 requestCount: friends.incoming.count,
                 liveRow: liveRow,
                 pending: SocialPendingRows(cards: split.cards, collapsed: split.collapsed,
-                                           postedAwaiting: photoFeed.myPostedAwaiting, offline: postCenter.isOffline),
+                                           postedAwaiting: photoFeed.myPostedAwaiting, offline: photoFeed.isOffline),
                 myProfile: friends.myProfile,
                 outToo: outToo,
                 posts: cards.map(\.lead),
@@ -146,17 +145,17 @@ struct FeedView: View {
 
     /// `order`: the photos as the feed shows them (`FeedCards.loadOrder`); `pages`: each card's.
     private func feedActions(order: [PhotoFeedItem], pages: [String: [PhotoFeedItem]]) -> SocialFeedActions {
-        let center = PhotoPostCenter.shared
+        let feed = photoFeed
         return SocialFeedActions(
             openRequests: onOpenRequests,
             openLive: { peekedNight = $0 },
             addFriend: onAddFriend,
             // Retry on one that couldn't post; Retry now sends every waiting post now.
-            retry: { $0.state == .failed ? center.retry($0.localAssetId) : center.makeDueNow() },
-            discard: { center.discard(localAssetIds: [$0.localAssetId]) },
+            retry: { $0.state == .failed ? feed.retry($0.localAssetId) : feed.makeDueNow() },
+            discard: { feed.discard(localAssetIds: [$0.localAssetId]) },
             deletePending: { confirmDelete(localAssetId: $0.localAssetId) },
-            retryFailed: { center.retry(localAssetIds: $0.map(\.localAssetId)) },
-            discardFailed: { center.discard(localAssetIds: $0.map(\.localAssetId)) },
+            retryFailed: { feed.retry(localAssetIds: $0.map(\.localAssetId)) },
+            discardFailed: { feed.discard(localAssetIds: $0.map(\.localAssetId)) },
             // A card came on screen, on its first page: what follows it loads ahead.
             postAppeared: { card in
                 let first = pages[card.id]?.first ?? card
@@ -248,11 +247,11 @@ struct FeedView: View {
 
     /// One of my posted photos: off the feed, and off this phone when it was taken here.
     private func confirmDelete(_ post: PhotoPost) {
-        let isLocal = PhotoPostCenter.shared.isOnThisPhone(post)
+        let isLocal = photoFeed.isOnThisPhone(post)
         askToDelete(message: PhotoDeleteCopy.message(isLocal: isLocal, isPending: false)) {
             deleting.insert(post.id)
             Task {
-                await PhotoPostCenter.shared.deletePost(post)
+                await photoFeed.deletePost(post)
                 // An open night screen recounts its photos.
                 appState.nightPhotoRevision += 1
             }
@@ -262,10 +261,10 @@ struct FeedView: View {
     /// One of my photos still on its way. One already posted that only waits for the feed may
     /// be live for friends, so it says so.
     private func confirmDelete(localAssetId: String) {
-        let alreadyPosted = PhotoPostCenter.shared.awaitingFeed.contains { $0.localAssetId == localAssetId }
+        let alreadyPosted = photoFeed.isAwaitingFeed(localAssetId: localAssetId)
         askToDelete(message: PhotoDeleteCopy.message(isLocal: true, isPending: !alreadyPosted)) {
             Task {
-                await PhotoPostCenter.shared.delete(localAssetId: localAssetId)
+                await photoFeed.delete(localAssetId: localAssetId)
                 appState.nightPhotoRevision += 1
             }
         }

@@ -2000,7 +2000,7 @@ private final class ReportRecorder {
 /// Records calls instead of reaching Firebase. `holdPosts` keeps each post call out until
 /// `releasePosts()`.
 @MainActor
-private final class FakeUploader: PhotoUploading {
+final class FakeUploader: PhotoUploading {
     private(set) var posted: [PostPayload] = []
     /// Deletes that went through.
     private(set) var deleted: [PendingDelete] = []
@@ -2059,7 +2059,7 @@ private final class FakeUploader: PhotoUploading {
 /// A center on a temp folder with a fake uploader and a clock that moves only when told.
 /// The composite "save" only records ids, so no test touches the real Night Photos folder.
 @MainActor
-private final class PostHarness {
+final class PostHarness {
     let folder = FileManager.default.temporaryDirectory
         .appendingPathComponent("PhotoPostsTests-\(UUID().uuidString)", isDirectory: true)
     let uploader = FakeUploader()

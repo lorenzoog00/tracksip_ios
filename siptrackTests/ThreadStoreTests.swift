@@ -18,8 +18,8 @@ import Foundation
 final class FakeThreadService: ThreadService {
     var uid: String? = "me"
 
-    private(set) var summaryWatchers: [NightKey: (ThreadUpdate<ThreadSummary>) -> Void] = [:]
-    private(set) var reactionWatchers: [NightKey: (ThreadUpdate<Reaction?>) -> Void] = [:]
+    private(set) var summaryWatchers: [NightKey: (ListenerUpdate<ThreadSummary>) -> Void] = [:]
+    private(set) var reactionWatchers: [NightKey: (ListenerUpdate<Reaction?>) -> Void] = [:]
 
     private(set) var reactedKeys: [NightKey] = []
     private(set) var reactedWith: [Reaction?] = []
@@ -39,15 +39,15 @@ final class FakeThreadService: ThreadService {
 
     func currentUid() -> String? { uid }
 
-    func watchSummary(_ key: NightKey, _ update: @escaping (ThreadUpdate<ThreadSummary>) -> Void) -> ThreadWatch {
+    func watchSummary(_ key: NightKey, _ update: @escaping (ListenerUpdate<ThreadSummary>) -> Void) -> ListenerWatch {
         summaryWatchers[key] = update
-        return ThreadWatch { [weak self] in self?.summaryWatchers[key] = nil }
+        return ListenerWatch { [weak self] in self?.summaryWatchers[key] = nil }
     }
 
     func watchReaction(_ key: NightKey, uid: String,
-                       _ update: @escaping (ThreadUpdate<Reaction?>) -> Void) -> ThreadWatch {
+                       _ update: @escaping (ListenerUpdate<Reaction?>) -> Void) -> ListenerWatch {
         reactionWatchers[key] = update
-        return ThreadWatch { [weak self] in self?.reactionWatchers[key] = nil }
+        return ListenerWatch { [weak self] in self?.reactionWatchers[key] = nil }
     }
 
     func react(_ key: NightKey, reaction: Reaction?) async throws -> Reaction? {
