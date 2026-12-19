@@ -40,26 +40,8 @@ final class WatchState: NSObject, ObservableObject {
         WCSession.default.activate()
     }
 
-    // MARK: - BAC color
-
-    var bacColor: Color {
-        switch currentBAC {
-        case ..<0.04:  return Color(red: 0.22, green: 0.85, blue: 0.50)
-        case ..<0.08:  return Color(red: 1.0,  green: 0.84, blue: 0.0)
-        case ..<0.15:  return Color(red: 1.0,  green: 0.50, blue: 0.0)
-        default:       return Color(red: 0.90, green: 0.20, blue: 0.20)
-        }
-    }
-
-    var stageName: String {
-        switch currentBAC {
-        case ..<0.02:  return "Sober"
-        case ..<0.04:  return "Buzzed"
-        case ..<0.08:  return "Tipsy"
-        case ..<0.15:  return "Impaired"
-        default:       return "Drunk"
-        }
-    }
+    /// The app's stage for the BAC on show, so the Watch names and colours it as the phone does.
+    var stage: IntoxicationStage { IntoxicationStage.stage(for: currentBAC) }
 
     // MARK: - Actions
 

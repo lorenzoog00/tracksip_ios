@@ -19,6 +19,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          # The merge commit and its parents: HEAD^1 is the base the architecture
+          # lock compares a rule's files with, to mark the ones a pull request adds.
+          fetch-depth: 2
       - uses: actions/setup-node@v4
         with:
           node-version: 24
@@ -35,10 +39,13 @@ jobs:
       - run: python3 scripts/check-production.py
       # The architecture lock: the counts of what the refactor removes (hand-written
       # font sizes, colours, radii and paddings, singletons and sleeps in views, the
-      # size of AppState, the app's lines of Swift) may only go down, and the new
-      # folders start at zero.
+      # size of AppState, the app's lines of Swift, the files that import Firebase
+      # outside Services, name AppState in Features, or import SwiftUI or UIKit in
+      # Core and Models) may only go down, and the new folders start at zero.
       - run: python3 scripts/architecture-lock.test.py
       - run: python3 scripts/architecture-lock.py
+        env:
+          ARCHITECTURE_LOCK_BASE: HEAD^1
       # The screen generator (the new-screen skill): what it writes passes the lock and
       # uses only design-system names that exist. The macOS job compiles one.
       - run: python3 scripts/new-screen.test.py
@@ -47,6 +54,8 @@ jobs:
       - run: node --test scripts/revoke-ci-certificates.test.mjs
       - run: node --test scripts/smoke-test-functions.test.cjs
       - run: node --test scripts/announce-update.test.mjs
+      # What setup-ops would change in production, given what is there: Google faked.
+      - run: node --test scripts/setup-ops.test.mjs
       # Which iOS test runs get a second try is pinned here: a hung simulator
       # does, a failing test never does. Besides a stand-in for xcodebuild, it
       # feeds the script the saved output of real runs (scripts/simulator-test-logs):
