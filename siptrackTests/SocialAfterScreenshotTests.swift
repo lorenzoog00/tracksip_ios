@@ -10,8 +10,8 @@ import UIKit
 @testable import siptrack
 
 /// The rebuilt Social feed in direction A ("now"), from its content views and hand-made data:
-/// the full feed (out tonight, "leo is out too", a ¡Salud! row, a night's photos as one card with dots), one
-/// post, the top bar (wordmark, night pill, bell), the stamp's four states (with BAC, without, first drink, drink 9), the ¡Salud!
+/// the full feed (out tonight, "leo is out too", a ¡Salud! row), a feed with an ended night's photos on one
+/// card (its first page and its second), one post, the top bar (wordmark, night pill, bell), the stamp's four states (with BAC, without, first drink, drink 9), the ¡Salud!
 /// moment, posts on their way, posts that failed, each
 /// empty state, the screens before the feed and the comment sheet, at the default text size
 /// and at AX3. PNGs in `build/screenshots/social/after/`. Only a missing image fails.
@@ -38,7 +38,7 @@ struct SocialAfterScreenshotTests {
         let oldPost = SocialShots.post("after-marco", by: SocialShots.marco, night: marcoNight, minutesAgo: 190,
                                        drink: "Beer", icon: "beer-outline", number: 2, bac: 0.032, inset: false,
                                        colors: (.systemGreen, .systemBlue))
-        // Ana's night's earlier photos: a swipe away on her newest's card.
+        // Ana's night's earlier photos: her night is live, so each is a card of its own.
         let anaEarlier = [
             SocialShots.post("after-ana-2", by: SocialShots.ana, night: anaNight, minutesAgo: 35,
                              drink: "Beer", icon: "beer-outline", number: 2, bac: 0.04, colors: (.systemRed, .systemYellow)),
@@ -53,6 +53,17 @@ struct SocialAfterScreenshotTests {
                                       drink: "Mezcal", icon: "wine-outline", number: 2, bac: nil,
                                       colors: (.systemPink, .systemPurple), isMine: true)
         let allPosts = [myPost, friendPost] + anaEarlier + [oldPost]
+        // Sofía's night ended 45 minutes ago: her three photos on one card, from the first.
+        let sofiaEnded = SocialShots.night(startedMinutesAgo: 330, endedMinutesAgo: 45, peak: 0.13)
+        let sofiaPhotos = [
+            SocialShots.post("ended-sofia-3", by: SocialShots.sofia, night: sofiaEnded, minutesAgo: 90,
+                             drink: "Tequila", icon: "flask-outline", number: 7, bac: 0.124, colors: (.systemPink, .systemOrange)),
+            SocialShots.post("ended-sofia-2", by: SocialShots.sofia, night: sofiaEnded, minutesAgo: 200,
+                             drink: "Margarita", icon: "wine-outline", number: 4, bac: 0.071, colors: (.systemPurple, .systemBlue)),
+            SocialShots.post("ended-sofia-1", by: SocialShots.sofia, night: sofiaEnded, minutesAgo: 300,
+                             drink: "Beer", icon: "beer-outline", number: 1, bac: 0.018, colors: (.systemYellow, .systemGreen)),
+        ]
+        let sofiaPages = Array(sofiaPhotos.reversed())
         // The stamp row's states: with BAC (Ana's post), without, the first drink, drink 9.
         let sofiaNight = SocialShots.night(startedMinutesAgo: 80, peak: 0.03)
         let noBAC = SocialShots.post("stamp-no-bac", by: SocialShots.sofia, night: sofiaNight, minutesAgo: 0,
@@ -75,16 +86,25 @@ struct SocialAfterScreenshotTests {
         let busy = PostSocial(counts: [.beer: 4, .water: 1], mine: .beer, commentCount: 3,
                               preview: CommentPreview.make(latest: comments, sending: [], blocked: [], count: 3))
         let quiet = PostSocial()
-        func card(_ item: PhotoFeedItem, _ social: PostSocial) -> PostCard {
-            PostCard(item: item, now: SocialShots.now, social: social, actions: PostActions(openProfile: {}))
+        // An ended night's photos are one card: `page` of them on show, with the dots under it.
+        func card(_ item: PhotoFeedItem, _ social: PostSocial, pages: [PhotoFeedItem] = [], page: Int = 0) -> PostCard {
+            guard pages.count > 1 else {
+                return PostCard(item: item, now: SocialShots.now, social: social, actions: PostActions(openProfile: {}))
+            }
+            let shown = min(page, pages.count - 1)
+            return PostCard(item: pages[shown], now: SocialShots.now, social: social, actions: PostActions(openProfile: {}),
+                            pager: PhotoPager(posts: pages.map(\.post), index: shown, select: { _ in }))
         }
         func feed(_ posts: [PhotoFeedItem], footer: SocialFeedFooter, live: [FeedItem] = [],
                   requests: Int = 0, pending: SocialPendingRows = SocialPendingRows(),
                   outToo: FriendProfile? = nil, scrolls: Bool = true) -> some View {
-            SocialFeedContent(now: SocialShots.now, requestCount: requests, liveRow: live, pending: pending,
-                              myProfile: SocialShots.me, outToo: outToo, posts: posts,
-                              cheers: Cheers.pairs(in: posts), footer: footer, scrolls: scrolls) { item in
-                card(item, item.id == friendPost.id ? busy : quiet)
+            let cards = FeedCards.cards(posts, now: SocialShots.now)
+            let pages = Dictionary(cards.map { ($0.id, $0.pages) }, uniquingKeysWith: { first, _ in first })
+            return SocialFeedContent(now: SocialShots.now, requestCount: requests, liveRow: live, pending: pending,
+                                     myProfile: SocialShots.me, outToo: outToo, posts: cards.map(\.lead),
+                                     cheers: Cheers.pairs(in: posts), cheersRow: FeedCards.cardIds(cards),
+                                     footer: footer, scrolls: scrolls) { item in
+                card(item, item.id == friendPost.id ? busy : quiet, pages: pages[item.id] ?? [])
             }
         }
         // The top bar with stand-ins of the pill's and the bell's sizes: the real ones read the
@@ -140,6 +160,11 @@ struct SocialAfterScreenshotTests {
                 ("full-feed", AnyView(feed(allPosts, footer: .none, live: SocialShots.liveRow,
                                            requests: 2, pending: SocialPendingRows(cards: [posting]),
                                            outToo: SocialShots.diego, scrolls: false)), nil),
+                ("mixed-feed", AnyView(feed([myPost, friendPost] + sofiaPhotos + [oldPost], footer: .none,
+                                            scrolls: false)), nil),
+                ("ended-night-page-1", AnyView(card(sofiaPages[2], busy, pages: sofiaPages).padding(DSSpacing.m)), nil),
+                ("ended-night-page-2", AnyView(card(sofiaPages[2], quiet, pages: sofiaPages, page: 1)
+                    .padding(DSSpacing.m)), nil),
                 ("top-bar", AnyView(VStack(spacing: DSSpacing.l) { topBar(night: true); topBar(night: false) }), nil),
                 ("top-bar-over-feed", AnyView(overFeed()), 812),
                 ("top-bar-feed-top", AnyView(overFeed(scrolled: false)), 812),
