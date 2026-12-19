@@ -165,8 +165,7 @@ private struct AccountSignInGroup: View {
 /// Sign out, then Delete account in red and apart, confirmed by a notice; an email account
 /// confirms its password in a second one.
 private struct AccountActionsGroup: View {
-    @EnvironmentObject private var appState: AppState
-    @EnvironmentObject private var firebase: FirebaseManager
+    @Environment(SessionStore.self) private var session
     @Environment(SettingsEnvironment.self) private var settings
 
     /// Sign Out is disabled while the push token is being removed (at most ~2 s).
@@ -200,7 +199,7 @@ private struct AccountActionsGroup: View {
         guard !isSigningOut else { return }
         isSigningOut = true
         Task {
-            await firebase.signOut()
+            await session.signOut()
             isSigningOut = false
         }
     }
@@ -242,9 +241,9 @@ private struct AccountActionsGroup: View {
         deletingAccount = true
         deleteError = nil
         defer { deletingAccount = false }
-        switch await firebase.deleteAccount(password: password) {
+        switch await session.deleteAccount(password: password) {
         case .deleted:
-            appState.shouldShowAuth = true
+            session.shouldShowAuth = true
         case .cancelled:
             break
         case .needsPassword:
