@@ -129,12 +129,12 @@ struct NightProgressTests {
         let now = Self.at(3)
         let peak = BACDataPoint(date: Self.at(2), bac: 0.08)
         let ahead = [BACDataPoint(date: now, bac: 0.05), BACDataPoint(date: Self.at(3.5), bac: 0.07)]
-        #expect(NightProgressSnapshot.phase(current: 0.05, projection: ahead, peak: peak, now: now) == .rising)
-        let falling = NightProgressSnapshot.phase(current: 0.05, projection: [], peak: peak, now: now)
+        #expect(NightStats.phase(current: 0.05, projection: ahead, peak: peak, now: now) == .rising)
+        let falling = NightStats.phase(current: 0.05, projection: [], peak: peak, now: now)
         #expect(falling == .falling(belowPeak: 0.08 - 0.05))
         #expect(falling.line == "Falling · 0.030% under the peak")
-        #expect(NightProgressSnapshot.phase(current: 0.078, projection: [], peak: peak, now: now) == .atPeak)
-        #expect(NightProgressSnapshot.phase(current: 0, projection: [], peak: nil, now: now) == .zero)
+        #expect(NightStats.phase(current: 0.078, projection: [], peak: peak, now: now) == .atPeak)
+        #expect(NightStats.phase(current: 0, projection: [], peak: nil, now: now) == .zero)
     }
 
     @Test func offersRemovalOnlyWhileTheNightIsOn() {

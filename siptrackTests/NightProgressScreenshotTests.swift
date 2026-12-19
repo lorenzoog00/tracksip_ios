@@ -73,8 +73,8 @@ struct NightProgressScreenshotTests {
         let now = Self.time(3)
         let recent = BACDataPoint(date: now.addingTimeInterval(-10 * 60), bac: 0.08)
         let earlier = BACDataPoint(date: now.addingTimeInterval(-30 * 60), bac: 0.08)
-        #expect(NightProgressSnapshot.phase(current: 0.072, projection: [], peak: recent, now: now) == .atPeak)
-        let falling = NightProgressSnapshot.phase(current: 0.072, projection: [], peak: earlier, now: now)
+        #expect(NightStats.phase(current: 0.072, projection: [], peak: recent, now: now) == .atPeak)
+        let falling = NightStats.phase(current: 0.072, projection: [], peak: earlier, now: now)
         if case .falling(let below) = falling {
             #expect(abs(below - 0.008) < 0.000_001)
         } else {
@@ -82,7 +82,7 @@ struct NightProgressScreenshotTests {
         }
         // A curve still climbing wins over a peak just behind.
         let ahead = [BACDataPoint(date: now.addingTimeInterval(1800), bac: 0.09)]
-        #expect(NightProgressSnapshot.phase(current: 0.072, projection: ahead, peak: recent, now: now) == .rising)
+        #expect(NightStats.phase(current: 0.072, projection: ahead, peak: recent, now: now) == .rising)
     }
 
     @Test func showsTheDrivingCellsOnlyInDrivingMode() {

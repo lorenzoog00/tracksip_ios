@@ -5,23 +5,8 @@ import Foundation
 /// carries the Summary's cells (`NightStatCells`); only the level now, the peak still ahead
 /// and the driving numbers are its own.
 struct NightProgressSnapshot {
-    /// Where the level is heading.
-    enum Phase: Equatable {
-        case rising
-        case atPeak
-        /// Falling, this far under the night's peak.
-        case falling(belowPeak: Double)
-        case zero
-
-        var line: String {
-            switch self {
-            case .rising: "Still rising"
-            case .atPeak: "At its peak"
-            case .falling(let below): "Falling · \(NightFormat.bac(below)) under the peak"
-            case .zero: "At zero"
-            }
-        }
-    }
+    /// Where the level is heading (`NightStats.phase`).
+    typealias Phase = NightStats.Phase
 
     /// A drink or a water of the timeline, in the order they were logged.
     struct Row: Identifiable, Equatable {
@@ -80,7 +65,7 @@ extension NightProgressSnapshot {
         }
         return NightProgressSnapshot(
             bac: NightFormat.bac(currentBAC),
-            phase: phase(current: currentBAC, projection: chart.projection, peak: peak, now: now),
+            phase: NightStats.phase(current: currentBAC, projection: chart.projection, peak: peak, now: now),
             cells: cells,
             curve: NightCurve.of(review),
             chart: chart,
@@ -89,28 +74,16 @@ extension NightProgressSnapshot {
         )
     }
 
-    /// Rising while the curve ahead still climbs; at the peak within a little of it, or just
-    /// after it; falling after that.
-    static func phase(current: Double, projection: [BACDataPoint], peak: BACDataPoint?, now: Date) -> Phase {
-        if projection.contains(where: { $0.bac > current + 0.005 }) { return .rising }
-        guard let peak, current > 0 else { return .zero }
-        let below = peak.bac - current
-        if below <= 0.005 || (now.timeIntervalSince(peak.date) < 1200 && below < 0.01) {
-            return .atPeak
-        }
-        return .falling(belowPeak: below)
-    }
-
     /// How long until sober, and how long the level has been over the driving limit.
     private static func drivingCells(review: NightReview, currentBAC: Double, profile: UserProfile,
                                      now: Date) -> [NightStatCell] {
         let limit = review.event.bacLimit ?? profile.resolvedBACLimit
-        let hours = BACCalculator.hoursToZeroBAC(currentBAC, profile: profile)
+        let hours = NightStats.hoursToSober(currentBAC, profile: profile)
         let sober = currentBAC < 0.005
             ? NightStatCell(id: "sober", value: "Now", label: "Sober")
             : NightStatCell(id: "sober", value: NightFormat.duration(hours * 3600),
                             label: "Sober around \(NightReview.time(now.addingTimeInterval(hours * 3600)))")
-        let above = review.path.above(limit).seconds
+        let above = NightStats.timeOverLimit(review, limit: limit)
         let overLimit = above >= 60
             ? NightStatCell(id: "above", value: NightFormat.duration(above), label: "Over the limit tonight",
                             tone: .alcohol)
@@ -157,7 +130,7 @@ extension NightProgressSnapshot {
 
     private static func drinkRow(_ entry: DrinkEntry, gap: String?, added: Double, showsCalories: Bool,
                                  drinkTypes: [DrinkType]) -> Row {
-        let calories = Int(NightStats.totalCalories([entry], drinkTypes: drinkTypes))
+        let calories = Int(NightStats.calories(of: entry, drinkTypes: drinkTypes))
         return Row(id: "drink-\(entry.id)", kind: .drink(entryId: entry.id),
                    symbol: drinkTypes.first { $0.id == entry.drinkTypeId }?.sfSymbol ?? "wineglass.fill",
                    title: NightReview.label(entry, drinkTypes: drinkTypes),
@@ -170,5 +143,17 @@ extension NightProgressSnapshot {
         ([NightReview.time(time), gap, calories.map { "\($0) cal" }] as [String?])
             .compactMap { $0 }
             .joined(separator: " · ")
+    }
+}
+
+extension NightStats.Phase {
+    /// "Still rising", "Falling · 0.030% under the peak".
+    var line: String {
+        switch self {
+        case .rising: "Still rising"
+        case .atPeak: "At its peak"
+        case .falling(let below): "Falling · \(NightFormat.bac(below)) under the peak"
+        case .zero: "At zero"
+        }
     }
 }
