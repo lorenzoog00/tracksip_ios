@@ -318,42 +318,16 @@ struct SocialHubTests {
         #expect(AppOrientation.mask(isPad: true, allowed: .portrait) == .all)
     }
 
-    // MARK: - The post trace
+    // MARK: - The old post trace
 
-    /// Only while the trace is on (`PostTrace.enabled`).
-    @Test(.enabled(if: PostTrace.enabled))
-    func thePostTraceKeepsLinesUntilTheyAreSent() throws {
-        // Other tests' lines first, so this one is in the next batch.
-        for _ in 0..<100 {
-            guard let earlier = PostTrace.unsent() else { break }
-            PostTrace.markSent(lines: earlier.lines)
-        }
-        let tag = "trace-test-\(UUID().uuidString.prefix(8))"
-        PostTrace.log(tag, "photo=abc123")
-        let batch = try #require(PostTrace.unsent())
-        #expect(batch.text.contains("\(tag) photo=abc123"))
-        #expect(batch.text.count <= PostTrace.maxSend)
-        // A server that doesn't log traces answers without `traced`: the lines stay.
-        PostTrace.handleAnswer(["warm": true], lines: batch.lines)
-        #expect(PostTrace.unsent()?.text.contains(tag) == true)
-        // One that logged them says so: exactly those lines go.
-        PostTrace.handleAnswer(["warm": true, "traced": true], lines: batch.lines)
-        #expect(PostTrace.unsent()?.text.contains(tag) != true)
-    }
-
-    /// Off, it keeps nothing and sends nothing, and an earlier build's lines go.
-    @Test(.disabled(if: PostTrace.enabled))
-    func thePostTraceOffKeepsNothing() {
-        PostTrace.log("trace-off-test", "photo=abc123")
-        #expect(PostTrace.unsent() == nil)
-        PostTrace.removeLeftovers()
+    /// The lines an earlier build kept on the phone go (the trace is now breadcrumbs in
+    /// Crashlytics, `Monitoring.step`).
+    @Test func theOldPostTraceFolderIsRemoved() throws {
         let folder = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("PostTrace", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        FirebaseMonitoring.removeOldPostTrace()
         #expect(FileManager.default.fileExists(atPath: folder.path) == false)
-    }
-
-    @Test func thePostTraceKeepsOnlyTheEndOfAnId() {
-        #expect(PostTrace.short("AbCdEfGhIjKlMnOpQrSt") == "OpQrSt")
     }
 
     // MARK: - The feed's rows

@@ -2,7 +2,6 @@ import Foundation
 import UIKit
 import FirebaseAuth
 import FirebaseFirestore
-import FirebaseCrashlytics
 import Combine
 import AuthenticationServices
 import GoogleSignIn
@@ -36,6 +35,10 @@ final class FirebaseManager: ObservableObject {
     @Published private(set) var isDeletingAccount = false
     /// When `warmPostNightPhoto` last went out.
     private var lastPostWarmUp: Date?
+    /// Set by `AppContainer` before anything calls the backend. Silent until then.
+    var monitoring: any Monitoring = SilentMonitoring() {
+        didSet { monitoring.setUser(isSignedIn ? currentUserId() : nil) }
+    }
 
     /// Fires only when the *user* ends their session — Sign Out or Delete Account.
     /// The verification flow signs in and out behind the scenes (see `signUp`);
@@ -79,6 +82,7 @@ final class FirebaseManager: ObservableObject {
         isSignedIn = usable
         userEmail = usable ? user?.email : nil
         phoneNumber = usable ? user?.phoneNumber : nil
+        monitoring.setUser(usable ? user?.uid : nil)
         if !sessionKnown { sessionKnown = true }
     }
 
@@ -97,7 +101,7 @@ final class FirebaseManager: ObservableObject {
         }
         isSignedIn = true
         userEmail = result.user.email
-        Crashlytics.crashlytics().setUserID(result.user.uid)
+        monitoring.setUser(result.user.uid)
     }
 
     @discardableResult
@@ -193,7 +197,7 @@ final class FirebaseManager: ObservableObject {
     func signOut(unregisterPush: Bool = true) async {
         // While still signed in: the callable needs this account's ID token.
         if unregisterPush { await unregisterPushToken() }
-        Crashlytics.crashlytics().setUserID("")
+        monitoring.setUser(nil)
         try? auth.signOut()
         userDidSignOut.send()
     }
@@ -204,7 +208,7 @@ final class FirebaseManager: ObservableObject {
         let result = try await auth.signIn(with: credential)
         isSignedIn = true
         userEmail = result.user.email
-        Crashlytics.crashlytics().setUserID(result.user.uid)
+        monitoring.setUser(result.user.uid)
     }
 
     // MARK: - Phone number (finding friends)
@@ -214,6 +218,25 @@ final class FirebaseManager: ObservableObject {
     /// falls back to a reCAPTCHA page it presents itself. The SMS is written in
     /// the phone's language (see `smsLanguageCode`).
     func sendPhoneCode(to e164: String) async throws -> String {
+        monitoring.event(.smsCodeRequested)
+        do {
+            let verificationID = try await requestPhoneCode(to: e164)
+            monitoring.event(.smsCodeSent)
+            return verificationID
+        } catch {
+            reportSMSFailure(step: "send", error)
+            throw error
+        }
+    }
+
+    /// An event for the funnel and a non-fatal for Crashlytics: domain and code only, as
+    /// Firebase's own description can quote the number.
+    private func reportSMSFailure(step: String, _ error: Error) {
+        monitoring.event(.smsFailed(step: step, code: MonitoringPrivacy.code(of: error)))
+        monitoring.error(error, where: "sms.\(step)")
+    }
+
+    private func requestPhoneCode(to e164: String) async throws -> String {
         // Every phone-auth call traps inside Firebase when its managers are missing
         // (see `phoneAuth`): say "not available" instead of crashing.
         guard let phoneAuth = await preparePhoneAuth() else {
@@ -240,6 +263,16 @@ final class FirebaseManager: ObservableObject {
     /// phone is never a way to sign in here, only a second identity on the
     /// Apple, Google or email account.
     func confirmPhoneCode(_ code: String, verificationID: String) async throws {
+        do {
+            try await linkPhone(code: code, verificationID: verificationID)
+            monitoring.event(.smsVerified)
+        } catch {
+            reportSMSFailure(step: "verify", error)
+            throw error
+        }
+    }
+
+    private func linkPhone(code: String, verificationID: String) async throws {
         guard let user = auth.currentUser else {
             throw NSError(domain: "FirebaseManager", code: 401,
                           userInfo: [NSLocalizedDescriptionKey: "Please sign in and try again."])
@@ -991,6 +1024,7 @@ final class FirebaseManager: ObservableObject {
         }
         var data: [String: Any] = ["kind": kind, "id": id, "payload": payload]
         data["metadata"] = metadata.filter { ["period_start", "period_end", "event_a_id", "event_b_id"].contains($0.key) }
+        monitoring.event(.reportRequested(kind: kind))
         return try await callFunction("requestReport", data: data)
     }
 
@@ -1042,9 +1076,48 @@ final class FirebaseManager: ObservableObject {
     /// (they read only the uid; `deleteAccount` reads `auth_time` from the
     /// token it is handed), so pass `forcingTokenRefresh: true` only for a
     /// call that needs claims minted after a sign-in or link.
+    ///
+    /// Every backend call goes through here, and so does every failure report: an event
+    /// and a non-fatal named after the function, with its code (`shouldReportCallFailure`).
     private func callFunction(
         _ name: String, data: [String: Any], idToken: String? = nil,
         forcingTokenRefresh: Bool = false
+    ) async throws -> [String: Any] {
+        do {
+            return try await performCall(name, data: data, idToken: idToken,
+                                         forcingTokenRefresh: forcingTokenRefresh)
+        } catch {
+            if Self.shouldReportCallFailure(function: name, data: data, error: error) {
+                monitoring.event(Self.callFailedEvent(function: name, error: error))
+                monitoring.error(error, where: "backend.\(name)")
+            }
+            throw error
+        }
+    }
+
+    /// Not the camera's warm-up, which would drown the real failures, nor a call the app
+    /// itself gave up on, nor one made with the phone offline: nobody can fix those.
+    nonisolated static func shouldReportCallFailure(function: String, data: [String: Any], error: Error) -> Bool {
+        if function == "postNightPhoto", data["warm"] != nil { return false }
+        if error is CancellationError { return false }
+        let error = error as NSError
+        guard error.domain == NSURLErrorDomain else { return true }
+        return error.code != NSURLErrorCancelled && error.code != NSURLErrorNotConnectedToInternet
+    }
+
+    /// The callable's own code when it gave one ("INTERNAL"), else the error's domain and
+    /// code; the HTTP status for our own errors, 0 for the others.
+    nonisolated static func callFailedEvent(function: String, error: Error) -> MonitoringEvent {
+        let nsError = error as NSError
+        return .backendCallFailed(
+            function: function,
+            code: nsError.userInfo[callableStatusKey] as? String ?? MonitoringPrivacy.code(of: error),
+            status: nsError.domain == "FirebaseManager" ? nsError.code : 0)
+    }
+
+    private func performCall(
+        _ name: String, data: [String: Any], idToken: String?,
+        forcingTokenRefresh: Bool
     ) async throws -> [String: Any] {
         guard let project = FirebaseApp.app()?.options.projectID,
               let url = URL(string: "https://us-central1-\(project).cloudfunctions.net/\(name)") else {
@@ -1321,11 +1394,9 @@ func friendlyAuthError(_ error: Error) -> String {
     }
 }
 
-/// Crashlytics throws if Firebase was never configured, which is the case in
-/// the test target, so check before reaching for it.
+/// A non-fatal: its domain and code, never its message.
 private func recordUnclassifiedAuthError(_ error: NSError) {
-    guard FirebaseApp.app() != nil else { return }
-    Crashlytics.crashlytics().record(error: error)
+    FirebaseManager.shared.monitoring.error(error, where: "auth.unclassified")
 }
 
 // MARK: - Social callables
@@ -1394,11 +1465,13 @@ extension FirebaseManager {
     @discardableResult
     func sendFriendRequest(toUid: String) async throws -> String {
         let r = try await callFunction("sendFriendRequest", data: ["toUid": toUid])
+        monitoring.event(.friendRequestSent)
         return r["status"] as? String ?? "requested"
     }
 
     func respondToFriendRequest(fromUid: String, accept: Bool) async throws {
         _ = try await callFunction("respondToFriendRequest", data: ["fromUid": fromUid, "accept": accept])
+        if accept { monitoring.event(.friendRequestAccepted) }
     }
 
     /// What this app can do with a push beyond friend requests. "threads": it opens
@@ -1576,19 +1649,6 @@ extension FirebaseManager {
         guard PostWarmUp.isDue(last: lastPostWarmUp, now: now), isSignedIn else { return }
         lastPostWarmUp = now
         Task { _ = try? await self.callFunction("postNightPhoto", data: ["warm": true]) }
-    }
-
-    /// Sends the post trace lines the server hasn't had (`PostTrace`) with the warm-up call.
-    /// They go only once the server says it logged them; anything else leaves them for the
-    /// next try.
-    func sendPostTrace() {
-        guard PostTrace.enabled, isSignedIn, let batch = PostTrace.unsent() else { return }
-        Task {
-            do {
-                let answer = try await self.callFunction("postNightPhoto", data: ["warm": true, "trace": batch.text])
-                PostTrace.handleAnswer(answer, lines: batch.lines)
-            } catch {}
-        }
     }
 
     /// One of my posts as stored, straight from the server (never the cache), or nil while
