@@ -50,6 +50,7 @@ A new or rebuilt screen follows the `new-screen` skill (`.claude/skills/new-scre
 - In `SipTrack/Views/`: `.shared` and `Task.sleep`.
 - The line count of `SipTrack/State/AppState.swift`.
 - The lines of Swift under `SipTrack/` (`swift_lines`): the app may only get smaller. A screen pays for its lines by using the design system and by deleting the view it replaces.
+- Files that reach past their layer, each counted once: a file outside `SipTrack/Services/` and `Firebase/` that imports a Firebase module (`firebase_imports_outside_services`), a file of `SipTrack/Features/` that names `AppState` (`app_state_in_features`), a file of `SipTrack/Core/` or `SipTrack/Models/` that imports SwiftUI or UIKit (`ui_imports_in_core_models`). When one rises, the script lists that rule's files and marks with `+` the ones that do not break it on the base (`ARCHITECTURE_LOCK_BASE`, `origin/dev` by default; CI passes the pull request's base).
 
 A count may only go down. One that rises fails the pull request. One that falls passes, and the script reports the gain.
 
