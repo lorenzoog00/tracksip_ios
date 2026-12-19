@@ -9,8 +9,9 @@ import SwiftUI
 //   (https://mobbin.com/screens/527bfb10-f273-44f1-a94b-f7d19a4a7fcc).
 
 struct AuthView: View {
+    /// Handed to the forgot-password and email-check screens, which still read it.
     @EnvironmentObject var firebase: FirebaseManager
-    @EnvironmentObject var appState: AppState
+    @Environment(SessionStore.self) private var session
     @Environment(\.dismiss) private var dismiss
 
     /// Which field the keyboard is on, so Return walks the form instead of
@@ -60,7 +61,7 @@ struct AuthView: View {
             if showsProviders {
                 // MARK: Apple and Google
                 SignInProviderButtons(isLoading: $isLoading, errorMessage: $errorMsg) {
-                    appState.shouldShowAuth = false
+                    session.shouldShowAuth = false
                     dismiss()
                 }
                 orDivider
@@ -99,7 +100,7 @@ struct AuthView: View {
                 justSent: verificationJustSent,
                 onVerified: {
                     Task {
-                        appState.shouldShowAuth = false
+                        session.shouldShowAuth = false
                         showVerification = false
                         dismiss()
                     }
@@ -177,15 +178,15 @@ struct AuthView: View {
         let address = Self.normalizedEmail(email)
         do {
             if isSignUp {
-                try await firebase.signUp(
+                try await session.signUp(
                     email: address, password: password,
                     displayName: name.trimmingCharacters(in: .whitespacesAndNewlines)
                 )
                 verificationJustSent = true
                 showVerification = true
             } else {
-                try await firebase.signIn(email: address, password: password)
-                appState.shouldShowAuth = false
+                try await session.signIn(email: address, password: password)
+                session.shouldShowAuth = false
                 dismiss()
             }
         } catch {

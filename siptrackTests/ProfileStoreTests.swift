@@ -1,0 +1,239 @@
+import Foundation
+import Testing
+@testable import siptrack
+
+/// The profile as `ProfileStore` keeps it, on a fake file: saving and what a save sets off,
+/// the first launch's country, Settings' toggles and the limit, favourites, the country
+/// detection prompt, and the account's copy coming down (the fix of PR 183).
+@MainActor
+struct ProfileStoreTests {
+
+    @MainActor
+    final class FakeProfileFile: ProfileStorage {
+        var stored = UserProfile()
+        private(set) var saves = 0
+
+        func loadUserProfile() -> UserProfile { stored }
+
+        func saveUserProfile(_ profile: UserProfile) {
+            stored = profile
+            saves += 1
+        }
+    }
+
+    private func store(_ file: FakeProfileFile = FakeProfileFile(),
+                       locale: LegalBACLimit? = nil) -> ProfileStore {
+        ProfileStore(storage: file, localeCountry: { locale })
+    }
+
+    private var us: LegalBACLimit { LegalBACLimits.find("US")! }
+    private var mexico: LegalBACLimit { LegalBACLimits.find("MX")! }
+
+    // MARK: - Loading and saving
+
+    @Test func loadingReadsTheFile() {
+        let file = FakeProfileFile()
+        file.stored.weightKg = 81
+        file.stored.countryCode = "US"
+        let profile = store(file)
+        profile.load()
+        #expect(profile.userProfile.weightKg == 81)
+        #expect(file.saves == 0)
+    }
+
+    @Test func theFirstLaunchTakesThePhonesCountry() {
+        let file = FakeProfileFile()
+        file.stored.countryCode = nil
+        let profile = store(file, locale: mexico)
+        profile.load()
+        #expect(profile.userProfile.countryCode == "MX")
+        #expect(profile.userProfile.bacLimit == mexico.limit(for: profile.userProfile.driverType))
+        #expect(file.stored.countryCode == "MX")
+    }
+
+    @Test func aCountryAlreadyChosenIsNeverReplacedByThePhones() {
+        let file = FakeProfileFile()
+        file.stored.countryCode = "US"
+        let profile = store(file, locale: mexico)
+        profile.load()
+        #expect(profile.userProfile.countryCode == "US")
+        #expect(file.saves == 0)
+    }
+
+    @Test func anUpdateSavesAndTellsTheRestOfTheApp() {
+        let file = FakeProfileFile()
+        let profile = store(file)
+        var told: [(UserProfile, Bool)] = []
+        profile.onSave = { told.append(($0, $1)) }
+
+        var changed = UserProfile()
+        changed.weightKg = 64
+        profile.update(changed)
+        profile.update(changed, explicitShareStats: true)
+
+        #expect(profile.userProfile.weightKg == 64)
+        #expect(file.stored.weightKg == 64)
+        #expect(file.saves == 2)
+        #expect(told.map(\.1) == [false, true])
+        #expect(told.first?.0.weightKg == 64)
+    }
+
+    /// A sign-out empties the profile on the phone: the file itself is wiped with the rest
+    /// of the account's data, so nothing is saved here.
+    @Test func resettingGoesBackToTheDefaultsWithoutSaving() {
+        let file = FakeProfileFile()
+        let profile = store(file)
+        var changed = UserProfile()
+        changed.weightKg = 64
+        profile.update(changed)
+        profile.reset()
+        #expect(profile.userProfile.weightKg == UserProfile().weightKg)
+        #expect(file.saves == 1)
+    }
+
+    // MARK: - Settings' toggles
+
+    @Test func aSettingKeepsTheLimitOnTheCountrysForTheDriverType() {
+        let profile = store()
+        var start = UserProfile()
+        start.countryCode = "US"
+        start.driverType = .general
+        profile.update(start)
+
+        profile.updateSetting { $0.driverType = .novice }
+        #expect(profile.userProfile.bacLimit == us.limit(for: .novice))
+        profile.updateSetting { $0.bacLimit = 0.08 }
+        #expect(profile.userProfile.bacLimit == us.limit(for: .novice))
+    }
+
+    @Test func withoutACountryTheLimitIsTheOneChosen() {
+        let profile = store()
+        var start = UserProfile()
+        start.countryCode = nil
+        profile.update(start)
+        profile.updateSetting { $0.bacLimit = 0.05 }
+        #expect(profile.userProfile.bacLimit == 0.05)
+    }
+
+    @Test func aFavouriteTogglesAndIsSaved() {
+        let file = FakeProfileFile()
+        let profile = store(file)
+        profile.toggleFavorite(id: "beer")
+        #expect(profile.isFavorite("beer"))
+        #expect(file.stored.favoriteDrinkIds == ["beer"])
+        profile.toggleFavorite(id: "beer")
+        #expect(!profile.isFavorite("beer"))
+        #expect(file.stored.favoriteDrinkIds.isEmpty)
+    }
+
+    // MARK: - Country detection
+
+    @Test func countryDetectionRunsOnlyForASetUpSignedInAccountThatAllowsIt() {
+        let profile = store()
+        var p = UserProfile()
+        p.onboardingComplete = true
+        profile.update(p)
+        #expect(profile.shouldAttemptCountryDetection(signedIn: true))
+        #expect(!profile.shouldAttemptCountryDetection(signedIn: false))
+        profile.disableCountryDetection()
+        #expect(!profile.shouldAttemptCountryDetection(signedIn: true))
+
+        let fresh = store()
+        fresh.update(UserProfile())
+        #expect(!fresh.shouldAttemptCountryDetection(signedIn: true))
+    }
+
+    @Test func theCountryPromptSkipsTheCountryWeHaveAndTheOneDismissed() {
+        let profile = store()
+        var p = UserProfile()
+        p.countryCode = "US"
+        profile.update(p)
+        #expect(!profile.shouldPromptForDetectedCountry("US"))
+        #expect(profile.shouldPromptForDetectedCountry("MX"))
+
+        profile.dismissDetectedCountry("MX")
+        #expect(!profile.shouldPromptForDetectedCountry("MX"))
+        #expect(profile.shouldPromptForDetectedCountry("DE"))
+
+        profile.applyDetectedCountry(mexico)
+        #expect(profile.userProfile.countryCode == "MX")
+        #expect(profile.userProfile.bacLimit == mexico.limit(for: profile.userProfile.driverType))
+        #expect(profile.userProfile.countryDetectionLastDismissedCode == nil)
+
+        profile.disableCountryDetection()
+        #expect(!profile.shouldPromptForDetectedCountry("DE"))
+    }
+
+    // MARK: - The account's copy coming down
+
+    /// PR 183: these settings never leave the phone, so the account's copy carries their
+    /// defaults. Downloading the profile keeps this phone's values.
+    @Test func phoneOnlySettingsSurviveAProfileDownload() {
+        let profile = store()
+        var local = UserProfile()
+        local.countryCode = nil
+        local.driverType = .commercial
+        local.bacLimit = 0.02
+        local.hapticsEnabled = false
+        local.showCalories = false
+        local.notifications.bacApproachWarning = false
+        local.notifications.drinksPerHour = 4
+        local.waterSuggestions = false
+        local.waterReminderIntervalMinutes = 45
+        local.liveActivityDrinkIds = ["vodka", "gin"]
+        profile.update(local)
+
+        profile.mergeAccountCopy(UserProfile())
+
+        let merged = profile.userProfile
+        #expect(merged.driverType == .commercial)
+        #expect(merged.bacLimit == 0.02)
+        #expect(merged.hapticsEnabled == false)
+        #expect(merged.showCalories == false)
+        #expect(merged.notifications.bacApproachWarning == false)
+        #expect(merged.notifications.drinksPerHour == 4)
+        #expect(merged.waterSuggestions == false)
+        #expect(merged.waterReminderIntervalMinutes == 45)
+        #expect(merged.liveActivityDrinkIds == ["vodka", "gin"])
+    }
+
+    @Test func theAccountsCopyWinsForSyncedFields() {
+        let profile = store()
+        var local = UserProfile()
+        local.weightKg = 80
+        local.favoriteDrinkIds = ["tequila"]
+        profile.update(local)
+
+        var cloud = UserProfile()
+        cloud.weightKg = 62
+        cloud.favoriteDrinkIds = ["beer"]
+        profile.mergeAccountCopy(cloud)
+
+        #expect(profile.userProfile.weightKg == 62)
+        #expect(profile.userProfile.favoriteDrinkIds == ["beer"])
+    }
+
+    @Test func theAccountsCopyNeverUndoesSetupOrTheNoticeSeen() {
+        let profile = store()
+        var local = UserProfile()
+        local.onboardingComplete = true
+        local.photoPostsNoticeSeen = true
+        profile.update(local)
+
+        profile.mergeAccountCopy(UserProfile())
+        #expect(profile.userProfile.onboardingComplete)
+        #expect(profile.userProfile.photoPostsNoticeSeen)
+    }
+
+    @Test func aDownloadIsSavedAndPassedOn() {
+        let file = FakeProfileFile()
+        let profile = store(file)
+        var told = 0
+        profile.onSave = { _, _ in told += 1 }
+        var cloud = UserProfile()
+        cloud.weightKg = 70
+        profile.mergeAccountCopy(cloud)
+        #expect(file.stored.weightKg == 70)
+        #expect(told == 1)
+    }
+}

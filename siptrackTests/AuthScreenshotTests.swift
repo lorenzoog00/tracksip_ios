@@ -63,7 +63,9 @@ struct AuthScreenshotTests {
             .environmentObject(container.appState)
             .environmentObject(container.friends)
             .environmentObject(FirebaseManager.shared)
-            .environment(container.router))
+            .environment(container.router)
+            .environment(container.session)
+            .environment(container.profile))
     }
 
     /// "Check your email", without the checks it makes on its own while it is open.
