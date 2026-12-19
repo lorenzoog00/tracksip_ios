@@ -1,0 +1,9 @@
+{
+  "name": "tracksip-scripts",
+  "private": true,
+  "description": "Dependencies of the scripts that talk to Google Cloud (setup-ops.mjs). The tests need none of them.",
+  "dependencies": {
+    "@google-cloud/firestore": "^9.4.1",
+    "@google-cloud/monitoring": "^6.3.1"
+  }
+}
