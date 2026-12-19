@@ -87,9 +87,8 @@ struct TabBarScreenshotTests {
 
     /// The bar along the bottom of this simulator's screen, its home indicator under it.
     @Test func rendersTheBar() async throws {
-        let connected = await Self.windowScene()
-        let scene = try #require(connected, "Tests must run hosted in the app")
-        let directory = try Self.outputDirectory()
+        let scene = try await ScreenshotRig.windowScene()
+        let directory = try ScreenshotRig.outputDirectory("tabbar")
         let phone = Self.bottomStrip(in: scene)
         let margin = AppTabBarLayout.bottomMargin(overHomeIndicator: phone.safeArea.bottom > 0)
 
@@ -101,7 +100,7 @@ struct TabBarScreenshotTests {
                     let bar = Self.bar(selected: tab.tab, nightRunning: night.running)
                     let image = try await Self.render(Self.overBackdrop(bar, margin: margin, text: size.text),
                                                       phone: phone, in: scene)
-                    try Self.save(image, as: "bar-\(tab.name)-\(night.name)-\(size.name).png", in: directory)
+                    try ScreenshotRig.save(image, as: "bar-\(tab.name)-\(night.name)-\(size.name).png", in: directory)
                 }
             }
         }
@@ -110,7 +109,7 @@ struct TabBarScreenshotTests {
         let nudged = Self.bar(selected: .home, nightRunning: true, nudgesPhoto: true)
         let nudgedImage = try await Self.render(Self.overBackdrop(nudged, margin: margin, text: .large),
                                                 phone: phone, in: scene)
-        try Self.save(nudgedImage, as: "bar-nights-night-nudge-default.png", in: directory)
+        try ScreenshotRig.save(nudgedImage, as: "bar-nights-night-nudge-default.png", in: directory)
 
         // The camera in the night's stage colour: yellow, red-orange, and Danger's dark red
         // with a white camera.
@@ -118,20 +117,19 @@ struct TabBarScreenshotTests {
             let staged = Self.bar(selected: .home, nightRunning: true, liveBAC: bac)
             let stagedImage = try await Self.render(Self.overBackdrop(staged, margin: margin, text: .large),
                                                     phone: phone, in: scene)
-            try Self.save(stagedImage, as: "bar-nights-camera-\(name)-default.png", in: directory)
+            try ScreenshotRig.save(stagedImage, as: "bar-nights-camera-\(name)-default.png", in: directory)
         }
         let requests = Self.bar(selected: .social, nightRunning: false, unseenActivity: 3)
         let requestsImage = try await Self.render(Self.overBackdrop(requests, margin: margin, text: .large),
                                                   phone: phone, in: scene)
-        try Self.save(requestsImage, as: "bar-social-requests-default.png", in: directory)
+        try ScreenshotRig.save(requestsImage, as: "bar-social-requests-default.png", in: directory)
     }
 
     /// The lens is on screen where the finger is, all along the bar: in 1.0.22 it stayed on
     /// Social wherever the finger went. Also draws it over Search, in its real glass.
     @Test func theLensFollowsTheFinger() async throws {
-        let connected = await Self.windowScene()
-        let scene = try #require(connected, "Tests must run hosted in the app")
-        let directory = try Self.outputDirectory()
+        let scene = try await ScreenshotRig.windowScene()
+        let directory = try ScreenshotRig.outputDirectory("tabbar")
         let screen = scene.screen.bounds.size
         let phone = Phone(name: "lens", size: CGSize(width: screen.width, height: 240), safeArea: .zero)
         let inset = AppTabBarLayout.sideInset
@@ -168,14 +166,13 @@ struct TabBarScreenshotTests {
                 .padding(.leading, inset)
             }
         let image = try await Self.render(Self.overBackdrop(bar, margin: margin, text: .large), phone: strip, in: scene)
-        try Self.save(image, as: "bar-lens-search.png", in: directory)
+        try ScreenshotRig.save(image, as: "bar-lens-search.png", in: directory)
     }
 
     /// Scrolled to its end, a page inside a navigation stack ends where the bar starts: the
     /// shortcuts at the end of Nights used to stay under it.
     @Test func aPageEndsAboveTheBar() async throws {
-        let connected = await Self.windowScene()
-        let scene = try #require(connected, "Tests must run hosted in the app")
+        let scene = try await ScreenshotRig.windowScene()
         let screen = scene.screen.bounds.size
         let safeArea = Self.appWindow(in: scene)?.safeAreaInsets ?? .zero
         let phone = Phone(name: "page", size: screen, safeArea: safeArea)
@@ -189,9 +186,8 @@ struct TabBarScreenshotTests {
 
     /// The night screen's bar for the drink under way, from just logged to its time up.
     @Test func rendersTheDrinkBar() async throws {
-        let connected = await Self.windowScene()
-        let scene = try #require(connected, "Tests must run hosted in the app")
-        let directory = try Self.outputDirectory()
+        let scene = try await ScreenshotRig.windowScene()
+        let directory = try ScreenshotRig.outputDirectory("tabbar")
         let phone = Phone(name: "drink-bar", size: CGSize(width: scene.screen.bounds.width, height: 520),
                           safeArea: .zero)
         for size in Self.sizes {
@@ -206,16 +202,15 @@ struct TabBarScreenshotTests {
             .background(AppColors.background)
             .dynamicTypeSize(size.text)
             let image = try await Self.render(bars, phone: phone, in: scene)
-            try Self.save(image, as: "drink-bar-\(size.name).png", in: directory)
+            try ScreenshotRig.save(image, as: "drink-bar-\(size.name).png", in: directory)
         }
     }
 
     /// The pill at the top of Social with a night running, a driving night too, and with no
     /// night, where nothing draws.
     @Test func rendersTheLiveNightPill() async throws {
-        let connected = await Self.windowScene()
-        let scene = try #require(connected, "Tests must run hosted in the app")
-        let directory = try Self.outputDirectory()
+        let scene = try await ScreenshotRig.windowScene()
+        let directory = try ScreenshotRig.outputDirectory("tabbar")
         let phone = Self.topStrip(in: scene)
         let state = Self.appState(night: Self.night(driving: false))
 
@@ -224,14 +219,14 @@ struct TabBarScreenshotTests {
                 .modifier(LiveNightPillPlacement())
             let image = try await Self.render(Self.underStatusBar(pill, state: state, text: size.text),
                                               phone: phone, in: scene)
-            try Self.save(image, as: "pill-night-\(size.name).png", in: directory)
+            try ScreenshotRig.save(image, as: "pill-night-\(size.name).png", in: directory)
         }
 
         let driving = LiveNightPill(night: Self.night(driving: true), bac: 0.031)
             .modifier(LiveNightPillPlacement())
         let drivingImage = try await Self.render(Self.underStatusBar(driving, state: state, text: .large),
                                                  phone: phone, in: scene)
-        try Self.save(drivingImage, as: "pill-driving-default.png", in: directory)
+        try ScreenshotRig.save(drivingImage, as: "pill-driving-default.png", in: directory)
 
         // The real slot with no night running: nothing.
         let empty = Self.appState(night: nil)
@@ -241,7 +236,7 @@ struct TabBarScreenshotTests {
         .liveNightPill()
         let noneImage = try await Self.render(Self.underStatusBar(none, state: empty, text: .large),
                                               phone: phone, in: scene)
-        try Self.save(noneImage, as: "pill-none-default.png", in: directory)
+        try ScreenshotRig.save(noneImage, as: "pill-none-default.png", in: directory)
     }
 
     // MARK: - Scene
@@ -373,39 +368,5 @@ struct TabBarScreenshotTests {
         return renderer.image { _ in
             _ = window.drawHierarchy(in: bounds, afterScreenUpdates: true)
         }
-    }
-
-    private static func save(_ image: UIImage, as name: String, in directory: URL) throws {
-        let png = try #require(image.pngData(), "\(name): no PNG")
-        try png.write(to: directory.appendingPathComponent(name), options: .atomic)
-        print("TABBAR-SHOT \(name)")
-        #expect(!png.isEmpty)
-    }
-
-    private static func windowScene() async -> UIWindowScene? {
-        for _ in 0..<50 {
-            let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
-            if let active = scenes.first(where: { $0.activationState == .foregroundActive }) {
-                return active
-            }
-            try? await Task.sleep(for: .milliseconds(100))
-        }
-        return UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
-    }
-
-    private static func outputDirectory() throws -> URL {
-        #if targetEnvironment(simulator)
-        let directory = URL(fileURLWithPath: #filePath)
-            .deletingLastPathComponent()
-            .deletingLastPathComponent()
-            .appendingPathComponent("build", isDirectory: true)
-            .appendingPathComponent("screenshots", isDirectory: true)
-            .appendingPathComponent("tabbar", isDirectory: true)
-        #else
-        let directory = FileManager.default.temporaryDirectory
-            .appendingPathComponent("tabbar-shots", isDirectory: true)
-        #endif
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        return directory
     }
 }

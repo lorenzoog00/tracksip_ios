@@ -103,7 +103,12 @@ final class AppState: ObservableObject {
 
     // MARK: - Init
 
-    init(reports: ReportsStore = ReportsStore(service: FirebaseReportsService(), storage: DataStore.shared)) {
+    /// On the real server and the phone's files: tests and the night screens' previews.
+    convenience init() {
+        self.init(reports: ReportsStore(service: FirebaseReportsService(), storage: DataStore.shared))
+    }
+
+    init(reports: ReportsStore) {
         self.reports = reports
         currentUserId = FirebaseManager.shared.currentUserId()
         reports.nights = ReportsNights(
