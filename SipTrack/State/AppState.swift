@@ -9,6 +9,8 @@ final class AppState: ObservableObject {
 
     // MARK: - Published state
 
+    /// Set by `AppContainer`; silent in tests.
+    var monitoring: any Monitoring = SilentMonitoring()
     @Published var events: [NightEvent]      = []
     /// Every night's drinks, water and food, and their "Undo". The views read them through
     /// the forwarding properties below; the effects of a change stay here.
@@ -367,7 +369,8 @@ final class AppState: ObservableObject {
         event.targetBAC = targetBAC
         DataStore.shared.updateEvent(event)
         events.append(event)
-        PostTrace.log("night", "event=\(PostTrace.short(event.id)) start=\(SharedNight.startMs(ofLocalNight: event.startTime))")
+        monitoring.event(.nightStarted)
+        monitoring.step("night", "event=\(Breadcrumb.short(event.id)) start=\(SharedNight.startMs(ofLocalNight: event.startTime))")
         Haptics.shared.play(.light)
         push { try await FirebaseManager.shared.pushEvent(event) }
         WatchBridge.shared.pushState()
@@ -1953,6 +1956,7 @@ final class AppState: ObservableObject {
             eventId: eventId, drinkTypeId: drinkTypeId, quantity: quantity, comment: comment,
             volumeOverride: volumeOverride, abvOverride: abvOverride, servingSizeLabel: servingSizeLabel
         )
+        monitoring.event(.drinkLogged)
         Haptics.shared.play(.pourEnd)
         nightStore.drinkUndo.offer(entry)
         checkWarnings(afterDrinkOn: eventId)
