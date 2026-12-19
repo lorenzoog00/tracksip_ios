@@ -96,7 +96,7 @@ struct NightProgressTests {
     @Test func addsTheDrivingCellsAfterTheSummarys() {
         let live = Self.progress(at: Self.at(2.5), driving: true)
         #expect(live.cells.map(\.id) == ["peak", "drinks", "duration", "water", "calories", "standard", "pace",
-                                         "sober", "above"])
+                                         "drive", "sober", "above"])
     }
 
     @Test func readsTheReviewsNumbersFromNightStats() {
@@ -122,7 +122,7 @@ struct NightProgressTests {
         #expect(live.timeline[1].subtitle.contains("54 min later"))
         #expect(live.timeline[2].value == "250 mL")
         #expect(live.timeline[3].title == "Tequila ×2")
-        #expect(live.timeline.allSatisfy { $0.kind == .water || $0.value.hasPrefix("+") })
+        #expect(live.timeline.allSatisfy { $0.kind == .water || $0.value?.hasPrefix("+") == true })
     }
 
     @Test func namesWhereTheLevelIsHeading() {

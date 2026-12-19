@@ -23,7 +23,24 @@ struct NightProgressScreenshotTests {
             ("progress-rising", AnyView(NightProgressContent(snapshot: Self.rising.snapshot, actions: .inert))),
             ("progress-with-food", AnyView(NightProgressContent(snapshot: Self.withFood.snapshot, actions: .inert))),
             ("progress-nothing-yet", AnyView(NightProgressContent(snapshot: Self.nothingYet.snapshot, actions: .inert))),
-        ], into: "night/before")
+        ], into: "night/after")
+    }
+
+    /// The real sheet, from app state, as a phone shows it: under its bar, at an iPhone's size.
+    @Test func rendersTheSheetFromAppState() async throws {
+        let scene = try await ScreenshotRig.windowScene()
+        let directory = try ScreenshotRig.outputDirectory("night/after")
+        let state = Self.appStateWithNight()
+        defer { Self.removeSaved() }
+        for size in ScreenshotRig.sizes {
+            let sheet = NightStatsSheet(eventId: Self.liveId)
+                .environmentObject(state)
+                .frame(width: ScreenshotRig.width, height: ScreenshotRig.phoneHeight)
+                .environment(\.dynamicTypeSize, size.text)
+                .preferredColorScheme(.dark)
+            let image = try await ScreenshotRig.draw(sheet, height: ScreenshotRig.phoneHeight, in: scene)
+            try ScreenshotRig.save(image, as: "progress-sheet-\(size.name).png", in: directory)
+        }
     }
 
     // MARK: - Numbers
@@ -89,6 +106,93 @@ struct NightProgressScreenshotTests {
         #expect(Self.driving.snapshot.cells.contains { $0.id == "sober" })
         #expect(!Self.rising.snapshot.cells.contains { $0.id == "sober" })
         #expect(!Self.rising.snapshot.cells.contains { $0.id == "above" })
+    }
+
+    @Test func countsTheTimeToDriveAsTheNightScreenDoes() throws {
+        let night = Self.driving
+        let drive = try #require(night.snapshot.cells.first { $0.id == "drive" })
+        let limit = Self.profile.resolvedBACLimit
+        let hours = NightStats.hoursToDrive(night.bac, limit: limit, profile: Self.profile)
+        #expect(hours > 0)
+        #expect(drive.value == NightFormat.duration(hours * 3600))
+        #expect(drive.label == "Under the limit around \(NightReview.time(night.now.addingTimeInterval(hours * 3600)))")
+        let beta = BACCalculator.eliminationRate(profile: Self.profile)
+        #expect(DriveCountdown(hoursRemaining: hours)
+                == DriveCountdown(bac: night.bac, bacLimit: BACCalculator.drivingThreshold(limit: limit), beta: beta))
+        #expect(night.snapshot.cells.suffix(3).map(\.id) == ["drive", "sober", "above"])
+    }
+
+    @Test func saysNowWhenAlreadyUnderTheLimit() throws {
+        let night = Self.rising
+        let event = NightEvent(id: night.review.event.id, userId: nil, name: "Rooftop", startTime: Self.time(0),
+                               endTime: nil, drivingMode: true, bacLimit: 0.5, targetBAC: nil, notes: nil,
+                               aiReport: nil, createdAt: Self.time(0), stomachState: nil, stomachStateTimestamp: nil)
+        let snapshot = Self.make(event, drinks: night.review.entries, now: night.now).snapshot
+        let drive = try #require(snapshot.cells.first { $0.id == "drive" })
+        #expect(drive.value == "Now")
+        #expect(drive.label == "Under the limit")
+    }
+
+    @Test func listsFoodInTheTimeline() {
+        let rows = Self.withFood.snapshot.timeline
+        #expect(rows.map(\.id) == ["food-meal", "drink-f1", "drink-f2", "water-fw", "food-snack", "drink-f3"])
+        let meal = rows[0]
+        #expect(meal.kind == .food)
+        #expect(meal.title == "Full Meal")
+        #expect(meal.symbol == "fork.knife")
+        #expect(meal.value == nil)
+        #expect(rows[4].title == "Snack")
+        #expect(rows[4].subtitle.contains("12 min later"))
+        #expect(rows[5].subtitle.contains("12 min later"))
+    }
+
+    @Test func sumsCaloriesInOnePlace() {
+        let entries = Self.driving.review.entries
+        let each = entries.map { NightStats.calories(of: $0, drinkTypes: DrinkType.presets) }
+        #expect(abs(each.reduce(0, +) - NightStats.totalCalories(entries, drinkTypes: DrinkType.presets)) < 0.000_001)
+        #expect(NightStats.timeOverLimit(Self.driving.review, limit: 0.08)
+                == Self.driving.review.path.above(0.08).seconds)
+    }
+
+    // MARK: - App state, for the real sheet
+
+    private static let prefix = "progressshot-"
+    private static let liveId = prefix + "night"
+
+    /// Started 2h 40m ago, driving: four drinks, a water and a snack; still drinking.
+    private static func appStateWithNight() -> AppState {
+        let now = Date()
+        func ago(_ minutes: Double) -> Date { now.addingTimeInterval(-minutes * 60) }
+        func logged(_ id: String, _ type: String, _ minutes: Double) -> DrinkEntry {
+            DrinkEntry(id: prefix + id, eventId: liveId, drinkTypeId: type, timestamp: ago(minutes), quantity: 1,
+                       comment: nil, volumeOverrideMl: nil, abvOverride: nil)
+        }
+        let state = AppState()
+        state.currentUserId = nil
+        state.customDrinkTypes = []
+        state.userProfile = profile
+        state.activeWarnings = []
+        state.events = [NightEvent(
+            id: liveId, userId: nil, name: "Rooftop", startTime: ago(160), endTime: nil,
+            drivingMode: true, bacLimit: nil, targetBAC: nil, notes: nil, aiReport: nil,
+            createdAt: ago(160), stomachState: nil, stomachStateTimestamp: nil
+        )]
+        state.entries = [logged("d1", "beer", 150), logged("d2", "beer", 115), logged("d3", "margarita", 70),
+                         logged("d4", "tequila", 25)]
+        state.waterEntries = [WaterEntry(id: prefix + "w1", eventId: liveId, timestamp: ago(90), volumeMl: 250)]
+        state.foodEntries = [FoodEntry(id: prefix + "s1", eventId: liveId, type: .snack, timestamp: ago(100))]
+        state.undoEntry = nil
+        state.undoWaterEntry = nil
+        state.bacTick = now
+        return state
+    }
+
+    /// Takes this suite's logs back out of the app's files.
+    private static func removeSaved() {
+        let ds = DataStore.shared
+        ds.saveEntries(ds.loadEntries().filter { !$0.eventId.hasPrefix(prefix) })
+        ds.saveWaterEntries(ds.loadWaterEntries().filter { !$0.eventId.hasPrefix(prefix) })
+        ds.saveFoodEntries(ds.loadFoodEntries().filter { !$0.eventId.hasPrefix(prefix) })
     }
 
     // MARK: - Nights
