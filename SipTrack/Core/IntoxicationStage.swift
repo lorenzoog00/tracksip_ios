@@ -1,14 +1,17 @@
-import SwiftUI
+import Foundation
 
+/// A band of BAC with its name and what it feels like. Its colours (`color`, `colorHex`,
+/// `onColor`) come from the design system, by `level`: `IntoxicationStage+Color.swift`.
 struct IntoxicationStage {
+    /// Which of the stages this is, from the lowest.
+    nonisolated enum Level {
+        case sober, buzzed, tipsy, impaired, drunk, veryDrunk, danger
+    }
+
+    let level: Level
     let name: String
     let minBAC: Double
     let maxBAC: Double
-    let color: Color
-    /// `color` as "#RRGGBB", for the Live Activity and the synced BAC history.
-    let colorHex: String
-    /// Text and icons on `color`: dark on every stage but Danger, which takes white.
-    let onColor: Color
     let blurb: String
 
     var range: ClosedRange<Double> { minBAC...maxBAC }
@@ -16,13 +19,13 @@ struct IntoxicationStage {
 
 extension IntoxicationStage {
     static let all: [IntoxicationStage] = [
-        IntoxicationStage(name: "Sober",      minBAC: 0.00, maxBAC: 0.02, color: DSColor.Stage.sober, colorHex: DSColor.Stage.hex(DSColor.Stage.RGB.sober), onColor: DSColor.Stage.onLight, blurb: "No noticeable effects."),
-        IntoxicationStage(name: "Buzzed",     minBAC: 0.02, maxBAC: 0.05, color: DSColor.Stage.buzzed, colorHex: DSColor.Stage.hex(DSColor.Stage.RGB.buzzed), onColor: DSColor.Stage.onLight, blurb: "Mild relaxation, slight mood lift."),
-        IntoxicationStage(name: "Tipsy",      minBAC: 0.05, maxBAC: 0.08, color: DSColor.Stage.tipsy, colorHex: DSColor.Stage.hex(DSColor.Stage.RGB.tipsy), onColor: DSColor.Stage.onLight, blurb: "Lowered inhibitions, slowed reaction time."),
-        IntoxicationStage(name: "Impaired",   minBAC: 0.08, maxBAC: 0.15, color: DSColor.Stage.impaired, colorHex: DSColor.Stage.hex(DSColor.Stage.RGB.impaired), onColor: DSColor.Stage.onLight, blurb: "Slurred speech, impaired coordination. Do not drive."),
-        IntoxicationStage(name: "Drunk",      minBAC: 0.15, maxBAC: 0.25, color: DSColor.Stage.drunk, colorHex: DSColor.Stage.hex(DSColor.Stage.RGB.drunk), onColor: DSColor.Stage.onLight, blurb: "Balance issues, memory lapses."),
-        IntoxicationStage(name: "Very Drunk", minBAC: 0.25, maxBAC: 0.35, color: DSColor.Stage.veryDrunk, colorHex: DSColor.Stage.hex(DSColor.Stage.RGB.veryDrunk), onColor: DSColor.Stage.onLight, blurb: "Confusion, blackout risk."),
-        IntoxicationStage(name: "Danger",     minBAC: 0.35, maxBAC: 0.50, color: DSColor.Stage.danger, colorHex: DSColor.Stage.hex(DSColor.Stage.RGB.danger), onColor: DSColor.Stage.onDanger, blurb: "Risk of alcohol poisoning. Seek help immediately."),
+        IntoxicationStage(level: .sober,     name: "Sober",      minBAC: 0.00, maxBAC: 0.02, blurb: "No noticeable effects."),
+        IntoxicationStage(level: .buzzed,    name: "Buzzed",     minBAC: 0.02, maxBAC: 0.05, blurb: "Mild relaxation, slight mood lift."),
+        IntoxicationStage(level: .tipsy,     name: "Tipsy",      minBAC: 0.05, maxBAC: 0.08, blurb: "Lowered inhibitions, slowed reaction time."),
+        IntoxicationStage(level: .impaired,  name: "Impaired",   minBAC: 0.08, maxBAC: 0.15, blurb: "Slurred speech, impaired coordination. Do not drive."),
+        IntoxicationStage(level: .drunk,     name: "Drunk",      minBAC: 0.15, maxBAC: 0.25, blurb: "Balance issues, memory lapses."),
+        IntoxicationStage(level: .veryDrunk, name: "Very Drunk", minBAC: 0.25, maxBAC: 0.35, blurb: "Confusion, blackout risk."),
+        IntoxicationStage(level: .danger,    name: "Danger",     minBAC: 0.35, maxBAC: 0.50, blurb: "Risk of alcohol poisoning. Seek help immediately."),
     ]
 
     static func stage(for bac: Double) -> IntoxicationStage {
