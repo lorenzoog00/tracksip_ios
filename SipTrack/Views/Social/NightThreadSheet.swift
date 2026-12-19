@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// A photo's comments, as a sheet: holds the photo's `NightThreadStore` while it is up, asks
+/// A photo's comments, as a sheet: holds the photo's `ThreadStore` while it is up, asks
 /// it again every few seconds, and hands `CommentsSheetContent` what it shows, blocked people
 /// left out.
 struct NightThreadSheet: View {
@@ -13,12 +13,12 @@ struct NightThreadSheet: View {
 
     @EnvironmentObject private var friends: FriendsStore
     @Environment(\.socialServices) private var services
-    @ObservedObject private var store: NightThreadStore
+    private let store: ThreadStore
     @StateObject private var actions = FriendActionCoordinator()
     @State private var draft = ""
     @State private var picked: [String] = []
     @State private var reportTarget: ThreadComment?
-    /// This sheet holds its store (`NightThreadStore.hold()`) while it is up.
+    /// This sheet holds its store (`ThreadStore.hold()`) while it is up.
     @State private var holdsStore = false
 
     init(key: NightKey, ownerName: String, highlightCommentId: String? = nil, typing: Bool = false) {
@@ -26,8 +26,7 @@ struct NightThreadSheet: View {
         self.ownerName = ownerName
         self.highlightCommentId = highlightCommentId
         self.typing = typing
-        let myUid = FirebaseManager.shared.currentUserId() ?? ""
-        _store = ObservedObject(wrappedValue: NightThreadStore.store(for: key, myUid: myUid))
+        store = ThreadStore.store(for: key)
     }
 
     var body: some View {

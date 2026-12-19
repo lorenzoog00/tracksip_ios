@@ -7,12 +7,12 @@ struct CheersCover: View {
 
     @Environment(\.socialServices) private var services
     @Environment(\.dismiss) private var dismiss
-    @ObservedObject private var store: NightThreadStore
+    private let store: ThreadStore
     @State private var holdsStore = false
 
     init(pair: CheersPair, myUid: String) {
         self.pair = pair
-        _store = ObservedObject(wrappedValue: NightThreadStore.store(for: pair.friend.threadKey, myUid: myUid))
+        store = ThreadStore.store(for: pair.friend.threadKey, myUid: myUid)
     }
 
     var body: some View {
