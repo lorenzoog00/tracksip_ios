@@ -6,7 +6,8 @@
 //  and when each part of the animation plays. `NightOverView` draws it.
 //
 
-import SwiftUI
+import CoreGraphics
+import Foundation
 
 /// A night that just ended, waiting for its "Night over" screen.
 nonisolated struct NightEnding: Codable, Equatable, Sendable {
@@ -141,10 +142,6 @@ struct NightOverSummary {
 
     func point(_ moment: Moment, in size: CGSize) -> CGPoint {
         path.point(at: moment.time, bac: moment.bac, in: size, yMax: path.yMax(ceiling: nil))
-    }
-
-    func curve(in size: CGSize) -> Path {
-        Path(path.cgPath(in: size, yMax: path.yMax(ceiling: nil)))
     }
 
     /// Why it ended, when it wasn't the person who ended it here.

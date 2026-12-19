@@ -398,6 +398,13 @@ struct NightOverView: View {
     }
 }
 
+extension NightOverSummary {
+    /// The night's BAC curve, drawn in `size`.
+    func curve(in size: CGSize) -> Path {
+        Path(path.cgPath(in: size, yMax: path.yMax(ceiling: nil)))
+    }
+}
+
 // MARK: - Over the app
 
 /// Plays the "Night over" screen over the app when a night ends, wherever that happens: End,

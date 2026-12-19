@@ -1,4 +1,4 @@
-import SwiftUI
+import Foundation
 
 struct DrinkType: Codable, Identifiable, Hashable {
     var id: String
@@ -41,19 +41,6 @@ struct DrinkType: Codable, Identifiable, Hashable {
         default:                            return "cup.and.saucer.fill"
         }
     }
-
-    #if !os(watchOS)
-    var color: Color {
-        if let hex = colorHex { return Color(hex: hex) }
-        switch icon {
-        case "beer-outline", "beer":  return Color(hex: "#F0A830")
-        case "wine":                  return Color(hex: "#C0392B")
-        case "wine-sharp":            return Color(hex: "#ECF0F1")
-        case "champagne", "sparkles": return Color(hex: "#F1C40F")
-        default:                      return AppColors.accent
-        }
-    }
-    #endif
 }
 
 extension DrinkType {
