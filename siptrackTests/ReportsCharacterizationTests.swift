@@ -46,10 +46,10 @@ struct ReportsCharacterizationTests {
         var profile = UserProfile()
         profile.aiReportsEnabled = false
         state.userProfile = profile
-        state.morningPlans = [:]
-        state.nightRecoveries = []
-        state.failedReportEventIds = []
-        state.failedRecoveryEventIds = []
+        state.reports.morningPlans = [:]
+        state.reports.nightRecoveries = []
+        state.reports.failedReportEventIds = []
+        state.reports.failedRecoveryEventIds = []
         return state
     }
 
@@ -62,57 +62,57 @@ struct ReportsCharacterizationTests {
         let top = try #require(MorningPlanDisplay.topDrinkName(entries: drinks, drinkTypes: DrinkType.presets))
         let ended = try #require(friday.endTime).formatted(date: .omitted, time: .shortened)
 
-        #expect(state.morningRecap(for: friday) == "3 drinks · mostly \(top) · ended \(ended) · 1 water")
+        #expect(state.reports.morningRecap(for: friday) == "3 drinks · mostly \(top) · ended \(ended) · 1 water")
     }
 
     @Test func anOldReportWinsThenThePlanAndAnUnknownNightShowsNothing() {
         let state = app(nights: [night("reported", report: "Old report"), night("briefed"), night("planned")])
-        state.nightRecoveries = [brief(for: "briefed", report: "Old brief")]
-        state.morningPlans = ["planned": plan(for: "planned"), "reported": plan(for: "reported")]
+        state.reports.nightRecoveries = [brief(for: "briefed", report: "Old brief")]
+        state.reports.morningPlans = ["planned": plan(for: "planned"), "reported": plan(for: "reported")]
 
-        #expect(state.morningSummaryRow(eventId: "reported") == .oldReport)
-        #expect(state.morningSummaryRow(eventId: "briefed") == .oldReport)
-        #expect(state.morningSummaryRow(eventId: "planned") == .plan)
-        #expect(state.morningSummaryRow(eventId: "gone") == .hidden)
+        #expect(state.reports.morningSummaryRow(eventId: "reported") == .oldReport)
+        #expect(state.reports.morningSummaryRow(eventId: "briefed") == .oldReport)
+        #expect(state.reports.morningSummaryRow(eventId: "planned") == .plan)
+        #expect(state.reports.morningSummaryRow(eventId: "gone") == .hidden)
     }
 
     @Test func theHomeCardSkipsANightThatHasAnOldBrief() {
         let state = app(nights: [night("friday")], drinks: [beers(on: "friday", 2)])
-        #expect(state.morningCheckInEventId() == "friday")
-        #expect(state.morningSummaryRow(eventId: "friday") == .checkIn)
+        #expect(state.reports.morningCheckInEventId() == "friday")
+        #expect(state.reports.morningSummaryRow(eventId: "friday") == .checkIn)
 
-        state.nightRecoveries = [brief(for: "friday")]
-        #expect(state.morningCheckInEventId() == nil)
+        state.reports.nightRecoveries = [brief(for: "friday")]
+        #expect(state.reports.morningCheckInEventId() == nil)
     }
 
     @Test func retryingABriefDropsItsPendingOneAndAsksNothingWhileAIIsOff() {
         let state = app(nights: [night("friday"), night("saturday")], drinks: [beers(on: "friday", 2)])
-        state.nightRecoveries = [brief(for: "friday"), brief(for: "saturday", report: "Done")]
-        state.failedRecoveryEventIds = ["friday"]
+        state.reports.nightRecoveries = [brief(for: "friday"), brief(for: "saturday", report: "Done")]
+        state.reports.failedRecoveryEventIds = ["friday"]
 
-        state.retryRecoveryBrief(eventId: "friday")
+        state.reports.retryRecoveryBrief(eventId: "friday")
 
-        #expect(state.nightRecoveries.map(\.id) == ["saturday"])
-        #expect(state.failedRecoveryEventIds.isEmpty)
-        #expect(state.generatingRecoveryForEventId == nil)
+        #expect(state.reports.nightRecoveries.map(\.id) == ["saturday"])
+        #expect(state.reports.failedRecoveryEventIds.isEmpty)
+        #expect(state.reports.generatingRecoveryForEventId == nil)
     }
 
     @Test func nothingIsAskedOfTheServerWhileAIIsOff() {
         let state = app(nights: [night("friday")], drinks: [beers(on: "friday", 2)])
-        state.failedReportEventIds = ["friday"]
+        state.reports.failedReportEventIds = ["friday"]
 
-        state.generateRecoveryBrief(for: "friday")
-        #expect(state.nightRecoveries.isEmpty)
+        state.reports.generateRecoveryBrief(for: "friday")
+        #expect(state.reports.nightRecoveries.isEmpty)
 
-        state.retryNightReport(eventId: "friday")
-        #expect(state.failedReportEventIds.isEmpty)
-        #expect(state.generatingReportForEventId == nil)
+        state.reports.retryNightReport(eventId: "friday")
+        #expect(state.reports.failedReportEventIds.isEmpty)
+        #expect(state.reports.generatingReportForEventId == nil)
     }
 
     @Test func aMorningPlanNeedsAtLeastOneSymptom() {
         let state = app(nights: [night("friday")], drinks: [beers(on: "friday", 2)])
-        state.requestMorningPlan(eventId: "friday", symptoms: [])
-        #expect(state.buildingMorningPlanFor == nil)
-        #expect(state.morningPlanFailed.isEmpty)
+        state.reports.requestMorningPlan(eventId: "friday", symptoms: [])
+        #expect(state.reports.buildingMorningPlanFor == nil)
+        #expect(state.reports.morningPlanFailed.isEmpty)
     }
 }

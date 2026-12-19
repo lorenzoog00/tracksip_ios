@@ -33,8 +33,8 @@ struct RouterTests {
         }
         state.waterEntries = []
         state.foodEntries = []
-        state.morningPlans = [:]
-        state.nightRecoveries = []
+        state.reports.morningPlans = [:]
+        state.reports.nightRecoveries = []
         return (state, AppContainer.router(for: state))
     }
 
@@ -55,7 +55,7 @@ struct RouterTests {
 
     @Test func aMorningNotificationForTheCheckInNightOpensItWithTheAnswerPicked() {
         let (state, router) = app(userId: Self.user, nights: [lastNight("friday")], drinksIn: ["friday"])
-        #expect(state.morningCheckInEventId() == "friday")
+        #expect(state.reports.morningCheckInEventId() == "friday")
 
         router.open(.morningCheckIn(eventId: "friday", preselected: .nausea))
         #expect(router.pendingCheckIn == PendingCheckIn(eventId: "friday", preselected: .nausea))
@@ -68,9 +68,9 @@ struct RouterTests {
 
     @Test func aMorningNotificationForANightWithItsPlanOpensThePlan() {
         let (state, router) = app(userId: Self.user, nights: [lastNight("friday")], drinksIn: ["friday"])
-        state.morningPlans = ["friday": plan(for: "friday")]
+        state.reports.morningPlans = ["friday": plan(for: "friday")]
         // The card is no longer for it, and the quick answer is not picked again.
-        #expect(state.morningCheckInEventId() == nil)
+        #expect(state.reports.morningCheckInEventId() == nil)
 
         router.open(.morningCheckIn(eventId: "friday", preselected: .nausea))
         #expect(router.pendingCheckIn == PendingCheckIn(eventId: "friday", preselected: nil))

@@ -57,14 +57,22 @@ struct RecoveryScreenshotTests {
         .background(Color.black))
     }
 
+    /// The state stays in the environment too: the store only reads it weakly.
     private static func card(aiReports: Bool) -> AnyView {
-        AnyView(ScrollView {
+        let state = RecoverySamples.appState(aiReports: aiReports)
+        return AnyView(ScrollView {
             MorningCheckInCard(eventId: RecoverySamples.night.id)
                 .padding(16)
         }
         .background(Color.black)
-        .environmentObject(RecoverySamples.appState(aiReports: aiReports))
+        .environmentObject(state)
+        .environment(state.reports)
         .environment(Router()))
+    }
+
+    private static func missingPlan() -> AnyView {
+        let state = RecoverySamples.appState(aiReports: true)
+        return AnyView(RecoveryPlanView(eventId: "none").environmentObject(state).environment(state.reports))
     }
 
     private static func pages() -> [(name: String, view: AnyView)] {
@@ -72,8 +80,7 @@ struct RecoveryScreenshotTests {
             ("plan", plan(RecoverySamples.typical)),
             ("plan-recovery-mode", plan(RecoverySamples.recoveryMode)),
             ("plan-short", plan(RecoverySamples.short)),
-            ("plan-missing", AnyView(RecoveryPlanView(eventId: "none")
-                .environmentObject(RecoverySamples.appState(aiReports: true)))),
+            ("plan-missing", missingPlan()),
             ("checkin-card", card(aiReports: true)),
             ("checkin-card-ai-off", card(aiReports: false)),
         ]

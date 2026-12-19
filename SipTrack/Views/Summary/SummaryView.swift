@@ -130,18 +130,18 @@ struct SummaryView: View {
     /// plan, then the check-in; with AI reports off, the check-in asks to turn them on.
     private func morningRow() -> SummarySnapshot.Morning {
         let aiReportsOn = appState.userProfile.aiReportsEnabled == true
-        switch appState.morningSummaryRow(eventId: eventId) {
+        switch appState.reports.morningSummaryRow(eventId: eventId) {
         case .hidden:
             return .hidden
         case .oldReport:
             return .oldReport
         case .plan:
-            guard let record = appState.morningPlans[eventId] else { return .hidden }
+            guard let record = appState.reports.morningPlans[eventId] else { return .hidden }
             return .plan(headline: record.plan.headline,
                          isRecovery: MorningPlanDisplay.isRecoveryMode(severity: record.severity))
         case .checkIn:
             guard aiReportsOn else { return .enableAI }
-            return appState.buildingMorningPlanFor == eventId ? .building : .checkIn
+            return appState.reports.buildingMorningPlanFor == eventId ? .building : .checkIn
         case .tomorrowMorning:
             return aiReportsOn ? .tomorrow : .enableAI
         }

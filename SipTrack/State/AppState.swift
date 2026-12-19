@@ -40,28 +40,15 @@ final class AppState: ObservableObject {
     /// Whether iOS lets the app read its files now.
     private static var protectedDataAvailable: Bool { UIApplication.shared.isProtectedDataAvailable }
     @Published var syncFailed: Bool          = false
-    @Published var generatingReportForEventId: String? = nil
     /// Bumped when a photo is saved from outside the night screen (the lock-screen
     /// camera), so an open night screen recounts its photos.
     @Published var nightPhotoRevision = 0
-    @Published var failedReportEventIds: Set<String> = []
     @Published var coachReports: [CoachReport] = []
     @Published var generatingCoachReportId: String? = nil
     @Published var failedCoachReportIds: Set<String> = []
-    @Published var nightRecoveries: [NightRecovery] = []
-    @Published var generatingRecoveryForEventId: String? = nil
-    @Published var failedRecoveryEventIds: Set<String> = []
     @Published var reportErrorMessage: String? = nil
-
-    /// Each night's morning recovery plan, keyed by event id. Final once made.
-    @Published var morningPlans: [String: MorningRecord] = [:]
-    /// The night whose morning plan is being built right now.
-    @Published var buildingMorningPlanFor: String? = nil
-    /// Nights whose plan request failed (a retry is allowed).
-    @Published var morningPlanFailed: Set<String> = []
-    /// Nights the server had no plan for (nothing in the photo library fits
-    /// that check-in): a friendly "no plan for this one", not an error.
-    @Published var morningPlanUnavailable: Set<String> = []
+    /// Each night's report, old recovery brief and morning plan. It reads the nights from here.
+    let reports: ReportsStore
 
     /// Fires every 10 s while an event is active. All views that show live BAC
     /// read `_ = appState.bacTick` so they recompute in sync.
@@ -78,20 +65,11 @@ final class AppState: ObservableObject {
     private var authCancellable: AnyCancellable?
     private var signOutCancellable: AnyCancellable?
     private var cloudRestoreTimeout: Task<Void, Never>?
+    private var reportsCancellable: AnyCancellable?
 
     // MARK: - Computed
 
     var allDrinkTypes: [DrinkType] { DrinkType.mergedWith(custom: customDrinkTypes) }
-    /// Whether a recovery brief may be requested from the model: the AI switch is on,
-    /// the account is signed in, and this night has not been asked for yet.
-    nonisolated static func canRequestRecoveryBrief(
-        aiReportsEnabled: Bool,
-        signedIn: Bool,
-        alreadyRequested: Bool
-    ) -> Bool {
-        aiReportsEnabled && signedIn && !alreadyRequested
-    }
-
     /// The BAC the user has asked to stay under tonight: their own ceiling, else the
     /// limit they set for a driving night. Nil when they set neither, which is most
     /// nights, and then nothing fires.
@@ -125,8 +103,24 @@ final class AppState: ObservableObject {
 
     // MARK: - Init
 
-    init() {
+    init(reports: ReportsStore = ReportsStore(service: FirebaseReportsService(), storage: DataStore.shared)) {
+        self.reports = reports
         currentUserId = FirebaseManager.shared.currentUserId()
+        reports.nights = ReportsNights(
+            uid: { [weak self] in self?.currentUserId },
+            profile: { [weak self] in self?.userProfile ?? UserProfile() },
+            nights: { [weak self] in self?.events ?? [] },
+            drinks: { [weak self] in self?.entries ?? [] },
+            waters: { [weak self] in self?.waterEntries ?? [] },
+            foods: { [weak self] in self?.foodEntries ?? [] },
+            drinkTypes: { [weak self] in self?.allDrinkTypes ?? DrinkType.presets },
+            saveReport: { [weak self] eventId, report in
+                guard let self, let idx = self.events.firstIndex(where: { $0.id == eventId }) else { return }
+                self.events[idx].aiReport = report
+                DataStore.shared.updateEvent(self.events[idx])
+            },
+            showError: { [weak self] in self?.reportErrorMessage = friendlyAuthError($0) })
+        reportsCancellable = objectWillChange.sink { [weak reports] _ in reports?.nightsChanged() }
         if Self.protectedDataAvailable {
             loadAll()
             localDataReady = true
@@ -190,7 +184,7 @@ final class AppState: ObservableObject {
         }
         refreshFromFirebase()
         checkAndGenerateAutoReports()
-        syncPendingRecoveries()
+        reports.syncPendingRecoveries()
         scheduleCoachReportReminders()
     }
 
@@ -208,14 +202,12 @@ final class AppState: ObservableObject {
 
     private func resetProfile() {
         WaterReminderManager.shared.cancel()
-        cancelMorningNotifications()
+        reports.reset()
         DataStore.shared.clearForSignOut()
         events = []; nightStore.clear()
-        customDrinkTypes = []; challenges = []; coachReports = []; nightRecoveries = []
-        morningPlans = [:]
+        customDrinkTypes = []; challenges = []; coachReports = []
         onReset()
         setNightEnding(nil)
-        morningPlanFailed = []; morningPlanUnavailable = []
         userProfile = UserProfile()
         // Bypasses updateUserProfile, so hand Haptics the reset value directly.
         Haptics.shared.setEnabled(userProfile.hapticsEnabled)
@@ -230,8 +222,7 @@ final class AppState: ObservableObject {
         userProfile      = ds.loadUserProfile()
         challenges       = ds.loadChallenges()
         coachReports     = ds.loadCoachReports()
-        nightRecoveries  = ds.loadNightRecoveries()
-        morningPlans     = ds.loadMorningPlans()
+        reports.load()
         // First-launch locale seed — only runs once, before user sets a country.
         if userProfile.countryCode == nil, let detected = LegalBACLimits.detectFromLocale() {
             userProfile.countryCode = detected.countryCode
@@ -329,8 +320,8 @@ final class AppState: ObservableObject {
                     checkAndGenerateAutoReports()
                     // Old nights' pending briefs only; new nights get a morning
                     // plan from the check-in instead of an automatic brief.
-                    syncPendingRecoveries()
-                    restoreMorningPlans(uid: uid)
+                    reports.syncPendingRecoveries()
+                    reports.restoreMorningPlans(uid: uid)
                 }
             }
             if cloudPullQueued {
@@ -358,7 +349,7 @@ final class AppState: ObservableObject {
         // The night friends see until this one replaces it.
         ensureEndedCopy(of: sharedNightEvent())
         // A new night ends the previous night's check-in, notification included.
-        cancelMorningNotifications()
+        reports.cancelMorningNotifications()
         setNightEnding(nil)
         var event = DataStore.shared.createEvent(name: name, drivingMode: drivingMode, bacLimit: bacLimit, userId: currentUserId, startTime: startTime)
         event.incognito = Self.resolveIncognito(incognito, profileDefault: userProfile.incognitoByDefault)
@@ -859,7 +850,7 @@ final class AppState: ObservableObject {
         WatchBridge.shared.pushState()
         // No night report or recovery brief any more: the morning check-in
         // builds a recovery plan instead.
-        scheduleMorningNotification(for: id)
+        reports.scheduleMorningNotification(for: id)
         syncSharedNight()
         publishProfileStats()
     }
@@ -889,127 +880,7 @@ final class AppState: ObservableObject {
         explicit ?? profileDefault
     }
 
-    // MARK: - AI Report
-
-    func generateAiReport(for eventId: String) {
-        guard userProfile.aiReportsEnabled == true else { return }
-        guard generatingReportForEventId == nil else { return }
-        guard let event = events.first(where: { $0.id == eventId }),
-              let endTime = event.endTime else { return }
-        if event.aiReport?.hasPrefix(ReportAlcoholDose.reportHeading) == true { return }
-        let eventEntries = entries.filter { $0.eventId == eventId }
-        let eventWater = waterEntries.filter { $0.eventId == eventId }
-        let eventFoodEntries = foodEntries.filter { $0.eventId == eventId }
-        let dose = ReportAlcoholDose(entries: eventEntries, drinkTypes: allDrinkTypes)
-
-        let timeline = BACCalculator.bacTimeline(
-            entries: eventEntries,
-            drinkTypes: allDrinkTypes,
-            profile: userProfile,
-            eventStart: event.startTime
-        )
-        let peakPoint = timeline.max(by: { $0.bac < $1.bac })
-        let peakBAC = peakPoint?.bac ?? 0
-        let peakBacTime: String = {
-            guard let date = peakPoint?.date else { return "" }
-            let f = DateFormatter(); f.timeStyle = .short
-            return f.string(from: date)
-        }()
-        let durationMinutes = Int(event.duration / 60)
-        let nightOutcome: String = {
-            if dose.grams == 0, dose.missingServings == 0 { return "sober" }
-            if dose.missingServings > 0 { return "heavy" }
-            if let target = event.targetBAC { return peakBAC <= target ? "solid" : "heavy" }
-            return peakBAC <= 0.06 ? "solid" : "heavy"
-        }()
-
-        let cals = totalCalories(for: eventId)
-        let thirtyDaysAgo = event.startTime.addingTimeInterval(-30 * 24 * 3600)
-        let recentDoses = events.filter {
-            $0.userId == currentUserId && ($0.endTime ?? .distantFuture) <= event.startTime
-            && $0.id != eventId && $0.startTime >= thirtyDaysAgo
-        }.map { recent in
-            ReportAlcoholDose(entries: entries.filter { $0.eventId == recent.id }, drinkTypes: allDrinkTypes)
-        }.filter { $0.missingServings == 0 }
-        let dayOfWeekFmt = AppDates.formatter("EEEE")
-        let dayOfWeek = dayOfWeekFmt.string(from: event.startTime)
-        let currentYear = Calendar.current.component(.year, from: Date())
-
-        var params: [String: Any] = [
-            "eventId": eventId,
-            "durationMinutes": durationMinutes,
-            "peakBac": peakBAC,
-            "peakBacTime": peakBacTime,
-            "waterMl": eventWater.reduce(0) { $0 + $1.volumeMl },
-            "userSex": userProfile.sex.rawValue,
-            "userWeightKg": userProfile.weightKg,
-            "dayOfWeek": dayOfWeek,
-            "stomachState": (event.stomachState ?? .empty).rawValue,
-            "foodEntryCount": eventFoodEntries.count,
-        ]
-        if showsCalories { params["totalCalories"] = cals }
-        if let name = event.name { params["eventName"] = name }
-        if let birthYear = userProfile.birthYear { params["userAge"] = currentYear - birthYear }
-        params["nightOutcome"] = nightOutcome
-        params.merge(dose.fields(start: event.startTime, end: endTime)) { _, new in new }
-        if !recentDoses.isEmpty, dose.missingServings == 0 {
-            params["avgStandardDrinksLast30Days"] = recentDoses.reduce(0) { $0 + $1.standardDrinks } / Double(recentDoses.count)
-        }
-        if event.drivingMode {
-            params["drivingMode"] = true
-            params["drivingLimit"] = event.bacLimit ?? userProfile.resolvedBACLimit
-        }
-
-        // Tonight's goal (targetBAC)
-        if let target = event.targetBAC {
-            params["targetBAC"] = target
-            let overTarget = timeline.filter { $0.bac >= target }
-            params["exceededTarget"]     = !overTarget.isEmpty
-            params["minutesOverTarget"]  = overTarget.count * 5
-        }
-
-        let eventDisplayName = event.displayName
-        generatingReportForEventId = eventId
-        failedReportEventIds.remove(eventId)
-        Task {
-            defer { generatingReportForEventId = nil }
-            do {
-                try await FirebaseManager.shared.pushEvent(event)
-                try await FirebaseManager.shared.requestAiReport(eventId: eventId, data: params)
-                var report: String?
-                for _ in 0..<15 {
-                    try? await Task.sleep(nanoseconds: 3_000_000_000)
-                    if let fetched = await FirebaseManager.shared.fetchAiReport(eventId: eventId),
-                       fetched.hasPrefix(ReportAlcoholDose.reportHeading) {
-                        report = fetched
-                        break
-                    }
-                }
-                guard let report else {
-                    failedReportEventIds.insert(eventId)
-                    return
-                }
-                if let idx = events.firstIndex(where: { $0.id == eventId }) {
-                    events[idx].aiReport = report
-                    DataStore.shared.updateEvent(events[idx])
-                }
-                scheduleReportReadyNotification(eventName: eventDisplayName)
-            } catch {
-                reportErrorMessage = friendlyAuthError(error)
-                failedReportEventIds.insert(eventId)
-            }
-        }
-    }
-
-    private func scheduleReportReadyNotification(eventName: String) {
-        let content = UNMutableNotificationContent()
-        content.title = "Your night report is ready"
-        content.body = "\(eventName) — tap to read your personalized health summary."
-        content.sound = .default
-        let trigger = UNTimeIntervalNotificationTrigger(timeInterval: 1, repeats: false)
-        let request = UNNotificationRequest(identifier: "siptrack.ai-report", content: content, trigger: trigger)
-        UNUserNotificationCenter.current().add(request)
-    }
+    // MARK: - Coach reminders
 
     func scheduleCoachReportReminders() {
         let center = UNUserNotificationCenter.current()
@@ -1063,264 +934,6 @@ final class AppState: ObservableObject {
         UNUserNotificationCenter.current().add(request)
     }
 
-    // MARK: - Recovery Brief
-
-    private func recoverySeverity(peakBAC: Double, hydration: BACCalculator.HydrationLevel) -> RecoverySeverity {
-        if peakBAC >= 0.15 || (peakBAC >= 0.10 && hydration == .none) { return .rough }
-        if peakBAC < 0.06 || (peakBAC < 0.08 && hydration == .great) { return .mild }
-        return .moderate
-    }
-
-    func generateRecoveryBrief(for eventId: String) {
-        guard Self.canRequestRecoveryBrief(
-            aiReportsEnabled: userProfile.aiReportsEnabled == true,
-            signedIn: currentUserId != nil,
-            alreadyRequested: nightRecoveries.contains(where: { $0.id == eventId })
-        ) else { return }
-        guard let event = events.first(where: { $0.id == eventId }),
-              let endTime = event.endTime else { return }
-
-        let evEntries = entries.filter { $0.eventId == eventId }
-        guard !evEntries.isEmpty else { return }
-        let evWater = waterEntries.filter { $0.eventId == eventId }
-        let dose = ReportAlcoholDose(entries: evEntries, drinkTypes: allDrinkTypes)
-
-        let timeline = BACCalculator.bacTimeline(
-            entries: evEntries, drinkTypes: allDrinkTypes,
-            profile: userProfile, eventStart: event.startTime
-        )
-        let peakBAC = timeline.max(by: { $0.bac < $1.bac })?.bac ?? 0
-        let drinkCount = evEntries.reduce(0) { $0 + $1.quantity }
-        let hydration = BACCalculator.hydrationLevel(waterEntries: evWater, drinkCount: drinkCount)
-        let severity = recoverySeverity(peakBAC: peakBAC, hydration: hydration)
-
-        let placeholder = NightRecovery(id: eventId, severity: severity, report: nil, createdAt: Date())
-        nightRecoveries.append(placeholder)
-        DataStore.shared.saveNightRecoveries(nightRecoveries)
-
-        let currentYear = Calendar.current.component(.year, from: Date())
-        var requestData: [String: Any] = [
-            "userSex": userProfile.sex.rawValue,
-            "userWeightKg": userProfile.weightKg,
-            "peakBac": peakBAC,
-            "waterMl": evWater.reduce(0) { $0 + $1.volumeMl },
-        ]
-        if showsCalories { requestData["totalCalories"] = totalCalories(for: eventId) }
-        requestData.merge(dose.fields(start: event.startTime, end: endTime)) { _, new in new }
-        if let birthYear = userProfile.birthYear { requestData["userAge"] = currentYear - birthYear }
-
-        Task {
-            generatingRecoveryForEventId = eventId
-            failedRecoveryEventIds.remove(eventId)
-            defer { generatingRecoveryForEventId = nil }
-            let payload: [String: Any] = [
-                "status": "pending",
-                "created_at": Date().timeIntervalSince1970 * 1000,
-                "request_data": requestData
-            ]
-            do {
-                try await FirebaseManager.shared.requestRecoveryBrief(eventId: eventId, data: payload)
-                var report: String?
-                for _ in 0..<15 {
-                    try? await Task.sleep(nanoseconds: 3_000_000_000)
-                    report = await FirebaseManager.shared.fetchRecoveryBrief(eventId: eventId)
-                    if report != nil { break }
-                }
-                guard let report else {
-                    failedRecoveryEventIds.insert(eventId)
-                    return
-                }
-                if let idx = nightRecoveries.firstIndex(where: { $0.id == eventId }) {
-                    nightRecoveries[idx].report = report
-                    DataStore.shared.saveNightRecoveries(nightRecoveries)
-                }
-                // Only once there is something to read. Scheduling this before the
-                // request meant a refused quota, a network failure or a timed-out
-                // poll still woke the user at 8am for a brief that never arrived.
-                scheduleRecoveryNotification(for: event)
-            } catch {
-                reportErrorMessage = friendlyAuthError(error)
-                failedRecoveryEventIds.insert(eventId)
-            }
-        }
-    }
-
-    func syncPendingRecoveries() {
-        let pending = nightRecoveries.filter { $0.report == nil }
-        guard !pending.isEmpty else { return }
-        Task {
-            for r in pending {
-                guard let report = await FirebaseManager.shared.fetchRecoveryBrief(
-                    eventId: r.id
-                ) else { continue }
-                if let idx = nightRecoveries.firstIndex(where: { $0.id == r.id }) {
-                    nightRecoveries[idx].report = report
-                    DataStore.shared.saveNightRecoveries(nightRecoveries)
-                }
-            }
-        }
-    }
-
-    private func scheduleRecoveryNotification(for event: NightEvent) {
-        let cal = Calendar.current
-        guard let tomorrow = cal.date(byAdding: .day, value: 1, to: event.startTime) else { return }
-        var comps = cal.dateComponents([.year, .month, .day], from: tomorrow)
-        comps.hour = 8; comps.minute = 0
-        guard let fireDate = cal.date(from: comps), fireDate > Date() else { return }
-        let content = UNMutableNotificationContent()
-        content.title = "Recovery Brief Ready"
-        content.body = "\(event.displayName) — your morning recovery guide is ready."
-        content.sound = .default
-        let trigger = UNCalendarNotificationTrigger(dateMatching: comps, repeats: false)
-        let req = UNNotificationRequest(
-            identifier: "siptrack.recovery-\(event.id)",
-            content: content, trigger: trigger
-        )
-        UNUserNotificationCenter.current().add(req)
-    }
-
-    // MARK: - Morning recovery plan
-
-    /// The night the Home check-in card is for, or nil: `MorningCheckIn.checkInEventId`
-    /// over this account's nights, with every night that already has a morning plan,
-    /// an old night report or an old recovery brief folded into `plannedIds`, so a
-    /// morning plan never overwrites an old brief.
-    func morningCheckInEventId(now: Date = Date()) -> String? {
-        guard let uid = currentUserId else { return nil }
-        let mine = events.filter { $0.userId == uid }
-        var planned = Set(morningPlans.keys)
-        planned.formUnion(nightRecoveries.map(\.id))
-        planned.formUnion(mine.filter { $0.aiReport != nil }.map(\.id))
-        return MorningCheckIn.checkInEventId(
-            events: mine,
-            loggedServings: { night in
-                ReportAlcoholDose(entries: self.entries.filter { $0.eventId == night.id },
-                                  drinkTypes: self.allDrinkTypes).loggedServings
-            },
-            plannedIds: planned, now: now
-        )
-    }
-
-    /// Builds a night's morning plan from the check-in. A plan is final once it
-    /// exists, and one request runs at a time.
-    func requestMorningPlan(eventId: String, symptoms: Set<Symptom>) {
-        guard buildingMorningPlanFor == nil, morningPlans[eventId] == nil, !symptoms.isEmpty,
-              let event = events.first(where: { $0.id == eventId }), event.endTime != nil else { return }
-        let payload = MorningCheckIn.payload(
-            event: event, entries: entries, waters: waterEntries, foods: foodEntries,
-            drinkTypes: allDrinkTypes, profile: userProfile, symptoms: symptoms, now: Date()
-        )
-        buildingMorningPlanFor = eventId
-        morningPlanFailed.remove(eventId)
-        morningPlanUnavailable.remove(eventId)
-        Task {
-            defer { buildingMorningPlanFor = nil }
-            var response: MorningCheckIn.Response?
-            var failure: Error?
-            do {
-                response = try await FirebaseManager.shared.requestMorningPlan(eventId: eventId, payload: payload)
-            } catch {
-                failure = error
-            }
-            switch MorningCheckIn.outcome(for: failure, response: response) {
-            case .ready(let record):
-                storeMorningPlan(record)
-            case .poll:
-                // Another request for this night is still being built.
-                for _ in 0..<15 {
-                    try? await Task.sleep(nanoseconds: 3_000_000_000)
-                    if let record = await FirebaseManager.shared.fetchMorningPlan(eventId: eventId) {
-                        storeMorningPlan(record)
-                        return
-                    }
-                }
-                morningPlanFailed.insert(eventId)
-            case .locked:
-                // The shared monthly budget ran out: a failure, never a paywall.
-                morningPlanFailed.insert(eventId)
-            case .unavailable:
-                morningPlanUnavailable.insert(eventId)
-            case .failed:
-                morningPlanFailed.insert(eventId)
-            }
-        }
-    }
-
-    /// Re-reads a night's plan doc, e.g. to pick up a photo that was still being
-    /// generated when the plan arrived.
-    func refreshMorningPlan(eventId: String) async {
-        guard let record = await FirebaseManager.shared.fetchMorningPlan(eventId: eventId) else { return }
-        // Stored dates lose their milliseconds, so compare what can change.
-        if let stored = morningPlans[eventId], stored.plan == record.plan, stored.safety == record.safety {
-            return
-        }
-        storeMorningPlan(record)
-    }
-
-    /// Brings back this account's recent plans after a reinstall or on a new
-    /// phone. `morningPlans` lives on the device only, so without this past
-    /// plans vanish and the latest night can offer its check-in again. Runs
-    /// after the full pull has merged the nights; a plan already here stays.
-    private func restoreMorningPlans(uid: String) {
-        Task {
-            let window = TimeInterval(MorningCheckIn.restoreWindowDays) * 24 * 60 * 60
-            let cloud = await FirebaseManager.shared.pullMorningPlans(
-                uid: uid, since: Date().addingTimeInterval(-window))
-            // Another account's plans must never land in this one.
-            guard currentUserId == uid, !cloud.isEmpty else { return }
-            let merged = MorningCheckIn.mergedPlans(
-                local: morningPlans, cloud: cloud, nights: Set(events.map(\.id)))
-            guard merged.count > morningPlans.count else { return }
-            morningPlans = merged
-            DataStore.shared.saveMorningPlans(morningPlans)
-        }
-    }
-
-    private func storeMorningPlan(_ record: MorningRecord) {
-        morningPlans[record.id] = record
-        DataStore.shared.saveMorningPlans(morningPlans)
-        morningPlanFailed.remove(record.id)
-        morningPlanUnavailable.remove(record.id)
-        cancelMorningNotification(eventId: record.id)
-    }
-
-    /// Schedules the morning notification for a night that just ended, only when
-    /// a plan can really be built and the night wasn't light
-    /// (`MorningCheckIn.shouldNotify`).
-    private func scheduleMorningNotification(for eventId: String) {
-        guard let event = events.first(where: { $0.id == eventId }), let end = event.endTime,
-              MorningCheckIn.notificationDate(nightEnd: end, now: Date()) != nil else { return }
-        let dose = ReportAlcoholDose(entries: entries.filter { $0.eventId == eventId }, drinkTypes: allDrinkTypes)
-        guard MorningCheckIn.shouldNotify(
-            standardDrinks: dose.standardDrinks, missingServings: dose.missingServings,
-            signedIn: currentUserId != nil, aiEnabled: userProfile.aiReportsEnabled == true
-        ) else { return }
-        UNUserNotificationCenter.current().add(MorningCheckIn.notificationRequest(eventId: eventId, nightEnd: end))
-    }
-
-    /// Removes one night's morning notification, queued or already delivered.
-    private func cancelMorningNotification(eventId: String) {
-        let id = MorningCheckIn.notificationId(eventId: eventId)
-        let center = UNUserNotificationCenter.current()
-        center.removePendingNotificationRequests(withIdentifiers: [id])
-        center.removeDeliveredNotifications(withIdentifiers: [id])
-    }
-
-    /// Removes every morning notification, queued or delivered: a new night
-    /// started (or the account changed), so no earlier night gets a check-in.
-    private func cancelMorningNotifications() {
-        Task {
-            let center = UNUserNotificationCenter.current()
-            let prefix = MorningCheckIn.notificationPrefix
-            let pending = await center.pendingNotificationRequests()
-                .map(\.identifier).filter { $0.hasPrefix(prefix) }
-            if !pending.isEmpty { center.removePendingNotificationRequests(withIdentifiers: pending) }
-            let delivered = await center.deliveredNotifications()
-                .map(\.request.identifier).filter { $0.hasPrefix(prefix) }
-            if !delivered.isEmpty { center.removeDeliveredNotifications(withIdentifiers: delivered) }
-        }
-    }
-
     // MARK: - Coach
 
     func setAIReportsEnabled(_ enabled: Bool) {
@@ -1333,7 +946,7 @@ final class AppState: ObservableObject {
         } else {
             // A queued morning notification would invite them to a plan that
             // AI is now off for.
-            cancelMorningNotifications()
+            reports.cancelMorningNotifications()
         }
     }
 
@@ -1545,18 +1158,6 @@ final class AppState: ObservableObject {
                 failedCoachReportIds.insert(reportId)
             }
         }
-    }
-
-    func retryNightReport(eventId: String) {
-        failedReportEventIds.remove(eventId)
-        generateAiReport(for: eventId)
-    }
-
-    func retryRecoveryBrief(eventId: String) {
-        guard generatingRecoveryForEventId != eventId else { return }
-        nightRecoveries.removeAll { $0.id == eventId && $0.report == nil }
-        failedRecoveryEventIds.remove(eventId)
-        generateRecoveryBrief(for: eventId)
     }
 
     func retryCoachReport(id: String) {
@@ -1903,12 +1504,7 @@ final class AppState: ObservableObject {
         DataStore.shared.deleteEvent(id)
         events.removeAll { $0.id == id }
         nightStore.removeLogs(ofEvent: id)
-        if morningPlans.removeValue(forKey: id) != nil { DataStore.shared.saveMorningPlans(morningPlans) }
-        if nightRecoveries.contains(where: { $0.id == id }) {
-            nightRecoveries.removeAll { $0.id == id }
-            DataStore.shared.saveNightRecoveries(nightRecoveries)
-        }
-        cancelMorningNotification(eventId: id)
+        reports.forget(eventId: id)
         refreshWaterReminder()
         push { try await FirebaseManager.shared.deleteEvent(id) }
         // The night's plan doc (or old brief) goes with it: a plan holds that

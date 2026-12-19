@@ -20,6 +20,7 @@ struct SipTrackApp: App {
     /// before there is an application, and building the container there would build the
     /// stores too early (see `FirebaseSetup`).
     private var router: Router { AppContainer.shared.router }
+    private var reports: ReportsStore { AppContainer.shared.reports }
     private var findFriends: FindFriendsStore { AppContainer.shared.findFriends }
     private var invites: InviteEnvironment { AppContainer.shared.invites }
     private var settings: SettingsEnvironment { AppContainer.shared.settings }
@@ -46,6 +47,7 @@ struct SipTrackApp: App {
                 .environmentObject(firebase)
                 .environmentObject(countryDetector)
                 .environment(router)
+                .environment(reports)
                 .environment(findFriends)
                 .environment(invites)
                 .environment(settings)

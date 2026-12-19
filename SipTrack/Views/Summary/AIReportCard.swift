@@ -253,20 +253,20 @@ struct NightAnalysisCard: View {
         appState.events.first { $0.id == eventId }
     }
     private var recovery: NightRecovery? {
-        appState.nightRecoveries.first { $0.id == eventId }
+        appState.reports.nightRecoveries.first { $0.id == eventId }
     }
     private var severity: RecoverySeverity { recovery?.severity ?? .mild }
     private var isGeneratingNight: Bool {
-        appState.generatingReportForEventId == eventId
+        appState.reports.generatingReportForEventId == eventId
     }
     private var isGeneratingRecovery: Bool {
-        appState.generatingRecoveryForEventId == eventId
+        appState.reports.generatingRecoveryForEventId == eventId
     }
     private var isFailedNight: Bool {
-        appState.failedReportEventIds.contains(eventId)
+        appState.reports.failedReportEventIds.contains(eventId)
     }
     private var isFailedRecovery: Bool {
-        appState.failedRecoveryEventIds.contains(eventId)
+        appState.reports.failedRecoveryEventIds.contains(eventId)
     }
     private var hasEnded: Bool { event?.endTime != nil }
 
@@ -287,7 +287,7 @@ struct NightAnalysisCard: View {
     /// the "Analyze this night" button: a night report made now would end that
     /// night's check-in for good.
     var body: some View {
-        let row = appState.morningSummaryRow(eventId: eventId)
+        let row = appState.reports.morningSummaryRow(eventId: eventId)
         switch row {
         case .oldReport:
             oldNightCard
@@ -304,7 +304,7 @@ struct NightAnalysisCard: View {
     private func morningPlanRow(_ row: MorningSummaryRow) -> some View {
         switch row {
         case .plan:
-            if let record = appState.morningPlans[eventId] {
+            if let record = appState.reports.morningPlans[eventId] {
                 NavigationLink {
                     RecoveryPlanView(eventId: eventId)
                         .endsAboveAppTabBar()
@@ -331,7 +331,7 @@ struct NightAnalysisCard: View {
         case .checkIn:
             if appState.userProfile.aiReportsEnabled != true {
                 enableAIRow
-            } else if appState.buildingMorningPlanFor == eventId {
+            } else if appState.reports.buildingMorningPlanFor == eventId {
                 analysisLoading(label: "BUILDING YOUR PLAN", color: AppColors.accent)
                     .premiumCard(radius: 14)
             } else {
@@ -420,7 +420,7 @@ struct NightAnalysisCard: View {
                 if appState.userProfile.aiReportsEnabled == true,
                    event?.aiReport?.hasPrefix(ReportAlcoholDose.reportHeading) == false {
                     Button(isFailedNight ? "Retry alcohol analysis" : "Update alcohol analysis") {
-                        appState.retryNightReport(eventId: eventId)
+                        appState.reports.retryNightReport(eventId: eventId)
                     }
                     .buttonStyle(.bordered)
                     .tint(AppColors.accent)
@@ -428,10 +428,10 @@ struct NightAnalysisCard: View {
                 }
             } else if isFailedNight {
                 analysisFailure(label: "ANALYSIS FAILED") {
-                    appState.retryNightReport(eventId: eventId)
+                    appState.reports.retryNightReport(eventId: eventId)
                 }
             } else if hasEnded {
-                Button("Analyze this night") { appState.generateAiReport(for: eventId) }
+                Button("Analyze this night") { appState.reports.generateAiReport(for: eventId) }
                     .buttonStyle(.bordered)
                     .tint(AppColors.accent)
                     .padding(16)
@@ -529,7 +529,7 @@ struct NightAnalysisCard: View {
                     analysisLoading(label: "RECOVERY", color: severity.color)
                 } else if isFailedRecovery {
                     analysisFailure(label: "RECOVERY FAILED") {
-                        appState.retryRecoveryBrief(eventId: eventId)
+                        appState.reports.retryRecoveryBrief(eventId: eventId)
                     }
                 } else if recovery != nil && recovery?.report == nil {
                     analysisLoading(label: "RECOVERY", color: severity.color)

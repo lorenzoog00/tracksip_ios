@@ -10,6 +10,8 @@ final class AppContainer {
     static let shared = AppContainer()
 
     let appState: AppState
+    /// Each night's report, old recovery brief and morning plan.
+    let reports: ReportsStore
     let friends: FriendsStore
     let activity: ActivityStore
     let router: Router
@@ -34,7 +36,9 @@ final class AppContainer {
         // Normally a no-op: didFinishLaunching configured Firebase already. Kept so
         // nothing can reach the stores before Firebase exists.
         FirebaseSetup.configureIfNeeded()
-        let state = AppState()
+        let reports = ReportsStore(service: FirebaseReportsService(), storage: DataStore.shared)
+        let state = AppState(reports: reports)
+        self.reports = reports
         let friendsStore = FriendsStore(appState: state)
         appState = state
         friends = friendsStore
@@ -123,8 +127,8 @@ final class AppContainer {
             context: {
                 DeepLinkContext(
                     activeEventId: state.activeEvent?.id,
-                    nightsWithMorningPlan: Set(state.morningPlans.keys),
-                    checkInEventId: state.morningCheckInEventId()
+                    nightsWithMorningPlan: Set(state.reports.morningPlans.keys),
+                    checkInEventId: state.reports.morningCheckInEventId()
                 )
             },
             night: { command in
