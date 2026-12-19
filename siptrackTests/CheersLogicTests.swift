@@ -123,6 +123,19 @@ struct CheersLogicTests {
         #expect(ids["a1"] == "a1")
     }
 
+    @Test func photosLoadAheadFromAFoldedCardsFirstPhotoNotItsNewest() {
+        let ended = SocialShots.night(startedMinutesAgo: 300, endedMinutesAgo: 40, peak: 0.06)
+        let posts = [item("a2", by: SocialShots.ana, minutesAgo: 20), item("a1", by: SocialShots.ana, minutesAgo: 60),
+                     item("d3", by: SocialShots.diego, minutesAgo: 90, night: ended),
+                     item("d2", by: SocialShots.diego, minutesAgo: 150, night: ended),
+                     item("d1", by: SocialShots.diego, minutesAgo: 240, night: ended)]
+        let order = FeedCards.loadOrder(FeedCards.cards(posts, now: now))
+        // Diego's card: its first photo, then the second a swipe away; the third waits.
+        #expect(order.map(\.id) == ["a2", "d1", "d2", "a1"])
+        #expect(FeedPhotoPrefetch.first(order, count: 2).map(\.id) == ["a2", "d1"])
+        #expect(FeedPhotoPrefetch.posts(after: "d1", in: order).map(\.id) == ["d2", "a1"])
+    }
+
     @Test func anEndedNightOfOnePhotoIsAPlainCardAtThePhotosTime() {
         let ended = SocialShots.night(startedMinutesAgo: 300, endedMinutesAgo: 10, peak: 0.03)
         let only = item("m1", by: SocialShots.marco, minutesAgo: 200, night: ended)

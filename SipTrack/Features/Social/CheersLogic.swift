@@ -139,6 +139,13 @@ nonisolated enum FeedCards {
             .map(\.element)
     }
 
+    /// The photos in the order the feed shows them: each card's first page, then its second, a
+    /// swipe away. Photos load ahead along this, so a folded card's first photo is ready when
+    /// it scrolls in, not its newest.
+    static func loadOrder(_ cards: [FeedCard]) -> [PhotoFeedItem] {
+        cards.flatMap { $0.pages.prefix(2) }
+    }
+
     /// For each photo, the card it shows on: a ¡Salud! shows above the card its newer photo is on.
     static func cardIds(_ cards: [FeedCard]) -> [String: String] {
         var ids: [String: String] = [:]

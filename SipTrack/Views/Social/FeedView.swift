@@ -83,7 +83,7 @@ struct FeedView: View {
                                               friendPhotosLoaded: photoFeed.friendPhotosLoaded),
                 zoomedPostId: zoom.postId,
                 scrollToTopTrigger: reselect,
-                actions: feedActions(posts: posts)
+                actions: feedActions(order: FeedCards.loadOrder(cards), pages: pages)
             ) { item in
                 NightPhotoCarousel(pages: pages[item.id] ?? [item]) { page, pager in
                     postCard(page, now: now, pager: pager, cardId: item.id)
@@ -144,7 +144,8 @@ struct FeedView: View {
         .onChange(of: photoWidth) { _, _ in loadNewestPhotos() }
     }
 
-    private func feedActions(posts: [PhotoFeedItem]) -> SocialFeedActions {
+    /// `order`: the photos as the feed shows them (`FeedCards.loadOrder`); `pages`: each card's.
+    private func feedActions(order: [PhotoFeedItem], pages: [String: [PhotoFeedItem]]) -> SocialFeedActions {
         let center = PhotoPostCenter.shared
         return SocialFeedActions(
             openRequests: onOpenRequests,
@@ -156,7 +157,11 @@ struct FeedView: View {
             deletePending: { confirmDelete(localAssetId: $0.localAssetId) },
             retryFailed: { center.retry(localAssetIds: $0.map(\.localAssetId)) },
             discardFailed: { center.discard(localAssetIds: $0.map(\.localAssetId)) },
-            postAppeared: { loadPhotos(of: FeedPhotoPrefetch.posts(after: $0.id, in: posts)) },
+            // A card came on screen, on its first page: what follows it loads ahead.
+            postAppeared: { card in
+                let first = pages[card.id]?.first ?? card
+                loadPhotos(of: FeedPhotoPrefetch.posts(after: first.id, in: order))
+            },
             widthChanged: { photoWidth = $0 },
             openCamera: {
                 guard let id = appState.activeEvent?.id else { return }
@@ -224,7 +229,8 @@ struct FeedView: View {
     /// Only while the feed is in front: Social stays alive under the other tabs once opened.
     private func loadNewestPhotos() {
         guard scenePhase == .active, router.selectedTab == .social else { return }
-        loadPhotos(of: FeedPhotoPrefetch.first(shownPosts(now: Date())))
+        let now = Date()
+        loadPhotos(of: FeedPhotoPrefetch.first(FeedCards.loadOrder(FeedCards.cards(shownPosts(now: now), now: now))))
     }
 
     private func loadPhotos(of posts: [PhotoPost]) {
