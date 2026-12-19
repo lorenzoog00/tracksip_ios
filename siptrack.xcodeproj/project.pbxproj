@@ -136,6 +136,7 @@
 			membershipExceptions = (
 				Core/BACCalculator.swift,
 				Core/IntoxicationStage.swift,
+				DesignSystem/Tokens/DSColor.swift,
 				Glance/GlanceTokens.swift,
 				Models/Challenge.swift,
 				Models/CoachReport.swift,
