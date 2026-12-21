@@ -62,6 +62,7 @@ struct OnboardingScreenshotTests {
             .environmentObject(container.friends)
             .environmentObject(FirebaseManager.shared)
             .environment(container.router)
+            .environment(container.appState.nightStore)
             .environment(container.session)
             .environment(container.profile))
     }

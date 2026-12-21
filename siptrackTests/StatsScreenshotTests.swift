@@ -51,7 +51,9 @@ struct StatsScreenshotTests {
                     Color.clear
                         .navigationDestination(for: Int.self) { _ in Self.screen(page.shot) }
                 }
-                .environmentObject(page.state)
+                .environment(page.state.nightStore)
+                .environment(page.state.drinkCatalog)
+                .environment(page.state.profileStore)
                 .frame(width: Self.width, height: size.height)
                 .environment(\.dynamicTypeSize, size.text)
                 .preferredColorScheme(.dark)
