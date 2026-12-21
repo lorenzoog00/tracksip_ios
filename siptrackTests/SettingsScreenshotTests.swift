@@ -50,6 +50,8 @@ struct SettingsScreenshotTests {
                     .environmentObject(FirebaseManager.shared)
                     .environmentObject(detector)
                     .environment(router)
+                    .environment(state.session)
+                    .environment(state.profileStore)
                     .environment(SettingsEnvironment.inert)
                     .preferredColorScheme(.dark)
                 let image = try await Self.render(AnyView(content), category: size.category, in: scene)

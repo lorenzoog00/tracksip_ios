@@ -61,7 +61,9 @@ struct OnboardingScreenshotTests {
             .environmentObject(container.appState)
             .environmentObject(container.friends)
             .environmentObject(FirebaseManager.shared)
-            .environment(container.router))
+            .environment(container.router)
+            .environment(container.session)
+            .environment(container.profile))
     }
 
     private static func country(_ result: CountryDetectionResult, current: LegalBACLimit?) -> AnyView {

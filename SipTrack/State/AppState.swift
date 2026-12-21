@@ -48,18 +48,17 @@ final class AppState: ObservableObject {
         return store
     }()
     var customDrinkTypes: [DrinkType] { get { drinkCatalog.customDrinkTypes } set { drinkCatalog.customDrinkTypes = newValue } }
-    @Published var userProfile: UserProfile  = UserProfile()
+    /// The profile and the session, forwarded for the screens that still read them here.
+    let profileStore: ProfileStore
+    let session: SessionStore
+    var userProfile: UserProfile { get { profileStore.userProfile } set { profileStore.userProfile = newValue } }
     var challenges: [Challenge] { get { challengesStore.challenges } set { challengesStore.challenges = newValue } }
 
     @Published var activeWarnings: [DrinkWarning] = []
     @Published var showWaterNudge: Bool      = false
-    @Published var currentUserId: String?    = nil
-    /// The welcome is wanted while signed out: at every cold start and after a sign-out.
-    /// "Not now" on it sets this false for the rest of the run (`RootScreen.welcome`).
-    @Published var shouldShowAuth: Bool      = true
-    /// True between signing in and the cloud profile arriving, while it is not
-    /// yet known whether this is a returning user or a new one.
-    @Published var isRestoringCloudProfile: Bool = false
+    var currentUserId: String? { get { session.currentUserId } set { session.currentUserId = newValue } }
+    var shouldShowAuth: Bool { get { session.shouldShowAuth } set { session.shouldShowAuth = newValue } }
+    var isRestoringCloudProfile: Bool { session.isRestoringCloudProfile }
     /// False while this phone's files are unread: the app was started before the
     /// first unlock after a restart, when iOS keeps them encrypted. A Live Activity
     /// on the Lock Screen when the battery died makes iOS do exactly that. Every
@@ -68,7 +67,7 @@ final class AppState: ObservableObject {
     @Published private(set) var localDataReady = false
     /// Whether iOS lets the app read its files now.
     private static var protectedDataAvailable: Bool { UIApplication.shared.isProtectedDataAvailable }
-    @Published var syncFailed: Bool          = false
+    var syncFailed: Bool { get { session.syncFailed } set { session.syncFailed = newValue } }
     /// Bumped when a photo is saved from outside the night screen (the lock-screen
     /// camera), so an open night screen recounts its photos.
     @Published var nightPhotoRevision = 0
@@ -89,9 +88,6 @@ final class AppState: ObservableObject {
     var onReset: () -> Void = {}
 
     private var bacTimerTask: Task<Void, Never>?
-    private var authCancellable: AnyCancellable?
-    private var signOutCancellable: AnyCancellable?
-    private var cloudRestoreTimeout: Task<Void, Never>?
     private var reportsCancellable: AnyCancellable?
 
     // MARK: - Computed
@@ -125,14 +121,18 @@ final class AppState: ObservableObject {
 
     // MARK: - Init
 
-    /// On the real server and the phone's files: tests and the night screens' previews.
+    /// The stores are built here, not as default arguments: a default argument is
+    /// evaluated outside the main actor, and the stores are main-actor types.
     convenience init() {
-        self.init(reports: ReportsStore(service: FirebaseReportsService(), storage: DataStore.shared))
+        self.init(profile: ProfileStore(storage: DataStore.shared),
+                  session: SessionStore(auth: FirebaseAuthService()),
+                  reports: ReportsStore(service: FirebaseReportsService(), storage: DataStore.shared))
     }
 
-    init(reports: ReportsStore) {
+    init(profile: ProfileStore, session: SessionStore, reports: ReportsStore) {
+        profileStore = profile
+        self.session = session
         self.reports = reports
-        currentUserId = FirebaseManager.shared.currentUserId()
         reports.nights = ReportsNights(
             uid: { [weak self] in self?.currentUserId },
             profile: { [weak self] in self?.userProfile ?? UserProfile() },
@@ -154,44 +154,48 @@ final class AppState: ObservableObject {
                 .receive(on: RunLoop.main)
                 .sink { [weak self] _ in self?.loadAfterUnlock() }
         }
-        // Signing in pulls the account's data down. Clearing it is driven by the
-        // explicit sign-out event below, never inferred from a signed-in →
-        // signed-out transition: the verification flow makes that exact
-        // transition on every sign-up, and treating it as a sign-out wiped the
-        // profile and trapped the user on the auth gate.
-        authCancellable = FirebaseManager.shared.$isSignedIn
-            .receive(on: RunLoop.main)
-            .sink { [weak self] isSignedIn in
-                self?.currentUserId = FirebaseManager.shared.currentUserId()
-                guard isSignedIn else { return }
-                // Signing out clears the local profile, so at this instant a
-                // returning user is indistinguishable from a brand new one.
-                // Hold that question open until the cloud answers it, or the
-                // gate sends them to onboarding and a fast typist overwrites
-                // the measurements they already had.
-                self?.beginCloudRestore()
-                self?.refreshFromFirebase()
-            }
-
-        signOutCancellable = FirebaseManager.shared.userDidSignOut
-            .receive(on: RunLoop.main)
-            .sink { [weak self] _ in
-                // Photos waiting to post belong to the account that took them: never
-                // send them under the next one.
-                PhotoPostCenter.shared.signOut()
-                // Friends' night photos (and avatars) cached on disk, and the feed's photos
-                // kept decoded in memory: none of them stays on this phone for the next account.
-                URLCache.shared.removeAllCachedResponses()
-                FeedPhotoLoader.shared.removeAll()
-                self?.currentUserId = nil
-                self?.hasSocialProfile = false
-                self?.lastSentSharedNight = nil
-                self?.sharedNightGeneration &+= 1
-                self?.hasAppliedCloudData = false
-                self?.resetProfileStatsSession()
-                self?.resetProfile()
-            }
+        profileStore.onSave = { [weak self] profile, explicitShareStats in
+            Haptics.shared.setEnabled(profile.hapticsEnabled)
+            self?.push { try await FirebaseManager.shared.pushProfile(profile, explicitShareStats: explicitShareStats) }
+            self?.refreshWaterReminder()
+        }
+        session.connect(SessionSync(
+            isReady: { [weak self] in self?.localDataReady ?? false },
+            pull: { _ in await FirebaseManager.shared.pullUserData() },
+            apply: { [weak self] data, full in
+                // After sign-in or launch: the profile stats are published once the
+                // account's nights are merged (applyCloudData releases the hold).
+                if full { self?.profileStatsHeld = true }
+                self?.applyCloudData(data)
+            },
+            afterFullPull: { [weak self] uid in
+                self?.checkAndGenerateAutoReports()
+                // Old nights' pending briefs only; new nights get a morning plan from the
+                // check-in instead of an automatic brief.
+                self?.reports.syncPendingRecoveries()
+                self?.reports.restoreMorningPlans(uid: uid)
+            },
+            signedOut: { [weak self] in self?.clearSignedOutAccount() }
+        ))
+        session.start()
         if localDataReady { startUp() }
+    }
+
+    /// The account signed out: none of its data stays on this phone for the next one.
+    private func clearSignedOutAccount() {
+        // Photos waiting to post belong to the account that took them: never
+        // send them under the next one.
+        PhotoPostCenter.shared.signOut()
+        // Friends' night photos (and avatars) cached on disk, and the feed's photos
+        // kept decoded in memory: none of them stays on this phone for the next account.
+        URLCache.shared.removeAllCachedResponses()
+        FeedPhotoLoader.shared.removeAll()
+        hasSocialProfile = false
+        lastSentSharedNight = nil
+        sharedNightGeneration &+= 1
+        hasAppliedCloudData = false
+        resetProfileStatsSession()
+        resetProfile()
     }
 
     private var unlockCancellable: AnyCancellable?
@@ -229,10 +233,9 @@ final class AppState: ObservableObject {
         customDrinkTypes = []; challenges = []; coachReports = []
         onReset()
         setNightEnding(nil)
-        userProfile = UserProfile()
+        profileStore.reset()
         // Bypasses updateUserProfile, so hand Haptics the reset value directly.
         Haptics.shared.setEnabled(userProfile.hapticsEnabled)
-        shouldShowAuth = true
     }
 
     private func loadAll() {
@@ -240,63 +243,15 @@ final class AppState: ObservableObject {
         events           = ds.loadEvents()
         nightStore.load()
         customDrinkTypes = ds.loadCustomDrinkTypes()
-        userProfile      = ds.loadUserProfile()
+        profileStore.load()
         challenges       = ds.loadChallenges()
         coachReports     = ds.loadCoachReports()
         reports.load()
-        // First-launch locale seed — only runs once, before user sets a country.
-        if userProfile.countryCode == nil, let detected = LegalBACLimits.detectFromLocale() {
-            userProfile.countryCode = detected.countryCode
-            userProfile.bacLimit = detected.limit(for: userProfile.driverType)
-            DataStore.shared.saveUserProfile(userProfile)
-        }
     }
 
-    /// Opens the "new user or returning user?" question, with a deadline.
-    ///
-    /// Offline, the pull can sit for a long time. Sending a returning user to
-    /// onboarding is bad; stranding anyone on a spinner with no way forward is
-    /// worse, so the wait is bounded.
-    private func beginCloudRestore() {
-        isRestoringCloudProfile = true
-        cloudRestoreTimeout?.cancel()
-        cloudRestoreTimeout = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(8))
-            guard !Task.isCancelled else { return }
-            self?.isRestoringCloudProfile = false
-        }
-    }
-
-    private func endCloudRestore() {
-        cloudRestoreTimeout?.cancel()
-        cloudRestoreTimeout = nil
-        isRestoringCloudProfile = false
-    }
-
-    /// The uid of the cloud pull in flight, if any. The launch refresh, the sign-in
-    /// refresh and the foreground re-pull share it, so one pull runs at a time and a cold
-    /// launch (init + sign-in sink + didBecomeActive) pulls once.
-    private var cloudPullUid: String?
-    /// Whether the pull in flight should also do the post-sign-in work.
-    private var cloudPullIsFull = false
-    /// A refresh for a different account arrived while a pull was in flight.
-    private var cloudPullQueued = false
-
+    /// A launch's or a sign-in's pull of the account (`SessionStore.refresh`).
     func refreshFromFirebase() {
-        // Merging the cloud into files not read yet would write over them; the pull
-        // runs from `loadAfterUnlock` instead.
-        guard localDataReady else { return }
-        guard let uid = currentUserId else {
-            endCloudRestore()
-            return
-        }
-        if let inFlight = cloudPullUid {
-            // Same account: the pull in flight answers this too. Another account
-            // (switched while it ran): pull again once it lands.
-            if inFlight == uid { cloudPullIsFull = true } else { cloudPullQueued = true }
-            return
-        }
-        startCloudPull(uid: uid, full: true)
+        session.refresh()
     }
 
     /// Called on every foreground. A suspended device may have missed incognito being
@@ -309,47 +264,14 @@ final class AppState: ObservableObject {
             loadAfterUnlock()
             return
         }
-        guard let uid = currentUserId else { return }
+        guard currentUserId != nil else { return }
         hasAppliedCloudData = false
         // The 90-day window moves with the clock: stats a day old are recomputed once
         // this pull is merged (and written only if a value changed).
         if ProfileStatsPublisher.isStale(checkedAt: profileStatsCheckedAt, now: Date()) {
             profileStatsHeld = true
         }
-        guard cloudPullUid == nil else { return }
-        startCloudPull(uid: uid, full: false)
-    }
-
-    private func startCloudPull(uid: String, full: Bool) {
-        cloudPullUid = uid
-        cloudPullIsFull = full
-        Task {
-            let data = await FirebaseManager.shared.pullUserData()
-            let wasFull = cloudPullIsFull
-            cloudPullUid = nil
-            cloudPullIsFull = false
-            // Another account's data must never be merged into this one.
-            if currentUserId == uid {
-                // After sign-in or launch: the profile stats are published once the
-                // account's nights are merged (applyCloudData releases the hold).
-                if wasFull { profileStatsHeld = true }
-                applyCloudData(data)
-                if wasFull {
-                    // Whatever came back — a profile, no profile, or a pull that
-                    // failed — "is this someone new?" is now answerable.
-                    endCloudRestore()
-                    checkAndGenerateAutoReports()
-                    // Old nights' pending briefs only; new nights get a morning
-                    // plan from the check-in instead of an automatic brief.
-                    reports.syncPendingRecoveries()
-                    reports.restoreMorningPlans(uid: uid)
-                }
-            }
-            if cloudPullQueued {
-                cloudPullQueued = false
-                refreshFromFirebase()
-            }
-        }
+        session.refreshQuietly()
     }
 
     // MARK: - Events
@@ -1303,15 +1225,7 @@ final class AppState: ObservableObject {
     /// `explicitShareStats`: only the stats switch passes true, so its "on" reaches the
     /// account (`pushProfile` sends an on only then; an off always goes).
     func updateUserProfile(_ profile: UserProfile, explicitShareStats: Bool = false) {
-        userProfile = profile
-        DataStore.shared.saveUserProfile(profile)
-        // Pushed after the write, not before it: prepare() re-reads the profile from
-        // disk, so a push made before the write could be overwritten with the old value.
-        // Insurance for a future async save. Today it cannot race: DataStore.save is a
-        // synchronous atomic write and AppState and Haptics share the main actor.
-        Haptics.shared.setEnabled(profile.hapticsEnabled)
-        push { try await FirebaseManager.shared.pushProfile(profile, explicitShareStats: explicitShareStats) }
-        refreshWaterReminder()
+        profileStore.update(profile, explicitShareStats: explicitShareStats)
     }
 
     /// Where each quick pick last showed, for one night (`QuickPicks.steady`). Not published:
@@ -1335,70 +1249,18 @@ final class AppState: ObservableObject {
         return ids.compactMap { byId[$0] }
     }
 
-    func isFavorite(_ drinkId: String) -> Bool {
-        userProfile.favoriteDrinkIds.contains(drinkId)
-    }
+    func isFavorite(_ drinkId: String) -> Bool { profileStore.isFavorite(drinkId) }
+    func toggleFavoriteDrink(id: String) { profileStore.toggleFavorite(id: id) }
 
-    func toggleFavoriteDrink(id: String) {
-        if userProfile.favoriteDrinkIds.contains(id) {
-            userProfile.favoriteDrinkIds.removeAll { $0 == id }
-        } else {
-            userProfile.favoriteDrinkIds.append(id)
-        }
-        updateUserProfile(userProfile)
-    }
-
-    // MARK: - Country detection
-    //
-    // Detection runs on every cold start (post-onboarding). The location is
-    // taken once, reverse-geocoded, then discarded. The sheet only surfaces
-    // when the detected country differs from BOTH the stored country and the
-    // last country the user explicitly dismissed — so travellers get prompted
-    // each time they cross a border, but repeat sessions in the same place
-    // don't nag.
+    // MARK: - Country detection (`ProfileStore`)
 
     var shouldAttemptCountryDetection: Bool {
-        let p = userProfile
-        guard p.onboardingComplete else { return false }
-        guard currentUserId != nil else { return false }
-        if p.countryDetectionDisabled { return false }
-        return true
+        profileStore.shouldAttemptCountryDetection(signedIn: currentUserId != nil)
     }
-
-    // Whether to actually present the sheet for this detection result. Hides
-    // when detected == stored country, or detected == last-dismissed country.
-    func shouldPromptForDetectedCountry(_ code: String) -> Bool {
-        let p = userProfile
-        if p.countryDetectionDisabled { return false }
-        if code == p.countryCode { return false }
-        if let dismissed = p.countryDetectionLastDismissedCode, code == dismissed {
-            return false
-        }
-        return true
-    }
-
-    func applyDetectedCountry(_ country: LegalBACLimit) {
-        var p = userProfile
-        p.countryCode = country.countryCode
-        p.bacLimit = country.limit(for: p.driverType)
-        p.countryDetectionLastDismissedCode = nil
-        updateUserProfile(p)
-    }
-
-    // User tapped "Keep mine" / "Got it" — remember the detected country so
-    // we don't re-prompt for the same one. Next time the detector reports a
-    // *different* country, the sheet shows again.
-    func dismissDetectedCountry(_ code: String) {
-        var p = userProfile
-        p.countryDetectionLastDismissedCode = code
-        updateUserProfile(p)
-    }
-
-    func disableCountryDetection() {
-        var p = userProfile
-        p.countryDetectionDisabled = true
-        updateUserProfile(p)
-    }
+    func shouldPromptForDetectedCountry(_ code: String) -> Bool { profileStore.shouldPromptForDetectedCountry(code) }
+    func applyDetectedCountry(_ country: LegalBACLimit) { profileStore.applyDetectedCountry(country) }
+    func dismissDetectedCountry(_ code: String) { profileStore.dismissDetectedCountry(code) }
+    func disableCountryDetection() { profileStore.disableCountryDetection() }
 
     // MARK: - Warnings
 
@@ -1477,17 +1339,7 @@ final class AppState: ObservableObject {
 
         let sharedStatsBefore = userProfile.shareStatsWithFriends
         if let cloud = data.profile {
-            // Never downgrade onboardingComplete — the local write may not have
-            // reached Firebase yet when this pull was issued.
-            //
-            // photoPostsNoticeSeen only ever goes false → true, like onboardingComplete:
-            // a pull that raced "Got it" (or a doc the rules haven't let it reach yet)
-            // must not bring the notice back.
-            var merged = cloud
-            if userProfile.onboardingComplete { merged.onboardingComplete = true }
-            if userProfile.photoPostsNoticeSeen { merged.photoPostsNoticeSeen = true }
-            merged.keepPhoneOnlySettings(from: userProfile)
-            updateUserProfile(merged)
+            profileStore.mergeAccountCopy(cloud)
         } else if data.profileMissing {
             // Only when the server says the account has no profile yet. A read that
             // failed (offline right after a restart, say) proves nothing, and pushing
