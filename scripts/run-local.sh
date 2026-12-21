@@ -38,6 +38,17 @@ if [ -f "$HOME/.tracksip/asc.env" ]; then
   fi
 fi
 
+# App Check: a Debug build proves itself with a debug token, which must be registered in
+# the Firebase console (App Check > Apps > iOS > Manage debug tokens), or every server call
+# fails with "could not be verified (App Check)". The registered one lives, outside the
+# repository, in ~/.tracksip/appcheck-debug-token; it is set before every launch, because a
+# reinstall can start the app with a new random token.
+DEBUG_TOKEN_FILE="$HOME/.tracksip/appcheck-debug-token"
+set_debug_token() {
+  [ -f "$DEBUG_TOKEN_FILE" ] || { echo "warning: no $DEBUG_TOKEN_FILE; server calls will fail App Check." >&2; return; }
+  xcrun simctl spawn "$1" defaults write "$BUNDLE_ID" GACAppCheckDebugToken "$(tr -d '[:space:]' < "$DEBUG_TOKEN_FILE")"
+}
+
 built_app() {
   find "$DERIVED/Build/Products/$1" -maxdepth 1 -name '*.app' | head -1
 }
@@ -48,7 +59,8 @@ case "${1:-}" in
     [ -n "$UDID" ] || fail "no simulator named \"$SIM\". See: xcrun simctl list devices available"
     echo "==> Building for $SIM"
     xcodebuild build -project "$PROJECT" -scheme "$SCHEME" -configuration Debug \
-      -destination "id=$UDID" -derivedDataPath "$DERIVED" -quiet
+      -destination "id=$UDID" -derivedDataPath "$DERIVED" \
+      CODE_SIGN_IDENTITY="Apple Development" -quiet
     APP=$(built_app Debug-iphonesimulator)
     [ -n "$APP" ] || fail "the build made no app."
     xcrun simctl boot "$UDID" 2> /dev/null || true
@@ -60,7 +72,9 @@ case "${1:-}" in
       open -a Simulator --args -CurrentDeviceUDID "$UDID" 2> /dev/null || true
     fi
     xcrun simctl bootstatus "$UDID" -b > /dev/null
+    xcrun simctl terminate "$UDID" "$BUNDLE_ID" 2> /dev/null || true
     xcrun simctl install "$UDID" "$APP"
+    set_debug_token "$UDID"
     xcrun simctl launch "$UDID" "$BUNDLE_ID" > /dev/null
     echo "Running on $SIM."
     ;;

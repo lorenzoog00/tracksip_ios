@@ -28,6 +28,12 @@ Una rama = una cosa. Si el cambio crece, pártelo en varios PRs.
 | `make shots` | Solo las pruebas de capturas de pantalla |
 | `make check` | Lo mismo que revisa el CI: el candado de arquitectura y que todo compile |
 
+**Una sola vez por Mac (o por simulador nuevo):** el servidor solo acepta apps verificadas
+(App Check). La versión de desarrollo usa un *debug token*: regístralo en Firebase Console →
+App Check → Apps → iOS → *Manage debug tokens*, y guárdalo en `~/.tracksip/appcheck-debug-token`
+(fuera del repo: es secreto). `make sim` lo pone en cada arranque. Sin eso, reaccionar,
+comentar o publicar fallan con "could not be verified (App Check)".
+
 En Xcode es lo mismo: elige el destino arriba y ⌘R (correr), ⌘U (pruebas), ⌘B (compilar).
 
 ## 3. Pull request a `dev`
