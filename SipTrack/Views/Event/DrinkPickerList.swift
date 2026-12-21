@@ -304,12 +304,6 @@ private struct DrinkTile: View {
     let onPickSized: (ServingSizeOption) -> Void
     let onPickCustom: () -> Void
 
-    private static let timeFormatter: DateFormatter = {
-        let f = DateFormatter()
-        f.timeStyle = .short
-        return f
-    }()
-
     private var isRecent: Bool { recentTimestamp != nil }
 
     var body: some View {
@@ -341,7 +335,7 @@ private struct DrinkTile: View {
                     .minimumScaleFactor(0.8)
 
                 if let ts = recentTimestamp {
-                    Text(DrinkTile.timeFormatter.string(from: ts))
+                    Text(NightReview.time(ts))
                         .font(.system(size: 12))
                         .foregroundStyle(AppColors.accent)
                 } else {

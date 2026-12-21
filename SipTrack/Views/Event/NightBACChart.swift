@@ -293,7 +293,7 @@ struct NightBACChartCard: View {
                         ForEach(data.hours) { hour in
                             Button { selection.wrappedValue = hour.firstDrinkTime } label: {
                                 VStack(alignment: .leading, spacing: 3) {
-                                    Text(hour.start, format: .dateTime.hour().minute())
+                                    Text(NightReview.time(hour.start))
                                         .font(.subheadline.weight(.semibold))
                                     Text(hour.summary)
                                         .font(.caption)
@@ -423,7 +423,7 @@ private struct NightBACSelection: View {
         let bac = data.bac(at: time)
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 8) {
-                Text(time, format: .dateTime.hour().minute())
+                Text(NightReview.time(time))
                 if time == data.current.date {
                     Text(data.isFinished ? "Night ended" : "Now").foregroundStyle(AppColors.textSecondary)
                 } else if isFuture {

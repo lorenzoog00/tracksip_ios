@@ -558,11 +558,7 @@ final class CoachStore {
 
         let peakPoint  = peak(log)
         let peakBAC    = peakPoint?.bac ?? 0
-        let peakBacTime: String = {
-            guard let date = peakPoint?.date else { return "" }
-            let f = DateFormatter(); f.timeStyle = .short
-            return f.string(from: date)
-        }()
+        let peakBacTime = peakPoint.map { NightReview.time($0.date) } ?? ""
         let durationMinutes = Int(event.duration / 60)
         let cals = NightStats.totalCalories(evEntries, drinkTypes: allDrinkTypes)
 

@@ -157,7 +157,7 @@ final class ReportsStore {
         return MorningPlanDisplay.recap(
             drinks: nightEntries.reduce(0) { $0 + $1.quantity },
             topDrink: MorningPlanDisplay.topDrinkName(entries: nightEntries, drinkTypes: nights.drinkTypes()),
-            ended: (event.endTime ?? Date()).formatted(date: .omitted, time: .shortened),
+            ended: NightReview.time(event.endTime ?? Date()),
             waters: nights.waters().filter { $0.eventId == event.id }.count
         )
     }

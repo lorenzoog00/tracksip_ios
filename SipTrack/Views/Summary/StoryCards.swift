@@ -99,7 +99,7 @@ struct StoryCardView: View {
         let stage = IntoxicationStage.stage(for: moment.bac)
         return VStack(alignment: .leading, spacing: 7) {
             HStack {
-                Text(moment.timestamp, format: .dateTime.hour().minute())
+                Text(NightReview.time(moment.timestamp))
                     .font(.subheadline.monospacedDigit().weight(.semibold))
                     .contentTransition(reduceMotion ? .identity : .opacity)
                 Spacer()

@@ -155,7 +155,7 @@ struct FriendNightView: View {
                     Text(drink.name)
                         .foregroundStyle(AppColors.text)
                     Spacer()
-                    Text(drink.at, format: .dateTime.hour().minute())
+                    Text(NightReview.time(drink.at))
                         .font(.subheadline.monospacedDigit())
                         .foregroundStyle(AppColors.textSecondary)
                 }

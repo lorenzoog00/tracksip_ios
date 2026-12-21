@@ -70,15 +70,16 @@ struct SummaryScreenshotTests {
         return NightCurve(values: values, drinks: drinks.map { time($0) }, start: time(0), end: time(end))
     }
 
+    /// The moments in the words and times `NightReview.highlights` writes them.
     private static let moments: [SummarySnapshot.Moment] = [
         SummarySnapshot.Moment(id: "fast", icon: "bolt.fill", title: "Fastest stretch",
                                detail: "3 drinks in 40 min · 45% of the night's alcohol",
                                time: time(1.2), relatedTime: time(1.85)),
         SummarySnapshot.Moment(id: "peak", icon: "chart.line.uptrend.xyaxis", title: "Estimated peak",
-                               detail: "0.094% at 12:40 AM · 20 min after the last drink logged",
+                               detail: "\(BACFormat.percent(0.094)) at \(NightReview.time(time(3.5))) · 20 min after the last drink logged",
                                time: time(3.5), relatedTime: nil),
-        SummarySnapshot.Moment(id: "water", icon: "drop.fill", title: "Longest stretch without water",
-                               detail: "1h 50m between 10:30 PM and 12:20 AM",
+        SummarySnapshot.Moment(id: "water", icon: "drop.fill", title: "Longest gap without logged water",
+                               detail: "1h 50m · \(NightReview.time(time(1.33))) to \(NightReview.time(time(3.17)))",
                                time: time(1.33), relatedTime: time(3.17)),
     ]
 
