@@ -283,14 +283,14 @@ struct TabBarScreenshotTests {
         .preferredColorScheme(.dark)
     }
 
-    private static func underStatusBar(_ content: some View, state: AppState,
+    private static func underStatusBar(_ content: some View, state: AppLifecycle,
                                        text: DynamicTypeSize) -> some View {
         ZStack(alignment: .top) {
             AppColors.background.ignoresSafeArea()
             content
         }
         .environment(\.dynamicTypeSize, text)
-        .environmentObject(state)
+        .appStores(state)
         .environment(routerOnSocial())
         .preferredColorScheme(.dark)
     }
@@ -310,12 +310,12 @@ struct TabBarScreenshotTests {
         )
     }
 
-    private static func appState(night: NightEvent?) -> AppState {
-        let state = AppState()
-        state.entries = []
-        state.waterEntries = []
-        state.foodEntries = []
-        state.events = night.map { [$0] } ?? []
+    private static func appState(night: NightEvent?) -> AppLifecycle {
+        let state = AppLifecycle()
+        state.nightStore.entries = []
+        state.nightStore.waterEntries = []
+        state.nightStore.foodEntries = []
+        state.nightStore.events = night.map { [$0] } ?? []
         state.liveNight.bacTick = now
         return state
     }

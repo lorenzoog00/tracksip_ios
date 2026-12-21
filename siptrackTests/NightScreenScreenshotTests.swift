@@ -12,12 +12,12 @@ struct NightScreenScreenshotTests {
         let scene = try await ScreenshotRig.windowScene()
         let directory = try ScreenshotRig.outputDirectory("night-screen/after")
         defer { NightScreenFixture.removeSaved() }
-        let cases: [(String, AppState)] = [
+        let cases: [(String, AppLifecycle)] = [
             ("driving", NightScreenFixture.appState()),
             ("ceiling", NightScreenFixture.appState(driving: false)),
             ("toast", {
                 let state = NightScreenFixture.appState(driving: false, ceiling: nil)
-                state.nightStore.drinkUndo.entry = state.entries[3]
+                state.nightStore.drinkUndo.entry = state.nightStore.entries[3]
                 return state
             }()),
         ]
@@ -44,7 +44,7 @@ struct NightScreenScreenshotTests {
         let state = NightScreenFixture.appState()
         defer { NightScreenFixture.removeSaved() }
         let tequila = try #require(DrinkType.presets.first { $0.id == "tequila" })
-        let warning = try #require(state.nightStore.drinkWarning(for: tequila, size: nil, event: state.events[0]))
+        let warning = try #require(state.nightStore.drinkWarning(for: tequila, size: nil, event: state.nightStore.events[0]))
         let scene = try await ScreenshotRig.windowScene()
         let directory = try ScreenshotRig.outputDirectory("night-screen/after")
         for size in ScreenshotRig.sizes {

@@ -34,17 +34,17 @@ struct ReportsCharacterizationTests {
     }
 
     /// A signed-in account with only these nights, its AI switch off, nothing planned.
-    private func app(nights: [NightEvent], drinks: [DrinkEntry] = [], waters: [WaterEntry] = []) -> AppState {
-        let state = AppState()
-        state.currentUserId = Self.user
-        state.events = nights
-        state.entries = drinks
-        state.waterEntries = waters
-        state.foodEntries = []
-        state.customDrinkTypes = []
+    private func app(nights: [NightEvent], drinks: [DrinkEntry] = [], waters: [WaterEntry] = []) -> AppLifecycle {
+        let state = AppLifecycle()
+        state.session.currentUserId = Self.user
+        state.nightStore.events = nights
+        state.nightStore.entries = drinks
+        state.nightStore.waterEntries = waters
+        state.nightStore.foodEntries = []
+        state.drinkCatalog.customDrinkTypes = []
         var profile = UserProfile()
         profile.aiReportsEnabled = false
-        state.userProfile = profile
+        state.profileStore.userProfile = profile
         state.reports.morningPlans = [:]
         state.reports.nightRecoveries = []
         return state

@@ -202,7 +202,7 @@ nonisolated enum PendingLinkGate: Equatable {
     /// Switch to Social, which shows it and clears it.
     case showSocial
 
-    /// `sessionStored`: an account is known on this phone (`AppState.currentUserId`).
+    /// `sessionStored`: an account is known on this phone (`SessionStore.currentUserId`).
     static func decide(signedIn: Bool, sessionStored: Bool, tabsShowing: Bool) -> PendingLinkGate {
         if !signedIn && sessionStored { return .wait }
         guard tabsShowing, signedIn else { return .hold }

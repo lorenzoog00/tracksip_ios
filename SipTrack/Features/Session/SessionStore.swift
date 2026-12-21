@@ -2,7 +2,7 @@ import AuthenticationServices
 import Foundation
 import Observation
 
-/// What the session asks of the app's data, which `AppState` still owns: whether the
+/// What the session asks of the app's data, which `AppLifecycle` connects: whether the
 /// phone's files are read, the account's data coming down and its merge, the work after a
 /// sign-in's pull, and wiping the account from the phone on a sign-out.
 @MainActor
@@ -21,7 +21,7 @@ struct SessionSync {
 
 /// The signed-in session: who is signed in, the ways in and out, waiting for the account's
 /// data after a launch or a sign-in, one pull at a time, and the welcome after a sign-out.
-/// Moved out of `AppState`, which still forwards these for the screens that read them there.
+/// Built by `AppContainer`; connected by `AppLifecycle`.
 @MainActor
 @Observable
 final class SessionStore {
@@ -39,7 +39,7 @@ final class SessionStore {
     @ObservationIgnored private let auth: any AuthService
     /// How long a launch or a sign-in waits for the account before deciding without it.
     @ObservationIgnored private let restoreDeadline: Duration
-    /// nil until `AppState` connects it: nothing is pulled before.
+    /// nil until `AppLifecycle` connects it: nothing is pulled before.
     @ObservationIgnored private var sync: SessionSync?
     @ObservationIgnored private var restoreTimeout: Task<Void, Never>?
 

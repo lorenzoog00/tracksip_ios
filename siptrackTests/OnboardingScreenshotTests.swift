@@ -58,13 +58,10 @@ struct OnboardingScreenshotTests {
     private static func hosted(_ view: some View) -> AnyView {
         let container = AppContainer.shared
         return AnyView(view
-            .environmentObject(container.appState)
+            .appStores(container.app)
             .environmentObject(container.friends)
             .environmentObject(FirebaseManager.shared)
-            .environment(container.router)
-            .environment(container.appState.nightStore)
-            .environment(container.session)
-            .environment(container.profile))
+            .environment(container.router))
     }
 
     private static func country(_ result: CountryDetectionResult, current: LegalBACLimit?) -> AnyView {

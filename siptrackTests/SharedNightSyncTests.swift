@@ -76,7 +76,7 @@ struct SharedNightSyncTests {
     }
 
     @Test func turningIncognitoOffResendsWholeNight() {
-        // After incognito on, AppState clears lastSent; off again must write.
+        // After incognito on, the shared night clears lastSent; off again must write.
         let action = run(event: event(incognito: false), night: night(), lastSent: nil, hasUsername: true)
         #expect(action == .write(night()))
     }

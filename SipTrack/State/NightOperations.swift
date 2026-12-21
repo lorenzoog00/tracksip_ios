@@ -7,7 +7,7 @@ import Foundation
 /// the stats card, and the "Night over" screen.
 ///
 /// In `State/` with `LiveNightController`: it decides what happens across several stores and
-/// system services. `AppState` builds it and hands it the cloud push (`CloudSync.push`).
+/// system services. `AppLifecycle` builds it and hands it the cloud push (`CloudSync.push`).
 @MainActor
 @Observable
 final class NightOperations {

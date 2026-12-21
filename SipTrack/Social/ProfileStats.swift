@@ -16,7 +16,7 @@ nonisolated struct NightSummary: Equatable, Sendable {
 extension NightSummary {
     /// The user's finished nights. A night still running is left out until it ends.
     /// Drinks are named the way SharedNight names them: by the first type with that id
-    /// in `drinkTypes` (pass `AppState.allDrinkTypes`, presets plus custom types).
+    /// in `drinkTypes` (pass `DrinkCatalogStore.allDrinkTypes`, presets plus custom types).
     @MainActor
     static func summaries(
         events: [NightEvent],

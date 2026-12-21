@@ -66,7 +66,7 @@ final class LocationCountryDetector: NSObject, ObservableObject {
 
     func dismissResult() { result = nil }
 
-    // Called by the AppState when the user disables future prompts.
+    // Called by RootView when the user disables future prompts.
     func disable() {
         result = nil
         hasRequestedThisSession = true

@@ -12,8 +12,8 @@ struct NightGlassScreenshotTests {
         let state = NightScreenFixture.appState()
         defer { NightScreenFixture.removeSaved() }
         let drinks = Array(DrinkType.presets.prefix(3))
-        let entries = state.entries
-        func type(_ entry: DrinkEntry) -> DrinkType? { state.allDrinkTypes.first { $0.id == entry.drinkTypeId } }
+        let entries = state.nightStore.entries
+        func type(_ entry: DrinkEntry) -> DrinkType? { state.drinkCatalog.allDrinkTypes.first { $0.id == entry.drinkTypeId } }
         try await ScreenshotRig.shoot([
             ("dial", AnyView(NightDial(drinks: drinks, counts: [drinks[0].id: 2], onPick: { _, _ in })
                 .environment(NightActions.inert).padding(.vertical))),
@@ -22,8 +22,8 @@ struct NightGlassScreenshotTests {
             ("log", AnyView(VStack(spacing: DSSpacing.xs) {
                 NightLogRow(item: .drink(entries[3]), drinkType: type(entries[3]), isLatestDrink: false)
                 NightLogRow(item: .drink(entries[1]), drinkType: type(entries[1]), isLatestDrink: false)
-                NightLogRow(item: .water(state.waterEntries[0]), drinkType: nil, isLatestDrink: false)
-                NightLogRow(item: .food(state.foodEntries[0]), drinkType: nil, isLatestDrink: false)
+                NightLogRow(item: .water(state.nightStore.waterEntries[0]), drinkType: nil, isLatestDrink: false)
+                NightLogRow(item: .food(state.nightStore.foodEntries[0]), drinkType: nil, isLatestDrink: false)
             }.padding())),
             ("time-bar", AnyView(DrinkTimeBar(title: "Your beer",
                                              time: DrinkTime(startedAt: Date().addingTimeInterval(-9 * 60), minutes: 20),

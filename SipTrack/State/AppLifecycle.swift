@@ -2,64 +2,56 @@ import Foundation
 import SwiftUI
 import Combine
 
+/// Builds the stores that hold this phone's data and connects them to each other, then runs
+/// the app's launch, the first unlock after a restart and the sign-out. Screens read each
+/// store from the environment (`appStores`); only the launch gate and the coach's error read
+/// this.
 @MainActor
-final class AppState: ObservableObject {
+@Observable
+final class AppLifecycle {
 
-    // MARK: - Published state
+    // MARK: - Stores
 
-    /// Every night, its drinks, water and food, and their "Undo". The views not moved to it
-    /// yet read them through the forwarding properties below; a change goes through `nightOps`.
+    /// Every night, its drinks, water and food, and their "Undo". A change goes through `nightOps`.
     let nightStore: NightStore
-    var events: [NightEvent] { get { nightStore.events } set { nightStore.events = newValue } }
-    var entries: [DrinkEntry] { get { nightStore.entries } set { nightStore.entries = newValue } }
-    var waterEntries: [WaterEntry] { get { nightStore.waterEntries } set { nightStore.waterEntries = newValue } }
-    var foodEntries: [FoodEntry] { get { nightStore.foodEntries } set { nightStore.foodEntries = newValue } }
-    /// Coach reports, goals and the drink catalog. AppState still loads them with the phone's
-    /// other files and forwards them for the screens that read them here.
-    private(set) lazy var coach: CoachStore = CoachStore(
+    /// Coach reports, goals and the drink catalog, loaded with the phone's other files.
+    @ObservationIgnored private(set) lazy var coach: CoachStore = CoachStore(
         storage: DataStore.shared, service: FirebaseManager.shared, sources: CoachSources(
-            nights: { [weak self] in self?.events ?? [] },
+            nights: { [nightStore] in nightStore.events },
             log: { [nightStore] in nightStore.log(for: $0) },
-            drinkTypes: { [weak self] in self?.allDrinkTypes ?? DrinkType.presets },
-            profile: { [weak self] in self?.userProfile ?? UserProfile() },
-            uid: { [weak self] in self?.currentUserId },
+            drinkTypes: { [weak self] in self?.drinkCatalog.allDrinkTypes ?? DrinkType.presets },
+            profile: { [profileStore] in profileStore.userProfile },
+            uid: { [session] in session.currentUserId },
             failed: { [weak self] in self?.reportErrorMessage = $0 },
             deleted: { [weak self] id in self?.cloudSync.send { try await $0.deleteCoachReport(reportId: id) } }
         ), reminders: SystemCoachReminders())
     /// Goals and the drink catalog send their changes to the account through `cloudSync`.
-    private(set) lazy var challengesStore = ChallengesStore(storage: DataStore.shared)
-    private(set) lazy var drinkCatalog: DrinkCatalogStore = {
+    @ObservationIgnored private(set) lazy var challengesStore = ChallengesStore(storage: DataStore.shared)
+    @ObservationIgnored private(set) lazy var drinkCatalog: DrinkCatalogStore = {
         let store = DrinkCatalogStore(storage: DataStore.shared, lookup: FirebaseManager.shared)
         store.onFilled = { Haptics.shared.play(.success) }
         return store
     }()
     /// The account's copy: the push, the merge of a pull, "Retry" and the foreground pull.
-    private(set) lazy var cloudSync = CloudSync(
+    @ObservationIgnored private(set) lazy var cloudSync = CloudSync(
         service: cloudService, nights: nightStore, catalog: drinkCatalog, challenges: challengesStore,
         profile: profileStore, session: session, coach: coach, liveNight: liveNight, sharedNight: sharedNight,
         profileStats: profileStats, nightOps: nightOps, isReady: { [weak self] in self?.localDataReady ?? false })
     private let cloudService: any CloudSyncService
-    var customDrinkTypes: [DrinkType] { get { drinkCatalog.customDrinkTypes } set { drinkCatalog.customDrinkTypes = newValue } }
-    /// The profile and the session, forwarded for the screens that still read them here.
     let profileStore: ProfileStore
     let session: SessionStore
-    var userProfile: UserProfile { get { profileStore.userProfile } set { profileStore.userProfile = newValue } }
-    var challenges: [Challenge] { get { challengesStore.challenges } set { challengesStore.challenges = newValue } }
 
-    var currentUserId: String? { get { session.currentUserId } set { session.currentUserId = newValue } }
-    var isRestoringCloudProfile: Bool { session.isRestoringCloudProfile }
     /// False while this phone's files are unread: the app was started before the
     /// first unlock after a restart, when iOS keeps them encrypted. A Live Activity
     /// on the Lock Screen when the battery died makes iOS do exactly that. Every
     /// load then came back empty, and the gate took a long-standing account for a
     /// new one and asked for the weight again (`loadAfterUnlock`).
-    @Published private(set) var localDataReady = false
+    private(set) var localDataReady = false
     /// Whether iOS lets the app read its files now.
     private static var protectedDataAvailable: Bool { UIApplication.shared.isProtectedDataAvailable }
-    var syncFailed: Bool { get { session.syncFailed } set { session.syncFailed = newValue } }
-    var coachReports: [CoachReport] { get { coach.coachReports } set { coach.coachReports = newValue } }
-    @Published var reportErrorMessage: String? = nil
-    /// Each night's morning plan and old recovery brief. It reads the nights from here.
+    /// Why the coach's report could not be made, shown once by RootView.
+    var reportErrorMessage: String? = nil
+    /// Each night's morning plan and old recovery brief. It reads the nights from `nightStore`.
     let reports: ReportsStore
 
     /// What runs while a night is live: the tick, the lock screen, the warnings, the reminders.
@@ -67,12 +59,25 @@ final class AppState: ObservableObject {
 
     /// Called when a sign-out wipes this account's data, so a screen that pointed at it
     /// (the morning check-in) closes too. Connected by `AppContainer`.
-    var onReset: () -> Void = {}
+    @ObservationIgnored var onReset: () -> Void = {}
 
-    // MARK: - Computed
+    /// Every change to a night and its log, with what each one does beyond the store. Its
+    /// `monitoring` is set by `AppContainer`; silent in tests.
+    let nightOps: NightOperations
 
-    var allDrinkTypes: [DrinkType] { drinkCatalog.allDrinkTypes }
-    var activeEvent: NightEvent? { nightStore.activeEvent }
+    /// The night friends see and the stats card, each kept in step with the nights here.
+    let sharedNight: SharedNightSync
+    let profileStats: ProfileStatsPublisher
+
+    /// "Add photo" on the camera buttons after a drink.
+    let photoNudge: PhotoNudgeStore
+
+    /// What the friends store tells the stores here: a username shares the night and the stats.
+    var friendsLinks: FriendsLinks {
+        FriendsLinks(monitoring: nightOps.monitoring,
+                     usernameChanged: { [weak self] in self?.profileStats.usernameChanged($0) },
+                     syncNight: { [weak self] in self?.sharedNight.sync() })
+    }
 
     // MARK: - Init
 
@@ -102,9 +107,9 @@ final class AppState: ObservableObject {
                                    profileStats: profileStats, photoNudge: photoNudge, reports: reports,
                                    push: CloudSync.push(cloud) { [session] in session.syncFailed = true })
         let sources = NightSources(
-            uid: { [weak self] in self?.currentUserId },
-            profile: { [weak self] in self?.userProfile ?? UserProfile() },
-            drinkTypes: { [weak self] in self?.allDrinkTypes ?? DrinkType.presets })
+            uid: { [session] in session.currentUserId },
+            profile: { [profile] in profile.userProfile },
+            drinkTypes: { [weak self] in self?.drinkCatalog.allDrinkTypes ?? DrinkType.presets })
         nights.sources = sources
         reports.nights = ReportsNights(
             uid: sources.uid, profile: sources.profile, nights: { nights.events }, log: { nights.log(for: $0) },
@@ -130,7 +135,7 @@ final class AppState: ObservableObject {
             self?.liveNight.refreshWaterReminder()
         }
         profileStore.onShareStatsChanged = { [profileStats] in profileStats.shareStatsChanged($0) }
-        sharedNight.failed = { [weak self] in self?.syncFailed = true }
+        sharedNight.failed = { [session] in session.syncFailed = true }
         // The AI reports switch was just saved (`ProfileStore.setAIReportsEnabled`). Turned off, a
         // queued morning notification would invite them to a plan that AI is now off for.
         profileStore.onAIReportsChanged = { [weak self] enabled in
@@ -168,7 +173,7 @@ final class AppState: ObservableObject {
         resetProfile()
     }
 
-    private var unlockCancellable: AnyCancellable?
+    @ObservationIgnored private var unlockCancellable: AnyCancellable?
 
     /// The launch work that reads or changes the night's data: reminders, the BAC
     /// tick, the cloud pull and reports. Runs once the phone's files are read.
@@ -197,60 +202,38 @@ final class AppState: ObservableObject {
         reports.reset()
         DataStore.shared.clearForSignOut()
         nightStore.clear()
-        customDrinkTypes = []; challenges = []; coachReports = []
+        drinkCatalog.customDrinkTypes = []; challengesStore.challenges = []; coach.coachReports = []
         onReset()
         nightOps.nightEndingClosed()
         profileStore.reset()
-        // Bypasses updateUserProfile, so hand Haptics the reset value directly.
-        Haptics.shared.setEnabled(userProfile.hapticsEnabled)
+        // Bypasses `ProfileStore.update`, so hand Haptics the reset value directly.
+        Haptics.shared.setEnabled(profileStore.userProfile.hapticsEnabled)
     }
 
     private func loadAll() {
         let ds = DataStore.shared
         nightStore.load()
-        customDrinkTypes = ds.loadCustomDrinkTypes()
+        drinkCatalog.customDrinkTypes = ds.loadCustomDrinkTypes()
         profileStore.load()
-        challenges       = ds.loadChallenges()
-        coachReports     = ds.loadCoachReports()
+        challengesStore.challenges = ds.loadChallenges()
+        coach.coachReports         = ds.loadCoachReports()
         reports.load()
     }
+}
 
-    // MARK: - Night
-
-    /// Every change to a night and its log, with what each one does beyond the store.
-    let nightOps: NightOperations
-    /// Set by `AppContainer` (the night's changes report through it); silent in tests.
-    var monitoring: any Monitoring { get { nightOps.monitoring } set { nightOps.monitoring = newValue } }
-
-    // MARK: - Friends
-
-    /// The night friends see and the stats card, each kept in step with the nights here.
-    let sharedNight: SharedNightSync
-    let profileStats: ProfileStatsPublisher
-
-    /// Set by the friends store once the user has a username. Until then nothing is shared;
-    /// the profile stats are published as soon as there is one.
-    var hasSocialProfile: Bool {
-        get { sharedNight.hasUsername }
-        set {
-            let had = sharedNight.hasUsername
-            sharedNight.hasUsername = newValue
-            if newValue, !had { profileStats.publish() }
-        }
+extension View {
+    /// Every store the screens read, from `app`: the app's root, and a test's screen.
+    func appStores(_ app: AppLifecycle) -> some View {
+        environment(app)
+            .environment(app.nightStore)
+            .environment(app.liveNight)
+            .environment(app.nightOps)
+            .environment(app.photoNudge)
+            .environment(app.coach)
+            .environment(app.challengesStore)
+            .environment(app.drinkCatalog)
+            .environment(app.profileStore)
+            .environment(app.session)
+            .environment(app.reports)
     }
-    var hasAppliedCloudData: Bool { sharedNight.hasAppliedCloudData }
-
-    /// "Add photo" on the camera buttons after a drink.
-    let photoNudge: PhotoNudgeStore
-
-    // MARK: - Profile
-
-    /// `explicitShareStats`: only the stats switch passes true, so its "on" reaches the
-    /// account (`pushProfile` sends an on only then; an off always goes).
-    func updateUserProfile(_ profile: UserProfile, explicitShareStats: Bool = false) {
-        profileStore.update(profile, explicitShareStats: explicitShareStats)
-    }
-
-    /// Off hides everything about calories (Settings).
-    var showsCalories: Bool { profileStore.showsCalories }
 }

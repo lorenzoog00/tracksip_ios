@@ -11,7 +11,7 @@ import UIKit
 
 /// Draws Stats (All time, Monthly, Compare) and the Calendar for a look without a device, at
 /// the default text size and at a large accessibility one. The screens read app state, so
-/// each page fills an `AppState` with hand-made nights placed before today: several nights
+/// each page fills an `AppLifecycle` with hand-made nights placed before today: several nights
 /// over ten weeks, a heavy week last week and a quiet one this week, and no nights at all.
 /// The PNGs land in `build/screenshots/stats/<stage>/`, uploaded with the `screenshots`
 /// artifact. Only a missing image fails; how they look is for a person.
@@ -33,7 +33,7 @@ struct StatsScreenshotTests {
         let directory = try Self.outputDirectory()
         let full = await StatsFixture.appState(empty: false)
         let empty = await StatsFixture.appState(empty: true)
-        let pages: [(name: String, shot: Shot, state: AppState)] = [
+        let pages: [(name: String, shot: Shot, state: AppLifecycle)] = [
             ("all-time", .allTime, full),
             ("monthly", .monthly, full),
             ("compare-months", .compare(.lastMonth, .thisMonth), full),
@@ -230,16 +230,16 @@ enum StatsFixture {
         return calendar.date(byAdding: .day, value: -daysAgo, to: today) ?? today
     }
 
-    static func appState(empty: Bool) async -> AppState {
-        let state = AppState()
+    static func appState(empty: Bool) async -> AppLifecycle {
+        let state = AppLifecycle()
         // The account's first value arrives on the main run loop after `init`; it would
         // replace the one set here.
         try? await Task.sleep(for: .milliseconds(300))
-        state.currentUserId = userId
-        state.customDrinkTypes = []
-        state.userProfile = UserProfile()
-        state.waterEntries = []
-        state.foodEntries = []
+        state.session.currentUserId = userId
+        state.drinkCatalog.customDrinkTypes = []
+        state.profileStore.userProfile = UserProfile()
+        state.nightStore.waterEntries = []
+        state.nightStore.foodEntries = []
         var events: [NightEvent] = []
         var entries: [DrinkEntry] = []
         if !empty {
@@ -261,8 +261,8 @@ enum StatsFixture {
                 }
             }
         }
-        state.entries = entries
-        state.events = events
+        state.nightStore.entries = entries
+        state.nightStore.events = events
         return state
     }
 }

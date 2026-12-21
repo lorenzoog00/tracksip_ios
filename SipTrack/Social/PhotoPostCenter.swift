@@ -406,7 +406,7 @@ final class PhotoPostCenter: ObservableObject {
             uploader: FirebasePhotoUploader(),
             folder: FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
                 .appendingPathComponent("Photo Posts", isDirectory: true),
-            eventLookup: { id in AppContainer.shared.appState.events.first { $0.id == id } },
+            eventLookup: { id in AppContainer.shared.app.nightStore.events.first { $0.id == id } },
             identity: { AppContainer.shared.friends.postingIdentity }
         )
         // Only the app's own center: test centers never watch the network.

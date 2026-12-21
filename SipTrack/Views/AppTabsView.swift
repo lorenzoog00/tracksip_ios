@@ -6,7 +6,8 @@ import SwiftUI
 /// first time they are chosen and kept after, so Social's listeners don't start for people
 /// who never open it.
 struct AppTabsView: View {
-    @EnvironmentObject var appState: AppState
+    @Environment(SessionStore.self) private var session
+    @Environment(ProfileStore.self) private var profileStore
     @Environment(Router.self) private var router
     @EnvironmentObject var countryDetector: LocationCountryDetector
     /// Nights' stack. RootView holds it: it resets it when sign-in changes and puts the
@@ -63,7 +64,7 @@ struct AppTabsView: View {
             NightsScreen()
                 .endsAboveAppTabBar()
                 .task {
-                    if appState.profileStore.shouldAttemptCountryDetection(signedIn: appState.currentUserId != nil) {
+                    if profileStore.shouldAttemptCountryDetection(signedIn: session.currentUserId != nil) {
                         countryDetector.requestOnce()
                     }
                 }
@@ -159,13 +160,13 @@ private extension View {
 
 /// The Search tab's root: Friends, once there is an account with a username.
 private struct SearchTabRoot: View {
-    @EnvironmentObject var appState: AppState
+    @Environment(SessionStore.self) private var session
     @EnvironmentObject var friends: FriendsStore
     @EnvironmentObject var firebase: FirebaseManager
 
     private var stage: SearchTabStage {
         SearchTabStage.stage(signedIn: firebase.isSignedIn,
-                             restoringSession: !firebase.isSignedIn && appState.currentUserId != nil,
+                             restoringSession: !firebase.isSignedIn && session.currentUserId != nil,
                              profileLoaded: friends.profileLoaded,
                              hasUsername: friends.myProfile != nil)
     }
@@ -245,13 +246,12 @@ extension View {
     }
 }
 
-private extension AppState {
-    /// What the bar's centre does now (`AppTabBarCenterTap`), with RootView's test for a
-    /// session still being restored at launch.
-    func centerTap(signedIn: Bool) -> AppTabBarCenterTap {
-        AppTabBarCenterTap.action(signedIn: signedIn,
-                                  restoringSession: !signedIn && currentUserId != nil,
-                                  nightRunning: activeEvent != nil)
+private extension AppTabBarCenterTap {
+    /// What the bar's centre does now, with RootView's test for a session still being
+    /// restored at launch.
+    static func now(signedIn: Bool, session: SessionStore, nights: NightStore) -> AppTabBarCenterTap {
+        action(signedIn: signedIn, restoringSession: !signedIn && session.currentUserId != nil,
+               nightRunning: nights.activeEvent != nil)
     }
 }
 
@@ -265,7 +265,8 @@ struct AppTabBarHost: ViewModifier {
     /// The centre tapped while signed out (`AppTabBarCenterTap.createAccount`).
     let onCreateAccount: () -> Void
 
-    @EnvironmentObject private var appState: AppState
+    @Environment(NightStore.self) private var nightStore
+    @Environment(SessionStore.self) private var session
     @Environment(Router.self) private var router
     @EnvironmentObject private var firebase: FirebaseManager
     @ObservedObject private var visibility = AppTabBarVisibility.shared
@@ -322,7 +323,6 @@ struct AppTabBarHost: ViewModifier {
             }
             .fullScreenCover(item: $cameraRequest, onDismiss: { closed(.camera) }) { request in
                 AppTabBarCamera(request: request, onClose: { cameraRequest = nil })
-                    .environmentObject(appState)
                     .onAppear { opened(.camera) }
             }
             // A close SwiftUI never reports mustn't block the centre for good: well past any
@@ -334,7 +334,7 @@ struct AppTabBarHost: ViewModifier {
                 unclosed.removeAll()
             }
             // The camera closes with its night.
-            .onChange(of: appState.activeEvent?.id) { _, id in
+            .onChange(of: nightStore.activeEvent?.id) { _, id in
                 if let request = cameraRequest, request.eventId != id { cameraRequest = nil }
             }
             .onChange(of: coverUp, initial: true) { _, up in
@@ -398,9 +398,9 @@ struct AppTabBarHost: ViewModifier {
     /// The camera on the running night, the New Night sheet, or signed out Create Account.
     private func centerTapped() {
         guard !isCovering, unclosed.isEmpty else { return }
-        switch appState.centerTap(signedIn: firebase.isSignedIn) {
+        switch AppTabBarCenterTap.now(signedIn: firebase.isSignedIn, session: session, nights: nightStore) {
         case .camera:
-            guard let night = appState.activeEvent else { return }
+            guard let night = nightStore.activeEvent else { return }
             Haptics.shared.play(.light)
             cameraRequest = CameraRequest(eventId: night.id)
         case .newNight:
@@ -431,7 +431,9 @@ private nonisolated enum AppTabBarCover: Hashable {
 
 /// The bar fed from the app's state, or nothing while hidden.
 private struct AppTabBarSlot: View {
-    @EnvironmentObject var appState: AppState
+    @Environment(NightStore.self) private var nightStore
+    @Environment(PhotoNudgeStore.self) private var photoNudge
+    @Environment(SessionStore.self) private var session
     @Environment(Router.self) private var router
     @EnvironmentObject var friends: FriendsStore
     @EnvironmentObject var activity: ActivityStore
@@ -447,8 +449,8 @@ private struct AppTabBarSlot: View {
             if shown {
                 AppTabBar(
                     selected: router.selectedTab,
-                    nightRunning: appState.activeEvent != nil,
-                    liveStage: appState.activeEvent.map { IntoxicationStage.stage(for: appState.nightStore.currentBAC(for: $0.id)) },
+                    nightRunning: nightStore.activeEvent != nil,
+                    liveStage: nightStore.activeEvent.map { IntoxicationStage.stage(for: nightStore.currentBAC(for: $0.id)) },
                     profile: friends.myProfile,
                     unseenActivity: activity.unseenCount,
                     friendsOut: friends.liveCount > 0,
@@ -481,13 +483,13 @@ private struct AppTabBarSlot: View {
     /// A gold ring round the camera for a while after a drink (`PhotoNudge`), where the photo
     /// would post.
     private var nudgesPhoto: Bool {
-        appState.activeEvent.map(appState.photoNudge.shows(on:)) ?? false
+        nightStore.activeEvent.map(photoNudge.shows(on:)) ?? false
     }
 
     private var centerHint: String {
-        switch appState.centerTap(signedIn: firebase.isSignedIn) {
+        switch AppTabBarCenterTap.now(signedIn: firebase.isSignedIn, session: session, nights: nightStore) {
         case .camera:
-            guard let night = appState.activeEvent else { return "" }
+            guard let night = nightStore.activeEvent else { return "" }
             return AppTabBarCenter.cameraHint(isIncognito: night.isIncognito,
                                               hasUsername: friends.postingIdentity.mayPost)
         case .createAccount:
@@ -517,12 +519,12 @@ private struct AppTabBarBackdrop: View {
 /// The centre's camera. Only the running night: one that has ended (from the watch, say) or
 /// been deleted takes no more photos.
 private struct AppTabBarCamera: View {
-    @EnvironmentObject var appState: AppState
+    @Environment(NightStore.self) private var nightStore
     let request: CameraRequest
     let onClose: () -> Void
 
     var body: some View {
-        if let event = appState.activeEvent, event.id == request.eventId {
+        if let event = nightStore.activeEvent, event.id == request.eventId {
             // Posts from its own preview, then closes.
             NightCameraScreen(event: event, onClose: onClose)
         } else {

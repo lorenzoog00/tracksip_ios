@@ -12,7 +12,7 @@ protocol ReportsStorage: AnyObject {
 extension DataStore: ReportsStorage {}
 
 /// The account's nights and logs a morning plan is written from, read from the app's state
-/// when asked (`AppState` connects them).
+/// when asked (`AppLifecycle` connects them).
 struct ReportsNights {
     var uid: () -> String? = { nil }
     var profile: () -> UserProfile = { UserProfile() }

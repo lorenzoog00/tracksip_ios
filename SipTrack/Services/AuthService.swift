@@ -73,7 +73,7 @@ final class FirebaseAuthService: AuthService {
     var currentUserId: String? { firebase.currentUserId() }
 
     func onSignedInChange(_ handler: @escaping (Bool) -> Void) {
-        // Today's value too, on the next turn of the main loop, as AppState heard it.
+        // Today's value too, on the next turn of the main loop, as the session heard it.
         sessionSubscription = firebase.$isSignedIn
             .receive(on: RunLoop.main)
             .sink { handler($0) }

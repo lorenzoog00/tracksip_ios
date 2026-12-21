@@ -11,8 +11,8 @@ protocol ProfileStorage: AnyObject {
 extension DataStore: ProfileStorage {}
 
 /// The person's profile: body, country and limit, Settings' toggles, favourite drinks, the
-/// country detection prompt, and the account's copy coming down. Moved out of `AppState`,
-/// which still forwards `userProfile` for the screens that read it there.
+/// country detection prompt, and the account's copy coming down. Loaded, and
+/// connected to the rest of the app, by `AppLifecycle`.
 @MainActor
 @Observable
 final class ProfileStore {
@@ -22,13 +22,13 @@ final class ProfileStore {
 
     /// What a saved change sets off beyond this phone's file: the haptics switch, the push
     /// to the account and the water reminder. `explicitShareStats`: only the stats switch
-    /// passes true, so its "on" reaches the account. Connected by `AppState`.
+    /// passes true, so its "on" reaches the account. Connected by `AppLifecycle`.
     @ObservationIgnored var onSave: (_ profile: UserProfile, _ explicitShareStats: Bool) -> Void = { _, _ in }
     /// After "Show my stats to friends" is saved: on publishes the stats friends read, off
-    /// deletes them. Connected by `AppState`, which publishes them.
+    /// deletes them. Connected by `AppLifecycle`, which publishes them.
     @ObservationIgnored var onShareStatsChanged: (_ on: Bool) -> Void = { _ in }
     /// After the AI reports switch is saved: on generates the reports due, off cancels the
-    /// morning notifications. Connected by `AppState`.
+    /// morning notifications. Connected by `AppLifecycle`.
     @ObservationIgnored var onAIReportsChanged: (_ on: Bool) -> Void = { _ in }
 
     @ObservationIgnored private let storage: any ProfileStorage

@@ -25,7 +25,7 @@ import Foundation
 //     `defer`, moves them back: same bytes if they were there, no file if not.
 //     Moving rather than deleting is deliberate — see `FileSnapshot`.
 //
-// `@MainActor`: DataStore and AppState live in an app module that defaults to
+// `@MainActor`: DataStore and AppLifecycle live in an app module that defaults to
 // MainActor isolation, and this test target does not. Isolating the suite makes
 // every call below legal however the compiler infers the app types, and matches
 // production, where all of this code runs on the main actor.
