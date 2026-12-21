@@ -88,6 +88,8 @@ final class AppState: ObservableObject {
     var onReset: () -> Void = {}
 
     private var bacTimerTask: Task<Void, Never>?
+    /// The clock, the lock screen, the reminders and the ceiling latch of the running night.
+    private let liveNightSystem: any LiveNightSystem
     private var reportsCancellable: AnyCancellable?
 
     // MARK: - Computed
@@ -118,10 +120,12 @@ final class AppState: ObservableObject {
     convenience init() {
         self.init(profile: ProfileStore(storage: DataStore.shared),
                   session: SessionStore(auth: FirebaseAuthService()),
-                  reports: ReportsStore(service: FirebaseReportsService(), storage: DataStore.shared))
+                  reports: ReportsStore(service: FirebaseReportsService(), storage: DataStore.shared),
+                  liveNightSystem: SystemLiveNight())
     }
 
-    init(profile: ProfileStore, session: SessionStore, reports: ReportsStore) {
+    init(profile: ProfileStore, session: SessionStore, reports: ReportsStore, liveNightSystem: any LiveNightSystem) {
+        self.liveNightSystem = liveNightSystem
         profileStore = profile
         self.session = session
         self.reports = reports
@@ -224,7 +228,7 @@ final class AppState: ObservableObject {
     }
 
     private func resetProfile() {
-        WaterReminderManager.shared.cancel()
+        liveNightSystem.cancelWaterReminder()
         reports.reset()
         DataStore.shared.clearForSignOut()
         nightStore.clear()
@@ -326,10 +330,10 @@ final class AppState: ObservableObject {
             // caused the buzz (`releaseCeilingLatch`) — restarts this task.
             var alreadyFired = hasFiredCeilingCrossing(eventId: eventId)
             while !Task.isCancelled {
-                try? await Task.sleep(nanoseconds: 10_000_000_000)
-                bacTick = Date()           // single clock: all views re-render here
-                // `try?` swallows the cancellation error, so a cancelled task still
-                // reaches this line once. Don't judge a night that was just ended.
+                await liveNightSystem.pause(for: .seconds(10))
+                bacTick = liveNightSystem.now  // single clock: all views re-render here
+                // A cancelled pause returns at once, so a cancelled task still reaches
+                // this line once. Don't judge a night that was just ended.
                 if !Task.isCancelled {
                     let bac = currentBAC(for: eventId)
                     // `previousBAC` is nil only on this night's first observation,
@@ -369,7 +373,7 @@ final class AppState: ObservableObject {
     /// un-latch is removing the drink whose buzz it was: `releaseCeilingLatch`
     /// clears the file and restarts the task, so the copy is re-read.
     func hasFiredCeilingCrossing(eventId: String) -> Bool {
-        DataStore.shared.loadCeilingCrossedEventIds().contains(eventId)
+        liveNightSystem.ceilingCrossedEventIds.contains(eventId)
     }
 
     /// Plays the ceiling-crossed haptic the first time BAC is seen at or above the
@@ -407,32 +411,21 @@ final class AppState: ObservableObject {
         }
         guard fires else { return false }
 
-        Haptics.shared.play(.ceilingCrossed)
+        liveNightSystem.playCeilingCrossed()
         // Local only: never on NightEvent, which syncs to Firestore.
-        var fired = DataStore.shared.loadCeilingCrossedEventIds()
-        fired.insert(eventId)
-        DataStore.shared.saveCeilingCrossedEventIds(fired)
+        liveNightSystem.ceilingCrossedEventIds.insert(eventId)
         return true
     }
 
     private func startLiveActivity(for event: NightEvent) {
-        #if DEBUG
-        print("🟡 startLiveActivity called for event: \(event.id)")
-        #endif
-        if #available(iOS 16.2, *) {
-            lockScreenCurveKey = nil
-            LiveActivityManager.shared.start(
-                eventName: event.displayName,
-                eventId: event.id,
-                quickDrinks: lockScreenQuickDrinks(for: event.id)
-            )
-        }
+        lockScreenCurveKey = nil
+        liveNightSystem.startLiveActivity(eventName: event.displayName, eventId: event.id,
+                                          quickDrinks: lockScreenQuickDrinks(for: event.id))
     }
 
     /// The lock-screen buttons: the same drinks, in the same order, as the
     /// picker's QUICK PICKS row. Re-sent on every update, so a logged drink, a new
     /// favourite or a Lock Screen Drinks change reaches the buttons.
-    @available(iOS 16.2, *)
     private func lockScreenQuickDrinks(for eventId: String) -> [SipTrackActivityAttributes.QuickDrink] {
         quickPicks(for: eventId, among: allDrinkTypes).map {
             SipTrackActivityAttributes.QuickDrink(id: $0.id, name: $0.name, symbol: $0.sfSymbol)
@@ -445,44 +438,37 @@ final class AppState: ObservableObject {
     /// three array filters, not worth running twice per tick. Omit it and this
     /// computes its own, which is what the one-off callers (an added drink) do.
     private func updateLiveActivity(for eventId: String, bac: Double? = nil) {
-        if #available(iOS 16.2, *) {
-            guard let event = events.first(where: { $0.id == eventId }) else { return }
-            let resolvedBAC = bac ?? currentBAC(for: eventId)
-            let stage = IntoxicationStage.stage(for: resolvedBAC)
-            let elapsed = Int(max(0, -event.startTime.timeIntervalSinceNow) / 60)
+        guard let event = events.first(where: { $0.id == eventId }) else { return }
+        let now = liveNightSystem.now
+        let resolvedBAC = bac ?? currentBAC(for: eventId)
 
-            var safeToDriveAt: Date? = nil
-            if event.drivingMode {
-                let limit = BACCalculator.drivingThreshold(limit: event.bacLimit ?? userProfile.resolvedBACLimit)
-                if resolvedBAC > limit {
-                    // Use the user's profile elimination rate so the lock-screen
-                    // countdown matches the in-app DriveWarningBanner exactly.
-                    let beta = BACCalculator.eliminationRate(profile: userProfile)
-                    let hoursUntilSafe = BACCalculator.hoursToReduceBAC(from: resolvedBAC, to: limit, beta: beta)
-                    safeToDriveAt = Date().addingTimeInterval(hoursUntilSafe * 3600)
-                }
+        var safeToDriveAt: Date? = nil
+        if event.drivingMode {
+            let limit = BACCalculator.drivingThreshold(limit: event.bacLimit ?? userProfile.resolvedBACLimit)
+            if resolvedBAC > limit {
+                // Use the user's profile elimination rate so the lock-screen
+                // countdown matches the in-app DriveWarningBanner exactly.
+                let beta = BACCalculator.eliminationRate(profile: userProfile)
+                let hoursUntilSafe = BACCalculator.hoursToReduceBAC(from: resolvedBAC, to: limit, beta: beta)
+                safeToDriveAt = now.addingTimeInterval(hoursUntilSafe * 3600)
             }
-
-            let hoursToSober = BACCalculator.hoursToZeroBAC(resolvedBAC, profile: userProfile)
-            let soberAt: Date? = hoursToSober > 0 ? Date().addingTimeInterval(hoursToSober * 3600) : nil
-
-            LiveActivityManager.shared.update(
-                bac: resolvedBAC,
-                drinkCount: totalDrinks(for: eventId),
-                stageName: stage.name,
-                stageColorHex: stage.colorHex,
-                elapsedMinutes: elapsed,
-                safeToDriveAt: safeToDriveAt,
-                soberAt: soberAt,
-                startedAt: event.startTime,
-                hydrationBalance: nightStore.water(on: eventId).count
-                    - totalDrinks(for: eventId),
-                currentDrink: latestDrinkForLockScreen(eventId: eventId),
-                quickDrinks: lockScreenQuickDrinks(for: eventId),
-                photoNudgeUntil: photoNudgeUntil(for: event),
-                pushSamples: lockScreenPushSamples(for: event, currentBAC: resolvedBAC)
-            )
         }
+
+        let hoursToSober = BACCalculator.hoursToZeroBAC(resolvedBAC, profile: userProfile)
+        liveNightSystem.updateLiveActivity(LockScreenNight(
+            bac: resolvedBAC,
+            drinkCount: totalDrinks(for: eventId),
+            stage: IntoxicationStage.stage(for: resolvedBAC),
+            elapsedMinutes: Int(max(0, now.timeIntervalSince(event.startTime)) / 60),
+            safeToDriveAt: safeToDriveAt,
+            soberAt: hoursToSober > 0 ? now.addingTimeInterval(hoursToSober * 3600) : nil,
+            startedAt: event.startTime,
+            hydrationBalance: nightStore.water(on: eventId).count - totalDrinks(for: eventId),
+            currentDrink: latestDrinkForLockScreen(eventId: eventId),
+            quickDrinks: lockScreenQuickDrinks(for: eventId),
+            photoNudgeUntil: photoNudgeUntil(for: event),
+            pushSamples: lockScreenPushSamples(for: event, currentBAC: resolvedBAC)
+        ))
     }
 
     private func latestDrinkForLockScreen(eventId: String) -> (name: String, symbol: String, startedAt: Date, minutes: Int)? {
@@ -514,7 +500,7 @@ final class AppState: ObservableObject {
         guard key != lockScreenCurveKey else { return nil }
         lockScreenCurveKey = key
         let points = NightStats.timeline(log, drinkTypes: allDrinkTypes, profile: userProfile)
-        return BACCalculator.lockScreenSchedule(points, from: Date(), currentBAC: currentBAC).map { point in
+        return BACCalculator.lockScreenSchedule(points, from: liveNightSystem.now, currentBAC: currentBAC).map { point in
             let stage = IntoxicationStage.stage(for: point.bac)
             return [
                 "t": point.date.timeIntervalSince1970,
@@ -759,7 +745,7 @@ final class AppState: ObservableObject {
     /// tick, and the lock screen kept the last value from before it was locked.
     func refreshLiveState() {
         guard localDataReady else { return }
-        bacTick = Date()
+        bacTick = liveNightSystem.now
         if let active = activeEvent {
             if bacTimerTask == nil { startBACRefreshTimer(for: active.id) }
             updateLiveActivity(for: active.id)
@@ -772,7 +758,7 @@ final class AppState: ObservableObject {
         updateEvent(id: id) { $0.endTime = end }
         setNightEnding(NightEnding(eventId: id, how: how))
         Haptics.shared.play(.success)
-        if #available(iOS 16.2, *) { LiveActivityManager.shared.end() }
+        liveNightSystem.endLiveActivity()
         refreshWaterReminder()
         WatchBridge.shared.pushState()
         // No night report or recovery brief any more: the morning check-in
@@ -936,7 +922,7 @@ final class AppState: ObservableObject {
         nudgePhoto(afterDrinkOn: eventId)
         // Move the shared clock to now, so the new drink's card starts from its
         // own timestamp instead of a tick that predates it.
-        bacTick = Date()
+        bacTick = liveNightSystem.now
         updateLiveActivity(for: eventId)
         push { try await FirebaseManager.shared.pushEntry(entry) }
         WatchBridge.shared.pushState()
@@ -1001,7 +987,7 @@ final class AppState: ObservableObject {
         if activeEvent?.id == eventId {
             // Warnings on screen were worked out with the old drink.
             activeWarnings = []
-            bacTick = Date()
+            bacTick = liveNightSystem.now
             updateLiveActivity(for: eventId)
         }
         WatchBridge.shared.pushState()
@@ -1022,7 +1008,7 @@ final class AppState: ObservableObject {
         // server need the new one; before this they kept counting the drink.
         if let active = activeEvent {
             if releasesLatch { releaseCeilingLatch(eventId: active.id) }
-            bacTick = Date()
+            bacTick = liveNightSystem.now
             updateLiveActivity(for: active.id)
         }
         WatchBridge.shared.pushState()
@@ -1044,9 +1030,7 @@ final class AppState: ObservableObject {
     /// Clears the night's ceiling latch on disk and restarts the refresh task,
     /// whose in-memory copy of the latch is read once when the task starts.
     private func releaseCeilingLatch(eventId: String) {
-        var fired = DataStore.shared.loadCeilingCrossedEventIds()
-        fired.remove(eventId)
-        DataStore.shared.saveCeilingCrossedEventIds(fired)
+        liveNightSystem.ceilingCrossedEventIds.remove(eventId)
         if bacTimerTask != nil { startBACRefreshTimer(for: eventId) }
     }
 
@@ -1065,11 +1049,11 @@ final class AppState: ObservableObject {
         // Every change that moves the water reminder can move the idle question too.
         refreshIdleReminder()
         guard let event = activeEvent else {
-            WaterReminderManager.shared.cancel()
+            liveNightSystem.cancelWaterReminder()
             return
         }
         let lastWater = nightStore.water(on: event.id).max { $0.timestamp < $1.timestamp }
-        WaterReminderManager.shared.schedule(
+        liveNightSystem.scheduleWaterReminder(
             eventId: event.id,
             intervalMinutes: userProfile.waterReminderIntervalMinutes,
             lastWaterEntryId: lastWater?.id
@@ -1081,7 +1065,7 @@ final class AppState: ObservableObject {
     private func idleSince(_ event: NightEvent) -> Date {
         // createdAt too: a night just entered with an earlier start isn't idle yet.
         IdleNight.lastActivity(started: max(event.startTime, event.createdAt), logs: nightStore.logTimes(on: event.id),
-                               answered: IdleNight.answered(eventId: event.id))
+                               answered: liveNightSystem.stillOutAnswer(eventId: event.id))
     }
 
     /// What the server last heard of the running night's activity, so a refresh with
@@ -1095,24 +1079,20 @@ final class AppState: ObservableObject {
         guard currentUserId != nil else { return }
         let last = idleSince(event)
         if let reported = reportedActivity, reported.eventId == event.id, reported.at == last { return }
-        let eventId = event.id
-        reportedActivity = (eventId, last)
-        Task { try? await FirebaseManager.shared.touchNight(eventId, lastActivity: last) }
+        reportedActivity = (event.id, last)
+        liveNightSystem.touchNight(event.id, lastActivity: last)
     }
 
     /// Queues "Still out?" for 2 hours after the last activity of the running night.
     private func refreshIdleReminder() {
-        let center = UNUserNotificationCenter.current()
         guard let event = activeEvent else {
-            center.removePendingNotificationRequests(withIdentifiers: [IdleNight.notificationId])
-            center.removeDeliveredNotifications(withIdentifiers: [IdleNight.notificationId])
+            liveNightSystem.withdrawStillOut()
             return
         }
         reportNightActivity(event)
         // Past its time the question has been asked; leave it where it is.
-        guard let delay = IdleNight.askDelay(lastActivity: idleSince(event), now: Date()) else { return }
-        center.removeDeliveredNotifications(withIdentifiers: [IdleNight.notificationId])
-        center.add(IdleNight.notificationRequest(eventId: event.id, delay: delay))
+        guard let delay = IdleNight.askDelay(lastActivity: idleSince(event), now: liveNightSystem.now) else { return }
+        liveNightSystem.askStillOut(eventId: event.id, after: delay)
     }
 
     /// Ends the running night once it has gone unanswered. Only after a cloud pull, so a
@@ -1126,7 +1106,7 @@ final class AppState: ObservableObject {
             return
         }
         let last = idleSince(event)
-        guard IdleNight.isOver(lastActivity: last, now: Date()) else { return }
+        guard IdleNight.isOver(lastActivity: last, now: liveNightSystem.now) else { return }
         endEvent(event.id, at: IdleNight.endTime(lastActivity: last), how: .quiet)
     }
 
@@ -1134,7 +1114,7 @@ final class AppState: ObservableObject {
     /// again. Which screen that tap opens is the Router's business (`DeepLinkPlan`).
     func stillOut(eventId: String) {
         guard activeEvent?.id == eventId else { return }
-        IdleNight.recordAnswer(eventId: eventId, at: Date())
+        liveNightSystem.recordStillOutAnswer(eventId: eventId, at: liveNightSystem.now)
         refreshIdleReminder()
     }
 
