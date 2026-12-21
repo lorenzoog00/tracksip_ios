@@ -119,7 +119,7 @@ struct ActiveEventView: View {
             .environmentObject(appState)
         }
         .sheet(item: $showEditEntry) { entry in
-            EditEntryView(entry: entry, onDelete: { remove(.drink(entry)) })
+            EditEntryView(entry: entry, onDelete: { NightLogRemoval.remove(.drink(entry), from: appState) })
         }
         .sheet(isPresented: $showFoodSheet) {
             VStack(spacing: 20) {
