@@ -5,6 +5,8 @@ struct ActiveEventView: View {
     var guideTarget: EventGuideTarget? = nil
     @EnvironmentObject var appState: AppState
     @Environment(Router.self) private var router
+    @Environment(NightActions.self) private var actions
+    @Environment(\.playHaptic) private var playHaptic
 
     @State private var showEndConfirm     = false
     @State private var showFoodSheet      = false
@@ -120,7 +122,7 @@ struct ActiveEventView: View {
         }
         .sheet(item: $showEditEntry) { entry in
             EditEntryScreen(entry: entry, onSave: appState.updateEntry,
-                            onDelete: { NightLogRemoval.remove(.drink(entry), from: appState) })
+                            onDelete: { remove(.drink(entry)) })
         }
         .sheet(isPresented: $showFoodSheet) {
             VStack(spacing: 20) {
@@ -199,8 +201,7 @@ struct ActiveEventView: View {
             .presentationDragIndicator(.visible)
         }
         .sheet(isPresented: $showStats) {
-            NightStatsSheet(eventId: eventId, opensAtTimeline: false)
-                .environmentObject(appState)
+            NightProgressScreen(eventId: eventId)
         }
     }
 
@@ -348,10 +349,14 @@ struct ActiveEventView: View {
         .padding(.horizontal)
         .nightRow(vertical: 3)
         .swipeActions(edge: .trailing, allowsFullSwipe: true) {
-            Button(role: .destructive) { NightLogRemoval.remove(item, from: appState) } label: {
+            Button(role: .destructive) { remove(item) } label: {
                 Label("Delete", systemImage: "trash")
             }
         }
+    }
+
+    private func remove(_ item: NightLogItem) {
+        actions.remove(item, drinkTypes: appState.allDrinkTypes, playHaptic: playHaptic)
     }
 
     private var addedToast: some View {

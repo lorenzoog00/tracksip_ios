@@ -13,9 +13,6 @@ struct NightProgressActions {
 /// night's Summary: the level now over the night's curve, in one card that opens the full
 /// chart; the numbers, the Summary's cells with the peak first; then the timeline.
 struct NightProgressContent: View {
-    /// Where the sheet scrolls when it opens at the timeline.
-    static let timelineAnchor = "timeline"
-
     private let snapshot: NightProgressSnapshot
     private let actions: NightProgressActions
 
@@ -35,7 +32,6 @@ struct NightProgressContent: View {
             }
             .padding(.top, DSSpacing.s)
             DSSectionLabel("Timeline")
-                .id(Self.timelineAnchor)
             timeline
             Text("Estimates from what you logged, not a breath test.")
                 .dsText(.footnote)

@@ -26,15 +26,19 @@ struct NightProgressScreenshotTests {
         ], into: "night/after")
     }
 
-    /// The real sheet, from app state, as a phone shows it: under its bar, at an iPhone's size.
+    /// The real sheet, from the stores, as a phone shows it: under its bar, at an iPhone's size.
     @Test func rendersTheSheetFromAppState() async throws {
         let scene = try await ScreenshotRig.windowScene()
         let directory = try ScreenshotRig.outputDirectory("night/after")
         let state = Self.appStateWithNight()
         defer { Self.removeSaved() }
         for size in ScreenshotRig.sizes {
-            let sheet = NightStatsSheet(eventId: Self.liveId)
-                .environmentObject(state)
+            let sheet = NightProgressScreen(eventId: Self.liveId)
+                .environment(state.nightStore)
+                .environment(state.liveNight)
+                .environment(state.drinkCatalog)
+                .environment(state.profileStore)
+                .environment(NightActions.inert)
                 .frame(width: ScreenshotRig.width, height: ScreenshotRig.phoneHeight)
                 .environment(\.dynamicTypeSize, size.text)
                 .preferredColorScheme(.dark)
