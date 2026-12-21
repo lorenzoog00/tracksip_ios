@@ -60,11 +60,14 @@ final class LiveActivityManager {
         end()
 
         let attrs = SipTrackActivityAttributes(eventName: eventName)
+        // A night starts at zero: its stage's name and colour come from the stage itself, as
+        // every later update's do, so the lock screen never shows a colour the app doesn't.
+        let sober = IntoxicationStage.stage(for: 0)
         let state = SipTrackActivityAttributes.ContentState(
             bac: 0,
             drinkCount: 0,
-            stageName: "Sober",
-            stageColorHex: "#2ED573",
+            stageName: sober.name,
+            stageColorHex: sober.colorHex,
             elapsedMinutes: 0,
             eventId: eventId,
             quickDrinks: quickDrinks,
