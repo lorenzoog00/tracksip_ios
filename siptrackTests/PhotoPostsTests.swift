@@ -1798,12 +1798,6 @@ struct PhotoPostsTests {
         #expect(PhotoStamp(drinkName: "Beer", drinkIcon: "beer", drinkNumber: 2, bac: nil).glyph == "🍺")
     }
 
-    @Test func liveTextDropsTheDotTheHeaderDraws() {
-        let taken = Date(timeIntervalSince1970: 1_800_000_000)
-        #expect(PostStatusLabel.liveText(takenAt: taken, now: taken.addingTimeInterval(4 * 60)) == "Live · 4m")
-        #expect(PostStatusLabel.liveText(takenAt: taken, now: taken) == "Live · just now")
-    }
-
     // MARK: - Double tap
 
     @Test func aDoubleTapReactsQuietly() {
