@@ -48,6 +48,7 @@ struct SipTrackApp: App {
                 .environment(appState.coach)
                 .environment(appState.challengesStore)
                 .environment(appState.drinkCatalog)
+                .environment(appState.nightStore)
                 .environmentObject(friends)
                 .environmentObject(activity)
                 .environmentObject(firebase)
