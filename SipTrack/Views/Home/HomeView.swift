@@ -31,7 +31,7 @@ struct HomeView: View {
                     nights: firebase.isSignedIn ? pastNights : [],
                     hasActiveNight: appState.activeEvent != nil,
                     cardMode: cardMode,
-                    coachHasNews: appState.latestWeeklyReport != nil || appState.latestMonthlyReport != nil,
+                    coachHasNews: appState.coach.latestWeeklyReport != nil || appState.coach.latestMonthlyReport != nil,
                     header: { HomeHeader(date: today) },
                     notices: { notices },
                     hero: { PeriodRing() },
@@ -125,7 +125,7 @@ struct HomeView: View {
 
     /// The running night has its own card above.
     private var pastNights: [NightEvent] {
-        appState.visibleEvents.filter { $0.id != appState.activeEvent?.id }
+        appState.nightStore.visibleEvents.filter { $0.id != appState.activeEvent?.id }
     }
 
     private var cardMode: Binding<NightCardMode> {
@@ -211,7 +211,7 @@ private struct PeriodRing: View {
         let calendar = Calendar.current
         let range = range
         let metric = metric
-        let nights = appState.visibleEvents.filter {
+        let nights = appState.nightStore.visibleEvents.filter {
             let day = calendar.startOfDay(for: $0.startTime)
             return day >= range.from && day <= range.to
         }
@@ -328,7 +328,7 @@ private struct NightTile: View {
             }
         }
         .buttonStyle(DSPlainButtonStyle())
-        .task(id: appState.nightPhotoRevision) {
+        .task(id: appState.nightStore.photoRevision) {
             photos = NightPhotoStore.assets(eventId: event.id)
         }
     }

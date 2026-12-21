@@ -220,6 +220,6 @@ extension NightPhotoRecovery {
               report.adopted, report.adoptedFromFolders, report.folders, report.knownFolders, nights.count,
               report.photosInKnownFolders, report.orphanFolders, report.orphanPhotos, report.leftInPlace,
               report.failedMoves, report.otherFiles)
-        if report.adopted > 0 { appState.nightPhotoRevision += 1 }
+        if report.adopted > 0 { appState.nightStore.photoRevision += 1 }
     }
 }

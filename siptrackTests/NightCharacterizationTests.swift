@@ -56,8 +56,8 @@ struct NightCharacterizationTests {
         state.customDrinkTypes = []
         state.userProfile = Self.profile
         state.liveNight.activeWarnings = []
-        state.undoEntry = nil
-        state.undoWaterEntry = nil
+        state.nightStore.drinkUndo.entry = nil
+        state.nightStore.waterUndo.entry = nil
         return state
     }
 
@@ -94,7 +94,7 @@ struct NightCharacterizationTests {
         #expect(entry.abvOverride == 6)
         #expect(entry.servingSizeLabel == "Pint")
         #expect(abs(entry.timestamp.timeIntervalSinceNow) < 60)
-        #expect(state.undoEntry?.id == id)
+        #expect(state.nightStore.drinkUndo.entry?.id == id)
         #expect(state.liveNight.bacTick > .distantPast)
         let saved = try #require(savedDrink(id))
         #expect(saved.quantity == 2)
@@ -129,7 +129,7 @@ struct NightCharacterizationTests {
         state.deleteEntry(id)
 
         #expect(state.entries.isEmpty)
-        #expect(state.undoEntry == nil)
+        #expect(state.nightStore.drinkUndo.entry == nil)
         #expect(state.liveNight.activeWarnings.isEmpty)
         #expect(savedDrink(id) == nil)
     }
@@ -144,7 +144,7 @@ struct NightCharacterizationTests {
         state.deleteEntry(first)
 
         #expect(state.entries.map(\.id) == [second])
-        #expect(state.undoEntry?.id == second)
+        #expect(state.nightStore.drinkUndo.entry?.id == second)
     }
 
     @Test func undoTakesTheLastDrinkBackOut() {
@@ -157,7 +157,7 @@ struct NightCharacterizationTests {
         state.undoLastEntry()
 
         #expect(state.entries.map(\.id) == [kept])
-        #expect(state.undoEntry == nil)
+        #expect(state.nightStore.drinkUndo.entry == nil)
         #expect(savedDrink(undone) == nil)
         #expect(savedDrink(kept) != nil)
     }
@@ -177,7 +177,7 @@ struct NightCharacterizationTests {
         #expect(state.entries.filter { $0.id == id }.count == 1)
         #expect(savedDrink(id) != nil)
         // A restore is not a new drink: no undo toast.
-        #expect(state.undoEntry == nil)
+        #expect(state.nightStore.drinkUndo.entry == nil)
         // The running night's clock moves to the restored drink.
         #expect(state.liveNight.bacTick > .distantPast)
 
@@ -201,7 +201,7 @@ struct NightCharacterizationTests {
         #expect(water.eventId == n.id)
         #expect(water.volumeMl == 330)
         #expect(abs(water.timestamp.timeIntervalSinceNow) < 60)
-        #expect(state.undoWaterEntry?.id == water.id)
+        #expect(state.nightStore.waterUndo.entry?.id == water.id)
         #expect(DataStore.shared.loadWaterEntries().contains { $0.id == water.id && $0.volumeMl == 330 })
     }
 
@@ -225,7 +225,7 @@ struct NightCharacterizationTests {
         state.deleteWaterEntry(id)
 
         #expect(state.waterEntries.isEmpty)
-        #expect(state.undoWaterEntry == nil)
+        #expect(state.nightStore.waterUndo.entry == nil)
         #expect(!DataStore.shared.loadWaterEntries().contains { $0.id == id })
     }
 
@@ -239,7 +239,7 @@ struct NightCharacterizationTests {
         state.undoLastWaterEntry()
 
         #expect(state.waterEntries.isEmpty)
-        #expect(state.undoWaterEntry == nil)
+        #expect(state.nightStore.waterUndo.entry == nil)
         #expect(!DataStore.shared.loadWaterEntries().contains { $0.id == id })
     }
 

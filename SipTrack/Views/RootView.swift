@@ -155,7 +155,7 @@ struct RootView: View {
             localDataReady: appState.localDataReady,
             sessionKnown: firebase.sessionKnown,
             signedIn: firebase.isSignedIn,
-            welcomeDismissed: !appState.shouldShowAuth,
+            welcomeDismissed: !appState.session.shouldShowAuth,
             onboardingComplete: appState.userProfile.onboardingComplete,
             restoringProfile: appState.isRestoringCloudProfile
         )

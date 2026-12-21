@@ -17,8 +17,6 @@ final class AppState: ObservableObject {
     var entries: [DrinkEntry] { get { nightStore.entries } set { nightStore.entries = newValue } }
     var waterEntries: [WaterEntry] { get { nightStore.waterEntries } set { nightStore.waterEntries = newValue } }
     var foodEntries: [FoodEntry] { get { nightStore.foodEntries } set { nightStore.foodEntries = newValue } }
-    var undoEntry: DrinkEntry? { get { nightStore.drinkUndo.entry } set { nightStore.drinkUndo.entry = newValue } }
-    var undoWaterEntry: WaterEntry? { get { nightStore.waterUndo.entry } set { nightStore.waterUndo.entry = newValue } }
     /// Coach reports, goals and the drink catalog. AppState still loads them with the phone's
     /// other files and forwards them for the screens that read them here.
     private(set) lazy var coach: CoachStore = CoachStore(
@@ -54,7 +52,6 @@ final class AppState: ObservableObject {
     var challenges: [Challenge] { get { challengesStore.challenges } set { challengesStore.challenges = newValue } }
 
     var currentUserId: String? { get { session.currentUserId } set { session.currentUserId = newValue } }
-    var shouldShowAuth: Bool { get { session.shouldShowAuth } set { session.shouldShowAuth = newValue } }
     var isRestoringCloudProfile: Bool { session.isRestoringCloudProfile }
     /// False while this phone's files are unread: the app was started before the
     /// first unlock after a restart, when iOS keeps them encrypted. A Live Activity
@@ -65,9 +62,6 @@ final class AppState: ObservableObject {
     /// Whether iOS lets the app read its files now.
     private static var protectedDataAvailable: Bool { UIApplication.shared.isProtectedDataAvailable }
     var syncFailed: Bool { get { session.syncFailed } set { session.syncFailed = newValue } }
-    /// Bumped when a photo is saved from outside the night screen (the lock-screen
-    /// camera), so an open night screen recounts its photos.
-    @Published var nightPhotoRevision = 0
     var coachReports: [CoachReport] { get { coach.coachReports } set { coach.coachReports = newValue } }
     @Published var reportErrorMessage: String? = nil
     /// Each night's morning plan and old recovery brief. It reads the nights from here.
@@ -88,11 +82,6 @@ final class AppState: ObservableObject {
 
     var allDrinkTypes: [DrinkType] { drinkCatalog.allDrinkTypes }
     var activeEvent: NightEvent? { nightStore.activeEvent }
-
-    var latestWeeklyReport: CoachReport? { coach.latestWeeklyReport }
-    var latestMonthlyReport: CoachReport? { coach.latestMonthlyReport }
-
-    var visibleEvents: [NightEvent] { nightStore.visibleEvents }
 
     // MARK: - Init
 
