@@ -21,6 +21,9 @@ protocol SocialService {
 
 /// `SocialService` over the callables in `FirebaseManager`, which do not change.
 struct FirebaseSocialService: SocialService {
+    /// Nonisolated, so a store can take it as a default argument.
+    nonisolated init() {}
+
     func searchUsers(query: String) async throws -> [FriendProfile] {
         try await FirebaseManager.shared.searchUsers(query: query)
     }

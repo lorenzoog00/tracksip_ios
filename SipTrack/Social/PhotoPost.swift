@@ -47,7 +47,7 @@ nonisolated struct PhotoPost: Identifiable, Equatable {
     }
 
     /// A photo doc from Firestore, or `postNightPhoto`'s answer: both use snake_case keys
-    /// and `taken_at` in ms (a Firestore Timestamp is read too). Missing optionals come
+    /// and `taken_at` in ms (or the Date a Firestore Timestamp is read as). Missing optionals come
     /// as absent keys or NSNull. nil without an https `main_url` or a finite `taken_at`;
     /// an unusable `inset_url` only drops the inset, and an unusable light copy or preview
     /// only drops that (the feed falls back to the photos as posted). Docs are written by
@@ -148,5 +148,16 @@ nonisolated enum PhotoPostId {
 
     static func isValid(_ id: String) -> Bool {
         id.count == length && id.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber) }
+    }
+}
+
+/// Waking `postNightPhoto` as a night camera opens, or the app comes back with a night
+/// running, so the post a moment later lands on a warm server: at most once a minute.
+nonisolated enum PostWarmUp {
+    static let spacing: TimeInterval = 60
+
+    static func isDue(last: Date?, now: Date) -> Bool {
+        guard let last else { return true }
+        return now.timeIntervalSince(last) >= spacing || now < last
     }
 }

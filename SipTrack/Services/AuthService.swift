@@ -2,7 +2,6 @@ import AuthenticationServices
 import Combine
 import FirebaseAuth
 import Foundation
-import GoogleSignIn
 
 /// The signed-in account: who it is, the ways in and out (email, Apple, Google), the
 /// SMS-verified phone number, and deleting it. `SessionStore` is the one that signs in and
@@ -116,26 +115,8 @@ final class FirebaseAuthService: AuthService {
     }
 
     func signInWithGoogle() async throws -> Bool {
-        let plistPath = Bundle.main.path(forResource: "GoogleService-Info", ofType: "plist")
-        let plistDict = plistPath.flatMap { NSDictionary(contentsOfFile: $0) }
-        guard let clientID = plistDict?["CLIENT_ID"] as? String else {
-            throw Self.failure("CLIENT_ID not found in GoogleService-Info.plist — make sure the plist is added to the app target.")
-        }
-        GIDSignIn.sharedInstance.configuration = GIDConfiguration(clientID: clientID)
         do {
-            // Same anchor the delete-account re-auth uses: the top-most controller, once
-            // anything mid-dismissal has gone. The root alone is wrong whenever the button
-            // is itself inside a sheet.
-            let anchor = try await FirebaseManager.presentationAnchor()
-            let result = try await GIDSignIn.sharedInstance.signIn(withPresenting: anchor)
-            guard let idToken = result.user.idToken?.tokenString else {
-                throw Self.failure("Google did not return an ID token. Please try again.")
-            }
-            let credential = GoogleAuthProvider.credential(
-                withIDToken: idToken,
-                accessToken: result.user.accessToken.tokenString
-            )
-            try await firebase.signInWithCredential(credential)
+            try await firebase.signInWithGoogle()
             return true
         } catch let error as NSError
             where error.domain == googleSignInErrorDomain && error.code == -5 {
@@ -162,10 +143,5 @@ final class FirebaseAuthService: AuthService {
 
     func signOut() async {
         await firebase.signOut()
-    }
-
-    /// An error whose message `friendlyAuthError` shows as it is (domain "FirebaseManager").
-    private static func failure(_ message: String) -> NSError {
-        NSError(domain: "FirebaseManager", code: 0, userInfo: [NSLocalizedDescriptionKey: message])
     }
 }
