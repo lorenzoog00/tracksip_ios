@@ -1,10 +1,9 @@
 import Foundation
-import FirebaseFirestore
 import StoreKit
 
-/// The oldest version allowed to keep running, set by hand in Firestore at
-/// `app_config/ios`, field `minimum_version` (e.g. "1.0.33"). Anything older
-/// gets a screen it cannot dismiss until it updates.
+/// The oldest version allowed to keep running, set by hand where
+/// `RequiredUpdateService` reads it. Anything older gets a screen it cannot
+/// dismiss until it updates.
 ///
 /// Fails open on purpose: no document, no field, a malformed value, offline
 /// with nothing cached, or any error all mean "let them in". A typo in the
@@ -15,13 +14,11 @@ enum RequiredUpdate {
         return order == .orderedAscending
     }
 
-    static func check() async -> Bool {
+    static func check(service: any RequiredUpdateService = FirestoreRequiredUpdateService()) async -> Bool {
         guard let installed = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
         else { return false }
         do {
-            let snapshot = try await Firestore.firestore()
-                .collection("app_config").document("ios").getDocument()
-            return isRequired(installed: installed, minimum: snapshot.get("minimum_version") as? String)
+            return isRequired(installed: installed, minimum: try await service.minimumVersion())
         } catch {
             return false
         }
