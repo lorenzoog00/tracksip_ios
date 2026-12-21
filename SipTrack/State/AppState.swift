@@ -98,6 +98,7 @@ final class AppState: ObservableObject {
         let nights = NightStore(storage: DataStore.shared)
         nightStore = nights
         liveNight = LiveNightController(nights: nights, system: liveNightSystem)
+        photoNudge = PhotoNudgeStore()
         sharedNight = SharedNightSync(nights: nights, service: friendsPublishing)
         profileStats = ProfileStatsPublisher(nights: nights, sharedNight: sharedNight, service: friendsPublishing)
         profileStore = profile
@@ -112,7 +113,8 @@ final class AppState: ObservableObject {
             uid: sources.uid, profile: sources.profile, nights: { nights.events }, log: { nights.log(for: $0) },
             drinkTypes: sources.drinkTypes)
         liveNight.isReady = { [weak self] in self?.localDataReady ?? false }
-        liveNight.photoNudgeUntil = { [weak self] in self?.photoNudgeUntil(for: $0) }
+        liveNight.photoNudgeUntil = { [photoNudge] in photoNudge.until(for: $0) }
+        photoNudge.cleared = { [liveNight] in liveNight.updateLiveActivity(for: $0) }
         if Self.protectedDataAvailable {
             loadAll()
             localDataReady = true
@@ -293,22 +295,8 @@ final class AppState: ObservableObject {
     }
     var hasAppliedCloudData: Bool { sharedNight.hasAppliedCloudData }
 
-    /// Whether night photos may post, for the cameras: unknown until my profile has
-    /// answered (photos may post meanwhile), then whether there is a username. Set by the
-    /// friends store (`FriendsStore.postingIdentity`).
-    @Published var postingIdentity: PostingIdentity = .unknown {
-        // Known to have no username: nothing would post, so no "Add photo".
-        didSet {
-            if !postingIdentity.mayPost, let nudge = photoNudge {
-                setPhotoNudge(nil)
-                liveNight.updateLiveActivity(for: nudge.eventId)
-            }
-        }
-    }
-    /// "Add photo" on the camera buttons after a drink (`PhotoNudge`): the Live Activity's
-    /// and the tab bar's. Cleared when it runs out or a photo is taken on that night.
-    @Published private(set) var photoNudge: PhotoNudge?
-    private var photoNudgeExpiry: Task<Void, Never>?
+    /// "Add photo" on the camera buttons after a drink.
+    let photoNudge: PhotoNudgeStore
     func endEvent(_ id: String, at end: Date = Date(), how: NightEnding.How = .you) {
         updateEvent(id: id) { $0.endTime = end }
         setNightEnding(NightEnding(eventId: id, how: how))
@@ -461,50 +449,14 @@ final class AppState: ObservableObject {
         nightStore.drinkUndo.offer(entry)
         liveNight.checkWarnings(afterDrinkOn: eventId)
         // Before the lock screen updates, so its camera button says "Add photo" with it.
-        nudgePhoto(afterDrinkOn: eventId)
+        photoNudge.drinkLogged(on: eventId, incognito: events.first { $0.id == eventId }?.isIncognito ?? true,
+                               activeEventId: activeEvent?.id)
         liveNight.nightChanged(eventId)
         push { try await FirebaseManager.shared.pushEntry(entry) }
         WatchBridge.shared.pushState()
         sharedNight.sync()
         liveNight.refreshIdleReminder()
         return entry.id
-    }
-
-    private func nudgePhoto(afterDrinkOn eventId: String) {
-        let incognito = events.first { $0.id == eventId }?.isIncognito ?? true
-        guard let nudge = PhotoNudge.after(drinkOn: eventId, activeEventId: activeEvent?.id, incognito: incognito,
-                                           identity: postingIdentity, now: Date())
-        else { return }
-        setPhotoNudge(nudge)
-    }
-
-    /// A photo taken on `eventId`'s night: its camera buttons stop saying "Add photo".
-    func photoTaken(on eventId: String) {
-        guard photoNudge?.eventId == eventId else { return }
-        setPhotoNudge(nil)
-        liveNight.updateLiveActivity(for: eventId)
-    }
-
-    /// Replaces the nudge, and takes it off both camera buttons when it runs out. While the
-    /// app is suspended the lock screen checks the time itself whenever it redraws.
-    private func setPhotoNudge(_ nudge: PhotoNudge?) {
-        photoNudge = nudge
-        photoNudgeExpiry?.cancel()
-        photoNudgeExpiry = nil
-        guard let nudge else { return }
-        photoNudgeExpiry = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(max(0, nudge.until.timeIntervalSinceNow)))
-            guard !Task.isCancelled, let self, self.photoNudge == nudge else { return }
-            self.photoNudge = nil
-            self.liveNight.updateLiveActivity(for: nudge.eventId)
-        }
-    }
-
-    /// When the lock screen's camera stops saying "Add photo", or nil when it doesn't.
-    private func photoNudgeUntil(for event: NightEvent) -> Date? {
-        guard let nudge = photoNudge, nudge.shows(on: event.id, at: Date()), postingIdentity.canPost(during: event)
-        else { return nil }
-        return nudge.until
     }
 
     func updateEntry(_ entry: DrinkEntry) {
