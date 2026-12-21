@@ -9,19 +9,20 @@ import Testing
 import UIKit
 @testable import siptrack
 
-/// Draws the whole Nights tab from app state, signed in, with three past nights this week
-/// and one running with four drinks, into `build/screenshots/nights-tab/before/`.
+/// Draws the whole Nights tab from its stores, signed in, with two past nights this week and
+/// one running with four drinks, into `build/screenshots/nights-tab/after/`. The ring counts
+/// the running night: 9 drinks over 3 nights.
 @Suite(.serialized)
 @MainActor
 struct NightsTabScreenshotTests {
-    @Test func rendersTheOldTab() async throws {
+    @Test func rendersTheTab() async throws {
         let firebase = FirebaseManager.shared
         let wasSignedIn = firebase.isSignedIn
         firebase.isSignedIn = true
         defer { firebase.isSignedIn = wasSignedIn }
         let state = await Self.appState()
         let tab = NavigationStack {
-            HomeView()
+            NightsScreen()
         }
         .environmentObject(state)
         .environmentObject(firebase)
@@ -30,11 +31,29 @@ struct NightsTabScreenshotTests {
         .environment(state.profileStore)
         .environment(state.reports)
         .environment(state.coach)
+        .environment(state.session)
+        .environment(state.liveNight)
+        .environment(NightActions.inert)
+        .environment(SettingsEnvironment.inert)
         .environment(Router())
-        try await ScreenshotRig.shoot([("tab", AnyView(tab))], into: "nights-tab/before") { view, text, scene in
+        try await ScreenshotRig.shoot([("tab", AnyView(tab))], into: "nights-tab/after") { view, text, scene in
             try await ScreenshotRig.draw(view.environment(\.dynamicTypeSize, text).preferredColorScheme(.dark),
                                          height: ScreenshotRig.phoneHeight * 1.6, in: scene, settle: .seconds(1))
         }
+    }
+
+    @Test func theRingCountsTheRunningNight() {
+        let calendar = Calendar.current
+        let today = calendar.startOfDay(for: Self.now)
+        let week = RingPeriod.week.days(today: Self.now, customFrom: Self.now, customTo: Self.now, calendar: calendar)
+        func night(_ id: String, daysAgo: Int, ended: Bool) -> NightEvent {
+            let start = today.addingTimeInterval(Double(-daysAgo) * 86_400 + 3600)
+            return NightEvent(id: id, startTime: start, endTime: ended ? start.addingTimeInterval(3600) : nil,
+                              drivingMode: false, createdAt: start)
+        }
+        let counted = RingPeriod.nights([night("old", daysAgo: 30, ended: true), night("past", daysAgo: 2, ended: true),
+                                         night("live", daysAgo: 0, ended: false)], in: week, calendar: calendar)
+        #expect(counted.map { $0.id } == ["past", "live"])
     }
 
     static let uid = "shot-nights-user"
