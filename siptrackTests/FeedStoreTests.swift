@@ -23,8 +23,11 @@ final class FakePhotoService: PhotoService {
         nil
     }
 
+    /// What reading one photo's doc answers.
+    var photoAnswer: Result<PhotoPost?, Error> = .success(nil)
+
     func photo(owner: String, startedAt: Int64, photoId: String) async throws -> PhotoPost? {
-        nil
+        try photoAnswer.get()
     }
 
     func watchPhotos(owner: String, startedAt: Int64, limit: Int,
@@ -95,6 +98,25 @@ struct FeedStoreTests {
     }
 
     // MARK: - Posting end to end
+
+    @Test func aPhotoReadFromTheBellIsFoundOrGoneButNeverGoneOnAFailedRead() async {
+        let feed = FeedStore(service: service, posting: nil)
+        let ana = item("ana", start: Date().addingTimeInterval(-600))
+        let post = photo("p1", on: ana)
+        let key = NightKey(owner: "ana", startedAt: ana.night.startedAtMs, photoId: "p1")
+        #expect(await feed.readPhoto(NightKey(owner: "ana", startedAt: 1)) == .gone)
+        #expect(await feed.readPhoto(key) == .gone)
+        service.photoAnswer = .failure(PhotoServiceError.notVisible)
+        #expect(await feed.readPhoto(key) == .gone)
+        service.photoAnswer = .success(post)
+        #expect(await feed.readPhoto(key) == .found(post))
+
+        // Offline: still trying, with nothing said about the photo, until cancelled.
+        service.photoAnswer = .failure(URLError(.notConnectedToInternet))
+        let reading = Task { await feed.readPhoto(key) }
+        reading.cancel()
+        #expect(await reading.value == nil)
+    }
 
     @Test func aPostGoesFromPostingToPostedOnTheFeedAndStaysOneRow() async throws {
         let harness = PostHarness()
