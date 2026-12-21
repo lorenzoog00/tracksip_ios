@@ -1,0 +1,44 @@
+name: Sync dev with main
+
+# After a release merges into main, merge main back into dev, so dev carries the
+# released MARKETING_VERSION and anything fixed on the release branch. Without it dev
+# drifted (1.0.28 on dev while main shipped 1.0.36) and every local build from dev
+# showed an old version.
+#
+# A conflict fails this job instead of guessing: merge main into dev by hand then.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: sync-dev
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: dev
+          fetch-depth: 0
+
+      - name: Merge main into dev
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git fetch origin main
+          if git merge-base --is-ancestor origin/main HEAD; then
+            echo "dev already has main."
+            exit 0
+          fi
+          if ! git merge --no-edit -m "Merge main into dev after release" origin/main; then
+            git merge --abort
+            echo "::error::main does not merge cleanly into dev. Merge it by hand: git switch dev && git merge origin/main"
+            exit 1
+          fi
+          git push origin HEAD:dev

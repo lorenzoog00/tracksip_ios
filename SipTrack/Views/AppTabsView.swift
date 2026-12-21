@@ -62,7 +62,7 @@ struct AppTabsView: View {
             HomeView()
                 .endsAboveAppTabBar()
                 .task {
-                    if appState.shouldAttemptCountryDetection {
+                    if appState.profileStore.shouldAttemptCountryDetection(signedIn: appState.currentUserId != nil) {
                         countryDetector.requestOnce()
                     }
                 }

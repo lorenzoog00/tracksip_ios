@@ -43,7 +43,8 @@ struct CoachReportItem: Identifiable, Equatable {
     }
 
     let id: String
-    /// "Nov 30 – Dec 6", "November 2026" or "Wedding vs Night Out".
+    /// "Nov 30 – Dec 6", "November 2026", "Wedding vs Night Out", or an old night report's
+    /// "Wedding · Sat 5".
     let period: String
     let status: Status
     /// While it is being written, the menu offers Cancel instead of Delete.
@@ -174,14 +175,16 @@ enum CoachFormat {
     }
 
     /// The first sentence of `text` and what follows it. A text of one sentence has no rest.
+    /// A stop before a lowercase word ("3 U.S. standard drinks", "1 a.m. on") ends no sentence.
     static func firstSentence(of text: String) -> (sentence: String, rest: String?) {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         var index = trimmed.startIndex
         while index < trimmed.endIndex {
             let next = trimmed.index(after: index)
             if ".!?".contains(trimmed[index]), next < trimmed.endIndex, trimmed[next].isWhitespace {
+                // Never empty: `trimmed` ends in something other than a space.
                 let rest = trimmed[next...].trimmingCharacters(in: .whitespacesAndNewlines)
-                return (String(trimmed[...index]), rest.isEmpty ? nil : rest)
+                if rest.first?.isLowercase == false { return (String(trimmed[...index]), rest) }
             }
             index = next
         }

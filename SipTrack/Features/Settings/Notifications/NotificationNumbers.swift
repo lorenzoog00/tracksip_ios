@@ -18,7 +18,7 @@ final class NotificationNumbers {
     @ObservationIgnored private var moved: Set<Number> = []
     /// The save, waiting for the numbers to settle.
     @ObservationIgnored private var pending: Task<Void, Never>?
-    @ObservationIgnored private weak var state: AppState?
+    @ObservationIgnored private weak var profileStore: ProfileStore?
     private let settle: Duration
 
     init(settle: Duration = .milliseconds(600)) {
@@ -26,9 +26,9 @@ final class NotificationNumbers {
     }
 
     /// Reads the saved numbers. The interval shows 25 minutes while reminders are off.
-    func load(from state: AppState) {
-        self.state = state
-        let p = state.userProfile
+    func load(from profileStore: ProfileStore) {
+        self.profileStore = profileStore
+        let p = profileStore.userProfile
         drinksPerHour = p.notifications.drinksPerHour
         caloriesPerNight = p.notifications.caloriesPerNight
         waterInterval = min(p.waterReminderIntervalMinutes ?? 25, 60)
@@ -37,7 +37,7 @@ final class NotificationNumbers {
     /// Shows a number saved elsewhere, unless this page has its own change waiting. Push
     /// reminders off leave the slider where it was, for turning them back on.
     func reload() {
-        guard pending == nil, let p = state?.userProfile else { return }
+        guard pending == nil, let p = profileStore?.userProfile else { return }
         drinksPerHour = p.notifications.drinksPerHour
         caloriesPerNight = p.notifications.caloriesPerNight
         if let minutes = p.waterReminderIntervalMinutes {
@@ -71,8 +71,8 @@ final class NotificationNumbers {
         pending = nil
         let moved = self.moved
         self.moved = []
-        guard let state else { return }
-        let p = state.userProfile
+        guard let profileStore else { return }
+        let p = profileStore.userProfile
         let drinks = drinksPerHour
         let calories = caloriesPerNight
         let interval = waterInterval
@@ -82,7 +82,7 @@ final class NotificationNumbers {
         let savesInterval = moved.contains(.waterInterval)
             && p.waterReminderIntervalMinutes != nil && p.waterReminderIntervalMinutes != interval
         guard savesDrinks || savesCalories || savesInterval else { return }
-        state.updateSetting { profile in
+        profileStore.updateSetting { profile in
             if savesDrinks { profile.notifications.drinksPerHour = drinks }
             if savesCalories { profile.notifications.caloriesPerNight = calories }
             if savesInterval { profile.waterReminderIntervalMinutes = interval }

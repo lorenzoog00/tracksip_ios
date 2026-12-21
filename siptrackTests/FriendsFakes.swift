@@ -132,36 +132,6 @@ final class FakeContactsService: ContactsService {
 }
 
 @MainActor
-final class FakeAuthService: AuthService {
-    private(set) var phoneNumber: String?
-    private(set) var refreshes = 0
-    /// Runs inside each refresh: a test changes the number here to play one changed on
-    /// another phone.
-    var onRefresh: (() -> Void)?
-    private var handler: (() -> Void)?
-
-    init(phoneNumber: String? = nil) {
-        self.phoneNumber = phoneNumber
-    }
-
-    func refreshPhoneNumber() async {
-        refreshes += 1
-        onRefresh?()
-    }
-
-    func onPhoneNumberChange(_ handler: @escaping () -> Void) {
-        self.handler = handler
-    }
-
-    /// Changes the number and tells the listener, as a real change does.
-    func setPhoneNumber(_ number: String?) {
-        guard number != phoneNumber else { return }
-        phoneNumber = number
-        handler?()
-    }
-}
-
-@MainActor
 final class FakeFriendsLocalStore: FriendsLocalStore {
     struct SavedCheck: Equatable {
         var result: ContactMatchResult

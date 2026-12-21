@@ -103,7 +103,7 @@ struct ActiveEventView: View {
             ToolbarItem(placement: .navigationBarTrailing) { statsButton }
         }
         .onAppear { Haptics.shared.prepare() }
-        .navigationDestination(isPresented: $showDrinksScreen) { DrinksView().endsAboveAppTabBar() }
+        .navigationDestination(isPresented: $showDrinksScreen) { DrinksScreen().endsAboveAppTabBar() }
         .sheet(isPresented: $showDrawer, onDismiss: { afterDrawer(event: event, bacLimit: bacLimit) }) {
             NightDrinkDrawer(
                 event: event,
@@ -119,7 +119,7 @@ struct ActiveEventView: View {
             .environmentObject(appState)
         }
         .sheet(item: $showEditEntry) { entry in
-            EditEntryView(entry: entry, onDelete: { remove(.drink(entry)) })
+            EditEntryView(entry: entry, onDelete: { NightLogRemoval.remove(.drink(entry), from: appState) })
         }
         .sheet(isPresented: $showFoodSheet) {
             VStack(spacing: 20) {
@@ -347,38 +347,10 @@ struct ActiveEventView: View {
         .padding(.horizontal)
         .nightRow(vertical: 3)
         .swipeActions(edge: .trailing, allowsFullSwipe: true) {
-            Button(role: .destructive) { remove(item) } label: {
+            Button(role: .destructive) { NightLogRemoval.remove(item, from: appState) } label: {
                 Label("Delete", systemImage: "trash")
             }
         }
-    }
-
-    /// Takes one thing out of the night, with a few seconds to bring it back.
-    private func remove(_ item: NightLogItem) {
-        let state = appState
-        let name: String
-        let undo: () -> Void
-        switch item {
-        case .drink(let entry):
-            name = state.allDrinkTypes.first { $0.id == entry.drinkTypeId }?.name ?? "Drink"
-            state.deleteEntry(entry.id)
-            undo = { state.restoreEntry(entry) }
-        case .water(let entry):
-            name = "Water"
-            state.deleteWaterEntry(entry.id)
-            undo = { state.restoreWaterEntry(entry) }
-        case .food(let entry):
-            name = entry.type.displayName
-            state.deleteFoodEntry(entry.id)
-            undo = { state.restoreFoodEntry(entry) }
-        }
-        Haptics.shared.play(.light)
-        ToastCenter.shared.show(Toast(
-            icon: "trash",
-            tone: .danger,
-            message: "\(name) removed",
-            action: ToastAction("Undo", handler: undo)
-        ))
     }
 
     private var addedToast: some View {
@@ -500,9 +472,6 @@ nonisolated struct DriveCountdown: Equatable {
     init(bac: Double, bacLimit: Double, beta: Double) {
         self.init(hoursRemaining: BACCalculator.hoursToReduceBAC(from: bac, to: bacLimit, beta: beta))
     }
-
-    /// Nothing left to count down: already below the limit, or under a minute to go.
-    var isZero: Bool { hours == 0 && minutes == 0 }
 
     /// "~1h 20m", or "~20m" under an hour.
     var compactText: String {

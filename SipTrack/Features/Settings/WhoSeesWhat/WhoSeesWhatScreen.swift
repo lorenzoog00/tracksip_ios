@@ -4,11 +4,13 @@ import SwiftUI
 
 /// What friends see of your nights, your photos and your stats.
 struct WhoSeesWhatScreen: View {
-    @EnvironmentObject private var appState: AppState
+    @Environment(ProfileStore.self) private var profileStore
+    @Environment(SessionStore.self) private var session
 
     /// Off deletes the stats doc friends read; on publishes it. Synced with the account.
     private var shareStatsBinding: Binding<Bool> {
-        Binding(get: { appState.shareStatsWithFriends }, set: { appState.setShareStatsWithFriends($0) })
+        Binding(get: { profileStore.userProfile.shareStatsWithFriends },
+                set: { profileStore.setShareStatsWithFriends($0, signedIn: session.currentUserId != nil) })
     }
 
     var body: some View {
@@ -16,12 +18,12 @@ struct WhoSeesWhatScreen: View {
             SettingsSection("Your nights") {
                 SettingsToggleRow("Incognito by default",
                                   subtitle: "New nights are hidden from friends unless you turn it off.",
-                                  isOn: appState.settingBinding(\.incognitoByDefault))
+                                  isOn: profileStore.binding(\.incognitoByDefault))
             }
             SettingsSection("Your photos") {
                 SettingsToggleRow("Show BAC on my photos",
                                   subtitle: "Friends see your BAC on photos you post. Applies to new photos.",
-                                  isOn: appState.settingBinding(\.showBACOnPhotos))
+                                  isOn: profileStore.binding(\.showBACOnPhotos))
             }
             SettingsSection("Your stats") {
                 SettingsToggleRow("Show my stats to friends",

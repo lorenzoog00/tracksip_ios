@@ -6,7 +6,7 @@ import SwiftUI
 /// check-in. Switches save as they flip; the numbers save a moment after the last change
 /// (`NotificationNumbers`).
 struct NotificationsScreen: View {
-    @EnvironmentObject private var appState: AppState
+    @Environment(ProfileStore.self) private var profileStore
     @EnvironmentObject private var firebase: FirebaseManager
     @Environment(SettingsEnvironment.self) private var settings
     private let guideTarget: ProfileGuideTarget?
@@ -40,12 +40,12 @@ struct NotificationsScreen: View {
                 guard !Task.isCancelled else { return }
                 scroll.scrollTo(guideTarget, anchor: .top)
             }
-            .onAppear { numbers.load(from: appState) }
+            .onAppear { numbers.load(from: profileStore) }
             .onDisappear { numbers.flush() }
             // A number saved elsewhere (this page on the other tab) shows here too.
-            .onChange(of: appState.userProfile.notifications.drinksPerHour) { _, _ in numbers.reload() }
-            .onChange(of: appState.userProfile.notifications.caloriesPerNight) { _, _ in numbers.reload() }
-            .onChange(of: appState.userProfile.waterReminderIntervalMinutes) { _, _ in numbers.reload() }
+            .onChange(of: profileStore.userProfile.notifications.drinksPerHour) { _, _ in numbers.reload() }
+            .onChange(of: profileStore.userProfile.notifications.caloriesPerNight) { _, _ in numbers.reload() }
+            .onChange(of: profileStore.userProfile.waterReminderIntervalMinutes) { _, _ in numbers.reload() }
         }
     }
 
@@ -101,27 +101,27 @@ struct NotificationsScreen: View {
 
     // MARK: During a night
 
-    private var warningsOn: Bool { appState.userProfile.notifications.enabled }
+    private var warningsOn: Bool { profileStore.userProfile.notifications.enabled }
 
     private var nightSection: some View {
         SettingsSection("During a night") {
             if guideTarget == .calories {
                 SettingsGuideHint("Turn on safety warnings and set your nightly calorie limit.")
             }
-            SettingsToggleRow("Safety warnings", isOn: appState.settingBinding(\.notifications.enabled))
+            SettingsToggleRow("Safety warnings", isOn: profileStore.binding(\.notifications.enabled))
                 .settingsGuideHighlight(guideTarget == .calories && !warningsOn)
             if warningsOn {
                 stepperRow("Drinks per hour", value: numbers.drinksPerHour, range: 1...10) {
                     numbers.set(.drinksPerHour, to: $0)
                 }
-                if appState.showsCalories {
+                if profileStore.showsCalories {
                     stepperRow("Calories per night", value: numbers.caloriesPerNight, range: 200...2000, step: 10) {
                         numbers.set(.caloriesPerNight, to: $0)
                     }
                     .settingsGuideHighlight(guideTarget == .calories)
                 }
-                SettingsToggleRow("Nearing my limit", isOn: appState.settingBinding(\.notifications.bacApproachWarning))
-                SettingsToggleRow("Stage changes", isOn: appState.settingBinding(\.notifications.stageChangeWarning))
+                SettingsToggleRow("Nearing my limit", isOn: profileStore.binding(\.notifications.bacApproachWarning))
+                SettingsToggleRow("Stage changes", isOn: profileStore.binding(\.notifications.stageChangeWarning))
             }
         } footer: {
             Text("Shown in the app while a night is running.")

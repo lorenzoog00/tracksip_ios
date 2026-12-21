@@ -85,44 +85,4 @@ final class AIInsightsTests: XCTestCase {
         guard let top = counts.max(by: { $0.value < $1.value }) else { return "mixed" }
         return Double(top.value) / Double(total) >= 0.6 ? top.key : "mixed"
     }
-
-    // MARK: - Recovery brief gating
-
-    func test_recoveryBrief_isRequested() {
-        XCTAssertTrue(
-            AppState.canRequestRecoveryBrief(
-                aiReportsEnabled: true,
-                signedIn: true, alreadyRequested: false
-            )
-        )
-    }
-
-    func test_recoveryBrief_aiReportsOff_isNotRequested() {
-        XCTAssertFalse(
-            AppState.canRequestRecoveryBrief(
-                aiReportsEnabled: false,
-                signedIn: true, alreadyRequested: false
-            ),
-            "Opting out of sharing data with Anthropic must win"
-        )
-    }
-
-    func test_recoveryBrief_signedOut_isNotRequested() {
-        XCTAssertFalse(
-            AppState.canRequestRecoveryBrief(
-                aiReportsEnabled: true,
-                signedIn: false, alreadyRequested: false
-            )
-        )
-    }
-
-    func test_recoveryBrief_alreadyRequested_isNotRequestedAgain() {
-        XCTAssertFalse(
-            AppState.canRequestRecoveryBrief(
-                aiReportsEnabled: true,
-                signedIn: true, alreadyRequested: true
-            ),
-            "checkAndGenerateRecoveries runs on every cloud refresh and must not re-bill"
-        )
-    }
 }

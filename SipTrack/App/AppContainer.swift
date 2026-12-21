@@ -11,12 +11,17 @@ final class AppContainer {
     static let shared = AppContainer()
 
     let appState: AppState
+    /// Each night's report, old recovery brief and morning plan.
+    let reports: ReportsStore
     let friends: FriendsStore
     let activity: ActivityStore
     let router: Router
     /// Crashlytics, Analytics (off until `MonitoringSwitch.analytics`) and the phone's log.
     /// Another backend is one more `Monitoring` type, built on this line instead.
     let monitoring: any Monitoring
+    /// Who is signed in and the ways in and out; the profile and its country.
+    let session: SessionStore
+    let profile: ProfileStore
     /// Keeps the Crashlytics key "night_active" in step with the nights.
     private var nightWatch: AnyCancellable?
 
@@ -46,15 +51,21 @@ final class AppContainer {
         // Before anything calls the backend: every call reports its failures through it.
         FirebaseManager.shared.monitoring = monitoring
         FirebaseMonitoring.removeOldPostTrace()
-        let state = AppState()
+        let reports = ReportsStore(service: FirebaseReportsService(), storage: DataStore.shared)
+        let auth = FirebaseAuthService()
+        let session = SessionStore(auth: auth)
+        let profile = ProfileStore(storage: DataStore.shared)
+        self.session = session
+        self.profile = profile
+        let state = AppState(profile: profile, session: session, reports: reports)
         state.monitoring = monitoring
+        self.reports = reports
         let friendsStore = FriendsStore(appState: state)
         appState = state
         friends = friendsStore
         activity = ActivityStore(friends: friendsStore)
         let social = FirebaseSocialService()
         let contacts = SystemContactsService()
-        let auth = FirebaseAuthService()
         let friendsLocal = DefaultsFriendsLocalStore()
         self.social = social
         self.contacts = contacts
@@ -152,8 +163,8 @@ final class AppContainer {
             context: {
                 DeepLinkContext(
                     activeEventId: state.activeEvent?.id,
-                    nightsWithMorningPlan: Set(state.morningPlans.keys),
-                    checkInEventId: state.morningCheckInEventId()
+                    nightsWithMorningPlan: Set(state.reports.morningPlans.keys),
+                    checkInEventId: state.reports.morningCheckInEventId()
                 )
             },
             night: { command in

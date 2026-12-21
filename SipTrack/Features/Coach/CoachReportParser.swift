@@ -1,9 +1,12 @@
 import Foundation
 
-/// One paragraph of a Coach report, with the topic its heading names.
+/// One paragraph of a Coach report, or of a night's report or recovery brief from before
+/// Coach, with the topic its heading names.
 struct ParsedSection: Equatable {
     enum Kind: Equatable {
         case medical, nutrition, behavioral, overall, unknown
+        // The old night report's and recovery brief's topics.
+        case alcohol, tonight, tomorrow, nextTime, physiology, recovery, hydration
 
         /// The heading the screen shows for the topic.
         var title: String {
@@ -13,6 +16,13 @@ struct ParsedSection: Equatable {
             case .behavioral: "Behavior"
             case .overall: "Overall"
             case .unknown: "Analysis"
+            case .alcohol: "Alcohol logged"
+            case .tonight: "Tonight"
+            case .tomorrow: "Tomorrow"
+            case .nextTime: "Next time"
+            case .physiology: "Physiology"
+            case .recovery: "Recovery"
+            case .hydration: "Hydration"
             }
         }
 
@@ -23,6 +33,13 @@ struct ParsedSection: Equatable {
             case .behavioral: "figure.walk"
             case .overall: "sparkles"
             case .unknown: "doc.text"
+            case .alcohol: "chart.bar.fill"
+            case .tonight: "moon.stars.fill"
+            case .tomorrow: "sunrise.fill"
+            case .nextTime: "brain.head.profile"
+            case .physiology: "waveform.path.ecg"
+            case .recovery: "cross.case.fill"
+            case .hydration: "drop.fill"
             }
         }
     }
@@ -32,7 +49,9 @@ struct ParsedSection: Equatable {
 }
 
 /// Splits the text the server writes ("HEALTH CONTEXT: …" paragraphs, blank lines between)
-/// into its sections. The server's text is not changed.
+/// into its sections. The server's text is not changed. A heading is the text before the
+/// first colon when it is in capitals, as the server writes them, so a sentence such as
+/// "You peaked at 1:30" stays whole.
 enum CoachReportParser {
     private static let prefixes: [(String, ParsedSection.Kind)] = [
         ("HEALTH CONTEXT", .medical),
@@ -46,6 +65,17 @@ enum CoachReportParser {
         ("DR. REYES", .medical),
         ("SOFIA NAKAMURA", .nutrition),
         ("JAMES OKAFOR", .behavioral),
+        // The night report and recovery brief from before Coach (`OldNightReport`).
+        ("ALCOHOL LOGGED", .alcohol),
+        ("TONIGHT", .tonight),
+        ("TOMORROW", .tomorrow),
+        ("NEXT TIME", .nextTime),
+        ("GREAT CALL", .nextTime),
+        ("IT COUNTS", .nextTime),
+        ("KEEP IT UP", .physiology),
+        ("BODY RESET", .physiology),
+        ("RECOVERY", .recovery),
+        ("HYDRATION", .hydration),
     ]
 
     /// With calories turned off, the nutrition section goes, and so does any sentence about
@@ -60,12 +90,12 @@ enum CoachReportParser {
             .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
             .filter { !$0.isEmpty }
             .map { para -> ParsedSection in
-                guard let colonRange = para.range(of: ":") else {
+                guard let colon = para.firstIndex(of: ":"), case let heading = para[..<colon],
+                      heading == heading.uppercased() else {
                     return ParsedSection(kind: .unknown, body: para)
                 }
-                let prefix = String(para[para.startIndex..<colonRange.lowerBound]).uppercased()
-                let body = String(para[colonRange.upperBound...]).trimmingCharacters(in: .whitespacesAndNewlines)
-                let kind = prefixes.first { prefix.contains($0.0) }?.1 ?? .unknown
+                let body = para[para.index(after: colon)...].trimmingCharacters(in: .whitespacesAndNewlines)
+                let kind = prefixes.first { heading.contains($0.0) }?.1 ?? .unknown
                 return ParsedSection(kind: kind, body: body)
             }
     }

@@ -6,7 +6,7 @@ import SwiftUI
 /// sex saves at once; the number fields save when they're left, through the limits the old
 /// Save Changes applied.
 struct BodyScreen: View {
-    @EnvironmentObject private var appState: AppState
+    @Environment(ProfileStore.self) private var profileStore
 
     enum Field: Hashable, CaseIterable { case weight, height, birthYear }
 
@@ -22,7 +22,7 @@ struct BodyScreen: View {
     var body: some View {
         SettingsScrollPage("Your body") {
             SettingsSection {
-                SettingsPickerRow("Biological sex", selection: appState.settingBinding(\.sex),
+                SettingsPickerRow("Biological sex", selection: profileStore.binding(\.sex),
                                   segments: Sex.allCases.map { (value: $0, title: $0.rawValue) })
                 numberRow("Weight", unit: "kg", placeholder: "70", field: .weight)
                 numberRow("Height", unit: "cm", placeholder: "175", field: .height, optional: true)
@@ -52,9 +52,9 @@ struct BodyScreen: View {
         }
         // Settings is on both tabs, and each keeps its page: a value saved on the other
         // one shows here too, unless that field is being typed in.
-        .onChange(of: appState.userProfile.weightKg) { _, _ in reload(.weight) }
-        .onChange(of: appState.userProfile.heightCm) { _, _ in reload(.height) }
-        .onChange(of: appState.userProfile.birthYear) { _, _ in reload(.birthYear) }
+        .onChange(of: profileStore.userProfile.weightKg) { _, _ in reload(.weight) }
+        .onChange(of: profileStore.userProfile.heightCm) { _, _ in reload(.height) }
+        .onChange(of: profileStore.userProfile.birthYear) { _, _ in reload(.birthYear) }
     }
 
     private func numberRow(_ label: String, unit: String?, placeholder: String, field: Field,
@@ -82,7 +82,7 @@ struct BodyScreen: View {
 
     /// The saved value as its field shows it.
     private func savedText(_ field: Field) -> String {
-        let p = appState.userProfile
+        let p = profileStore.userProfile
         switch field {
         case .weight: return BodyFieldRules.wholeText(p.weightKg)
         case .height: return p.heightCm.map(BodyFieldRules.wholeText) ?? ""
@@ -123,10 +123,10 @@ struct BodyScreen: View {
         switch result {
         case .value(let value):
             fieldError = nil
-            appState.updateSetting { apply(&$0, value) }
+            profileStore.updateSetting { apply(&$0, value) }
         case .cleared:
             fieldError = nil
-            appState.updateSetting { apply(&$0, nil) }
+            profileStore.updateSetting { apply(&$0, nil) }
         case .rejected:
             fieldError = BodyFieldRules.refusal(field, currentYear: currentYear)
             texts[field] = savedText(field)

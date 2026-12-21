@@ -48,10 +48,6 @@ enum Invite {
         UserDefaults.standard.set(marks.mapValues { at in at.timeIntervalSince1970 }, forKey: key(uid))
     }
 
-    static func invitedAt(contactID: String, uid: String) -> Date? {
-        stored(uid: uid)[contactID]
-    }
-
     /// Every contact this account invited in the last 7 days, read in one go.
     static func invitedContactIDs(uid: String, now: Date) -> Set<String> {
         Set(stored(uid: uid).filter { _, at in isInvited(at: at, now: now) }.keys)

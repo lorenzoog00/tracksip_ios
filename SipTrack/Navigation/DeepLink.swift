@@ -97,7 +97,7 @@ nonisolated struct DeepLinkContext: Equatable {
     var activeEventId: String? = nil
     /// The nights whose morning plan already exists.
     var nightsWithMorningPlan: Set<String> = []
-    /// The night the Home check-in card is for (`AppState.morningCheckInEventId`).
+    /// The night the Home check-in card is for (`ReportsStore.morningCheckInEventId`).
     var checkInEventId: String? = nil
 }
 

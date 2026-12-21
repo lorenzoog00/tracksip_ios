@@ -1,15 +1,13 @@
-import SwiftUI
 import AuthenticationServices
+import SwiftUI
 
 /// "Continue with Apple" and "Continue with Google", on the welcome and on the sign-in
-/// form. Backing out of either sheet is a choice, never an error. Kept out of
-/// `Features/`: it reaches the Apple and Google sign-in singletons, until `AuthService`
-/// takes them over.
+/// form. Backing out of either sheet is a choice, never an error.
 struct SignInProviderButtons: View {
-    @EnvironmentObject private var firebase: FirebaseManager
+    @Environment(SessionStore.self) private var session
     @Binding var isLoading: Bool
     @Binding var errorMessage: String?
-    /// Firebase has the account. RootView moves on by itself; a pushed form pops here.
+    /// The account is in. RootView moves on by itself; a pushed form pops here.
     var onSignedIn: () -> Void = {}
 
     /// One height for both buttons. Apple's own button keeps its title on one line and
@@ -23,9 +21,9 @@ struct SignInProviderButtons: View {
         VStack(spacing: DSSpacing.xs) {
             // Apple's own button, white: the screen's primary one.
             SignInWithAppleButton(.continue) { request in
-                AppleSignInCoordinator.shared.configure(request: request)
+                session.configureApple(request)
             } onCompletion: { result in
-                Task { await finishApple(result) }
+                Task { await signIn { try await session.signInWithApple(result) } }
             }
             .signInWithAppleButtonStyle(.white)
             .frame(height: height)
@@ -33,7 +31,7 @@ struct SignInProviderButtons: View {
             .disabled(isLoading)
 
             Button {
-                Task { await signInWithGoogle() }
+                Task { await signIn { try await session.signInWithGoogle() } }
             } label: {
                 HStack(spacing: DSSpacing.xs) {
                     // Google's own G, as its branding rules ask: a vector in the asset catalog.
@@ -55,33 +53,13 @@ struct SignInProviderButtons: View {
         }
     }
 
-    private func finishApple(_ result: Result<ASAuthorization, Error>) async {
+    /// `provider` answers false when the person backed out of its sheet.
+    private func signIn(_ provider: () async throws -> Bool) async {
         isLoading = true
         errorMessage = nil
         defer { isLoading = false }
         do {
-            let credential = try AppleSignInCoordinator.shared.handle(result: result)
-            try await firebase.signInWithCredential(credential)
-            onSignedIn()
-        } catch {
-            let nsError = error as NSError
-            if nsError.domain != ASAuthorizationError.errorDomain
-                || nsError.code != ASAuthorizationError.canceled.rawValue {
-                errorMessage = friendlyAuthError(error)
-            }
-        }
-    }
-
-    private func signInWithGoogle() async {
-        isLoading = true
-        errorMessage = nil
-        defer { isLoading = false }
-        do {
-            try await firebase.signInWithGoogle()
-            onSignedIn()
-        } catch let error as NSError
-            where error.domain == googleSignInErrorDomain && error.code == -5 {
-            // Backing out of the Google sheet is a choice, not a failure.
+            if try await provider() { onSignedIn() }
         } catch {
             errorMessage = friendlyAuthError(error)
         }

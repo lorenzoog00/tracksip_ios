@@ -20,56 +20,6 @@ struct RestoringProfileView: View {
     }
 }
 
-/// The screen for each `Route`. Registered at the root of the Nights stack, and by the
-/// Search and Settings tabs' roots, whose stacks have no table of their own. There `host`
-/// is `.social`, and the night routes never get here (`RouteHost.pushes`).
-struct RouteDestinationView: View {
-    @EnvironmentObject var appState: AppState
-    let route: Route
-    var host: RouteHost = .nights
-
-    var body: some View {
-        Group {
-            switch route {
-            case .event(let id):
-                ActiveEventView(eventId: id)
-            case .guidedEvent(let id, let target):
-                ActiveEventView(eventId: id, guideTarget: target)
-            case .summary(let id):
-                SummaryView(eventId: id)
-            case .stories(let id):
-                StoriesView(eventId: id)
-            case .calendar:
-                CalendarScreen()
-            case .dashboard:
-                StatsScreen()
-            case .challenges:
-                ChallengesView()
-            case .drinks:
-                DrinksView()
-            case .guidedDrinkCalories:
-                DrinksView(highlightsCalories: true)
-            case .profile:
-                SettingsView()
-            case .guidedProfile(let target):
-                SettingsPageView(page: target.settingsPage, guideTarget: target)
-            case .settings(let page):
-                SettingsPageView(page: page)
-            case .gettingStarted:
-                if let userID = appState.currentUserId {
-                    GettingStartedView(userID: userID, host: host)
-                        .id(userID)
-                }
-            case .auth(let signUp):
-                AuthView(startOnSignUp: signUp)
-            case .coach:
-                CoachView()
-            }
-        }
-        .endsAboveAppTabBar()
-    }
-}
-
 /// The tabs of the bottom bar (`AppTabBar`).
 nonisolated enum AppTab: Hashable {
     /// The Nights screen (the old Home); the case name stays `home`.
@@ -400,7 +350,7 @@ struct RootView: View {
                     actions: [
                         NoticeAction("Turn on Coach") {
                             CoachIntro.markAnswered(uid: uid)
-                            appState.setAIReportsEnabled(true)
+                            appState.profileStore.setAIReportsEnabled(true)
                         },
                         NoticeAction("Not now", kind: .quiet) { CoachIntro.markAnswered(uid: uid) }
                     ]
@@ -493,7 +443,7 @@ struct RootView: View {
                     set: { router.pendingCheckIn = $0 }
                 )) { pending in
                     MorningCheckInSheet(pending: pending,
-                                        opensOnPlan: appState.morningPlans[pending.eventId] != nil)
+                                        opensOnPlan: appState.reports.morningPlans[pending.eventId] != nil)
                 }
             }
         }
@@ -624,7 +574,7 @@ struct RootView: View {
                     case .unknownCountry(let c, _): return c
                     }
                 }()
-                return appState.shouldPromptForDetectedCountry(code) ? r : nil
+                return appState.profileStore.shouldPromptForDetectedCountry(code) ? r : nil
             },
             set: { _ in countryDetector.dismissResult() }
         )) { result in
@@ -639,15 +589,15 @@ struct RootView: View {
                 currentCountry: appState.userProfile.legalBACLimit,
                 driverType: appState.userProfile.driverType,
                 onApply: { country in
-                    appState.applyDetectedCountry(country)
+                    appState.profileStore.applyDetectedCountry(country)
                     countryDetector.dismissResult()
                 },
                 onKeepMine: {
-                    appState.dismissDetectedCountry(dismissCode)
+                    appState.profileStore.dismissDetectedCountry(dismissCode)
                     countryDetector.dismissResult()
                 },
                 onDontAskAgain: {
-                    appState.disableCountryDetection()
+                    appState.profileStore.disableCountryDetection()
                     countryDetector.disable()
                 }
             )

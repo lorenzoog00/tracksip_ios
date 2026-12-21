@@ -70,3 +70,7 @@ tracksip_ios/
 
 # Generated recovery library photos
 output/
+
+# Xcode per-user state anywhere in the project, and Claude Code agent worktrees
+**/xcuserdata/
+.claude/worktrees/
