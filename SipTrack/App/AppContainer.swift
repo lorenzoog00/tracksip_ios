@@ -19,6 +19,9 @@ final class AppContainer {
     /// Crashlytics, Analytics (off until `MonitoringSwitch.analytics`) and the phone's log.
     /// Another backend is one more `Monitoring` type, built on this line instead.
     let monitoring: any Monitoring
+    /// Who is signed in and the ways in and out; the profile and its country.
+    let session: SessionStore
+    let profile: ProfileStore
     /// Keeps the Crashlytics key "night_active" in step with the nights.
     private var nightWatch: AnyCancellable?
 
@@ -49,7 +52,12 @@ final class AppContainer {
         FirebaseManager.shared.monitoring = monitoring
         FirebaseMonitoring.removeOldPostTrace()
         let reports = ReportsStore(service: FirebaseReportsService(), storage: DataStore.shared)
-        let state = AppState(reports: reports)
+        let auth = FirebaseAuthService()
+        let session = SessionStore(auth: auth)
+        let profile = ProfileStore(storage: DataStore.shared)
+        self.session = session
+        self.profile = profile
+        let state = AppState(profile: profile, session: session, reports: reports)
         state.monitoring = monitoring
         self.reports = reports
         let friendsStore = FriendsStore(appState: state)
@@ -58,7 +66,6 @@ final class AppContainer {
         activity = ActivityStore(friends: friendsStore)
         let social = FirebaseSocialService()
         let contacts = SystemContactsService()
-        let auth = FirebaseAuthService()
         let friendsLocal = DefaultsFriendsLocalStore()
         self.social = social
         self.contacts = contacts
