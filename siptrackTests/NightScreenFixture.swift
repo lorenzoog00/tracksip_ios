@@ -21,7 +21,7 @@ enum NightScreenFixture {
     /// - Parameters:
     ///   - driving: A driving night, over its limit by now.
     ///   - ceiling: The night's ceiling, under the level now.
-    static func appState(driving: Bool = true, ceiling: Double? = 0.05) -> AppState {
+    static func appState(driving: Bool = true, ceiling: Double? = 0.05) -> AppLifecycle {
         let now = Date()
         func ago(_ minutes: Double) -> Date { now.addingTimeInterval(-minutes * 60) }
         func logged(_ id: String, _ type: String, _ minutes: Double, quantity: Int = 1,
@@ -30,20 +30,20 @@ enum NightScreenFixture {
                        quantity: quantity, comment: nil, volumeOverrideMl: nil, abvOverride: nil,
                        servingSizeLabel: size)
         }
-        let state = AppState()
-        state.currentUserId = nil
-        state.customDrinkTypes = []
-        state.userProfile = profile
+        let state = AppLifecycle()
+        state.session.currentUserId = nil
+        state.drinkCatalog.customDrinkTypes = []
+        state.profileStore.userProfile = profile
         state.liveNight.activeWarnings = []
-        state.events = [NightEvent(
+        state.nightStore.events = [NightEvent(
             id: liveId, userId: nil, name: "Rooftop", startTime: ago(160), endTime: nil,
             drivingMode: driving, bacLimit: nil, targetBAC: ceiling, notes: nil, aiReport: nil,
             createdAt: ago(160), stomachState: nil, stomachStateTimestamp: nil
         )]
-        state.entries = [logged("d1", "beer", 150), logged("d2", "beer", 115, quantity: 2),
+        state.nightStore.entries = [logged("d1", "beer", 150), logged("d2", "beer", 115, quantity: 2),
                          logged("d3", "margarita", 70), logged("d4", "tequila", 6, size: "Double")]
-        state.waterEntries = [WaterEntry(id: prefix + "w1", eventId: liveId, timestamp: ago(90), volumeMl: 250)]
-        state.foodEntries = [FoodEntry(id: prefix + "s1", eventId: liveId, type: .snack, timestamp: ago(100))]
+        state.nightStore.waterEntries = [WaterEntry(id: prefix + "w1", eventId: liveId, timestamp: ago(90), volumeMl: 250)]
+        state.nightStore.foodEntries = [FoodEntry(id: prefix + "s1", eventId: liveId, type: .snack, timestamp: ago(100))]
         state.nightStore.drinkUndo.entry = nil
         state.nightStore.waterUndo.entry = nil
         state.liveNight.bacTick = now

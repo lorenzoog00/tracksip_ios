@@ -6,7 +6,7 @@ import SipTrackActivityKit
 /// quiet-night question. It reads the nights from `NightStore` and reaches the clock, the
 /// lock screen and the reminders through a `LiveNightSystem`.
 ///
-/// In `State/` with `AppState`, not in `Services/`: like `AppState` it decides what happens
+/// In `State/` with `AppLifecycle`, not in `Services/`: like `NightOperations` it decides what happens
 /// across several stores and system services, while a service is one thin door to one of
 /// them. `NightOperations` tells it when a night starts, ends or changes, and runs everything else
 /// a change does (the cloud, the Watch, friends).
@@ -21,7 +21,7 @@ final class LiveNightController {
     /// "Have some water", raised by a drink that left the night behind on water.
     var showWaterNudge = false
 
-    /// False while the phone's files are still unread (`AppState.localDataReady`): with no
+    /// False while the phone's files are still unread (`AppLifecycle.localDataReady`): with no
     /// running night in memory yet, a refresh would cancel the real night's reminders.
     @ObservationIgnored var isReady: () -> Bool = { true }
     /// Until when the lock screen's camera says "Add photo" for the night, if it does.

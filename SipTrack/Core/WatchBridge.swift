@@ -6,7 +6,8 @@ final class WatchBridge: NSObject, WCSessionDelegate {
 
     static let shared = WatchBridge()
 
-    weak var appState: AppState?
+    /// The night's stores and its changes. Set by `AppContainer`.
+    weak var app: AppLifecycle?
 
     private override init() {
         super.init()
@@ -20,9 +21,9 @@ final class WatchBridge: NSObject, WCSessionDelegate {
     func pushState() {
         guard WCSession.default.isPaired,
               WCSession.default.isWatchAppInstalled else { return }
-        guard let appState else { return }
+        guard let app else { return }
 
-        let drinkTypes = appState.allDrinkTypes.prefix(16).map { dt -> [String: Any] in
+        let drinkTypes = app.drinkCatalog.allDrinkTypes.prefix(16).map { dt -> [String: Any] in
             ["id": dt.id, "name": dt.name, "icon": dt.sfSymbol, "abv": dt.defaultAbv]
         }
 
@@ -31,14 +32,14 @@ final class WatchBridge: NSObject, WCSessionDelegate {
             "drinkTypes": drinkTypes
         ]
 
-        if let event = appState.activeEvent {
-            let bac  = appState.nightStore.currentBAC(for: event.id)
-            let beta = BACCalculator.eliminationRate(profile: appState.userProfile)
+        if let event = app.nightStore.activeEvent {
+            let bac  = app.nightStore.currentBAC(for: event.id)
+            let beta = BACCalculator.eliminationRate(profile: app.profileStore.userProfile)
             ctx["hasActiveEvent"]  = true
             ctx["eventId"]         = event.id
             ctx["eventName"]       = event.displayName
             ctx["eventStart"]      = event.startTime.timeIntervalSince1970
-            ctx["drinkCount"]      = appState.nightStore.totalDrinks(for: event.id)
+            ctx["drinkCount"]      = app.nightStore.totalDrinks(for: event.id)
             ctx["currentBAC"]      = bac
             ctx["bacTimestamp"]    = Date().timeIntervalSince1970
             ctx["eliminationRate"] = beta
@@ -56,7 +57,7 @@ final class WatchBridge: NSObject, WCSessionDelegate {
             replyHandler(["ok": false]); return
         }
         Task { @MainActor in
-            guard let appState else { replyHandler(["ok": false]); return }
+            guard let app else { replyHandler(["ok": false]); return }
             switch action {
 
             case "startEvent":
@@ -64,34 +65,34 @@ final class WatchBridge: NSObject, WCSessionDelegate {
                 // the Watch saw the new state), or nobody is signed in: start nothing,
                 // just send the Watch the current state.
                 let started = WatchBridge.mayStartNight(
-                    hasActiveNight: appState.activeEvent != nil,
+                    hasActiveNight: app.nightStore.activeEvent != nil,
                     signedInUid: FirebaseManager.shared.currentUserId()
                 )
                 if started {
-                    appState.nightOps.createEvent(name: nil, drivingMode: false, bacLimit: nil)
+                    app.nightOps.createEvent(name: nil, drivingMode: false, bacLimit: nil)
                 }
                 pushState()
-                replyHandler(["ok": started, "hasActiveEvent": appState.activeEvent != nil])
+                replyHandler(["ok": started, "hasActiveEvent": app.nightStore.activeEvent != nil])
 
             case "addDrink":
-                guard let eventId = appState.activeEvent?.id,
+                guard let eventId = app.nightStore.activeEvent?.id,
                       let typeId  = message["drinkTypeId"] as? String else {
                     replyHandler(["ok": false]); return
                 }
-                appState.nightOps.addDrink(eventId: eventId, drinkTypeId: typeId)
+                app.nightOps.addDrink(eventId: eventId, drinkTypeId: typeId)
                 pushState()
                 replyHandler(["ok": true])
 
             case "addWater":
-                guard let eventId = appState.activeEvent?.id else {
+                guard let eventId = app.nightStore.activeEvent?.id else {
                     replyHandler(["ok": false]); return
                 }
-                appState.nightOps.addWater(eventId: eventId)
+                app.nightOps.addWater(eventId: eventId)
                 replyHandler(["ok": true])
 
             case "endEvent":
-                let eventId = message["eventId"] as? String ?? appState.activeEvent?.id
-                if let id = eventId { appState.nightOps.endEvent(id) }
+                let eventId = message["eventId"] as? String ?? app.nightStore.activeEvent?.id
+                if let id = eventId { app.nightOps.endEvent(id) }
                 pushState()
                 replyHandler(["ok": true])
 

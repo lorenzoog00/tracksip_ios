@@ -10,18 +10,14 @@ import UIKit
 final class AppContainer {
     static let shared = AppContainer()
 
-    let appState: AppState
-    /// Each night's report, old recovery brief and morning plan.
-    let reports: ReportsStore
+    /// The stores of this phone's data, and the launch, unlock and sign-out that load and clear them.
+    let app: AppLifecycle
     let friends: FriendsStore
     let activity: ActivityStore
     let router: Router
     /// Crashlytics, Analytics (off until `MonitoringSwitch.analytics`) and the phone's log.
     /// Another backend is one more `Monitoring` type, built on this line instead.
     let monitoring: any Monitoring
-    /// Who is signed in and the ways in and out; the profile and its country.
-    let session: SessionStore
-    let profile: ProfileStore
 
     // The services: every call to the network or the system that a new feature makes goes
     // through one of these, so its store can be built on fakes in a test.
@@ -56,18 +52,14 @@ final class AppContainer {
         // Before anything calls the backend: every call reports its failures through it.
         FirebaseManager.shared.monitoring = monitoring
         FirebaseMonitoring.removeOldPostTrace()
-        let reports = ReportsStore(service: FirebaseReportsService(), storage: DataStore.shared)
         let auth = FirebaseAuthService()
-        let session = SessionStore(auth: auth)
-        let profile = ProfileStore(storage: DataStore.shared)
-        self.session = session
-        self.profile = profile
-        let state = AppState(profile: profile, session: session, reports: reports, liveNightSystem: SystemLiveNight(),
-                             friendsPublishing: FirebaseFriendsPublishing(), cloud: FirebaseCloudSync())
-        state.monitoring = monitoring
-        self.reports = reports
-        let friendsStore = FriendsStore(appState: state)
-        appState = state
+        let state = AppLifecycle(profile: ProfileStore(storage: DataStore.shared), session: SessionStore(auth: auth),
+                                 reports: ReportsStore(service: FirebaseReportsService(), storage: DataStore.shared),
+                                 liveNightSystem: SystemLiveNight(), friendsPublishing: FirebaseFriendsPublishing(),
+                                 cloud: FirebaseCloudSync())
+        state.nightOps.monitoring = monitoring
+        let friendsStore = FriendsStore(links: state.friendsLinks)
+        app = state
         friends = friendsStore
         activity = ActivityStore(friends: friendsStore)
         let social = FirebaseSocialService()
@@ -121,7 +113,7 @@ final class AppContainer {
         monitoring.set(.tab(router.selectedTab))
         router.onTabChange = { monitoring.set(.tab($0)) }
         let nightCamera = NightCameraStore(
-            nights: state.nightStore, catalog: state.drinkCatalog, profile: profile, liveNight: state.liveNight,
+            nights: state.nightStore, catalog: state.drinkCatalog, profile: state.profileStore, liveNight: state.liveNight,
             posting: PhotoPostCenter.shared, monitoring: monitoring,
             effects: .init(warmUpServer: { FirebaseManager.shared.warmPostNightPhoto() },
                            photoTaken: { state.photoNudge.photoTaken(on: $0) },
@@ -139,7 +131,7 @@ final class AppContainer {
         // the app's posting queue.
         FeedStore.service = FirebasePhotoService()
         FeedStore.posting = PhotoPostCenter.shared
-        WatchBridge.shared.appState = state
+        WatchBridge.shared.app = state
         // Everything that arrives from outside the screen goes through the Router's one door
         // (`DeepLink`). A URL is the fifth way in: `SipTrackApp` hands it over in `onOpenURL`.
         PushRegistration.onOpen = { [weak router] route in
@@ -162,7 +154,7 @@ final class AppContainer {
         // yet, and the log would land in an empty list and be lost.
         LiveActivityActions.addDrink = { [weak state] eventId, drinkTypeId in
             guard let state, state.localDataReady else { return }
-            let name = state.allDrinkTypes.first { $0.id == drinkTypeId }?.name ?? "Drink"
+            let name = state.drinkCatalog.allDrinkTypes.first { $0.id == drinkTypeId }?.name ?? "Drink"
             LiveActivityManager.shared.alertOnNextUpdate("\(name) added")
             state.nightOps.addDrink(eventId: eventId, drinkTypeId: drinkTypeId)
             await LiveActivityManager.shared.flush()
@@ -222,11 +214,11 @@ final class AppContainer {
     /// plans from it, and log into it or end its night. A sign-out that wipes the state
     /// closes the check-in the Router was showing. The Router keeps the state alive; the
     /// state only knows the Router weakly.
-    static func router(for state: AppState) -> Router {
+    static func router(for state: AppLifecycle) -> Router {
         let router = Router(
             context: {
                 DeepLinkContext(
-                    activeEventId: state.activeEvent?.id,
+                    activeEventId: state.nightStore.activeEvent?.id,
                     nightsWithMorningPlan: Set(state.reports.morningPlans.keys),
                     checkInEventId: state.reports.morningCheckInEventId()
                 )

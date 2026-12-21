@@ -2,7 +2,7 @@ import Foundation
 
 /// The account's copy of this phone's data: the push every store sends its changes through,
 /// the merge of a pull into the stores, "Retry" after "Sync failed", and the quiet pull on
-/// each foreground. Moved out of `AppState`, which builds it.
+/// each foreground. Built by `AppLifecycle`.
 @MainActor
 final class CloudSync {
     /// Sends a change to the account; a failure lights "Sync failed".
@@ -19,7 +19,7 @@ final class CloudSync {
     private let sharedNight: SharedNightSync
     private let profileStats: ProfileStatsPublisher
     private let nightOps: NightOperations
-    /// False while the phone's files are unread (`AppState.localDataReady`).
+    /// False while the phone's files are unread (`AppLifecycle.localDataReady`).
     private let isReady: () -> Bool
 
     init(service: any CloudSyncService, nights: NightStore, catalog: DrinkCatalogStore, challenges: ChallengesStore,

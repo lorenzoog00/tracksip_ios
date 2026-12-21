@@ -60,12 +60,10 @@ struct AuthScreenshotTests {
     private static func hosted(_ view: some View) -> AnyView {
         let container = AppContainer.shared
         return AnyView(view
-            .environmentObject(container.appState)
+            .appStores(container.app)
             .environmentObject(container.friends)
             .environmentObject(FirebaseManager.shared)
-            .environment(container.router)
-            .environment(container.session)
-            .environment(container.profile))
+            .environment(container.router))
     }
 
     /// "Check your email", without the checks it makes on its own while it is open.

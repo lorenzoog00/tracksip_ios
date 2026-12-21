@@ -67,8 +67,8 @@ struct SettingsLogicTests {
 
     // MARK: - Notification numbers
 
-    /// A fresh `AppState` with its saves kept off this simulator's files.
-    private func withAppState(_ body: (AppState) throws -> Void) throws {
+    /// A fresh `AppLifecycle` with its saves kept off this simulator's files.
+    private func withAppState(_ body: (AppLifecycle) throws -> Void) throws {
         let store = DataStore.shared
         let held = store.holdsWrites
         store.holdsWrites = true
@@ -77,7 +77,7 @@ struct SettingsLogicTests {
             // `updateUserProfile` hands the switch to Haptics; give it back the saved one.
             Haptics.shared.setEnabled(store.loadUserProfile().hapticsEnabled)
         }
-        let state = AppState()
+        let state = AppLifecycle()
         try #require(state.localDataReady)
         try body(state)
     }
@@ -88,7 +88,7 @@ struct SettingsLogicTests {
             profile.notifications.drinksPerHour = 2
             profile.notifications.caloriesPerNight = 800
             profile.waterReminderIntervalMinutes = nil
-            state.updateUserProfile(profile)
+            state.profileStore.update(profile)
 
             let numbers = NotificationNumbers(settle: .seconds(60))
             numbers.load(from: state.profileStore)
@@ -99,10 +99,10 @@ struct SettingsLogicTests {
             state.profileStore.updateSetting { $0.notifications.caloriesPerNight = 900 }
             numbers.flush()
 
-            #expect(state.userProfile.notifications.drinksPerHour == 4)
-            #expect(state.userProfile.notifications.caloriesPerNight == 900)
+            #expect(state.profileStore.userProfile.notifications.drinksPerHour == 4)
+            #expect(state.profileStore.userProfile.notifications.caloriesPerNight == 900)
             // Push reminders are off, so the interval is not kept.
-            #expect(state.userProfile.waterReminderIntervalMinutes == nil)
+            #expect(state.profileStore.userProfile.waterReminderIntervalMinutes == nil)
         }
     }
 }

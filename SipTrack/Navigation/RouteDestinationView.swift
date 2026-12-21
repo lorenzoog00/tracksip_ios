@@ -4,7 +4,7 @@ import SwiftUI
 /// Search and Settings tabs' roots, whose stacks have no table of their own. There `host`
 /// is `.social`, and the night routes never get here (`RouteHost.pushes`).
 struct RouteDestinationView: View {
-    @EnvironmentObject var appState: AppState
+    @Environment(SessionStore.self) private var session
     let route: Route
     var host: RouteHost = .nights
 
@@ -36,7 +36,7 @@ struct RouteDestinationView: View {
             case .settings(let page):
                 SettingsPageView(page: page)
             case .gettingStarted:
-                if let userID = appState.currentUserId {
+                if let userID = session.currentUserId {
                     GettingStartedView(userID: userID, host: host)
                         .id(userID)
                 }

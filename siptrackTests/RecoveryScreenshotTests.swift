@@ -65,14 +65,14 @@ struct RecoveryScreenshotTests {
                 .padding(16)
         }
         .background(Color.black)
-        .environmentObject(state)
+        .appStores(state)
         .environment(state.reports)
         .environment(Router()))
     }
 
     private static func missingPlan() -> AnyView {
         let state = RecoverySamples.appState(aiReports: true)
-        return AnyView(RecoveryPlanView(eventId: "none").environmentObject(state).environment(state.reports))
+        return AnyView(RecoveryPlanView(eventId: "none").appStores(state).environment(state.reports))
     }
 
     private static func pages() -> [(name: String, view: AnyView)] {
@@ -237,18 +237,18 @@ enum RecoverySamples {
     }
 
     /// Five beers and two margaritas on Friday night, and no water.
-    static func appState(aiReports: Bool) -> AppState {
-        let state = AppState()
+    static func appState(aiReports: Bool) -> AppLifecycle {
+        let state = AppLifecycle()
         let event = night
-        state.events = [event]
-        state.entries = ["beer", "beer", "beer", "beer", "beer", "margarita", "margarita"].enumerated().map {
+        state.nightStore.events = [event]
+        state.nightStore.entries = ["beer", "beer", "beer", "beer", "beer", "margarita", "margarita"].enumerated().map {
             DrinkEntry(id: "e\($0.offset)", eventId: event.id, drinkTypeId: $0.element,
                        timestamp: event.startTime.addingTimeInterval(Double($0.offset) * 1800), quantity: 1,
                        comment: nil, volumeOverrideMl: nil, abvOverride: nil)
         }
-        state.waterEntries = []
-        state.foodEntries = []
-        state.userProfile.aiReportsEnabled = aiReports
+        state.nightStore.waterEntries = []
+        state.nightStore.foodEntries = []
+        state.profileStore.userProfile.aiReportsEnabled = aiReports
         return state
     }
 }

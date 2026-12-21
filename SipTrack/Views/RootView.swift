@@ -35,7 +35,7 @@ extension AppTab {
 nonisolated enum RootScreen: Equatable {
     case loadingLocalData, welcome, restoringProfile, onboarding, tabs
 
-    /// `welcomeDismissed`: "Not now" on the welcome (`AppState.shouldShowAuth` false).
+    /// `welcomeDismissed`: "Not now" on the welcome (`SessionStore.shouldShowAuth` false).
     static func pick(localDataReady: Bool, sessionKnown: Bool, signedIn: Bool, welcomeDismissed: Bool,
                      onboardingComplete: Bool, restoringProfile: Bool) -> RootScreen {
         // Started before the phone's first unlock after a restart: the profile on the
@@ -139,7 +139,13 @@ private struct AppStoreTapHost: ViewModifier {
 }
 
 struct RootView: View {
-    @EnvironmentObject var appState: AppState
+    @Environment(AppLifecycle.self) private var app
+    @Environment(SessionStore.self) private var session
+    @Environment(ProfileStore.self) private var profileStore
+    @Environment(NightStore.self) private var nightStore
+    @Environment(LiveNightController.self) private var liveNight
+    @Environment(NightOperations.self) private var nightOps
+    @Environment(ReportsStore.self) private var reports
     @Environment(Router.self) private var router
     @EnvironmentObject var firebase: FirebaseManager
     @EnvironmentObject var countryDetector: LocationCountryDetector
@@ -152,12 +158,12 @@ struct RootView: View {
 
     private var screen: RootScreen {
         RootScreen.pick(
-            localDataReady: appState.localDataReady,
+            localDataReady: app.localDataReady,
             sessionKnown: firebase.sessionKnown,
             signedIn: firebase.isSignedIn,
-            welcomeDismissed: !appState.session.shouldShowAuth,
-            onboardingComplete: appState.userProfile.onboardingComplete,
-            restoringProfile: appState.isRestoringCloudProfile
+            welcomeDismissed: !session.shouldShowAuth,
+            onboardingComplete: profileStore.userProfile.onboardingComplete,
+            restoringProfile: session.isRestoringCloudProfile
         )
     }
 
@@ -205,12 +211,12 @@ struct RootView: View {
         for _ in 0..<150 {
             if Task.isCancelled { return }
             if Self.appIsActive, showsTabs, firebase.isSignedIn,
-               !appState.isRestoringCloudProfile { break }
+               !session.isRestoringCloudProfile { break }
             try? await Task.sleep(for: .milliseconds(200))
         }
         guard !Task.isCancelled, Self.appIsActive, showsTabs else { return }
 
-        guard let night = appState.activeEvent else {
+        guard let night = nightStore.activeEvent else {
             NoticeCenter.shared.show(Notice(
                 icon: "moon.zzz.fill",
                 title: "This night has ended",
@@ -248,11 +254,11 @@ struct RootView: View {
             icon: "exclamationmark.triangle.fill",
             tone: .danger,
             title: "Heads up",
-            message: appState.liveNight.activeWarnings.map(\.message).joined(separator: "\n\n"),
+            message: liveNight.activeWarnings.map(\.message).joined(separator: "\n\n"),
             actions: [NoticeAction("Got it") {
-                appState.liveNight.dismissWarnings()
+                liveNight.dismissWarnings()
                 // The same drink's water nudge waited behind this.
-                presentWaterNudge(appState.liveNight.showWaterNudge)
+                presentWaterNudge(liveNight.showWaterNudge)
             }]
         ))
     }
@@ -261,7 +267,7 @@ struct RootView: View {
     /// "Heads up": one notice shows at a time, and the nudge would replace the warning,
     /// which then stays undismissed. "Got it" brings the nudge instead.
     private func presentWaterNudge(_ nudging: Bool) {
-        guard nudging, WarningQueue.shouldShowWaterNudge(activeWarnings: appState.liveNight.activeWarnings) else { return }
+        guard nudging, WarningQueue.shouldShowWaterNudge(activeWarnings: liveNight.activeWarnings) else { return }
         NoticeCenter.shared.show(Notice(
             icon: "drop.fill",
             tone: .water,
@@ -269,12 +275,12 @@ struct RootView: View {
             message: "You're falling behind on water. A glass now paces the rest of the night.",
             actions: [
                 NoticeAction("Add a glass") {
-                    if let eventId = appState.activeEvent?.id {
-                        appState.nightOps.addWater(eventId: eventId)
+                    if let eventId = nightStore.activeEvent?.id {
+                        nightOps.addWater(eventId: eventId)
                     }
-                    appState.liveNight.dismissWaterNudge()
+                    liveNight.dismissWaterNudge()
                 },
-                NoticeAction("Not now", kind: .quiet) { appState.liveNight.dismissWaterNudge() }
+                NoticeAction("Not now", kind: .quiet) { liveNight.dismissWaterNudge() }
             ]
         ))
     }
@@ -284,8 +290,8 @@ struct RootView: View {
     /// pending "Heads up" or any other notice.
     private func representWaterNudgeIfNeeded() {
         guard WarningQueue.shouldRepresentWaterNudge(
-            showWaterNudge: appState.liveNight.showWaterNudge,
-            activeWarnings: appState.liveNight.activeWarnings,
+            showWaterNudge: liveNight.showWaterNudge,
+            activeWarnings: liveNight.activeWarnings,
             noticeShowing: NoticeCenter.shared.current != nil
         ) else { return }
         presentWaterNudge(true)
@@ -295,7 +301,7 @@ struct RootView: View {
     /// clears the warnings, so warnings still pending here mean another notice pushed it
     /// off: it comes back first. Otherwise a nudge still owed.
     private func noticeCleared() {
-        presentDrinkWarnings(count: appState.liveNight.activeWarnings.count)
+        presentDrinkWarnings(count: liveNight.activeWarnings.count)
         representWaterNudgeIfNeeded()
     }
 
@@ -306,7 +312,7 @@ struct RootView: View {
         guard WhatsNew.isUnseen else { return }
         try? await Task.sleep(for: .seconds(2))
         guard !Task.isCancelled, showsTabs, firebase.isSignedIn,
-              NoticeCenter.shared.current == nil, appState.activeEvent == nil, appState.nightOps.nightEnding == nil,
+              NoticeCenter.shared.current == nil, nightStore.activeEvent == nil, nightOps.nightEnding == nil,
               router.pendingCheckIn == nil, router.pendingFriendLink == nil,
               router.pendingActivity == nil, pendingCamera == nil else { return }
         NoticeCenter.shared.show(Notice(
@@ -335,14 +341,14 @@ struct RootView: View {
         guard firebase.isSignedIn else { return }
         try? await Task.sleep(for: .seconds(4))
         for _ in 0..<60 {
-            guard !Task.isCancelled, firebase.isSignedIn, let uid = appState.currentUserId else { return }
-            let profile = appState.userProfile
+            guard !Task.isCancelled, firebase.isSignedIn, let uid = session.currentUserId else { return }
+            let profile = profileStore.userProfile
             if profile.aiReportsEnabled == true || CoachIntro.isAnswered(uid: uid) { return }
-            let quiet = showsTabs && NoticeCenter.shared.current == nil && appState.nightOps.nightEnding == nil
+            let quiet = showsTabs && NoticeCenter.shared.current == nil && nightOps.nightEnding == nil
                 && router.pendingCheckIn == nil && router.pendingFriendLink == nil
                 && router.pendingActivity == nil && pendingCamera == nil
             if quiet, CoachIntro.shouldAsk(coachOn: false, onboardingComplete: profile.onboardingComplete,
-                                           cloudMerged: appState.hasAppliedCloudData, answered: false) {
+                                           cloudMerged: app.sharedNight.hasAppliedCloudData, answered: false) {
                 NoticeCenter.shared.show(Notice(
                     icon: "sparkles",
                     title: CoachIntro.title,
@@ -350,7 +356,7 @@ struct RootView: View {
                     actions: [
                         NoticeAction("Turn on Coach") {
                             CoachIntro.markAnswered(uid: uid)
-                            appState.profileStore.setAIReportsEnabled(true)
+                            profileStore.setAIReportsEnabled(true)
                         },
                         NoticeAction("Not now", kind: .quiet) { CoachIntro.markAnswered(uid: uid) }
                     ]
@@ -395,7 +401,7 @@ struct RootView: View {
     /// sign-in change below asks again.
     private var pendingLinkGate: PendingLinkGate {
         PendingLinkGate.decide(signedIn: firebase.isSignedIn,
-                               sessionStored: appState.currentUserId != nil,
+                               sessionStored: session.currentUserId != nil,
                                tabsShowing: showsTabs)
     }
 
@@ -443,7 +449,7 @@ struct RootView: View {
                     set: { router.pendingCheckIn = $0 }
                 )) { pending in
                     MorningCheckInSheet(pending: pending,
-                                        opensOnPlan: appState.reports.morningPlans[pending.eventId] != nil)
+                                        opensOnPlan: reports.morningPlans[pending.eventId] != nil)
                 }
             }
         }
@@ -482,9 +488,9 @@ struct RootView: View {
         .task(id: pendingCamera?.id) { await presentPendingCamera() }
         // Night photos saved where their night's listing doesn't look go to that night,
         // once a launch, after the phone's files are read.
-        .task(id: appState.localDataReady) {
-            guard appState.localDataReady else { return }
-            await NightPhotoRecovery.adoptOnce(appState: appState)
+        .task(id: app.localDataReady) {
+            guard app.localDataReady else { return }
+            await NightPhotoRecovery.adoptOnce(nights: nightStore, sharedNight: app.sharedNight)
         }
         .onAppear {
             handleCameraRequest()
@@ -492,7 +498,7 @@ struct RootView: View {
             handlePendingActivity()
             // A warning or nudge raised before this view existed (a watch or lock-screen
             // drink during launch) would otherwise wait for the next drink.
-            presentDrinkWarnings(count: appState.liveNight.activeWarnings.count)
+            presentDrinkWarnings(count: liveNight.activeWarnings.count)
             representWaterNudgeIfNeeded()
         }
         .onChange(of: router.pendingFriendLink) { _, _ in handleFriendLink() }
@@ -512,20 +518,20 @@ struct RootView: View {
         }
         // Only a real sign-out forgets it: sign-up signs a new account in and out on the way.
         .onReceive(firebase.userDidSignOut) { _ in HeldFriendLink().clear() }
-        .onChange(of: appState.reportErrorMessage) { _, message in
+        .onChange(of: app.reportErrorMessage) { _, message in
             guard let message else { return }
             NoticeCenter.shared.show(Notice(
                 icon: "sparkles",
                 title: "Report unavailable",
                 message: message,
-                actions: [NoticeAction("OK") { appState.reportErrorMessage = nil }]
+                actions: [NoticeAction("OK") { app.reportErrorMessage = nil }]
             ))
         }
-        .onChange(of: appState.liveNight.activeWarnings.count) { _, count in presentDrinkWarnings(count: count) }
-        .onChange(of: appState.liveNight.showWaterNudge) { _, nudging in presentWaterNudge(nudging) }
+        .onChange(of: liveNight.activeWarnings.count) { _, count in presentDrinkWarnings(count: count) }
+        .onChange(of: liveNight.showWaterNudge) { _, nudging in presentWaterNudge(nudging) }
         // A nudge held back by a warning, or pushed off screen by another notice, comes
         // back once nothing is in front of it.
-        .onChange(of: appState.liveNight.activeWarnings.isEmpty) { _, empty in
+        .onChange(of: liveNight.activeWarnings.isEmpty) { _, empty in
             if empty { representWaterNudgeIfNeeded() }
         }
         .modifier(OnNoticeCleared { noticeCleared() })
@@ -558,7 +564,7 @@ struct RootView: View {
         // re-pushed AuthView — seconds after they had just signed in. Clearing
         // the path on a branch change keeps a route from one state out of the
         // next.
-        .onChange(of: appState.userProfile.onboardingComplete) { _, _ in
+        .onChange(of: profileStore.userProfile.onboardingComplete) { _, _ in
             path = NavigationPath()
         }
         .sheet(item: Binding<CountryDetectionResult?>(
@@ -574,7 +580,7 @@ struct RootView: View {
                     case .unknownCountry(let c, _): return c
                     }
                 }()
-                return appState.profileStore.shouldPromptForDetectedCountry(code) ? r : nil
+                return profileStore.shouldPromptForDetectedCountry(code) ? r : nil
             },
             set: { _ in countryDetector.dismissResult() }
         )) { result in
@@ -586,18 +592,18 @@ struct RootView: View {
             }()
             CountryDetectedSheet(
                 result: result,
-                currentCountry: appState.userProfile.legalBACLimit,
-                driverType: appState.userProfile.driverType,
+                currentCountry: profileStore.userProfile.legalBACLimit,
+                driverType: profileStore.userProfile.driverType,
                 onApply: { country in
-                    appState.profileStore.applyDetectedCountry(country)
+                    profileStore.applyDetectedCountry(country)
                     countryDetector.dismissResult()
                 },
                 onKeepMine: {
-                    appState.profileStore.dismissDetectedCountry(dismissCode)
+                    profileStore.dismissDetectedCountry(dismissCode)
                     countryDetector.dismissResult()
                 },
                 onDontAskAgain: {
-                    appState.profileStore.disableCountryDetection()
+                    profileStore.disableCountryDetection()
                     countryDetector.disable()
                 }
             )

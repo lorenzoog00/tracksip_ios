@@ -46,7 +46,7 @@ struct CloudSyncTests {
     private let cloud = FakeCloudSync()
     private let start = Date().addingTimeInterval(-86400)
 
-    private func withAppState(_ body: (AppState) async throws -> Void) async throws {
+    private func withAppState(_ body: (AppLifecycle) async throws -> Void) async throws {
         let store = DataStore.shared
         let held = store.holdsWrites
         store.holdsWrites = true
@@ -54,13 +54,13 @@ struct CloudSyncTests {
             store.holdsWrites = held
             Haptics.shared.setEnabled(store.loadUserProfile().hapticsEnabled)
         }
-        let state = AppState(
+        let state = AppLifecycle(
             profile: ProfileStore(storage: DataStore.shared), session: SessionStore(auth: FakeAuthService()),
             reports: ReportsStore(service: FakeReportsService(), storage: DataStore.shared),
             liveNightSystem: FakeLiveNightSystem(now: Date()), friendsPublishing: FakeFriendsPublishing(), cloud: cloud)
         try #require(state.localDataReady)
-        state.currentUserId = nil
-        state.events = []; state.entries = []; state.customDrinkTypes = []; state.challenges = []; state.coachReports = []
+        state.session.currentUserId = nil
+        state.nightStore.events = []; state.nightStore.entries = []; state.drinkCatalog.customDrinkTypes = []; state.challengesStore.challenges = []; state.coach.coachReports = []
         cloud.calls = []
         try await body(state)
     }
@@ -97,8 +97,8 @@ struct CloudSyncTests {
 
     @Test func aPullAddsWhatIsNewAndKeepsWhatIsLocal() async throws {
         try await withAppState { state in
-            state.events = [night("local")]
-            state.challenges = [goal("g-local")]
+            state.nightStore.events = [night("local")]
+            state.challengesStore.challenges = [goal("g-local")]
             let pulled = FirebaseManager.PulledData(
                 events: [night("cloud"), night("local")], entries: [entry("d1", night: "cloud")],
                 drinkTypes: [drink("house-red")], challenges: [goal("g-cloud")], profile: nil,
@@ -106,11 +106,11 @@ struct CloudSyncTests {
 
             state.cloudSync.apply(pulled)
 
-            #expect(Set(state.events.map(\.id)) == ["local", "cloud"])
-            #expect(state.entries.map(\.id) == ["d1"])
-            #expect(state.customDrinkTypes.map(\.id) == ["house-red"])
-            #expect(Set(state.challenges.map(\.id)) == ["g-local", "g-cloud"])
-            #expect(state.coachReports.map(\.id) == ["w1"])
+            #expect(Set(state.nightStore.events.map(\.id)) == ["local", "cloud"])
+            #expect(state.nightStore.entries.map(\.id) == ["d1"])
+            #expect(state.drinkCatalog.customDrinkTypes.map(\.id) == ["house-red"])
+            #expect(Set(state.challengesStore.challenges.map(\.id)) == ["g-local", "g-cloud"])
+            #expect(state.coach.coachReports.map(\.id) == ["w1"])
         }
     }
 
@@ -118,10 +118,10 @@ struct CloudSyncTests {
         try await withAppState { state in
             var pulled = cloud.pulled
             state.cloudSync.apply(pulled)
-            #expect(!state.hasAppliedCloudData)
+            #expect(!state.sharedNight.hasAppliedCloudData)
             pulled.succeeded = true
             state.cloudSync.apply(pulled)
-            #expect(state.hasAppliedCloudData)
+            #expect(state.sharedNight.hasAppliedCloudData)
         }
     }
 
@@ -151,21 +151,21 @@ struct CloudSyncTests {
 
     @Test func retryPullsThenSendsEverythingAgainInOrder() async throws {
         try await withAppState { state in
-            state.events = [night("n1")]
-            state.entries = [entry("d1", night: "n1")]
-            state.customDrinkTypes = [drink("house-red")]
-            state.challenges = [goal("g1")]
-            state.syncFailed = true
+            state.nightStore.events = [night("n1")]
+            state.nightStore.entries = [entry("d1", night: "n1")]
+            state.drinkCatalog.customDrinkTypes = [drink("house-red")]
+            state.challengesStore.challenges = [goal("g1")]
+            state.session.syncFailed = true
             let pulls = cloud.pulls
 
             state.cloudSync.retrySync()
-            #expect(!state.syncFailed)
+            #expect(!state.session.syncFailed)
             await settle { cloud.calls.contains(.profile(explicitShareStats: false)) }
 
             #expect(cloud.pulls == pulls + 1)
             #expect(cloud.calls == [.event("n1"), .entry("d1"), .drinkType("house-red"), .challenge("g1"),
                                     .profile(explicitShareStats: false)])
-            #expect(!state.syncFailed)
+            #expect(!state.session.syncFailed)
         }
     }
 
@@ -174,9 +174,9 @@ struct CloudSyncTests {
             cloud.fails = true
             let pulls = cloud.pulls
             state.cloudSync.retrySync()
-            await settle { state.syncFailed }
+            await settle { state.session.syncFailed }
             #expect(cloud.pulls == pulls + 1)
-            #expect(state.syncFailed)
+            #expect(state.session.syncFailed)
         }
     }
 
@@ -192,10 +192,10 @@ struct CloudSyncTests {
     @Test func aWriteThatFailsLightsSyncFailed() async throws {
         try await withAppState { state in
             cloud.fails = true
-            state.syncFailed = false
+            state.session.syncFailed = false
             state.challengesStore.add(goal("g1"))
-            await settle { state.syncFailed }
-            #expect(state.syncFailed)
+            await settle { state.session.syncFailed }
+            #expect(state.session.syncFailed)
         }
     }
 }

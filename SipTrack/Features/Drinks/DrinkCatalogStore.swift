@@ -10,8 +10,8 @@ protocol DrinkTypeStorage: AnyObject {
 extension DataStore: DrinkTypeStorage {}
 
 /// The drink catalog: the presets with the person's own drinks and edits, saving and deleting
-/// them, the account's copy coming down, and the lookup that fills the drink form in. Moved out
-/// of `AppState`, which still loads it and forwards it for the screens that read it there.
+/// them, the account's copy coming down, and the lookup that fills the drink form in. Built and
+/// loaded by `AppLifecycle`.
 @MainActor
 @Observable
 final class DrinkCatalogStore {
@@ -20,7 +20,7 @@ final class DrinkCatalogStore {
     var allDrinkTypes: [DrinkType] { DrinkType.mergedWith(custom: customDrinkTypes) }
 
     /// A drink saved or deleted here, on its way to the account; and the form filled in, for
-    /// its haptic. Connected by `AppState`.
+    /// its haptic. Connected by `AppLifecycle`.
     @ObservationIgnored var onSave: (DrinkType) -> Void = { _ in }
     @ObservationIgnored var onDelete: (String) -> Void = { _ in }
     @ObservationIgnored var onFilled: () -> Void = {}

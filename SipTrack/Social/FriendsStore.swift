@@ -7,6 +7,17 @@ enum ReportKind: String {
     case photo
 }
 
+/// What the friends store tells the rest of the app. Connected by `AppContainer`; silent in tests.
+nonisolated struct FriendsLinks {
+    /// Breadcrumbs.
+    var monitoring: any Monitoring = SilentMonitoring()
+    /// Whether the user has a username, each time my profile answers: nothing is shared
+    /// before one (`ProfileStatsPublisher.usernameChanged`).
+    var usernameChanged: @MainActor (Bool) -> Void = { _ in }
+    /// Writes the night friends see again (`SharedNightSync.sync`).
+    var syncNight: @MainActor () -> Void = {}
+}
+
 /// Everything the Friends tab shows: my profile, friends, requests, blocks and the feed.
 /// Everything it asks of the backend goes through its `FriendsService`; finding people by
 /// username through its `SocialService`.
@@ -61,9 +72,9 @@ final class FriendsStore: ObservableObject {
     /// the cameras and the "Add photo" nudge. Connected by `AppContainer`.
     var postingIdentityChanged: (PostingIdentity) -> Void = { _ in }
 
-    private weak var appState: AppState?
-    /// The app's, through its state: breadcrumbs only.
-    private var monitoring: any Monitoring { appState?.monitoring ?? SilentMonitoring() }
+    private let links: FriendsLinks
+    /// The app's: breadcrumbs only.
+    private var monitoring: any Monitoring { links.monitoring }
     private var uid: String?
     /// Bumped by every start/stop so a late listener callback from an old account is dropped.
     private var session = 0
@@ -153,9 +164,9 @@ final class FriendsStore: ObservableObject {
     private var authCancellable: AnyCancellable?
     private var foregroundCancellable: AnyCancellable?
 
-    init(appState: AppState, service: any FriendsService = FirebaseFriendsService(),
+    init(links: FriendsLinks = FriendsLinks(), service: any FriendsService = FirebaseFriendsService(),
          social: any SocialService = FirebaseSocialService()) {
-        self.appState = appState
+        self.links = links
         self.service = service
         self.social = social
         authCancellable = service.watchAccount { [weak self] uid in
@@ -372,8 +383,8 @@ final class FriendsStore: ObservableObject {
     private func applyMyProfile(_ profile: FriendProfile?, syncNight: Bool) {
         if myProfile != profile { myProfile = profile }
         rebuildMyNights()
-        appState?.hasSocialProfile = (profile != nil)
-        if syncNight { appState?.sharedNight.sync() }
+        links.usernameChanged(profile != nil)
+        if syncNight { links.syncNight() }
     }
 
     // MARK: - Profiles

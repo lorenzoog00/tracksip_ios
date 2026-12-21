@@ -23,7 +23,7 @@ final class DataStore {
     private let directory: URL?
 
     /// Set while the app was started before the phone's first unlock after a restart
-    /// and its files are still unread (`AppState.loadAfterUnlock`). Until then every
+    /// and its files are still unread (`AppLifecycle.loadAfterUnlock`). Until then every
     /// load comes back empty, so what the app holds in memory is defaults: saving it
     /// would replace the real files (the profile, and the water and food logs that
     /// exist only on this phone) with them. Saves are skipped while it is set.

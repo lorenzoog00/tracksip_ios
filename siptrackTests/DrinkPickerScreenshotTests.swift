@@ -11,10 +11,10 @@ struct DrinkPickerScreenshotTests {
     @Test func rendersThePickerAndTheDrawer() async throws {
         let state = NightScreenFixture.appState()
         defer { NightScreenFixture.removeSaved() }
-        let drinks = state.allDrinkTypes
+        let drinks = state.drinkCatalog.allDrinkTypes
         let model = DrinkPickerContent.Model(
             drinks: drinks, quickPicks: state.liveNight.quickPicks(for: NightScreenFixture.liveId, among: drinks),
-            favorites: [], lastLogged: Dictionary(state.entries.map { ($0.drinkTypeId, $0.timestamp) },
+            favorites: [], lastLogged: Dictionary(state.nightStore.entries.map { ($0.drinkTypeId, $0.timestamp) },
                                                   uniquingKeysWith: max)
         )
         let actions = DrinkPickerContent.Actions(pick: { _, _ in }, pickOther: { _ in }, createDrink: {}, manage: {})

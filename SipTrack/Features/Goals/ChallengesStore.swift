@@ -9,14 +9,14 @@ protocol ChallengeStorage: AnyObject {
 
 extension DataStore: ChallengeStorage {}
 
-/// The goals: adding, deleting, and the account's copies coming down. Moved out of
-/// `AppState`, which still loads them and forwards them for Nights.
+/// The goals: adding, deleting, and the account's copies coming down. Built and
+/// loaded by `AppLifecycle`.
 @MainActor
 @Observable
 final class ChallengesStore {
     var challenges: [Challenge] = []
 
-    /// A goal added or deleted here, on its way to the account. Connected by `AppState`.
+    /// A goal added or deleted here, on its way to the account. Connected by `AppLifecycle`.
     @ObservationIgnored var onAdd: (Challenge) -> Void = { _ in }
     @ObservationIgnored var onDelete: (String) -> Void = { _ in }
 

@@ -40,17 +40,17 @@ struct SummaryScreenScreenshotTests {
                           notes: "Great night", createdAt: start)
     }()
 
-    static func appState() -> AppState {
-        let state = AppState()
-        state.events = [night]
-        state.entries = ["beer", "beer", "margarita", "tequila", "beer"].enumerated().map {
+    static func appState() -> AppLifecycle {
+        let state = AppLifecycle()
+        state.nightStore.events = [night]
+        state.nightStore.entries = ["beer", "beer", "margarita", "tequila", "beer"].enumerated().map {
             DrinkEntry(id: "summary\($0.offset)", eventId: night.id, drinkTypeId: $0.element,
                        timestamp: night.startTime.addingTimeInterval(Double($0.offset) * 2400 + 600), quantity: 1,
                        comment: nil, volumeOverrideMl: nil, abvOverride: nil)
         }
-        state.waterEntries = [WaterEntry(id: "summary-w", eventId: night.id,
+        state.nightStore.waterEntries = [WaterEntry(id: "summary-w", eventId: night.id,
                                          timestamp: night.startTime.addingTimeInterval(5000), volumeMl: 250)]
-        state.foodEntries = []
+        state.nightStore.foodEntries = []
         return state
     }
 }

@@ -12,11 +12,11 @@ import Testing
 @MainActor
 struct FriendsStoreTests {
     private let service = FakeFriendsService()
-    private let state = AppState()
+    private let state = AppLifecycle()
     private let ana = FriendsSamples.profile("ana")
 
     private func signedIn() -> FriendsStore {
-        let store = FriendsStore(appState: state, service: service, social: FakeSocialService())
+        let store = FriendsStore(links: state.friendsLinks, service: service, social: FakeSocialService())
         service.account.signIn("me")
         return store
     }
@@ -134,7 +134,7 @@ struct FriendsStoreTests {
     @Test func searchFindsPeopleThroughTheSocialService() async throws {
         let social = FakeSocialService()
         social.searchResults["an"] = [ana]
-        let store = FriendsStore(appState: state, service: service, social: social)
+        let store = FriendsStore(links: state.friendsLinks, service: service, social: social)
 
         #expect(try await store.search("an").map(\.username) == ["ana"])
     }

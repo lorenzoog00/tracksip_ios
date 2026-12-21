@@ -9,7 +9,7 @@ protocol CoachReportStorage: AnyObject {
 
 extension DataStore: CoachReportStorage {}
 
-/// What the coach reads from the rest of the app, which `AppState` still owns (the nights,
+/// What the coach reads from the rest of the app, which `AppLifecycle` connects (the nights,
 /// each night's logs, the profile, the account), and what it sets off there: the error shown
 /// for a report that failed, and a deletion reaching the account.
 @MainActor
@@ -26,7 +26,7 @@ struct CoachSources {
 
 /// The coach reports: last week's and last month's, asked for once they are due, the
 /// comparison of two nights, and what a report that fails or never arrives leaves behind.
-/// Moved out of `AppState`, which still forwards the reports for Nights.
+/// Built and loaded by `AppLifecycle`.
 @MainActor
 @Observable
 final class CoachStore {

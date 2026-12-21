@@ -16,7 +16,7 @@ nonisolated enum LaunchCover {
 
 /// When the launch logo may step aside.
 nonisolated struct LaunchReadiness: Equatable {
-    /// The phone's files are read (`AppState.localDataReady`). False only when iOS
+    /// The phone's files are read (`AppLifecycle.localDataReady`). False only when iOS
     /// started the app before the first unlock after a restart.
     var localDataReady: Bool = true
     /// Firebase has said whether someone is signed in.
@@ -78,7 +78,9 @@ final class LaunchFeedState: ObservableObject {
 struct LaunchCoverHost: ViewModifier {
     let updateRequired: Bool
 
-    @EnvironmentObject private var appState: AppState
+    @Environment(AppLifecycle.self) private var app
+    @Environment(SessionStore.self) private var session
+    @Environment(ProfileStore.self) private var profileStore
     @Environment(Router.self) private var router
     @EnvironmentObject private var firebase: FirebaseManager
     @EnvironmentObject private var friends: FriendsStore
@@ -87,11 +89,11 @@ struct LaunchCoverHost: ViewModifier {
 
     private var readiness: LaunchReadiness {
         LaunchReadiness(
-            localDataReady: appState.localDataReady,
+            localDataReady: app.localDataReady,
             sessionKnown: firebase.sessionKnown,
             signedIn: firebase.isSignedIn,
-            onboardingComplete: appState.userProfile.onboardingComplete,
-            restoringProfile: appState.isRestoringCloudProfile,
+            onboardingComplete: profileStore.userProfile.onboardingComplete,
+            restoringProfile: session.isRestoringCloudProfile,
             socialShowing: router.selectedTab == .social,
             profileLoaded: friends.profileLoaded,
             profileFailed: friends.profileFailed,

@@ -42,7 +42,7 @@ struct PostingScreenshotTests {
         // The bar draws the tab the Router says is on screen.
         let router = Router()
         router.selectedTab = .social
-        let friends = FriendsStore(appState: state)
+        let friends = FriendsStore(links: state.friendsLinks)
         // The bar's Social count reads it.
         let activity = ActivityStore(friends: friends)
         let appWindow = scene.windows.first { $0.isKeyWindow } ?? scene.windows.first
@@ -62,7 +62,7 @@ struct PostingScreenshotTests {
                 .appTabBar(onReselect: { _ in }, onCreateAccount: {})
                 .toastHost()
                 .environment(\.dynamicTypeSize, size.text)
-                .environmentObject(state)
+                .appStores(state)
                 .environmentObject(friends)
                 .environmentObject(activity)
                 .environmentObject(FirebaseManager.shared)
@@ -96,7 +96,7 @@ struct PostingScreenshotTests {
         let scene = try await ScreenshotRig.windowScene()
         let directory = try ScreenshotRig.outputDirectory("posting")
         let state = Self.appStateWithNight()
-        let friends = FriendsStore(appState: state)
+        let friends = FriendsStore(links: state.friendsLinks)
         let asset = try #require(NightPhotoStore.save(Self.samplePhoto(), eventId: "shot-night",
                                                       takenAt: Self.now.addingTimeInterval(-60)))
         defer { NightPhotoStore.delete(id: asset.id) }
@@ -128,7 +128,7 @@ struct PostingScreenshotTests {
                 }
                 .background(AppColors.background)
                 .environment(\.dynamicTypeSize, text)
-                .environmentObject(state)
+                .appStores(state)
                 .environmentObject(friends)
                 .preferredColorScheme(.dark)
                 let image = try await Self.render(content, phone: Self.small, in: scene)
@@ -142,17 +142,17 @@ struct PostingScreenshotTests {
 
     private static let now = Date()
 
-    private static func appStateWithNight() -> AppState {
-        let state = AppState()
-        state.entries = []
-        state.waterEntries = []
-        state.foodEntries = []
+    private static func appStateWithNight() -> AppLifecycle {
+        let state = AppLifecycle()
+        state.nightStore.entries = []
+        state.nightStore.waterEntries = []
+        state.nightStore.foodEntries = []
         let start = now.addingTimeInterval(-95 * 60)
         let event = NightEvent(
-            id: "shot-night", userId: state.currentUserId, name: nil, startTime: start, endTime: nil,
+            id: "shot-night", userId: state.session.currentUserId, name: nil, startTime: start, endTime: nil,
             drivingMode: false, bacLimit: nil, notes: nil, aiReport: nil, createdAt: start
         )
-        state.events = [event]
+        state.nightStore.events = [event]
         state.liveNight.bacTick = now
         return state
     }

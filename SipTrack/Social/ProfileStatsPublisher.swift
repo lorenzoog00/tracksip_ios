@@ -46,6 +46,14 @@ final class ProfileStatsPublisher {
         }
     }
 
+    /// Told by the friends store each time my profile answers. Until there is a username
+    /// nothing is shared; the stats are published as soon as there is one.
+    func usernameChanged(_ hasUsername: Bool) {
+        let had = sharedNight.hasUsername
+        sharedNight.hasUsername = hasUsername
+        if hasUsername, !had { publish() }
+    }
+
     /// The app came to the front. The 90-day window moves with the clock: stats a day old
     /// are recomputed once the next pull is merged (and written only if a value changed).
     func foregrounded(now: Date = Date()) {
@@ -63,7 +71,7 @@ final class ProfileStatsPublisher {
             if !deleted { deleteRemotely(uid: uid) }
             return
         }
-        // Like the shared night: nothing is shared before a username (`AppState.hasSocialProfile`
+        // Like the shared night: nothing is shared before a username (`usernameChanged`
         // publishes once there is one).
         guard sharedNight.hasUsername else { return }
         // Held, like shared-night writes, until a server pull is merged. Until then this

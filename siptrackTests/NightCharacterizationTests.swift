@@ -2,11 +2,11 @@ import Foundation
 import Testing
 @testable import siptrack
 
-/// What the night does today, pinned before its data moves out of `AppState`: logging,
+/// What the night does today, pinned before its data moved out of `AppState`: logging,
 /// editing and removing a drink, water or food, the running night, its totals, the BAC with
 /// the gulp rule, the check before a drink, and the files saved nights are read from.
 ///
-/// Each test builds an `AppState`, puts its own nights and logs in memory (whatever this
+/// Each test builds an `AppLifecycle`, puts its own nights and logs in memory (whatever this
 /// simulator has stored) and removes what it saved to the app's files. Serialized: the tests
 /// share those files with the host app.
 @Suite(.serialized)
@@ -46,15 +46,15 @@ struct NightCharacterizationTests {
 
     /// An app holding only these nights and logs, signed out, with a fixed profile.
     private func app(nights: [NightEvent], entries: [DrinkEntry] = [], water: [WaterEntry] = [],
-                     food: [FoodEntry] = []) -> AppState {
-        let state = AppState()
-        state.currentUserId = nil
-        state.events = nights
-        state.entries = entries
-        state.waterEntries = water
-        state.foodEntries = food
-        state.customDrinkTypes = []
-        state.userProfile = Self.profile
+                     food: [FoodEntry] = []) -> AppLifecycle {
+        let state = AppLifecycle()
+        state.session.currentUserId = nil
+        state.nightStore.events = nights
+        state.nightStore.entries = entries
+        state.nightStore.waterEntries = water
+        state.nightStore.foodEntries = food
+        state.drinkCatalog.customDrinkTypes = []
+        state.profileStore.userProfile = Self.profile
         state.liveNight.activeWarnings = []
         state.nightStore.drinkUndo.entry = nil
         state.nightStore.waterUndo.entry = nil
@@ -84,8 +84,8 @@ struct NightCharacterizationTests {
         let id = state.nightOps.addDrink(eventId: n.id, drinkTypeId: "beer", quantity: 2, comment: "c",
                                 volumeOverride: 500, abvOverride: 6, servingSizeLabel: "Pint")
 
-        let entry = try #require(state.entries.first { $0.id == id })
-        #expect(state.entries.count == 1)
+        let entry = try #require(state.nightStore.entries.first { $0.id == id })
+        #expect(state.nightStore.entries.count == 1)
         #expect(entry.eventId == n.id)
         #expect(entry.drinkTypeId == "beer")
         #expect(entry.quantity == 2)
@@ -106,15 +106,15 @@ struct NightCharacterizationTests {
         let n = night()
         let state = app(nights: [n])
         let id = state.nightOps.addDrink(eventId: n.id, drinkTypeId: "beer")
-        var edited = try #require(state.entries.first { $0.id == id })
+        var edited = try #require(state.nightStore.entries.first { $0.id == id })
         edited.quantity = 3
         edited.volumeOverrideMl = 710
 
         state.nightOps.updateEntry(edited)
 
-        #expect(state.entries.count == 1)
-        #expect(state.entries.first?.quantity == 3)
-        #expect(state.entries.first?.volumeOverrideMl == 710)
+        #expect(state.nightStore.entries.count == 1)
+        #expect(state.nightStore.entries.first?.quantity == 3)
+        #expect(state.nightStore.entries.first?.volumeOverrideMl == 710)
         #expect(savedDrink(id)?.quantity == 3)
         #expect(savedDrink(id)?.volumeOverrideMl == 710)
     }
@@ -128,7 +128,7 @@ struct NightCharacterizationTests {
 
         state.nightOps.deleteEntry(id)
 
-        #expect(state.entries.isEmpty)
+        #expect(state.nightStore.entries.isEmpty)
         #expect(state.nightStore.drinkUndo.entry == nil)
         #expect(state.liveNight.activeWarnings.isEmpty)
         #expect(savedDrink(id) == nil)
@@ -143,7 +143,7 @@ struct NightCharacterizationTests {
 
         state.nightOps.deleteEntry(first)
 
-        #expect(state.entries.map(\.id) == [second])
+        #expect(state.nightStore.entries.map(\.id) == [second])
         #expect(state.nightStore.drinkUndo.entry?.id == second)
     }
 
@@ -156,7 +156,7 @@ struct NightCharacterizationTests {
 
         state.nightOps.undoLastEntry()
 
-        #expect(state.entries.map(\.id) == [kept])
+        #expect(state.nightStore.entries.map(\.id) == [kept])
         #expect(state.nightStore.drinkUndo.entry == nil)
         #expect(savedDrink(undone) == nil)
         #expect(savedDrink(kept) != nil)
@@ -167,14 +167,14 @@ struct NightCharacterizationTests {
         let n = night()
         let state = app(nights: [n])
         let id = state.nightOps.addDrink(eventId: n.id, drinkTypeId: "beer")
-        let entry = try #require(state.entries.first { $0.id == id })
+        let entry = try #require(state.nightStore.entries.first { $0.id == id })
         state.nightOps.deleteEntry(id)
         state.liveNight.bacTick = .distantPast
 
         state.nightOps.restoreEntry(entry)
         state.nightOps.restoreEntry(entry)
 
-        #expect(state.entries.filter { $0.id == id }.count == 1)
+        #expect(state.nightStore.entries.filter { $0.id == id }.count == 1)
         #expect(savedDrink(id) != nil)
         // A restore is not a new drink: no undo toast.
         #expect(state.nightStore.drinkUndo.entry == nil)
@@ -183,7 +183,7 @@ struct NightCharacterizationTests {
 
         let stray = drink(on: newId(), at: Date())
         state.nightOps.restoreEntry(stray)
-        #expect(!state.entries.contains { $0.id == stray.id })
+        #expect(!state.nightStore.entries.contains { $0.id == stray.id })
         #expect(savedDrink(stray.id) == nil)
     }
 
@@ -196,8 +196,8 @@ struct NightCharacterizationTests {
 
         state.nightOps.addWater(eventId: n.id, volumeMl: 330)
 
-        let water = try #require(state.waterEntries.first)
-        #expect(state.waterEntries.count == 1)
+        let water = try #require(state.nightStore.waterEntries.first)
+        #expect(state.nightStore.waterEntries.count == 1)
         #expect(water.eventId == n.id)
         #expect(water.volumeMl == 330)
         #expect(abs(water.timestamp.timeIntervalSinceNow) < 60)
@@ -212,7 +212,7 @@ struct NightCharacterizationTests {
 
         state.nightOps.addWater(eventId: n.id)
 
-        #expect(state.waterEntries.first?.volumeMl == 250)
+        #expect(state.nightStore.waterEntries.first?.volumeMl == 250)
     }
 
     @Test func deletingWaterRemovesItAndItsUndo() throws {
@@ -220,11 +220,11 @@ struct NightCharacterizationTests {
         let n = night()
         let state = app(nights: [n])
         state.nightOps.addWater(eventId: n.id)
-        let id = try #require(state.waterEntries.first?.id)
+        let id = try #require(state.nightStore.waterEntries.first?.id)
 
         state.nightOps.deleteWaterEntry(id)
 
-        #expect(state.waterEntries.isEmpty)
+        #expect(state.nightStore.waterEntries.isEmpty)
         #expect(state.nightStore.waterUndo.entry == nil)
         #expect(!DataStore.shared.loadWaterEntries().contains { $0.id == id })
     }
@@ -234,11 +234,11 @@ struct NightCharacterizationTests {
         let n = night()
         let state = app(nights: [n])
         state.nightOps.addWater(eventId: n.id)
-        let id = try #require(state.waterEntries.first?.id)
+        let id = try #require(state.nightStore.waterEntries.first?.id)
 
         state.nightOps.undoLastWaterEntry()
 
-        #expect(state.waterEntries.isEmpty)
+        #expect(state.nightStore.waterEntries.isEmpty)
         #expect(state.nightStore.waterUndo.entry == nil)
         #expect(!DataStore.shared.loadWaterEntries().contains { $0.id == id })
     }
@@ -248,18 +248,18 @@ struct NightCharacterizationTests {
         let n = night()
         let state = app(nights: [n])
         state.nightOps.addWater(eventId: n.id)
-        let water = try #require(state.waterEntries.first)
+        let water = try #require(state.nightStore.waterEntries.first)
         state.nightOps.deleteWaterEntry(water.id)
 
         state.nightOps.restoreWaterEntry(water)
         state.nightOps.restoreWaterEntry(water)
 
-        #expect(state.waterEntries.map(\.id) == [water.id])
+        #expect(state.nightStore.waterEntries.map(\.id) == [water.id])
         #expect(DataStore.shared.loadWaterEntries().contains { $0.id == water.id })
 
         let stray = WaterEntry(id: newId(), eventId: newId(), timestamp: Date(), volumeMl: 250)
         state.nightOps.restoreWaterEntry(stray)
-        #expect(!state.waterEntries.contains { $0.id == stray.id })
+        #expect(!state.nightStore.waterEntries.contains { $0.id == stray.id })
     }
 
     // MARK: - Food
@@ -291,7 +291,7 @@ struct NightCharacterizationTests {
 
         let stray = FoodEntry(id: newId(), eventId: newId(), type: .snack, timestamp: Date())
         state.nightOps.restoreFoodEntry(stray)
-        #expect(!state.foodEntries.contains { $0.id == stray.id })
+        #expect(!state.nightStore.foodEntries.contains { $0.id == stray.id })
     }
 
     // MARK: - A night's removal
@@ -311,10 +311,10 @@ struct NightCharacterizationTests {
 
         state.nightOps.deleteEvent(gone.id)
 
-        #expect(state.events.map(\.id) == [kept.id])
-        #expect(state.entries.map(\.eventId) == [kept.id])
-        #expect(state.waterEntries.map(\.eventId) == [kept.id])
-        #expect(state.foodEntries.map(\.eventId) == [kept.id])
+        #expect(state.nightStore.events.map(\.id) == [kept.id])
+        #expect(state.nightStore.entries.map(\.eventId) == [kept.id])
+        #expect(state.nightStore.waterEntries.map(\.eventId) == [kept.id])
+        #expect(state.nightStore.foodEntries.map(\.eventId) == [kept.id])
     }
 
     // MARK: - The running night and its totals
@@ -325,10 +325,10 @@ struct NightCharacterizationTests {
         let mine = night()
         let state = app(nights: [ended, someoneElses, mine])
 
-        #expect(state.activeEvent?.id == mine.id)
+        #expect(state.nightStore.activeEvent?.id == mine.id)
 
-        state.events = [ended, someoneElses]
-        #expect(state.activeEvent == nil)
+        state.nightStore.events = [ended, someoneElses]
+        #expect(state.nightStore.activeEvent == nil)
     }
 
     @Test func totalsCountOnlyTheNightsOwnDrinks() {
@@ -468,7 +468,7 @@ struct NightCharacterizationTests {
 
     /// A driving night whose limit sits just above where this night's BAC would be without
     /// its food, a beer 25 minutes in. Returns the night and the BAC without the food.
-    private func drivingNightNearItsLimit(eatenAt meal: Date?) -> (night: NightEvent, state: AppState, bacWithoutFood: Double) {
+    private func drivingNightNearItsLimit(eatenAt meal: Date?) -> (night: NightEvent, state: AppLifecycle, bacWithoutFood: Double) {
         let now = Date()
         let start = now.addingTimeInterval(-40 * 60)
         let earlier = night(start: start)

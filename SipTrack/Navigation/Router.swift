@@ -15,7 +15,7 @@ struct PendingCheckIn: Identifiable, Equatable {
 /// a notification or another tab has asked to open. `open` is the one door for everything
 /// that arrives from outside the screen (`DeepLink`).
 ///
-/// Step 1 of two: this state came from `AppState` as it was, and the views that answered it
+/// Step 1 of two: this state came from the old app state as it was, and the views that answered it
 /// there answer it here. Each tab's stack and every sheet still belongs to its view.
 @Observable
 final class Router {

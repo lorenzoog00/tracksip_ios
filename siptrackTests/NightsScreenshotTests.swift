@@ -11,7 +11,7 @@ import UIKit
 
 /// Draws every state of the Nights screen for a look without a device, each at the default
 /// text size and at a large accessibility one. Each state is `NightsContent` with hand-made
-/// values, so nothing here builds an `AppState` or touches Firebase. The PNGs land in
+/// values, so nothing here builds an `AppLifecycle` or touches Firebase. The PNGs land in
 /// `build/screenshots/nights/`, uploaded with the `screenshots` artifact. Only a missing
 /// image fails; how they look is for a person, against the mockup.
 @Suite(.serialized)

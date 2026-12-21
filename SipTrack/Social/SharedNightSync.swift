@@ -13,7 +13,7 @@ nonisolated enum SharedNightAction: Equatable {
 /// can never produce a write.
 @MainActor
 final class SharedNightSync {
-    /// Set by the friends store once the user has a username (`AppState.hasSocialProfile`).
+    /// Set by the friends store once the user has a username (`ProfileStatsPublisher.usernameChanged`).
     /// Until then nothing is shared.
     var hasUsername = false
 
@@ -23,7 +23,7 @@ final class SharedNightSync {
     /// may go ahead).
     var hasAppliedCloudData = false
 
-    /// Called when a write or delete still failed after its retries (`AppState.syncFailed`).
+    /// Called when a write or delete still failed after its retries (`SessionStore.syncFailed`).
     var failed: () -> Void = {}
 
     /// What was last written to `shared_nights/{uid}`; nil after incognito so the whole

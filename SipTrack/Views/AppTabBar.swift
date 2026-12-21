@@ -1064,7 +1064,8 @@ struct LiveNightPillSlot: View {
     /// What tapping the bell does; nil leaves the pill alone, as on the other roots.
     let bellAction: (() -> Void)?
 
-    @EnvironmentObject var appState: AppState
+    @Environment(NightStore.self) private var nightStore
+    @Environment(LiveNightController.self) private var liveNight
 
     /// The bell's circle from the edge of the screen, as the feed's margins.
     private static let bellEdge: CGFloat = DSSpacing.m
@@ -1083,22 +1084,22 @@ struct LiveNightPillSlot: View {
             // As tall as the bell's touch area (or the pill), with the pill's own room over
             // and under it, on the screen's black up under the status bar.
             SocialTopBar(trailing: Self.bellPadding) {
-                if let night = appState.activeEvent {
+                if let night = nightStore.activeEvent {
                     LiveNightPill(night: night, bac: currentBAC(night))
                 }
             } bell: {
                 ActivityBellButton(action: bellAction)
             }
             .dynamicTypeSize(...DynamicTypeSize.accessibility2)
-        } else if let night = appState.activeEvent {
+        } else if let night = nightStore.activeEvent {
             LiveNightPill(night: night, bac: currentBAC(night))
                 .modifier(LiveNightPillPlacement())
         }
     }
 
     private func currentBAC(_ night: NightEvent) -> Double {
-        _ = appState.liveNight.bacTick
-        return appState.nightStore.currentBAC(for: night.id)
+        _ = liveNight.bacTick
+        return nightStore.currentBAC(for: night.id)
     }
 }
 
