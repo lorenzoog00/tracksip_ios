@@ -57,4 +57,7 @@ nonisolated enum DSSize {
     static let goalBar: CGFloat = 4
     /// The side of a colour swatch in a picker.
     static let swatch: CGFloat = 36
+    /// A slider's track and its thumb, such as the night's ceiling.
+    static let sliderTrack: CGFloat = 12
+    static let sliderThumb: CGFloat = 20
 }

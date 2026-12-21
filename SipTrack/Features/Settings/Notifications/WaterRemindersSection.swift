@@ -20,14 +20,14 @@ struct WaterRemindersSection: View {
 
     var body: some View {
         SettingsSection("Water reminders") {
-            SettingsToggleRow("In the app",
+            DSToggleRow("In the app",
                               subtitle: "Nudges to drink water between alcoholic drinks",
                               icon: "drop.fill",
                               isOn: profileStore.binding(\.waterSuggestions))
             if guideTarget == .water {
                 SettingsGuideHint("Turn on push reminders and choose the interval.")
             }
-            SettingsToggleRow("Push reminders",
+            DSToggleRow("Push reminders",
                               subtitle: "Notify you if you haven't logged water during a night",
                               icon: "bell.badge.fill",
                               isOn: Binding(get: { pushRemindersOn }, set: { setPushReminders($0) }))

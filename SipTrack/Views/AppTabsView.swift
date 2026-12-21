@@ -316,7 +316,7 @@ struct AppTabBarHost: ViewModifier {
             // Each counts from appearing until its onDismiss (`unclosed`).
             .sheet(isPresented: $showCreateEvent, onDismiss: { closed(.newNight) }) {
                 // Started here, the night opens on Nights like anywhere else.
-                CreateEventView()
+                NewNightScreen()
                     .onAppear { opened(.newNight) }
             }
             .fullScreenCover(item: $cameraRequest, onDismiss: { closed(.camera) }) { request in

@@ -192,9 +192,9 @@ private struct YourNightSection: View {
                             value: SettingsCopy.aiDetail(enabled: profile.aiReportsEnabled)) {
                 CoachScreen()
             }
-            SettingsToggleRow("Calories", subtitle: "Off hides them everywhere in the app", icon: "flame.fill",
+            DSToggleRow("Calories", subtitle: "Off hides them everywhere in the app", icon: "flame.fill",
                               isOn: profileStore.binding(\.showCalories))
-            SettingsToggleRow("Haptics", subtitle: "Vibration as you log drinks and track your night",
+            DSToggleRow("Haptics", subtitle: "Vibration as you log drinks and track your night",
                               icon: "iphone.radiowaves.left.and.right",
                               isOn: profileStore.binding(\.hapticsEnabled))
         }

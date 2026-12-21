@@ -156,7 +156,7 @@ struct CeilingCrossingTests {
 
     // MARK: - Ceiling resolution
 
-    /// A night as CreateEventView builds it: a driving night carries `bacLimit`, any
+    /// A night as the New Night sheet builds it: a driving night carries `bacLimit`, any
     /// night may carry a personal `targetBAC`.
     private func night(targetBAC: Double?, bacLimit: Double?) -> NightEvent {
         NightEvent(

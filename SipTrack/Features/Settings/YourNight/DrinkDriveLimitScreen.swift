@@ -14,14 +14,14 @@ struct DrinkDriveLimitScreen: View {
         SettingsScrollPage("Drink-drive limit") {
             SettingsSection {
                 countryRow
-                SettingsPickerRow("Driver type", selection: profileStore.binding(\.driverType),
+                DSPickerRow("Driver type", selection: profileStore.binding(\.driverType),
                                   segments: DriverType.allCases.map { (value: $0, title: $0.displayName) },
                                   note: profile.driverType.sub)
                 if let country = LegalBACLimits.find(profile.countryCode) {
                     resolvedLimitRow(country)
                 } else {
-                    SettingsPickerRow("BAC limit", selection: profileStore.binding(\.bacLimit),
-                                      segments: Self.manualLimits.map { (value: $0, title: BACFormat.percent($0, .limit)) })
+                    DSPickerRow("BAC limit", selection: profileStore.binding(\.bacLimit),
+                                      segments: LegalBACLimits.manualChoices.map { (value: $0, title: BACFormat.percent($0, .limit)) })
                 }
             } footer: {
                 if let note = LegalBACLimits.find(profile.countryCode)?.note {
@@ -31,7 +31,7 @@ struct DrinkDriveLimitScreen: View {
                 }
             }
             SettingsSection {
-                SettingsToggleRow("Detect my country",
+                DSToggleRow("Detect my country",
                                   subtitle: "When you open Tracksip in another country, offer to switch to its limit.",
                                   isOn: detectCountryBinding)
             }
@@ -73,9 +73,6 @@ struct DrinkDriveLimitScreen: View {
         })
         .accessibilityElement(children: .combine)
     }
-
-    /// The limits that can be chosen by hand, as the old picker offered them.
-    private static let manualLimits: [Double] = [0.00, 0.02, 0.03, 0.05, 0.08]
 
     /// The inverse of `countryDetectionDisabled`, which "Don't check again" on the
     /// detected-country sheet sets.

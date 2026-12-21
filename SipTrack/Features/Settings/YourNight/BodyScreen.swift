@@ -22,7 +22,7 @@ struct BodyScreen: View {
     var body: some View {
         SettingsScrollPage("Your body") {
             SettingsSection {
-                SettingsPickerRow("Biological sex", selection: profileStore.binding(\.sex),
+                DSPickerRow("Biological sex", selection: profileStore.binding(\.sex),
                                   segments: Sex.allCases.map { (value: $0, title: $0.rawValue) })
                 numberRow("Weight", unit: "kg", placeholder: "70", field: .weight)
                 numberRow("Height", unit: "cm", placeholder: "175", field: .height, optional: true)

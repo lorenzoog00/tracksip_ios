@@ -38,6 +38,8 @@ final class AppContainer {
     let settings: SettingsEnvironment
     /// Someone's card and stats, for their profile.
     let profileReads: FriendProfileReads
+    /// Starting, editing and deleting a night, with everything else each one reaches.
+    let nightActions: NightActions
 
     private init() {
         // Normally a no-op: didFinishLaunching configured Firebase already. Kept so
@@ -97,6 +99,14 @@ final class AppContainer {
         profileReads = FriendProfileReads(
             publicProfile: { uid in try await FirebaseManager.shared.fetchPublicProfile(uid: uid) },
             stats: { uid in try await FirebaseManager.shared.fetchProfileStats(uid: uid) }
+        )
+        nightActions = NightActions(
+            start: { state.createEvent(name: $0.name, drivingMode: $0.drivingMode, bacLimit: $0.bacLimit,
+                                       targetBAC: $0.targetBAC, stomachState: $0.stomachState,
+                                       incognito: $0.incognito) },
+            delete: { state.deleteEvent($0) },
+            saveNotes: { state.updateEventNotes(id: $0, notes: $1) },
+            retrySync: { state.retrySync() }
         )
         let router = AppContainer.router(for: state)
         self.router = router

@@ -4,6 +4,9 @@ import SwiftUI
 nonisolated enum DSOpacity {
     static let pressed: Double = 0.7
     static let disabled: Double = 0.4
+    /// The stage colours of a slider's track, before a value is picked and after.
+    static let trackOff: Double = 0.18
+    static let trackOn: Double = 0.32
 
     /// A disabled control does not also answer a press.
     static func control(isPressed: Bool, isEnabled: Bool) -> Double {
