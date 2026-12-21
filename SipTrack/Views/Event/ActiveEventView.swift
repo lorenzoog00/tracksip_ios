@@ -119,7 +119,8 @@ struct ActiveEventView: View {
             .environmentObject(appState)
         }
         .sheet(item: $showEditEntry) { entry in
-            EditEntryView(entry: entry, onDelete: { NightLogRemoval.remove(.drink(entry), from: appState) })
+            EditEntryScreen(entry: entry, onSave: appState.updateEntry,
+                            onDelete: { NightLogRemoval.remove(.drink(entry), from: appState) })
         }
         .sheet(isPresented: $showFoodSheet) {
             VStack(spacing: 20) {
@@ -355,7 +356,7 @@ struct ActiveEventView: View {
 
     private var addedToast: some View {
         VStack {
-            if let undoEntry = appState.undoEntry, undoEntry.eventId == eventId {
+            if let undoEntry = appState.nightStore.drinkUndo.entry, undoEntry.eventId == eventId {
                 let dt = appState.allDrinkTypes.first { $0.id == undoEntry.drinkTypeId }
                 DrinkToast(
                     drinkName: dt?.name ?? "Drink",
@@ -363,12 +364,12 @@ struct ActiveEventView: View {
                     onUndo: { appState.undoLastEntry() }
                 )
                 .transition(.move(edge: .top).combined(with: .opacity))
-            } else if let waterEntry = appState.undoWaterEntry, waterEntry.eventId == eventId {
+            } else if let waterEntry = appState.nightStore.waterUndo.entry, waterEntry.eventId == eventId {
                 WaterToast(volumeMl: Int(waterEntry.volumeMl), onUndo: { appState.undoLastWaterEntry() })
                     .transition(.move(edge: .top).combined(with: .opacity))
             }
         }
-        .animation(.spring(response: 0.45, dampingFraction: 0.72), value: appState.undoEntry?.id ?? appState.undoWaterEntry?.id)
+        .animation(.spring(response: 0.45, dampingFraction: 0.72), value: appState.nightStore.drinkUndo.entry?.id ?? appState.nightStore.waterUndo.entry?.id)
     }
 
     private var statsButton: some View {
