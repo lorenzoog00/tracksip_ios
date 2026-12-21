@@ -273,20 +273,20 @@ struct NightCharacterizationTests {
 
         state.addFoodEntry(eventId: n.id, type: .snack)
 
-        let food = try #require(state.foodList(for: n.id).first)
-        #expect(state.foodList(for: n.id).count == 1)
+        let food = try #require(state.nightStore.food(on: n.id).first)
+        #expect(state.nightStore.food(on: n.id).count == 1)
         #expect(food.type == .snack)
         #expect(abs(food.timestamp.timeIntervalSinceNow) < 60)
-        #expect(state.foodList(for: other.id).map(\.id) == [otherFood.id])
+        #expect(state.nightStore.food(on: other.id).map(\.id) == [otherFood.id])
         #expect(DataStore.shared.loadFoodEntries().contains { $0.id == food.id && $0.type == .snack })
 
         state.deleteFoodEntry(food.id)
-        #expect(state.foodList(for: n.id).isEmpty)
+        #expect(state.nightStore.food(on: n.id).isEmpty)
         #expect(!DataStore.shared.loadFoodEntries().contains { $0.id == food.id })
 
         state.restoreFoodEntry(food)
         state.restoreFoodEntry(food)
-        #expect(state.foodList(for: n.id).map(\.id) == [food.id])
+        #expect(state.nightStore.food(on: n.id).map(\.id) == [food.id])
         #expect(DataStore.shared.loadFoodEntries().contains { $0.id == food.id })
 
         let stray = FoodEntry(id: newId(), eventId: newId(), type: .snack, timestamp: Date())
@@ -340,11 +340,11 @@ struct NightCharacterizationTests {
             drink(on: other.id, at: other.startTime, quantity: 5),
         ])
 
-        #expect(state.totalDrinks(for: n.id) == 3)
+        #expect(state.nightStore.totalDrinks(for: n.id) == 3)
         // 153 kcal per 355 ml beer: two of them, then one twice the size.
-        #expect(abs(state.totalCalories(for: n.id) - 612) < 1e-9)
-        #expect(state.totalDrinks(for: newId()) == 0)
-        #expect(state.totalCalories(for: newId()) == 0)
+        #expect(abs(state.nightStore.totalCalories(for: n.id) - 612) < 1e-9)
+        #expect(state.nightStore.totalDrinks(for: newId()) == 0)
+        #expect(state.nightStore.totalCalories(for: newId()) == 0)
     }
 
     @Test func peakAndCurrentBACReadTheNightAsTheCalculatorDoes() {
@@ -369,14 +369,14 @@ struct NightCharacterizationTests {
             stomachState: .snack, stomachStateTimestamp: start.addingTimeInterval(-1800), foodEntries: food
         )
         let expectedPeak = curve.map(\.bac).max() ?? 0
-        #expect(abs(state.peakBAC(for: n) - expectedPeak) < 1e-12)
+        #expect(abs(state.nightStore.peakBAC(for: n) - expectedPeak) < 1e-12)
         #expect(expectedPeak > 0)
         let drinksOnly = BACCalculator.bacTimeline(
             entries: mine, drinkTypes: types, profile: Self.profile, eventStart: start
         ).map(\.bac).max() ?? 0
         #expect(expectedPeak < drinksOnly)
 
-        let now = state.currentBAC(for: n.id)
+        let now = state.nightStore.currentBAC(for: n.id)
         let expectedNow = BACCalculator.currentBAC(
             entries: mine, waterEntries: water, drinkTypes: types, profile: Self.profile,
             eventStart: start, stomachState: .snack,
@@ -384,7 +384,7 @@ struct NightCharacterizationTests {
         )
         #expect(abs(now - expectedNow) < 1e-6)
         #expect(now > 0)
-        #expect(state.currentBAC(for: newId()) == 0)
+        #expect(state.nightStore.currentBAC(for: newId()) == 0)
     }
 
     @Test func aNightWithoutAStomachStateReadsAsEmptyFromItsStart() {
@@ -398,7 +398,7 @@ struct NightCharacterizationTests {
             profile: Self.profile, eventStart: start, stomachState: .empty,
             stomachStateTimestamp: start, foodEntries: []
         )
-        #expect(abs(state.currentBAC(for: n.id) - expected) < 1e-6)
+        #expect(abs(state.nightStore.currentBAC(for: n.id) - expected) < 1e-6)
     }
 
     // MARK: - BAC and the gulp rule
@@ -415,8 +415,8 @@ struct NightCharacterizationTests {
             drink(on: sipped.id, at: now.addingTimeInterval(-180)),
         ])
 
-        #expect(state.currentBAC(for: gulped.id) > 0.02)
-        #expect(state.currentBAC(for: sipped.id) < 0.01)
+        #expect(state.nightStore.currentBAC(for: gulped.id) > 0.02)
+        #expect(state.nightStore.currentBAC(for: sipped.id) < 0.01)
     }
 
     // MARK: - Before a drink
@@ -426,22 +426,19 @@ struct NightCharacterizationTests {
         let n = night(start: now.addingTimeInterval(-3600))
         let state = app(nights: [n], entries: [drink(on: n.id, at: now.addingTimeInterval(-50 * 60))])
 
-        let without = state.projectedPeakBAC(forEventId: n.id, now: now)
-        let with = state.projectedPeakBAC(forEventId: n.id, addingDrinkTypeId: "beer", now: now)
+        let without = state.nightStore.projectedPeakBAC(forEventId: n.id, now: now)
+        let with = state.nightStore.projectedPeakBAC(forEventId: n.id, addingDrinkTypeId: "beer", now: now)
 
         #expect(without > 0)
         #expect(with > without)
-        #expect(state.projectedPeakBAC(forEventId: newId(), addingDrinkTypeId: "beer") == 0)
-        #expect(state.projectedBAC(forEventId: newId(), addingDrinkTypeId: "beer") == 0)
-        #expect(state.projectedBAC(forEventId: n.id, addingDrinkTypeId: "beer")
-                >= state.currentBAC(for: n.id) - 1e-6)
+        #expect(state.nightStore.projectedPeakBAC(forEventId: newId(), addingDrinkTypeId: "beer") == 0)
     }
 
     @Test func aDriverIsWarnedBeforeAnyDrinkOverTheLine() throws {
         let n = night(drivingMode: true, bacLimit: 0)
         let state = app(nights: [n])
 
-        let warning = try #require(state.drinkWarning(for: beer, size: nil, event: n))
+        let warning = try #require(state.nightStore.drinkWarning(for: beer, size: nil, event: n))
 
         #expect(warning.thresholdLabel == "driving limit")
         #expect(abs(warning.threshold - BACCalculator.bacFloor) < 1e-12)
@@ -454,7 +451,7 @@ struct NightCharacterizationTests {
         let n = night(targetBAC: 0.01)
         let state = app(nights: [n])
 
-        let warning = try #require(state.drinkWarning(for: beer, size: nil, event: n))
+        let warning = try #require(state.nightStore.drinkWarning(for: beer, size: nil, event: n))
 
         #expect(warning.thresholdLabel == "your ceiling")
         #expect(warning.threshold == 0.01)
@@ -464,7 +461,7 @@ struct NightCharacterizationTests {
         let n = night()
         let state = app(nights: [n])
 
-        #expect(state.drinkWarning(for: beer, size: nil, event: n) == nil)
+        #expect(state.nightStore.drinkWarning(for: beer, size: nil, event: n) == nil)
     }
 
     // MARK: - Warnings after a drink
@@ -505,7 +502,7 @@ struct NightCharacterizationTests {
         let (n, state, bacWithoutFood) = drivingNightNearItsLimit(eatenAt: Date().addingTimeInterval(-30 * 60))
         let limit = try #require(n.bacLimit)
         // The screen counts the meal: it reads well under the approaching band.
-        let onScreen = state.currentBAC(for: n.id)
+        let onScreen = state.nightStore.currentBAC(for: n.id)
         try #require(onScreen < 0.8 * limit * 0.98)
         try #require(onScreen < bacWithoutFood)
 
@@ -530,7 +527,7 @@ struct NightCharacterizationTests {
             food: [FoodEntry(id: newId(), eventId: other.id, type: .snack, timestamp: other.startTime)]
         )
 
-        let review = state.nightReview(for: n)
+        let review = state.nightStore.nightReview(for: n)
 
         #expect(review.drinkCount == 3)
         #expect(review.waters.count == 1)

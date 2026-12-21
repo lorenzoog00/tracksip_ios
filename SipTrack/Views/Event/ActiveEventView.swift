@@ -25,7 +25,7 @@ struct ActiveEventView: View {
     private var eventWater: [WaterEntry] { appState.waterEntries.filter { $0.eventId == eventId } }
     private var currentBAC: Double {
         _ = appState.bacTick
-        return appState.currentBAC(for: eventId)
+        return appState.nightStore.currentBAC(for: eventId)
     }
 
     /// Everything logged tonight, newest first.
@@ -285,7 +285,7 @@ struct ActiveEventView: View {
         let balance = eventWater.count - drinkCount
         let balanceText = balance > 0 ? "+\(balance)" : "\(balance)"
         let balanceColor: Color = balance < 0 ? AppColors.danger : (balance > 0 ? AppColors.success : AppColors.textSecondary)
-        let calories = appState.showsCalories ? " · \(Int(appState.totalCalories(for: eventId))) cal" : ""
+        let calories = appState.showsCalories ? " · \(Int(appState.nightStore.totalCalories(for: eventId))) cal" : ""
 
         return VStack(alignment: .leading, spacing: 2) {
             HStack(alignment: .center) {
@@ -410,7 +410,7 @@ struct ActiveEventView: View {
     ) {
         guard appState.activeEvent?.id == event.id else { return }
         let sizeOverride: ServingSizeOption? = size.flatMap { $0.volumeMl == dt.defaultVolumeMl ? nil : $0 }
-        guard let warning = appState.drinkWarning(for: dt, size: sizeOverride, event: event) else {
+        guard let warning = appState.nightStore.drinkWarning(for: dt, size: sizeOverride, event: event) else {
             logDrink(dt, size: sizeOverride, eventId: event.id)
             return
         }
@@ -436,20 +436,6 @@ private extension View {
             .listRowSeparator(.hidden)
             .listRowBackground(Color.clear)
     }
-}
-
-// MARK: - Pending warning model
-
-struct PendingDrinkWarning: Identifiable {
-    let drinkType: DrinkType
-    let size: ServingSizeOption?
-    let currentBAC: Double
-    let projectedBAC: Double
-    let threshold: Double
-    let thresholdLabel: String
-    let waitMinutes: Int
-
-    var id: String { drinkType.id }
 }
 
 // MARK: - DO NOT DRIVE

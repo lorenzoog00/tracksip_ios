@@ -212,8 +212,8 @@ struct BACCalculatorKineticsTests {
     }
 
     @Test func hoursToZeroBAC_belowFloor_returnsZero() {
-        #expect(BACCalculator.hoursToZeroBAC(0) == 0)
-        #expect(BACCalculator.hoursToZeroBAC(0.0003) == 0)
+        #expect(BACCalculator.hoursToZeroBAC(0, profile: UserProfile()) == 0)
+        #expect(BACCalculator.hoursToZeroBAC(0.0003, profile: UserProfile()) == 0)
     }
 
     // MARK: - Zero-tolerance driving threshold

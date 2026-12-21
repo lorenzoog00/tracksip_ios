@@ -39,14 +39,6 @@ enum NightStats {
         )
     }
 
-    /// BAC that would result from logging one `drinkTypeId` right now.
-    static func projectedBAC(
-        _ log: NightLog, addingDrinkTypeId dtId: String, volumeOverrideMl: Double?,
-        drinkTypes: [DrinkType], profile: UserProfile
-    ) -> Double {
-        currentBAC(log.adding(dtId, volumeOverrideMl: volumeOverrideMl, at: Date()), drinkTypes: drinkTypes, profile: profile)
-    }
-
     /// Peak BAC still ahead tonight, optionally with one more drink logged at `now`.
     static func projectedPeakBAC(
         _ log: NightLog, addingDrinkTypeId dtId: String?, volumeOverrideMl: Double?, now: Date,

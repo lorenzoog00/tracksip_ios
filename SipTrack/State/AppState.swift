@@ -11,10 +11,10 @@ final class AppState: ObservableObject {
 
     /// Set by `AppContainer`; silent in tests.
     var monitoring: any Monitoring = SilentMonitoring()
-    @Published var events: [NightEvent]      = []
-    /// Every night's drinks, water and food, and their "Undo". The views read them through
-    /// the forwarding properties below; the effects of a change stay here.
+    /// Every night, its drinks, water and food, and their "Undo". The views not moved to it
+    /// yet read them through the forwarding properties below; the effects of a change stay here.
     let nightStore = NightStore(storage: DataStore.shared)
+    var events: [NightEvent] { get { nightStore.events } set { nightStore.events = newValue } }
     var entries: [DrinkEntry] { get { nightStore.entries } set { nightStore.entries = newValue } }
     var waterEntries: [WaterEntry] { get { nightStore.waterEntries } set { nightStore.waterEntries = newValue } }
     var foodEntries: [FoodEntry] { get { nightStore.foodEntries } set { nightStore.foodEntries = newValue } }
@@ -88,7 +88,6 @@ final class AppState: ObservableObject {
     var onReset: () -> Void = {}
 
     private var bacTimerTask: Task<Void, Never>?
-    private var reportsCancellable: AnyCancellable?
 
     // MARK: - Computed
 
@@ -104,20 +103,12 @@ final class AppState: ObservableObject {
         event.targetBAC ?? event.bacLimit
     }
 
-    var activeEvent: NightEvent? {
-        events.first { $0.isActive && $0.userId == currentUserId }
-    }
+    var activeEvent: NightEvent? { nightStore.activeEvent }
 
     var latestWeeklyReport: CoachReport? { coach.latestWeeklyReport }
     var latestMonthlyReport: CoachReport? { coach.latestMonthlyReport }
 
-    var visibleEvents: [NightEvent] {
-        guard let uid = currentUserId else { return [] }
-        let finished = events
-            .filter { $0.endTime != nil && $0.userId == uid }
-            .sorted { $0.startTime > $1.startTime }
-        return finished
-    }
+    var visibleEvents: [NightEvent] { nightStore.visibleEvents }
 
     // MARK: - Init
 
@@ -133,15 +124,15 @@ final class AppState: ObservableObject {
         profileStore = profile
         self.session = session
         self.reports = reports
-        reports.nights = ReportsNights(
+        let sources = NightSources(
             uid: { [weak self] in self?.currentUserId },
             profile: { [weak self] in self?.userProfile ?? UserProfile() },
-            nights: { [weak self] in self?.events ?? [] },
-            drinks: { [weak self] in self?.entries ?? [] },
-            waters: { [weak self] in self?.waterEntries ?? [] },
-            foods: { [weak self] in self?.foodEntries ?? [] },
             drinkTypes: { [weak self] in self?.allDrinkTypes ?? DrinkType.presets })
-        reportsCancellable = objectWillChange.sink { [weak reports] _ in reports?.nightsChanged() }
+        nightStore.sources = sources
+        let nights = nightStore
+        reports.nights = ReportsNights(
+            uid: sources.uid, profile: sources.profile, nights: { nights.events }, drinks: { nights.entries },
+            waters: { nights.waterEntries }, foods: { nights.foodEntries }, drinkTypes: sources.drinkTypes)
         if Self.protectedDataAvailable {
             loadAll()
             localDataReady = true
@@ -231,7 +222,7 @@ final class AppState: ObservableObject {
         WaterReminderManager.shared.cancel()
         reports.reset()
         DataStore.shared.clearForSignOut()
-        events = []; nightStore.clear()
+        nightStore.clear()
         customDrinkTypes = []; challenges = []; coachReports = []
         onReset()
         setNightEnding(nil)
@@ -242,7 +233,6 @@ final class AppState: ObservableObject {
 
     private func loadAll() {
         let ds = DataStore.shared
-        events           = ds.loadEvents()
         nightStore.load()
         customDrinkTypes = ds.loadCustomDrinkTypes()
         profileStore.load()
@@ -296,13 +286,14 @@ final class AppState: ObservableObject {
         // A new night ends the previous night's check-in, notification included.
         reports.cancelMorningNotifications()
         setNightEnding(nil)
-        var event = DataStore.shared.createEvent(name: name, drivingMode: drivingMode, bacLimit: bacLimit, userId: currentUserId, startTime: startTime)
-        event.incognito = Self.resolveIncognito(incognito, profileDefault: userProfile.incognitoByDefault)
-        event.stomachState = stomachState
-        event.stomachStateTimestamp = startTime
-        event.targetBAC = targetBAC
-        DataStore.shared.updateEvent(event)
-        events.append(event)
+        let incognito = Self.resolveIncognito(incognito, profileDefault: userProfile.incognitoByDefault)
+        let event = nightStore.createEvent(name: name, drivingMode: drivingMode, bacLimit: bacLimit,
+                                           userId: currentUserId, startTime: startTime) {
+            $0.incognito = incognito
+            $0.stomachState = stomachState
+            $0.stomachStateTimestamp = startTime
+            $0.targetBAC = targetBAC
+        }
         monitoring.event(.nightStarted)
         monitoring.step("night", "event=\(Breadcrumb.short(event.id)) start=\(SharedNight.startMs(ofLocalNight: event.startTime))")
         Haptics.shared.play(.light)
@@ -335,7 +326,7 @@ final class AppState: ObservableObject {
                 // `try?` swallows the cancellation error, so a cancelled task still
                 // reaches this line once. Don't judge a night that was just ended.
                 if !Task.isCancelled {
-                    let bac = currentBAC(for: eventId)
+                    let bac = nightStore.currentBAC(for: eventId)
                     // `previousBAC` is nil only on this night's first observation,
                     // which has nothing to form an edge with and so asks a
                     // different question: has this night been announced? The
@@ -451,7 +442,7 @@ final class AppState: ObservableObject {
     private func updateLiveActivity(for eventId: String, bac: Double? = nil) {
         if #available(iOS 16.2, *) {
             guard let event = events.first(where: { $0.id == eventId }) else { return }
-            let resolvedBAC = bac ?? currentBAC(for: eventId)
+            let resolvedBAC = bac ?? nightStore.currentBAC(for: eventId)
             let stage = IntoxicationStage.stage(for: resolvedBAC)
             let elapsed = Int(max(0, -event.startTime.timeIntervalSinceNow) / 60)
 
@@ -472,7 +463,7 @@ final class AppState: ObservableObject {
 
             LiveActivityManager.shared.update(
                 bac: resolvedBAC,
-                drinkCount: totalDrinks(for: eventId),
+                drinkCount: nightStore.totalDrinks(for: eventId),
                 stageName: stage.name,
                 stageColorHex: stage.colorHex,
                 elapsedMinutes: elapsed,
@@ -480,7 +471,7 @@ final class AppState: ObservableObject {
                 soberAt: soberAt,
                 startedAt: event.startTime,
                 hydrationBalance: nightStore.water(on: eventId).count
-                    - totalDrinks(for: eventId),
+                    - nightStore.totalDrinks(for: eventId),
                 currentDrink: latestDrinkForLockScreen(eventId: eventId),
                 quickDrinks: lockScreenQuickDrinks(for: eventId),
                 photoNudgeUntil: photoNudgeUntil(for: event),
@@ -566,12 +557,6 @@ final class AppState: ObservableObject {
     /// another device already turned incognito on, so shared-night writes wait (deletes
     /// may go ahead).
     private(set) var hasAppliedCloudData = false
-
-    /// Incognito is sticky across devices: a night incognito in the cloud stays
-    /// incognito locally, whatever this device last knew.
-    nonisolated static func mergedIncognito(local: Bool?, cloud: Bool?) -> Bool? {
-        cloud == true ? true : local
-    }
 
     /// The night friends see: the active one, else the most recently ended one.
     private func sharedNightEvent() -> NightEvent? {
@@ -895,9 +880,7 @@ final class AppState: ObservableObject {
     func deleteEvent(_ id: String) {
         let wasShared = sharedNightEvent()?.id == id
         let deleted = events.first { $0.id == id }
-        DataStore.shared.deleteEvent(id)
-        events.removeAll { $0.id == id }
-        nightStore.removeLogs(ofEvent: id)
+        nightStore.deleteEvent(id)
         reports.forget(eventId: id)
         refreshWaterReminder()
         push { try await FirebaseManager.shared.deleteEvent(id) }
@@ -919,10 +902,7 @@ final class AppState: ObservableObject {
 
     private func updateEvent(id: String, explicitIncognito: Bool = false,
                              mutate: (inout NightEvent) -> Void) {
-        guard let idx = events.firstIndex(where: { $0.id == id }) else { return }
-        mutate(&events[idx])
-        DataStore.shared.updateEvent(events[idx])
-        let updated = events[idx]
+        guard let updated = nightStore.updateEvent(id: id, mutate: mutate) else { return }
         push { try await FirebaseManager.shared.pushEvent(updated, explicitIncognito: explicitIncognito) }
     }
 
@@ -1045,13 +1025,6 @@ final class AppState: ObservableObject {
         refreshIdleReminder()
     }
 
-    /// What removing this drink does to BAC now and to the peak ahead, for the
-    /// confirmation before removing it. Nil once the drink or its night is gone.
-    func removalImpact(ofEntry id: String, now: Date = .now) -> BACRemovalImpact? {
-        guard let entry = entries.first(where: { $0.id == id }), let log = nightLog(entry.eventId) else { return nil }
-        return NightStats.removalImpact(removing: id, log, drinkTypes: allDrinkTypes, profile: userProfile, now: now)
-    }
-
     /// True when the drink belongs to the active night, that night's ceiling
     /// haptic has played, and without the drink the night never reached the
     /// ceiling: the buzz was the mistake's alone.
@@ -1059,7 +1032,7 @@ final class AppState: ObservableObject {
         guard let active = activeEvent,
               entries.contains(where: { $0.id == id && $0.eventId == active.id }),
               hasFiredCeilingCrossing(eventId: active.id),
-              let impact = removalImpact(ofEntry: id) else { return false }
+              let impact = nightStore.removalImpact(ofEntry: id) else { return false }
         return HapticSpec.releasesCeilingLatch(peakSoFar: impact.peakSoFarAfter, ceiling: Self.ceiling(for: active))
     }
 
@@ -1208,8 +1181,6 @@ final class AppState: ObservableObject {
         refreshIdleReminder()
     }
 
-    func foodList(for eventId: String) -> [FoodEntry] { nightStore.food(on: eventId) }
-
     // MARK: - Profile
 
     /// `explicitShareStats`: only the stats switch passes true, so its "on" reaches the
@@ -1242,7 +1213,7 @@ final class AppState: ObservableObject {
     // MARK: - Warnings
 
     private func checkWarnings(afterDrinkOn eventId: String) {
-        guard userProfile.notifications.enabled, let log = nightLog(eventId) else { return }
+        guard userProfile.notifications.enabled, let log = nightStore.log(forEventId: eventId) else { return }
         let warnings = buildWarnings(context: NightStats.warningContext(
             afterLastDrinkIn: log, bacLimit: log.event.bacLimit ?? userProfile.resolvedBACLimit,
             showsCalories: showsCalories, drinkTypes: allDrinkTypes, profile: userProfile
@@ -1287,28 +1258,7 @@ final class AppState: ObservableObject {
     // Called after sign-in: merges cloud data into local storage without wiping local records.
     func applyCloudData(_ data: FirebaseManager.PulledData) {
         guard localDataReady else { return }
-        let localEventIds = Set(events.map { $0.id })
-        let newEvents = data.events.filter { !localEventIds.contains($0.id) }
-        // Events already here keep the local copy, except incognito: if another
-        // device turned it on, this one must stop sharing that night too.
-        let cloudIncognito = Dictionary(
-            data.events.map { ($0.id, $0.incognito) }, uniquingKeysWith: { first, _ in first }
-        )
-        var mergedEvents = events
-        var incognitoChanged = false
-        for i in mergedEvents.indices {
-            guard let cloud = cloudIncognito[mergedEvents[i].id] else { continue }
-            let merged = Self.mergedIncognito(local: mergedEvents[i].incognito, cloud: cloud)
-            if merged != mergedEvents[i].incognito {
-                mergedEvents[i].incognito = merged
-                incognitoChanged = true
-            }
-        }
-        if incognitoChanged || !newEvents.isEmpty {
-            events = mergedEvents + newEvents
-            DataStore.shared.saveEvents(events)
-        }
-
+        let incognitoChanged = nightStore.mergeCloudEvents(data.events)
         nightStore.mergeCloudEntries(data.entries)
 
         drinkCatalog.mergeCloud(data.drinkTypes)
@@ -1342,54 +1292,11 @@ final class AppState: ObservableObject {
         if profileStatsHeld { publishProfileStats() }
     }
 
-    // MARK: - BAC helpers (for active event view)
-
-    /// The night's own logs, or nil when there is no such night.
-    private func nightLog(_ eventId: String) -> NightLog? {
-        events.first { $0.id == eventId }.map { nightStore.log(for: $0) }
-    }
-
-    /// BAC that would result from logging `drinkTypeId` right now into `eventId`.
-    func projectedBAC(forEventId eventId: String, addingDrinkTypeId dtId: String,
-                      volumeOverrideMl: Double? = nil) -> Double {
-        nightLog(eventId).map {
-            NightStats.projectedBAC($0, addingDrinkTypeId: dtId, volumeOverrideMl: volumeOverrideMl,
-                                    drinkTypes: allDrinkTypes, profile: userProfile)
-        } ?? 0
-    }
-
-    /// Peak BAC still ahead tonight, optionally with one more drink logged now.
-    /// Used to warn before a drink rather than after the BAC has already risen.
-    func projectedPeakBAC(forEventId eventId: String, addingDrinkTypeId dtId: String? = nil,
-                          volumeOverrideMl: Double? = nil, now: Date = .now) -> Double {
-        nightLog(eventId).map {
-            NightStats.projectedPeakBAC($0, addingDrinkTypeId: dtId, volumeOverrideMl: volumeOverrideMl,
-                                        now: now, drinkTypes: allDrinkTypes, profile: userProfile)
-        } ?? 0
-    }
-
-    func currentBAC(for eventId: String) -> Double {
-        nightLog(eventId).map { NightStats.currentBAC($0, drinkTypes: allDrinkTypes, profile: userProfile) } ?? 0
-    }
-
-    func totalDrinks(for eventId: String) -> Int {
-        NightStats.totalDrinks(nightStore.drinks(on: eventId))
-    }
-
-    /// The night's estimated peak BAC, worked out as the calendar does.
-    func peakBAC(for event: NightEvent) -> Double {
-        NightStats.peakBAC(nightStore.log(for: event), drinkTypes: allDrinkTypes, profile: userProfile)
-    }
-
     /// Off hides everything about calories (Settings).
     var showsCalories: Bool { profileStore.showsCalories }
 
     /// A report's text as it is shown: without its calories once they are turned off.
     func shownReport(_ text: String) -> String {
         showsCalories ? text : CalorieText.removed(from: text)
-    }
-
-    func totalCalories(for eventId: String) -> Double {
-        NightStats.totalCalories(nightStore.drinks(on: eventId), drinkTypes: allDrinkTypes)
     }
 }

@@ -9,8 +9,8 @@ struct CoachView: View {
             nights: appState.events, showsCalories: appState.showsCalories,
             reportsEnabled: appState.userProfile.aiReportsEnabled == true,
             facts: { event in
-                CoachSnapshot.NightFacts(drinks: appState.totalDrinks(for: event.id),
-                                         peak: appState.peakBAC(for: event))
+                CoachSnapshot.NightFacts(drinks: appState.nightStore.totalDrinks(for: event.id),
+                                         peak: appState.nightStore.peakBAC(for: event))
             }
         )
     }

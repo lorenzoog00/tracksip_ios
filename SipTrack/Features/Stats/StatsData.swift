@@ -87,7 +87,7 @@ enum StatsTrends {
         days.max(by: { $0.value < $1.value })
     }
 
-    /// Each night's drinks, as `AppState.totalDrinks(for:)` counts them.
+    /// Each night's drinks, as `NightStore.totalDrinks(for:)` counts them.
     static func drinksByNight(_ entries: [DrinkEntry]) -> [String: Int] {
         entries.reduce(into: [:]) { $0[$1.eventId, default: 0] += $1.quantity }
     }

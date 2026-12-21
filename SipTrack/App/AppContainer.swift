@@ -1,6 +1,6 @@
-import Combine
 import Foundation
 import MessageUI
+import Observation
 import UIKit
 
 /// The composition root: the one place that builds the app's long-lived stores and connects
@@ -22,8 +22,6 @@ final class AppContainer {
     /// Who is signed in and the ways in and out; the profile and its country.
     let session: SessionStore
     let profile: ProfileStore
-    /// Keeps the Crashlytics key "night_active" in step with the nights.
-    private var nightWatch: AnyCancellable?
 
     // The services: every call to the network or the system that a new feature makes goes
     // through one of these, so its store can be built on fakes in a test.
@@ -104,13 +102,7 @@ final class AppContainer {
         self.router = router
         monitoring.set(.tab(router.selectedTab))
         router.onTabChange = { monitoring.set(.tab($0)) }
-        monitoring.set(.nightActive(state.activeEvent != nil))
-        // `$events` sends before the new nights are stored: read them a moment later.
-        nightWatch = state.$events
-            .receive(on: RunLoop.main)
-            .map { [weak state] _ in state?.activeEvent != nil }
-            .removeDuplicates()
-            .sink { monitoring.set(.nightActive($0)) }
+        reportNightActive(state.nightStore)
         PhotoPostCenter.shared.monitoring = monitoring
         // The photo feed: every `FeedStore` made from here on listens through it and follows
         // the app's posting queue.
@@ -152,6 +144,16 @@ final class AppContainer {
             await LiveActivityManager.shared.flush()
             await LiveActivityActions.showActionBriefly()
         }
+    }
+
+    /// Keeps the Crashlytics key "night_active" in step with the nights: set now, and again
+    /// after each change that could move it (setting it to the value it has changes nothing).
+    private func reportNightActive(_ nights: NightStore) {
+        let active = withObservationTracking { nights.activeEvent != nil } onChange: { [weak self] in
+            // Told before the change is stored: read the nights once it is.
+            Task { @MainActor in self?.reportNightActive(nights) }
+        }
+        monitoring.set(.nightActive(active))
     }
 
     /// A Router connected to this state: its links read the running night and the morning
