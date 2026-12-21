@@ -65,7 +65,8 @@ final class AppContainer {
         let profile = ProfileStore(storage: DataStore.shared)
         self.session = session
         self.profile = profile
-        let state = AppState(profile: profile, session: session, reports: reports, liveNightSystem: SystemLiveNight())
+        let state = AppState(profile: profile, session: session, reports: reports, liveNightSystem: SystemLiveNight(),
+                             friendsPublishing: FirebaseFriendsPublishing())
         state.monitoring = monitoring
         self.reports = reports
         let friendsStore = FriendsStore(appState: state)

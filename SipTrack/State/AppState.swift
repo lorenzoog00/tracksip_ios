@@ -90,13 +90,16 @@ final class AppState: ObservableObject {
         self.init(profile: ProfileStore(storage: DataStore.shared),
                   session: SessionStore(auth: FirebaseAuthService()),
                   reports: ReportsStore(service: FirebaseReportsService(), storage: DataStore.shared),
-                  liveNightSystem: SystemLiveNight())
+                  liveNightSystem: SystemLiveNight(), friendsPublishing: FirebaseFriendsPublishing())
     }
 
-    init(profile: ProfileStore, session: SessionStore, reports: ReportsStore, liveNightSystem: any LiveNightSystem) {
+    init(profile: ProfileStore, session: SessionStore, reports: ReportsStore, liveNightSystem: any LiveNightSystem,
+         friendsPublishing: any FriendsPublishing) {
         let nights = NightStore(storage: DataStore.shared)
         nightStore = nights
         liveNight = LiveNightController(nights: nights, system: liveNightSystem)
+        sharedNight = SharedNightSync(nights: nights, service: friendsPublishing)
+        profileStats = ProfileStatsPublisher(nights: nights, sharedNight: sharedNight, service: friendsPublishing)
         profileStore = profile
         self.session = session
         self.reports = reports
@@ -127,7 +130,8 @@ final class AppState: ObservableObject {
             self?.push { try await FirebaseManager.shared.pushProfile(profile, explicitShareStats: explicitShareStats) }
             self?.liveNight.refreshWaterReminder()
         }
-        profileStore.onShareStatsChanged = { [weak self] in self?.shareStatsChanged($0) }
+        profileStore.onShareStatsChanged = { [profileStats] in profileStats.shareStatsChanged($0) }
+        sharedNight.failed = { [weak self] in self?.syncFailed = true }
         profileStore.onAIReportsChanged = { [weak self] in self?.aiReportsChanged($0) }
         session.connect(SessionSync(
             isReady: { [weak self] in self?.localDataReady ?? false },
@@ -135,7 +139,7 @@ final class AppState: ObservableObject {
             apply: { [weak self] data, full in
                 // After sign-in or launch: the profile stats are published once the
                 // account's nights are merged (applyCloudData releases the hold).
-                if full { self?.profileStatsHeld = true }
+                if full { self?.profileStats.held = true }
                 self?.applyCloudData(data)
             },
             afterFullPull: { [weak self] uid in
@@ -160,11 +164,8 @@ final class AppState: ObservableObject {
         // kept decoded in memory: none of them stays on this phone for the next account.
         URLCache.shared.removeAllCachedResponses()
         FeedPhotoLoader.shared.removeAll()
-        hasSocialProfile = false
-        lastSentSharedNight = nil
-        sharedNightGeneration &+= 1
-        hasAppliedCloudData = false
-        resetProfileStatsSession()
+        sharedNight.signedOut()
+        profileStats.signedOut()
         resetProfile()
     }
 
@@ -231,12 +232,8 @@ final class AppState: ObservableObject {
             return
         }
         guard currentUserId != nil else { return }
-        hasAppliedCloudData = false
-        // The 90-day window moves with the clock: stats a day old are recomputed once
-        // this pull is merged (and written only if a value changed).
-        if ProfileStatsPublisher.isStale(checkedAt: profileStatsCheckedAt, now: Date()) {
-            profileStatsHeld = true
-        }
+        sharedNight.hasAppliedCloudData = false
+        profileStats.foregrounded()
         session.refreshQuietly()
     }
 
@@ -256,7 +253,7 @@ final class AppState: ObservableObject {
         // back different after a relaunch and moved the night's keys (`SharedNight.wholeSecond`).
         let startTime = SharedNight.wholeSecond(startTime)
         // The night friends see until this one replaces it.
-        ensureEndedCopy(of: sharedNightEvent())
+        sharedNight.ensureEndedCopy()
         // A new night ends the previous night's check-in, notification included.
         reports.cancelMorningNotifications()
         setNightEnding(nil)
@@ -274,17 +271,28 @@ final class AppState: ObservableObject {
         push { try await FirebaseManager.shared.pushEvent(event) }
         WatchBridge.shared.pushState()
         liveNight.nightStarted(event)
-        syncSharedNight()
+        sharedNight.sync()
         return event
     }
 
-    // MARK: - Shared night (friends)
+    // MARK: - Friends
 
-    /// Set by the friends store once the user has a username. Until then nothing is shared.
-    @Published var hasSocialProfile = false {
-        // The profile stats wait for a username like the shared night does.
-        didSet { if hasSocialProfile, !oldValue { publishProfileStats() } }
+    /// The night friends see and the stats card, each kept in step with the nights here.
+    let sharedNight: SharedNightSync
+    let profileStats: ProfileStatsPublisher
+
+    /// Set by the friends store once the user has a username. Until then nothing is shared;
+    /// the profile stats are published as soon as there is one.
+    var hasSocialProfile: Bool {
+        get { sharedNight.hasUsername }
+        set {
+            let had = sharedNight.hasUsername
+            sharedNight.hasUsername = newValue
+            if newValue, !had { profileStats.publish() }
+        }
     }
+    var hasAppliedCloudData: Bool { sharedNight.hasAppliedCloudData }
+
     /// Whether night photos may post, for the cameras: unknown until my profile has
     /// answered (photos may post meanwhile), then whether there is a username. Set by the
     /// friends store (`FriendsStore.postingIdentity`).
@@ -301,211 +309,6 @@ final class AppState: ObservableObject {
     /// and the tab bar's. Cleared when it runs out or a photo is taken on that night.
     @Published private(set) var photoNudge: PhotoNudge?
     private var photoNudgeExpiry: Task<Void, Never>?
-    /// What was last written to `shared_nights/{uid}`; nil after incognito so the whole
-    /// night is re-sent when incognito turns off.
-    private var lastSentSharedNight: SharedNight?
-
-    /// Bumped by every shared-night write/delete. `FirebaseManager.attempt` retries for
-    /// seconds, so an older operation must not land after a newer one (a retried write
-    /// recreating an incognito night, or a late ack overwriting `lastSentSharedNight`).
-    private var sharedNightGeneration = 0
-
-    /// False until a successful server pull has been merged since launch, sign-in or the
-    /// last foreground. Until then a local night can still say "not incognito" when
-    /// another device already turned incognito on, so shared-night writes wait (deletes
-    /// may go ahead).
-    private(set) var hasAppliedCloudData = false
-
-    /// The night friends see: the active one, else the most recently ended one.
-    private func sharedNightEvent() -> NightEvent? {
-        if let active = activeEvent { return active }
-        return events
-            .filter { $0.userId == currentUserId && $0.endTime != nil }
-            .max { ($0.endTime ?? .distantPast) < ($1.endTime ?? .distantPast) }
-    }
-
-    /// Deletes `shared_nights/{uid}` and, given the night's start, that night's ended
-    /// copy. Earlier nights' copies stay on friends' feeds.
-    private func deleteSharedNightRemotely(startedAt: Date?) {
-        sharedNightGeneration &+= 1
-        let gen = sharedNightGeneration
-        lastSentSharedNight = nil
-        push {
-            guard self.sharedNightGeneration == gen else { return }
-            try await FirebaseManager.shared.deleteSharedNight(startedAt: startedAt)
-        }
-    }
-
-    /// Takes one ended night's copy off friends' feeds. Not tied to the generation: a
-    /// later write of another night must not cancel it.
-    private func deleteEndedSharedNightRemotely(_ event: NightEvent) {
-        guard event.endTime != nil, event.userId == currentUserId else { return }
-        let startedAt = event.startTime
-        push { try await FirebaseManager.shared.deleteEndedSharedNight(startedAt: startedAt) }
-    }
-
-    /// The night as friends see it; nil once expired (not worth writing: friends hide it).
-    private func unexpiredSharedNight(for event: NightEvent) -> SharedNight? {
-        let log = nightStore.log(for: event)
-        let built = SharedNight.build(
-            event: event, entries: log.entries, drinkTypes: allDrinkTypes,
-            points: NightStats.timeline(log, drinkTypes: allDrinkTypes, profile: userProfile)
-        )
-        return built.expiresAt > Date() ? built : nil
-    }
-
-    /// Before a new night replaces it in the main doc, makes sure the outgoing ended
-    /// night's copy exists: its last write may never have gone out (ended before the
-    /// first cloud pull was merged, or superseded). Writes only the copy, so it is
-    /// idempotent, and is not tied to the generation so the new night's first sync
-    /// cannot cancel it. Same conditions as a normal write: a username, cloud data
-    /// merged (so a stale "not incognito" can't leak), not incognito, not expired.
-    private func ensureEndedCopy(of event: NightEvent?) {
-        guard let event, event.endTime != nil, !event.isIncognito,
-              event.userId == currentUserId, hasSocialProfile, hasAppliedCloudData,
-              let night = unexpiredSharedNight(for: event) else { return }
-        push { try await FirebaseManager.shared.writeEndedSharedNight(night) }
-    }
-
-    /// Syncs the active night (or, with none active, the most recently ended one so its
-    /// story is written once more with `ended_at`). Incognito deletes and never writes.
-    func syncSharedNight() {
-        let event = sharedNightEvent()
-
-        var night: SharedNight?
-        if let event, !event.isIncognito {
-            night = unexpiredSharedNight(for: event)
-        }
-
-        switch SharedNightSync.action(isIncognito: event?.isIncognito, night: night, lastSent: lastSentSharedNight, hasUsername: hasSocialProfile) {
-        case .write(let toSend):
-            // applyCloudData calls this again once the first pull is merged.
-            guard hasAppliedCloudData else { return }
-            sharedNightGeneration &+= 1
-            let gen = sharedNightGeneration
-            push {
-                // Checked inside the retried closure, so a superseded write stops retrying.
-                guard self.sharedNightGeneration == gen else { return }
-                try await FirebaseManager.shared.writeSharedNight(toSend)
-                guard self.sharedNightGeneration == gen else { return }
-                self.lastSentSharedNight = toSend
-            }
-        case .delete:
-            // Incognito on the shared night: it and its ended copy go.
-            deleteSharedNightRemotely(startedAt: event?.startTime)
-        case .none:
-            break
-        }
-    }
-
-    // MARK: - Profile stats (friends)
-
-    /// What this session last wrote, or is writing, to `profile_stats/{uid}`. Nil before
-    /// the first write, after a failed write or a delete, and after sign-out, so the
-    /// next publish writes again.
-    private var lastProfileStats: ProfileStats?
-    /// True once a delete went out this session with nothing written since. While
-    /// sharing is off, the next publish deletes again until one does (a failed delete,
-    /// or a doc another phone wrote, is caught at the next launch or sign-in).
-    private var profileStatsDeleted = false
-    /// Bumped by every profile-stats write and delete, and on sign-out. `attempt` retries
-    /// for seconds, so a superseded write must not land after the delete that replaced
-    /// it, or after sign-out.
-    private var profileStatsGeneration = 0
-    /// When the stats were last computed (written or found unchanged).
-    private var profileStatsCheckedAt: Date?
-    /// A publish waiting for a server pull to be merged. Released in applyCloudData.
-    private var profileStatsHeld = false
-
-    /// "Show my stats to friends" was just saved (`ProfileStore.setShareStatsWithFriends`).
-    /// Off deletes `profile_stats/{uid}` and stops publishing; on publishes now. Either way
-    /// the network work runs in the background.
-    private func shareStatsChanged(_ on: Bool) {
-        guard let uid = currentUserId else { return }
-        if on {
-            publishProfileStats()
-        } else {
-            deleteProfileStatsRemotely(uid: uid)
-        }
-    }
-
-    /// Recomputes the stats friends see from this phone's nights and writes them if a
-    /// value changed. Never blocks: the write runs in a Task, and nothing awaits it.
-    /// With sharing off it only makes sure the doc is gone.
-    func publishProfileStats() {
-        guard let uid = currentUserId else { return }
-        let enabled = userProfile.shareStatsWithFriends
-        guard enabled else {
-            // Deleting early is always safe, so a delete doesn't wait for the pull.
-            profileStatsHeld = false
-            if !profileStatsDeleted { deleteProfileStatsRemotely(uid: uid) }
-            return
-        }
-        // Like the shared night: nothing is shared before a username (hasSocialProfile's
-        // didSet publishes once there is one).
-        guard hasSocialProfile else { return }
-        // Held, like shared-night writes, until a server pull is merged. Until then this
-        // phone's "on" may be stale (a new phone or a reinstall says on before the
-        // account's off arrives), a night another phone made incognito can still look
-        // public here, and a new install has no nights yet and would publish zeros.
-        guard hasAppliedCloudData else {
-            profileStatsHeld = true
-            return
-        }
-        guard let memberSince = FirebaseManager.shared.accountCreationDate() else { return }
-        profileStatsHeld = false
-        let now = Date()
-        profileStatsCheckedAt = now
-        let nights = NightSummary.summaries(
-            events: events, entries: entries, waterEntries: waterEntries,
-            drinkTypes: allDrinkTypes, userId: uid
-        )
-        let stats = ProfileStats.compute(nights: nights, memberSince: memberSince, now: now)
-        guard ProfileStatsPublisher.shouldWrite(new: stats, last: lastProfileStats, enabled: enabled) else { return }
-
-        profileStatsGeneration &+= 1
-        let gen = profileStatsGeneration
-        lastProfileStats = stats
-        profileStatsDeleted = false
-        Task {
-            let fb = FirebaseManager.shared
-            let ok = await fb.attempt {
-                // Checked inside the retried closure, so a superseded write stops retrying.
-                guard self.profileStatsGeneration == gen else { return }
-                try await fb.writeProfileStats(stats, uid: uid)
-            }
-            // Not written: the next publish tries again.
-            if !ok, self.profileStatsGeneration == gen { self.lastProfileStats = nil }
-        }
-    }
-
-    private func deleteProfileStatsRemotely(uid: String) {
-        profileStatsGeneration &+= 1
-        let gen = profileStatsGeneration
-        lastProfileStats = nil
-        profileStatsDeleted = true
-        profileStatsHeld = false
-        Task {
-            let fb = FirebaseManager.shared
-            let ok = await fb.attempt {
-                guard self.profileStatsGeneration == gen else { return }
-                try await fb.deleteProfileStats(uid: uid)
-            }
-            // Still owed: the next publish deletes again.
-            if !ok, self.profileStatsGeneration == gen { self.profileStatsDeleted = false }
-        }
-    }
-
-    /// Sign-out: stops any write or delete still retrying and forgets what was sent, so
-    /// the next account starts clean.
-    private func resetProfileStatsSession() {
-        profileStatsGeneration &+= 1
-        lastProfileStats = nil
-        profileStatsDeleted = false
-        profileStatsCheckedAt = nil
-        profileStatsHeld = false
-    }
-
     func endEvent(_ id: String, at end: Date = Date(), how: NightEnding.How = .you) {
         updateEvent(id: id) { $0.endTime = end }
         setNightEnding(NightEnding(eventId: id, how: how))
@@ -515,8 +318,8 @@ final class AppState: ObservableObject {
         // No night report or recovery brief any more: the morning check-in
         // builds a recovery plan instead.
         reports.scheduleMorningNotification(for: id)
-        syncSharedNight()
-        publishProfileStats()
+        sharedNight.sync()
+        profileStats.publish()
     }
 
     private func setNightEnding(_ ending: NightEnding?) {
@@ -614,7 +417,7 @@ final class AppState: ObservableObject {
     }
 
     func deleteEvent(_ id: String) {
-        let wasShared = sharedNightEvent()?.id == id
+        let wasShared = sharedNight.sharedEvent()?.id == id
         let deleted = events.first { $0.id == id }
         nightStore.deleteEvent(id)
         reports.forget(eventId: id)
@@ -623,14 +426,8 @@ final class AppState: ObservableObject {
         // The night's plan doc (or old brief) goes with it: a plan holds that
         // morning's symptoms, and a reinstall would otherwise restore it.
         push { try await FirebaseManager.shared.deleteNightRecovery(eventId: id) }
-        // Its ended copy goes whether or not it was still the shared night: an earlier
-        // night can still be on friends' feeds through it.
-        if let deleted { deleteEndedSharedNightRemotely(deleted) }
-        if wasShared {
-            deleteSharedNightRemotely(startedAt: deleted?.startTime)
-            syncSharedNight()
-        }
-        publishProfileStats()
+        sharedNight.nightDeleted(deleted, wasShared: wasShared)
+        profileStats.publish()
         // Its queued photos leave the queue (and "Posting…") now; any that may have posted
         // are deleted from the server by the sweep.
         PhotoPostCenter.shared.resume()
@@ -668,7 +465,7 @@ final class AppState: ObservableObject {
         liveNight.nightChanged(eventId)
         push { try await FirebaseManager.shared.pushEntry(entry) }
         WatchBridge.shared.pushState()
-        syncSharedNight()
+        sharedNight.sync()
         liveNight.refreshIdleReminder()
         return entry.id
     }
@@ -731,7 +528,7 @@ final class AppState: ObservableObject {
             liveNight.nightChanged(eventId)
         }
         WatchBridge.shared.pushState()
-        syncSharedNight()
+        sharedNight.sync()
         liveNight.refreshIdleReminder()
     }
 
@@ -749,7 +546,7 @@ final class AppState: ObservableObject {
             liveNight.nightChanged(active.id)
         }
         WatchBridge.shared.pushState()
-        syncSharedNight()
+        sharedNight.sync()
         liveNight.refreshIdleReminder()
     }
 
@@ -792,18 +589,18 @@ final class AppState: ObservableObject {
 
     func addFoodEntry(eventId: String, type: StomachState) {
         nightStore.addFood(eventId: eventId, type: type)
-        syncSharedNight()
+        sharedNight.sync()
         liveNight.refreshIdleReminder()
     }
 
     func deleteFoodEntry(_ id: String) {
         nightStore.deleteFood(id)
-        syncSharedNight()
+        sharedNight.sync()
     }
 
     func restoreFoodEntry(_ entry: FoodEntry) {
         guard events.contains(where: { $0.id == entry.eventId }), nightStore.restoreFood(entry) else { return }
-        syncSharedNight()
+        sharedNight.sync()
         liveNight.refreshIdleReminder()
     }
 
@@ -826,8 +623,7 @@ final class AppState: ObservableObject {
 
     func retrySync() {
         syncFailed = false
-        lastSentSharedNight = nil
-        syncSharedNight()
+        sharedNight.resend()
         Task {
             let data = await FirebaseManager.shared.pullUserData()
             applyCloudData(data)
@@ -865,23 +661,23 @@ final class AppState: ObservableObject {
         }
         // The switch changed on another phone: the doc follows it here too, once the
         // publish below runs.
-        if userProfile.shareStatsWithFriends != sharedStatsBefore { profileStatsHeld = true }
+        if userProfile.shareStatsWithFriends != sharedStatsBefore { profileStats.held = true }
 
         coach.mergeCloud(data.coachReports)
         liveNight.refreshWaterReminder()
         // Releases any shared-night write held back until now, and deletes the shared
         // night if the merge just made it incognito. A failed or cache-only pull keeps writes
         // held (deletes still go out); refreshOnForeground/retrySync try again.
-        if data.succeeded { hasAppliedCloudData = true }
-        syncSharedNight()
+        if data.succeeded { sharedNight.hasAppliedCloudData = true }
+        sharedNight.sync()
         if data.succeeded, let end = liveNight.idleEnd(cloudEvents: data.events, idleEndedIds: data.idleEndedIds) {
             endEvent(end.eventId, at: end.at, how: end.how)
         }
         // A night another phone just made incognito comes out of the stats too.
-        if incognitoChanged { profileStatsHeld = true }
+        if incognitoChanged { profileStats.held = true }
         // A stats publish held for this merge (sign-in, launch, a stale foreground, or a
         // night ended before it) goes now. A failed pull keeps it held.
-        if profileStatsHeld { publishProfileStats() }
+        if profileStats.held { profileStats.publish() }
     }
 
     /// Off hides everything about calories (Settings).

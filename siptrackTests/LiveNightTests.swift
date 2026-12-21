@@ -96,7 +96,7 @@ struct LiveNightTests {
         let state = AppState(
             profile: ProfileStore(storage: DataStore.shared), session: SessionStore(auth: FakeAuthService()),
             reports: ReportsStore(service: FirebaseReportsService(), storage: DataStore.shared),
-            liveNightSystem: system
+            liveNightSystem: system, friendsPublishing: FakeFriendsPublishing()
         )
         state.currentUserId = nil
         state.events = []
