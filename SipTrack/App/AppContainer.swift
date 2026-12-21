@@ -11,6 +11,8 @@ final class AppContainer {
     static let shared = AppContainer()
 
     let appState: AppState
+    /// Each night's report, old recovery brief and morning plan.
+    let reports: ReportsStore
     let friends: FriendsStore
     let activity: ActivityStore
     let router: Router
@@ -46,8 +48,10 @@ final class AppContainer {
         // Before anything calls the backend: every call reports its failures through it.
         FirebaseManager.shared.monitoring = monitoring
         FirebaseMonitoring.removeOldPostTrace()
-        let state = AppState()
+        let reports = ReportsStore(service: FirebaseReportsService(), storage: DataStore.shared)
+        let state = AppState(reports: reports)
         state.monitoring = monitoring
+        self.reports = reports
         let friendsStore = FriendsStore(appState: state)
         appState = state
         friends = friendsStore
@@ -152,8 +156,8 @@ final class AppContainer {
             context: {
                 DeepLinkContext(
                     activeEventId: state.activeEvent?.id,
-                    nightsWithMorningPlan: Set(state.morningPlans.keys),
-                    checkInEventId: state.morningCheckInEventId()
+                    nightsWithMorningPlan: Set(state.reports.morningPlans.keys),
+                    checkInEventId: state.reports.morningCheckInEventId()
                 )
             },
             night: { command in

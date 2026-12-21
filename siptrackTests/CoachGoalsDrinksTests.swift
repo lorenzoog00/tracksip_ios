@@ -16,6 +16,9 @@ struct CoachFormatTests {
         #expect(split.rest == "Keep the water, and 0.05% stays far.")
         #expect(CoachFormat.firstSentence(of: "Only one sentence").rest == nil)
         #expect(CoachFormat.firstSentence(of: "Peak 0.094% at 1 a.m.").sentence == "Peak 0.094% at 1 a.m.")
+        let abbreviated = CoachFormat.firstSentence(of: "3 U.S. standard drinks by 1 a.m. on Friday. Then water.")
+        #expect(abbreviated.sentence == "3 U.S. standard drinks by 1 a.m. on Friday.")
+        #expect(abbreviated.rest == "Then water.")
     }
 
     @Test func leadsWithTheOverallSectionAndListsTheRest() {

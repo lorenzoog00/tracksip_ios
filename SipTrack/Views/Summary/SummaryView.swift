@@ -55,7 +55,7 @@ struct SummaryView: View {
                             relatedTime: focus.relatedTime)
         }
         .navigationDestination(item: $destination) { destination in
-            destinationView(destination, log: snapshot.log)
+            destinationView(destination, event: event, log: snapshot.log)
         }
         .navigationDestination(item: $openedPhoto) { photo in
             let destination = StoriesView(eventId: eventId,
@@ -108,7 +108,8 @@ struct SummaryView: View {
     }
 
     @ViewBuilder
-    private func destinationView(_ destination: SummaryDestination, log: [SummarySnapshot.LogRow]) -> some View {
+    private func destinationView(_ destination: SummaryDestination, event: NightEvent,
+                                 log: [SummarySnapshot.LogRow]) -> some View {
         switch destination {
         case .story:
             RouteDestinationView(route: .stories(eventId))
@@ -118,7 +119,9 @@ struct SummaryView: View {
             RecoveryPlanView(eventId: eventId)
                 .endsAboveAppTabBar()
         case .analysis:
-            SummaryAnalysisScreen(eventId: eventId)
+            CoachReportPage(item: OldNightReport.item(
+                night: event, brief: appState.reports.nightRecoveries.first { $0.id == eventId },
+                showsCalories: appState.showsCalories), actions: .inert)
                 .endsAboveAppTabBar()
         case .log:
             SummaryLogScreen(rows: log)
@@ -126,22 +129,22 @@ struct SummaryView: View {
         }
     }
 
-    /// The morning row, as `NightAnalysisCard` decides it: the old report wins, then the
+    /// The morning row (`MorningSummaryRow`): the old report wins, then the
     /// plan, then the check-in; with AI reports off, the check-in asks to turn them on.
     private func morningRow() -> SummarySnapshot.Morning {
         let aiReportsOn = appState.userProfile.aiReportsEnabled == true
-        switch appState.morningSummaryRow(eventId: eventId) {
+        switch appState.reports.morningSummaryRow(eventId: eventId) {
         case .hidden:
             return .hidden
         case .oldReport:
             return .oldReport
         case .plan:
-            guard let record = appState.morningPlans[eventId] else { return .hidden }
+            guard let record = appState.reports.morningPlans[eventId] else { return .hidden }
             return .plan(headline: record.plan.headline,
                          isRecovery: MorningPlanDisplay.isRecoveryMode(severity: record.severity))
         case .checkIn:
             guard aiReportsOn else { return .enableAI }
-            return appState.buildingMorningPlanFor == eventId ? .building : .checkIn
+            return appState.reports.buildingMorningPlanFor == eventId ? .building : .checkIn
         case .tomorrowMorning:
             return aiReportsOn ? .tomorrow : .enableAI
         }

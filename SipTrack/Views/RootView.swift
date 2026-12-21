@@ -493,7 +493,7 @@ struct RootView: View {
                     set: { router.pendingCheckIn = $0 }
                 )) { pending in
                     MorningCheckInSheet(pending: pending,
-                                        opensOnPlan: appState.morningPlans[pending.eventId] != nil)
+                                        opensOnPlan: appState.reports.morningPlans[pending.eventId] != nil)
                 }
             }
         }

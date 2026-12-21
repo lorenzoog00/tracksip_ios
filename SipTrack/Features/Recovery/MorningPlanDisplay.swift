@@ -1,9 +1,9 @@
 import Foundation
 
-/// What a night's row in the summary shows, in place of the old Night Analysis
-/// card (`NightAnalysisCard`).
+/// What a night's morning row in the summary shows.
 enum MorningSummaryRow: Equatable {
-    /// The night has an old night report or recovery brief: today's card, untouched.
+    /// The night has a night report or recovery brief from before the morning plan: a row
+    /// that opens it (`OldNightReport`).
     case oldReport
     /// It is the check-in night, but its morning time hasn't come yet.
     case tomorrowMorning
@@ -39,11 +39,10 @@ enum MorningPlanDisplay {
     static let checkInHint = "Pick all that fit"
     static let checkInButton = "Get my plan"
     static let disclosure = "Sent to Anthropic with your night details to build your plan."
-    static let tomorrowLine = "Recovery plan: tomorrow morning"
     static let dontDriveLine = "Alcohol may still be in your system. Don't drive this morning."
     static let medicalHelpLine = "Can't keep water down for hours, or confused and hard to wake? Get medical help."
     static let unavailableLine = "No plan for this one — nothing in our menu fits this morning yet."
-    /// Same wording and link as the old Night Analysis card.
+    /// Where the morning row points while AI reports are off.
     static let enableAILine = "Enable AI reports in Settings to share your night data with Anthropic."
 
     static let planLabel = "YOUR RECOVERY PLAN"
@@ -163,36 +162,5 @@ enum MorningPlanDisplay {
     /// True while the breakfast or an activity still has no photo.
     static func hasMissingPhotos(_ plan: MorningPlan) -> Bool {
         plan.breakfast.photoUrl == nil || plan.activities.contains { $0.photoUrl == nil }
-    }
-}
-
-extension AppState {
-    /// What the night summary shows for this night (`MorningSummaryRow`).
-    ///
-    /// "Later" asks the Home card's own question at the night's morning time, so
-    /// the "tomorrow morning" line follows exactly the same rules as the card
-    /// that will replace it.
-    func morningSummaryRow(eventId: String, now: Date = Date()) -> MorningSummaryRow {
-        guard let event = events.first(where: { $0.id == eventId }) else { return .hidden }
-        let hasOldReport = event.aiReport != nil || nightRecoveries.contains { $0.id == eventId }
-        let isCheckInNight = morningCheckInEventId(now: now) == eventId
-        var isCheckInNightLater = false
-        if !isCheckInNight, let end = event.endTime {
-            let morning = MorningCheckIn.morningTime(nightEnd: end)
-            isCheckInNightLater = now < morning && morningCheckInEventId(now: morning) == eventId
-        }
-        return .resolve(hasOldReport: hasOldReport, hasPlan: morningPlans[eventId] != nil,
-                        isCheckInNight: isCheckInNight, isCheckInNightLater: isCheckInNightLater)
-    }
-
-    /// The check-in's one-line recap of the night (`MorningPlanDisplay.recap`).
-    func morningRecap(for event: NightEvent) -> String {
-        let nightEntries = entries.filter { $0.eventId == event.id }
-        return MorningPlanDisplay.recap(
-            drinks: nightEntries.reduce(0) { $0 + $1.quantity },
-            topDrink: MorningPlanDisplay.topDrinkName(entries: nightEntries, drinkTypes: allDrinkTypes),
-            ended: (event.endTime ?? Date()).formatted(date: .omitted, time: .shortened),
-            waters: waterEntries.filter { $0.eventId == event.id }.count
-        )
     }
 }

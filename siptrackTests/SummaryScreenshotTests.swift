@@ -19,7 +19,7 @@ import UIKit
 struct SummaryScreenshotTests {
     @Test func rendersEveryKindOfNight() async throws {
         let pages = Self.pages()
-        #expect(pages.count == 5)
+        #expect(pages.count == 6)
         // Each page as tall as its content.
         try await ScreenshotRig.shoot(pages.map { (name: $0.name, view: AnyView($0.view.fixedSize(horizontal: false, vertical: true))) },
                                       into: "summary")
@@ -225,6 +225,13 @@ struct SummaryScreenshotTests {
                                              notesSaved: false, actions: .inert))),
             ("long-name", AnyView(SummaryContent(snapshot: longName, notes: .constant(""),
                                                  notesSaved: false, actions: .inert))),
+            // What the "Night analysis" row opens on a night from before the morning plan.
+            ("old-report", AnyView(CoachReportBody(
+                item: OldNightReport.item(night: OldReportSamples.night(report: OldReportSamples.nightReport),
+                                          brief: OldReportSamples.brief(OldReportSamples.recoveryBrief),
+                                          showsCalories: true),
+                actions: .inert)
+                .padding(.horizontal, DSSpacing.m))),
         ]
     }
 }
