@@ -21,8 +21,8 @@ struct NightStatsSheet: View {
         _ = appState.bacTick
         let now = Date.now
         return NightProgressSnapshot.make(
-            review: appState.nightReview(for: event, now: now),
-            currentBAC: appState.currentBAC(for: eventId),
+            review: appState.nightStore.nightReview(for: event, now: now),
+            currentBAC: appState.nightStore.currentBAC(for: eventId),
             drinkTypes: appState.allDrinkTypes,
             profile: appState.userProfile,
             now: now

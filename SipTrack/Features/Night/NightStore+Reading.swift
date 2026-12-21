@@ -31,15 +31,6 @@ extension NightStore {
         } ?? 0
     }
 
-    /// BAC that would result from logging `drinkTypeId` right now into `eventId`.
-    func projectedBAC(forEventId eventId: String, addingDrinkTypeId dtId: String,
-                      volumeOverrideMl: Double? = nil) -> Double {
-        log(forEventId: eventId).map {
-            NightStats.projectedBAC($0, addingDrinkTypeId: dtId, volumeOverrideMl: volumeOverrideMl,
-                                    drinkTypes: sources.drinkTypes(), profile: sources.profile())
-        } ?? 0
-    }
-
     /// Peak BAC still ahead tonight, optionally with one more drink logged now.
     /// Used to warn before a drink rather than after the BAC has already risen.
     func projectedPeakBAC(forEventId eventId: String, addingDrinkTypeId dtId: String? = nil,
@@ -65,10 +56,7 @@ extension NightStore {
 
     // MARK: - Totals
 
-    func totalDrinks(for eventId: String) -> Int {
-        NightStats.totalDrinks(drinks(on: eventId))
-    }
-
+    func totalDrinks(for eventId: String) -> Int { NightStats.totalDrinks(drinks(on: eventId)) }
     func totalCalories(for eventId: String) -> Double {
         NightStats.totalCalories(drinks(on: eventId), drinkTypes: sources.drinkTypes())
     }

@@ -447,7 +447,7 @@ private struct AppTabBarSlot: View {
                 AppTabBar(
                     selected: router.selectedTab,
                     nightRunning: appState.activeEvent != nil,
-                    liveStage: appState.activeEvent.map { IntoxicationStage.stage(for: appState.currentBAC(for: $0.id)) },
+                    liveStage: appState.activeEvent.map { IntoxicationStage.stage(for: appState.nightStore.currentBAC(for: $0.id)) },
                     profile: friends.myProfile,
                     unseenActivity: activity.unseenCount,
                     friendsOut: friends.liveCount > 0,

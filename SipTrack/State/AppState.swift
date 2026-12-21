@@ -86,7 +86,6 @@ final class AppState: ObservableObject {
     /// (the morning check-in) closes too. Connected by `AppContainer`.
     var onReset: () -> Void = {}
 
-    private var reportsCancellable: AnyCancellable?
 
     // MARK: - Computed
 
@@ -116,21 +115,17 @@ final class AppState: ObservableObject {
         profileStore = profile
         self.session = session
         self.reports = reports
-        nightStore.sources = NightSources(
+        let sources = NightSources(
             uid: { [weak self] in self?.currentUserId },
             profile: { [weak self] in self?.userProfile ?? UserProfile() },
             drinkTypes: { [weak self] in self?.allDrinkTypes ?? DrinkType.presets })
+        nightStore.sources = sources
+        let nights = nightStore
+        reports.nights = ReportsNights(
+            uid: sources.uid, profile: sources.profile, nights: { nights.events }, drinks: { nights.entries },
+            waters: { nights.waterEntries }, foods: { nights.foodEntries }, drinkTypes: sources.drinkTypes)
         liveNight.isReady = { [weak self] in self?.localDataReady ?? false }
         liveNight.photoNudgeUntil = { [weak self] in self?.photoNudgeUntil(for: $0) }
-        reports.nights = ReportsNights(
-            uid: { [weak self] in self?.currentUserId },
-            profile: { [weak self] in self?.userProfile ?? UserProfile() },
-            nights: { [weak self] in self?.events ?? [] },
-            drinks: { [weak self] in self?.entries ?? [] },
-            waters: { [weak self] in self?.waterEntries ?? [] },
-            foods: { [weak self] in self?.foodEntries ?? [] },
-            drinkTypes: { [weak self] in self?.allDrinkTypes ?? DrinkType.presets })
-        reportsCancellable = objectWillChange.sink { [weak reports] _ in reports?.nightsChanged() }
         if Self.protectedDataAvailable {
             loadAll()
             localDataReady = true
@@ -840,8 +835,6 @@ final class AppState: ObservableObject {
         liveNight.refreshIdleReminder()
     }
 
-    func foodList(for eventId: String) -> [FoodEntry] { nightStore.food(on: eventId) }
-
     // MARK: - Profile
 
     /// `explicitShareStats`: only the stats switch passes true, so its "on" reaches the
@@ -917,21 +910,6 @@ final class AppState: ObservableObject {
         // A stats publish held for this merge (sign-in, launch, a stale foreground, or a
         // night ended before it) goes now. A failed pull keeps it held.
         if profileStatsHeld { publishProfileStats() }
-    }
-
-    // MARK: - Night reads, forwarded to NightStore for the screens not moved to it yet
-
-    func currentBAC(for eventId: String) -> Double { nightStore.currentBAC(for: eventId) }
-    func totalDrinks(for eventId: String) -> Int { nightStore.totalDrinks(for: eventId) }
-    func totalCalories(for eventId: String) -> Double { nightStore.totalCalories(for: eventId) }
-    func peakBAC(for event: NightEvent) -> Double { nightStore.peakBAC(for: event) }
-
-    func nightReview(for event: NightEvent, now: Date = .now) -> NightReview {
-        nightStore.nightReview(for: event, now: now)
-    }
-
-    func drinkWarning(for drinkType: DrinkType, size: ServingSizeOption?, event: NightEvent) -> PendingDrinkWarning? {
-        nightStore.drinkWarning(for: drinkType, size: size, event: event)
     }
 
     /// Off hides everything about calories (Settings).

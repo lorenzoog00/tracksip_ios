@@ -22,8 +22,6 @@ final class AppContainer {
     /// Who is signed in and the ways in and out; the profile and its country.
     let session: SessionStore
     let profile: ProfileStore
-    /// The last value of the Crashlytics key "night_active", so it is set only when it changes.
-    private var reportedNightActive: Bool?
 
     // The services: every call to the network or the system that a new feature makes goes
     // through one of these, so its store can be built on fakes in a test.
@@ -148,14 +146,13 @@ final class AppContainer {
         }
     }
 
-    /// Sets "night_active" from the nights now, and again after each change that could move it.
+    /// Keeps the Crashlytics key "night_active" in step with the nights: set now, and again
+    /// after each change that could move it (setting it to the value it has changes nothing).
     private func reportNightActive(_ nights: NightStore) {
         let active = withObservationTracking { nights.activeEvent != nil } onChange: { [weak self] in
             // Told before the change is stored: read the nights once it is.
             Task { @MainActor in self?.reportNightActive(nights) }
         }
-        guard active != reportedNightActive else { return }
-        reportedNightActive = active
         monitoring.set(.nightActive(active))
     }
 

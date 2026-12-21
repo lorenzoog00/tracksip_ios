@@ -90,12 +90,12 @@ struct BACCalculatorCoreTests {
     // MARK: - hoursToZeroBAC
 
     @Test func hoursToZeroBAC_positiveBAC() {
-        let hours = BACCalculator.hoursToZeroBAC(0.08, sex: .male)
-        #expect(hours > 0)
+        var male = UserProfile(); male.sex = .male
+        #expect(BACCalculator.hoursToZeroBAC(0.08, profile: male) > 0)
     }
 
     @Test func hoursToZeroBAC_zeroBAC_returnsZero() {
-        #expect(BACCalculator.hoursToZeroBAC(0, sex: .male) == 0)
+        #expect(BACCalculator.hoursToZeroBAC(0, profile: UserProfile()) == 0)
     }
 
     // MARK: - currentBAC / bacTimeline (integration)

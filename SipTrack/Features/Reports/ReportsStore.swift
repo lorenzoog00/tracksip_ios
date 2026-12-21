@@ -40,10 +40,9 @@ final class ReportsStore {
     /// a friendly "no plan for this one", not an error.
     var morningPlanUnavailable: Set<String> = []
 
+    /// Read from observable stores, so a screen that reads the nights through here draws
+    /// again when they change.
     @ObservationIgnored var nights = ReportsNights()
-    /// Bumped as the app's state changes (`nightsChanged`), so a screen that reads the nights
-    /// through this store draws again, as one that observed the state did.
-    private var nightsRevision = 0
     private let service: any ReportsService
     private let storage: any ReportsStorage
     private let pause: (Duration) async -> Void
@@ -55,16 +54,9 @@ final class ReportsStore {
         self.pause = pause
     }
 
-    private var source: ReportsNights {
-        _ = nightsRevision
-        return nights
-    }
+    func night(_ eventId: String) -> NightEvent? { nights.nights().first { $0.id == eventId } }
 
-    func nightsChanged() { nightsRevision &+= 1 }
-
-    func night(_ eventId: String) -> NightEvent? { source.nights().first { $0.id == eventId } }
-
-    var aiReportsEnabled: Bool { source.profile().aiReportsEnabled == true }
+    var aiReportsEnabled: Bool { nights.profile().aiReportsEnabled == true }
 
     func load() {
         nightRecoveries = storage.loadNightRecoveries()
@@ -124,14 +116,13 @@ final class ReportsStore {
     /// an old night report or an old recovery brief folded into `plannedIds`, so a
     /// morning plan never overwrites an old brief.
     func morningCheckInEventId(now: Date = Date()) -> String? {
-        let source = self.source
-        guard let uid = source.uid() else { return nil }
-        let mine = source.nights().filter { $0.userId == uid }
+        guard let uid = nights.uid() else { return nil }
+        let mine = nights.nights().filter { $0.userId == uid }
         var planned = Set(morningPlans.keys)
         planned.formUnion(nightRecoveries.map(\.id))
         planned.formUnion(mine.filter { $0.aiReport != nil }.map(\.id))
-        let drinks = source.drinks()
-        let drinkTypes = source.drinkTypes()
+        let drinks = nights.drinks()
+        let drinkTypes = nights.drinkTypes()
         return MorningCheckIn.checkInEventId(
             events: mine,
             loggedServings: { night in
@@ -162,25 +153,23 @@ final class ReportsStore {
 
     /// The check-in's one-line recap of the night (`MorningPlanDisplay.recap`).
     func morningRecap(for event: NightEvent) -> String {
-        let source = self.source
-        let nightEntries = source.drinks().filter { $0.eventId == event.id }
+        let nightEntries = nights.drinks().filter { $0.eventId == event.id }
         return MorningPlanDisplay.recap(
             drinks: nightEntries.reduce(0) { $0 + $1.quantity },
-            topDrink: MorningPlanDisplay.topDrinkName(entries: nightEntries, drinkTypes: source.drinkTypes()),
+            topDrink: MorningPlanDisplay.topDrinkName(entries: nightEntries, drinkTypes: nights.drinkTypes()),
             ended: (event.endTime ?? Date()).formatted(date: .omitted, time: .shortened),
-            waters: source.waters().filter { $0.eventId == event.id }.count
+            waters: nights.waters().filter { $0.eventId == event.id }.count
         )
     }
 
     /// Builds a night's morning plan from the check-in. A plan is final once it
     /// exists, and one request runs at a time.
     func requestMorningPlan(eventId: String, symptoms: Set<Symptom>) {
-        let source = self.source
         guard buildingMorningPlanFor == nil, morningPlans[eventId] == nil, !symptoms.isEmpty,
-              let event = source.nights().first(where: { $0.id == eventId }), event.endTime != nil else { return }
+              let event = nights.nights().first(where: { $0.id == eventId }), event.endTime != nil else { return }
         let payload = MorningCheckIn.payload(
-            event: event, entries: source.drinks(), waters: source.waters(), foods: source.foods(),
-            drinkTypes: source.drinkTypes(), profile: source.profile(), symptoms: symptoms, now: Date()
+            event: event, entries: nights.drinks(), waters: nights.waters(), foods: nights.foods(),
+            drinkTypes: nights.drinkTypes(), profile: nights.profile(), symptoms: symptoms, now: Date()
         )
         buildingMorningPlanFor = eventId
         morningPlanFailed.remove(eventId)
@@ -268,14 +257,13 @@ final class ReportsStore {
     /// a plan can really be built and the night wasn't light
     /// (`MorningCheckIn.shouldNotify`).
     func scheduleMorningNotification(for eventId: String) {
-        let source = self.source
-        guard let event = source.nights().first(where: { $0.id == eventId }), let end = event.endTime,
+        guard let event = nights.nights().first(where: { $0.id == eventId }), let end = event.endTime,
               MorningCheckIn.notificationDate(nightEnd: end, now: Date()) != nil else { return }
-        let dose = ReportAlcoholDose(entries: source.drinks().filter { $0.eventId == eventId },
-                                     drinkTypes: source.drinkTypes())
+        let dose = ReportAlcoholDose(entries: nights.drinks().filter { $0.eventId == eventId },
+                                     drinkTypes: nights.drinkTypes())
         guard MorningCheckIn.shouldNotify(
             standardDrinks: dose.standardDrinks, missingServings: dose.missingServings,
-            signedIn: source.uid() != nil, aiEnabled: source.profile().aiReportsEnabled == true
+            signedIn: nights.uid() != nil, aiEnabled: nights.profile().aiReportsEnabled == true
         ) else { return }
         service.notify(MorningCheckIn.notificationRequest(eventId: eventId, nightEnd: end))
     }
