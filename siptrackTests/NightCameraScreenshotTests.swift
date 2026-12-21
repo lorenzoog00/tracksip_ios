@@ -3,10 +3,10 @@ import Testing
 import UIKit
 @testable import siptrack
 
-/// The night camera as it was before it moved to the design system: what the Simulator can
-/// show of it (no camera here), its one-time notice, the preview after the shutter in each
-/// of its states, and the cover of a night that is gone. Into
-/// `build/screenshots/camera/before/`.
+/// The night camera: what the Simulator can show of the old camera view (no camera here)
+/// and its one-time notice, into `build/screenshots/camera/before/`; the preview after the
+/// shutter in each of its states and the cover of a night that is gone, into
+/// `build/screenshots/camera/after/`.
 @Suite(.serialized)
 @MainActor
 struct NightCameraScreenshotTests {
@@ -15,11 +15,13 @@ struct NightCameraScreenshotTests {
         let seen = Self.state(noticeSeen: true)
         let owed = Self.state(noticeSeen: false)
         let event = try #require(seen.events.first)
-        var pages: [ScreenshotRig.Page] = [
+        try await Self.shoot([
             ("no-camera", AnyView(NightCameraView(event: event, onClose: {}).environmentObject(seen))),
             ("notice", AnyView(NightCameraView(event: event, onClose: {}).environmentObject(owed))),
-            ("night-gone", AnyView(NightGoneCover())),
-        ]
+        ], into: "camera/before")
+    }
+
+    @Test func rendersThePreview() async throws {
         let shot = TakenShot(main: Self.photo(.systemIndigo, .systemOrange), inset: Self.photo(.systemTeal, .systemPink),
                              stamp: PhotoStamp(drinkName: "Margarita", drinkIcon: "wine-outline", drinkNumber: 3,
                                                bac: 0.061))
@@ -28,14 +30,17 @@ struct NightCameraScreenshotTests {
             ("preview-posted", .posted, false), ("preview-slow", .slow, false),
             ("preview-rejected", .rejected("That photo can't be posted."), false), ("preview-save", .ready, true),
         ]
-        for (name, phase, keeps) in phases {
-            pages.append((name, AnyView(PostPreviewScreen(
-                shot: shot, phase: phase, keepsOnPhone: keeps,
-                privateLine: keeps ? PhotoPosting.incognitoLine : nil,
-                onPost: {}, onDiscard: {}, onClose: {}
-            ))))
+        var pages: [ScreenshotRig.Page] = phases.map { name, phase, keeps in
+            (name, AnyView(PostPreviewContent(model: .init(shot: shot, phase: phase, keepsOnPhone: keeps,
+                                                           privateLine: keeps ? PhotoPosting.incognitoLine : nil))))
         }
-        try await ScreenshotRig.shoot(pages, into: "camera/before") { view, text, scene in
+        pages.append(("night-gone", AnyView(NightGoneCover())))
+        try await Self.shoot(pages, into: "camera/after")
+    }
+
+    /// Each page as the whole screen of a phone.
+    private static func shoot(_ pages: [ScreenshotRig.Page], into folder: String) async throws {
+        try await ScreenshotRig.shoot(pages, into: folder) { view, text, scene in
             try await ScreenshotRig.draw(
                 view.frame(width: ScreenshotRig.width, height: ScreenshotRig.phoneHeight)
                     .environment(\.dynamicTypeSize, text)

@@ -5,21 +5,21 @@ import SwiftUI
 struct PhotoNudgeRing: View {
     let pulses: Bool
     /// Just outside the camera.
-    var diameter: CGFloat = 60
+    let diameter: CGFloat
     /// How far the soft ring grows before it is gone.
-    var pulseScale: CGFloat = 1.3
+    let pulseScale: CGFloat
     @State private var pulsing = false
 
     var body: some View {
         ZStack {
             if pulses {
                 Circle()
-                    .stroke(AppColors.accent.opacity(0.55), lineWidth: 2)
+                    .stroke(DSColor.accent.opacity(0.55), lineWidth: DSSize.progressLine)
                     .scaleEffect(pulsing ? pulseScale : 1)
                     .opacity(pulsing ? 0 : 1)
             }
             Circle()
-                .strokeBorder(AppColors.accent, lineWidth: 2)
+                .strokeBorder(DSColor.accent, lineWidth: DSSize.progressLine)
         }
         .frame(width: diameter, height: diameter)
         .allowsHitTesting(false)

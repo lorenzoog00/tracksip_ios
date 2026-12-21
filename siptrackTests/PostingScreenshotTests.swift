@@ -12,6 +12,7 @@ import UIKit
 /// Draws posting as the owner sees it, for a look without a device: "Posted · Undo" from
 /// the real toast window above the tab bar, at the default and the largest text size,
 /// and a post on its way in each of its states (posting, waiting, posted, couldn't post).
+/// The camera's preview is `NightCameraScreenshotTests`'.
 /// The PNGs land in `build/screenshots/posting/`, which CI uploads with the
 /// `screenshots` artifact. Only a missing image fails; how they look is for a person.
 @Suite(.serialized)
@@ -133,42 +134,6 @@ struct PostingScreenshotTests {
                 let image = try await Self.render(content, phone: Self.small, in: scene)
                 let size = text == .large ? "default" : "ax3"
                 try ScreenshotRig.save(image, as: "pending-\(entry.name)-375-\(size).png", in: directory)
-            }
-        }
-    }
-
-    /// The preview after the shutter: ready to post, posting, posted, still posting, a
-    /// turned-down post, and the Save variant for a photo that stays on the phone.
-    @Test func rendersPostPreview() async throws {
-        let scene = try await ScreenshotRig.windowScene()
-        let directory = try ScreenshotRig.outputDirectory("posting")
-        let photo = Self.samplePhoto()
-        let selfie = Self.samplePhoto()
-        let shot = TakenShot(main: photo, inset: selfie,
-                             stamp: PhotoStamp(drinkName: "Margarita", drinkIcon: "wine-outline",
-                                               drinkNumber: 3, bac: 0.061))
-        let states: [(name: String, phase: PostProgress.Phase, keeps: Bool)] = [
-            ("ready", .ready, false),
-            ("posting", .posting, false),
-            ("posted", .posted, false),
-            ("slow", .slow, false),
-            ("rejected", .rejected("That photo can't be posted."), false),
-            ("save", .ready, true),
-        ]
-        for text in [DynamicTypeSize.large, .accessibility3] {
-            for state in states {
-                let screen = PostPreviewScreen(
-                    shot: shot,
-                    phase: state.phase,
-                    keepsOnPhone: state.keeps,
-                    privateLine: state.keeps ? PhotoPosting.incognitoLine : nil,
-                    onPost: {}, onDiscard: {}, onClose: {}
-                )
-                .environment(\.dynamicTypeSize, text)
-                .preferredColorScheme(.dark)
-                let image = try await Self.render(screen, phone: Self.small, in: scene)
-                let size = text == .large ? "default" : "ax3"
-                try ScreenshotRig.save(image, as: "preview-\(state.name)-375-\(size).png", in: directory)
             }
         }
     }

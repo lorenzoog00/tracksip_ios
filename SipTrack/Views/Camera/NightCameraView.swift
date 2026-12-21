@@ -98,7 +98,7 @@ enum NightCameraPresence {
 /// small inset with a white edge (tap it, or Swap, to make it the big one), and the stamp
 /// shows above the shutter exactly as friends will see it. Whichever camera is big when
 /// the shutter fires is the big photo of the post. After the shutter the photo shows as it
-/// will post (`PostPreviewScreen`): "Post" sends it and follows it until it is out, then the
+/// will post (`PostPreviewContent`): "Post" sends it and follows it until it is out, then the
 /// camera closes; ✕ drops it and goes back to the camera. Nothing is saved or queued
 /// before Post.
 struct NightCameraView: View {
@@ -119,24 +119,24 @@ struct NightCameraView: View {
     /// The shot on the preview, until Post or ✕.
     @State private var shot: TakenShot?
     /// Its Post button, once tapped.
-    @StateObject private var posting = PostProgress()
+    @StateObject private var posting = PostProgress(center: .shared)
 
     var body: some View {
         ZStack {
             Color.black.ignoresSafeArea()
             if let shot {
-                PostPreviewScreen(
-                    shot: shot,
-                    phase: posting.phase,
-                    keepsOnPhone: NightPhotoCapture.keepsOnPhone(liveNight, appState: appState),
-                    privateLine: PhotoPosting.privateLine(isIncognito: liveNight.isIncognito,
-                                                          hasUsername: appState.postingIdentity.mayPost),
-                    onPost: { post(shot) },
-                    onDiscard: { discard() },
-                    onClose: {
+                PostPreviewContent(
+                    model: .init(
+                        shot: shot,
+                        phase: posting.phase,
+                        keepsOnPhone: NightPhotoCapture.keepsOnPhone(liveNight, appState: appState),
+                        privateLine: PhotoPosting.privateLine(isIncognito: liveNight.isIncognito,
+                                                              hasUsername: appState.postingIdentity.mayPost)
+                    ),
+                    actions: .init(post: { post(shot) }, discard: { discard() }, close: {
                         posting.closing()
                         close()
-                    }
+                    })
                 )
                 .transition(.opacity)
             } else {
@@ -172,9 +172,9 @@ struct NightCameraView: View {
             appState.monitoring.step("preview", "\(phase)")
             switch phase {
             case .posted:
-                closeSoon(after: PostProgress.closeAfterPosted)
+                closeSoon(after: CameraPause.afterPosted)
             case .saved:
-                closeSoon(after: PostProgress.closeAfterSaved)
+                closeSoon(after: CameraPause.afterSaved)
             case .done:
                 close()
             case .ready, .posting, .slow, .rejected:
@@ -506,7 +506,7 @@ struct NightCameraView: View {
                         .font(.subheadline)
                 }
                 // The drink name gives way at large text sizes; the BAC never does.
-                PhotoStampLabel(stamp: stamp, font: .subheadline.weight(.medium))
+                PhotoStampLabel(stamp: stamp)
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 7)
@@ -535,22 +535,6 @@ struct NightCameraView: View {
     private var currentBAC: Double {
         _ = appState.liveNight.bacTick
         return appState.nightStore.currentBAC(for: event.id)
-    }
-
-    /// The stamp's text in white, its BAC part in the stage colour.
-    static func stampText(_ stamp: PhotoStamp) -> AttributedString {
-        let full = stamp.text
-        var plain = AttributedString(full)
-        plain.foregroundColor = AppColors.text
-        guard let bac = stamp.bac else { return plain }
-        let value = BACFormat.percent(bac)
-        guard full.hasSuffix(value) else { return plain }
-        var result = AttributedString(String(full.dropLast(value.count)))
-        result.foregroundColor = AppColors.text
-        var bacPart = AttributedString(value)
-        bacPart.foregroundColor = IntoxicationStage.stage(for: bac).color
-        result += bacPart
-        return result
     }
 
     /// The shutter in the middle, in thumb reach; Swap to its right.
