@@ -1,7 +1,6 @@
 import Foundation
 import UIKit
 import Combine
-import FirebaseFirestore
 
 enum ReportKind: String {
     case username
@@ -9,8 +8,8 @@ enum ReportKind: String {
 }
 
 /// Everything the Friends tab shows: my profile, friends, requests, blocks and the feed.
-/// Reads go straight to Firestore (rules allow exactly these shapes); writes go through
-/// the server callables in `FirebaseManager`.
+/// Everything it asks of the backend goes through its `FriendsService`; finding people by
+/// username through its `SocialService`.
 @MainActor
 final class FriendsStore: ObservableObject {
     @Published private(set) var myProfile: FriendProfile?
@@ -63,12 +62,23 @@ final class FriendsStore: ObservableObject {
     /// The app's, through its state: breadcrumbs only.
     private var monitoring: any Monitoring { appState?.monitoring ?? SilentMonitoring() }
     private var uid: String?
-    /// Bumped by every start/stop so a late Firestore callback from an old account is dropped.
+    /// Bumped by every start/stop so a late listener callback from an old account is dropped.
     private var session = 0
 
-    private var listeners: [ListenerRegistration] = []
-    /// My `public_profiles` doc, kept apart so a failed one can be attached again alone.
-    private var profileListener: ListenerRegistration?
+    /// What a listener of `listeners` is on.
+    private enum Listener: Hashable {
+        /// My `public_profiles` doc, kept apart so a failed one can be attached again alone.
+        case profile
+        case friends, incoming, outgoing, blocked
+        case myNight, myEnded
+        /// A friend's shared night and their ended copies, by uid.
+        case night(String), ended(String)
+    }
+
+    private let service: any FriendsService
+    private let social: any SocialService
+    /// Every listener, removed by `stop()` and when the store goes.
+    private let listeners = ListenerBag<Listener>()
     /// Sets `profileFailed` when the profile hasn't answered in time.
     private var profileTimeout: Task<Void, Never>?
     /// The next automatic try after a failed profile listener.
@@ -80,9 +90,7 @@ final class FriendsStore: ObservableObject {
     private static let profileAnswerTimeout: UInt64 = 10
     private static let profileRetryDelays: [UInt64] = [3, 10, 30, 60]
     private static let profileAutoRetries = 8
-    private var nightListeners: [String: ListenerRegistration] = [:]
     private var nights: [String: SharedNight] = [:]
-    private var myNightListener: ListenerRegistration?
     private var mySharedNight: SharedNight?
     /// Per-friend back-off for night listeners the server denied (expired, not yet TTL-deleted).
     private var nightRetries: [String: Task<Void, Never>] = [:]
@@ -91,7 +99,6 @@ final class FriendsStore: ObservableObject {
 
     /// Per friend, the unexpired ended copies (`shared_nights/{fid}/ended`): nights that
     /// ended and were since replaced in the main doc by a newer night.
-    private var endedListeners: [String: ListenerRegistration] = [:]
     private var endedNights: [String: [SharedNight]] = [:]
     private var endedRetries: [String: Task<Void, Never>] = [:]
     private var endedFailures: [String: Int] = [:]
@@ -105,7 +112,6 @@ final class FriendsStore: ObservableObject {
     /// a copy within 10 min of expiring is left out, and a device clock up to 10 min
     /// behind still gets through.
     private static let endedQueryMargin: TimeInterval = 600
-    private var myEndedListener: ListenerRegistration?
     private var myEndedToken = UUID()
     private var myEndedNights: [SharedNight] = []
 
@@ -124,7 +130,7 @@ final class FriendsStore: ObservableObject {
     /// Called after this account's phone number is added, changed or removed,
     /// since who can be found from contacts depends on it.
     func clearContactCache() {
-        guard let owner = FirebaseManager.shared.currentUserId() else { return }
+        guard let owner = service.currentUid() else { return }
         ContactMatchCache.clear(uid: owner)
     }
 
@@ -136,21 +142,19 @@ final class FriendsStore: ObservableObject {
     private var authCancellable: AnyCancellable?
     private var foregroundCancellable: AnyCancellable?
 
-    private var db: Firestore { Firestore.firestore() }
-
-    init(appState: AppState) {
+    init(appState: AppState, service: any FriendsService = FirebaseFriendsService(),
+         social: any SocialService = FirebaseSocialService()) {
         self.appState = appState
-        authCancellable = FirebaseManager.shared.$isSignedIn
-            .removeDuplicates()
-            .receive(on: RunLoop.main)
-            .sink { [weak self] signedIn in
-                guard let self else { return }
-                if signedIn, let uid = FirebaseManager.shared.currentUserId() {
-                    self.start(uid: uid)
-                } else {
-                    self.stop()
-                }
+        self.service = service
+        self.social = social
+        authCancellable = service.watchAccount { [weak self] uid in
+            guard let self else { return }
+            if let uid {
+                self.start(uid: uid)
+            } else {
+                self.stop()
             }
+        }
         foregroundCancellable = NotificationCenter.default
             .publisher(for: UIApplication.willEnterForegroundNotification)
             .sink { [weak self] _ in
@@ -172,57 +176,44 @@ final class FriendsStore: ObservableObject {
         attachProfile(uid, session: s)
         armProfileTimeout(session: s)
 
-        listeners.append(db.collection("friendships").document(uid).collection("friends")
-            .addSnapshotListener { [weak self] snap, _ in
-                guard let snap else { return }
-                let ids = snap.documents.map(\.documentID)
-                Task { @MainActor [weak self] in
-                    guard let self, self.session == s else { return }
-                    self.friendUids = ids
-                    self.friendsListLoaded = true
-                    self.syncNightListeners(session: s)
-                    self.resolveProfiles(Set(ids), session: s)
-                    self.rebuild()
-                }
-            })
+        listeners.set(service.watchFriends(of: uid) { [weak self] ids in
+            Task { @MainActor [weak self] in
+                guard let self, self.session == s else { return }
+                self.friendUids = ids
+                self.friendsListLoaded = true
+                self.syncNightListeners(session: s)
+                self.resolveProfiles(Set(ids), session: s)
+                self.rebuild()
+            }
+        }, for: .friends)
 
-        listeners.append(db.collection("friend_requests").whereField("to", isEqualTo: uid)
-            .addSnapshotListener { [weak self] snap, _ in
-                guard let snap else { return }
-                let ids = snap.documents.compactMap { $0.data()["from"] as? String }
-                let dates = Self.requestDates(snap.documents.map { FirestoreValues.decoded($0.data()) })
-                Task { @MainActor [weak self] in
-                    guard let self, self.session == s else { return }
-                    self.incomingUids = ids
-                    self.incomingDates = dates
-                    self.resolveProfiles(Set(ids), session: s)
-                    self.rebuild()
-                }
-            })
+        listeners.set(service.watchRequests(to: uid) { [weak self] requests in
+            Task { @MainActor [weak self] in
+                guard let self, self.session == s else { return }
+                self.incomingUids = requests.map(\.from)
+                self.incomingDates = Self.requestDates(requests)
+                self.resolveProfiles(Set(self.incomingUids), session: s)
+                self.rebuild()
+            }
+        }, for: .incoming)
 
-        listeners.append(db.collection("friend_requests").whereField("from", isEqualTo: uid)
-            .addSnapshotListener { [weak self] snap, _ in
-                guard let snap else { return }
-                let ids = snap.documents.compactMap { $0.data()["to"] as? String }
-                Task { @MainActor [weak self] in
-                    guard let self, self.session == s else { return }
-                    self.outgoingUids = ids
-                    self.resolveProfiles(Set(ids), session: s)
-                    self.rebuild()
-                }
-            })
+        listeners.set(service.watchRequests(from: uid) { [weak self] ids in
+            Task { @MainActor [weak self] in
+                guard let self, self.session == s else { return }
+                self.outgoingUids = ids
+                self.resolveProfiles(Set(ids), session: s)
+                self.rebuild()
+            }
+        }, for: .outgoing)
 
-        listeners.append(db.collection("blocks").document(uid).collection("blocked")
-            .addSnapshotListener { [weak self] snap, _ in
-                guard let snap else { return }
-                let ids = snap.documents.map(\.documentID)
-                Task { @MainActor [weak self] in
-                    guard let self, self.session == s else { return }
-                    self.blockedUids = ids
-                    self.resolveProfiles(Set(ids), session: s)
-                    self.rebuild()
-                }
-            })
+        listeners.set(service.watchBlocked(by: uid) { [weak self] ids in
+            Task { @MainActor [weak self] in
+                guard let self, self.session == s else { return }
+                self.blockedUids = ids
+                self.resolveProfiles(Set(ids), session: s)
+                self.rebuild()
+            }
+        }, for: .blocked)
 
         attachMyNight(uid, session: s)
         attachMyEnded(uid, session: s)
@@ -233,40 +224,27 @@ final class FriendsStore: ObservableObject {
     /// before the first answer says "Couldn't connect" and every listener starts over
     /// after a back-off; one after it changes nothing on screen and only this comes back.
     private func attachProfile(_ uid: String, session s: Int) {
-        profileListener?.remove()
-        // includeMetadataChanges: a cache-only "missing" snapshot is skipped below, and the
-        // server confirming it changes only metadata, which is not delivered otherwise.
-        profileListener = db.collection("public_profiles").document(uid)
-            .addSnapshotListener(includeMetadataChanges: true) { [weak self] snap, error in
-                if error != nil {
-                    Task { @MainActor [weak self] in
-                        guard let self, self.session == s else { return }
-                        self.profileListenerFailed(uid: uid, session: s)
-                    }
+        listeners.set(service.watchMyProfile(uid: uid) { [weak self] update in
+            Task { @MainActor [weak self] in
+                guard let self, self.session == s else { return }
+                guard case .value(let profile) = update else {
+                    self.profileListenerFailed(uid: uid, session: s)
                     return
                 }
-                guard let snap else { return }
-                // At an offline cold start the cache can report "missing" for a profile
-                // that exists; wait for the server before deciding there is no username.
-                if !snap.exists && snap.metadata.isFromCache { return }
-                let data = snap.data()
-                Task { @MainActor [weak self] in
-                    guard let self, self.session == s else { return }
-                    let profile = data.flatMap { Self.profile(uid: uid, data: $0) }
-                    self.applyMyProfile(profile, syncNight: true)
-                    self.profileLoaded = true
-                    self.profileFailed = false
-                    self.profileFailures = 0
-                    self.profileTimeout?.cancel()
-                    self.profileTimeout = nil
-                    self.profileRetry?.cancel()
-                    self.profileRetry = nil
-                    self.appState?.postingIdentity = self.postingIdentity
-                    // Now it is known whether there is a username: without one, photos
-                    // still queued are dropped (kept on the phone) before they can post.
-                    PhotoPostCenter.shared.resume()
-                }
+                self.applyMyProfile(profile, syncNight: true)
+                self.profileLoaded = true
+                self.profileFailed = false
+                self.profileFailures = 0
+                self.profileTimeout?.cancel()
+                self.profileTimeout = nil
+                self.profileRetry?.cancel()
+                self.profileRetry = nil
+                self.appState?.postingIdentity = self.postingIdentity
+                // Now it is known whether there is a username: without one, photos
+                // still queued are dropped (kept on the phone) before they can post.
+                PhotoPostCenter.shared.resume()
             }
+        }, for: .profile)
     }
 
     /// No answer from the profile in `profileAnswerTimeout`: "Couldn't connect". The
@@ -282,8 +260,7 @@ final class FriendsStore: ObservableObject {
     }
 
     private func profileListenerFailed(uid: String, session s: Int) {
-        profileListener?.remove()
-        profileListener = nil
+        listeners.remove(.profile)
         profileFailures += 1
         if !profileLoaded { profileFailed = true }
         profileRetry?.cancel()
@@ -319,7 +296,7 @@ final class FriendsStore: ObservableObject {
         guard let uid else { return }
         if !profileLoaded {
             if profileFailed { retryProfileConnection() }
-        } else if profileListener == nil {
+        } else if !listeners.contains(.profile) {
             profileRetry?.cancel()
             profileRetry = nil
             attachProfile(uid, session: session)
@@ -340,34 +317,23 @@ final class FriendsStore: ObservableObject {
     /// Sign-out: remove every listener and clear all state.
     func stop() {
         session &+= 1
-        listeners.forEach { $0.remove() }
-        listeners = []
-        profileListener?.remove()
-        profileListener = nil
+        listeners.removeAll()
         profileTimeout?.cancel()
         profileTimeout = nil
         profileRetry?.cancel()
         profileRetry = nil
         profileFailures = 0
         profileFailed = false
-        nightListeners.values.forEach { $0.remove() }
-        nightListeners = [:]
         nightRetries.values.forEach { $0.cancel() }
         nightRetries = [:]
         nightFailures = [:]
         nights = [:]
-        endedListeners.values.forEach { $0.remove() }
-        endedListeners = [:]
         endedRetries.values.forEach { $0.cancel() }
         endedRetries = [:]
         endedFailures = [:]
         endedTokens = [:]
         endedNights = [:]
-        myNightListener?.remove()
-        myNightListener = nil
         mySharedNight = nil
-        myEndedListener?.remove()
-        myEndedListener = nil
         myEndedNights = []
         // Thread listeners belong to this account; the next one starts clean.
         ThreadStore.clearCache()
@@ -411,12 +377,17 @@ final class FriendsStore: ObservableObject {
     private func resolveProfiles(_ uids: Set<String>, session s: Int) {
         for id in uids where profiles[id] == nil && !resolving.contains(id) {
             resolving.insert(id)
-            Task { [weak self] in
-                let snap = try? await Firestore.firestore().collection("public_profiles").document(id).getDocument()
-                let data = snap?.data()
+            Task { [weak self, service] in
+                // A profile that can't be read is answered like a missing one: nothing to show.
+                let profile: FriendProfile?
+                do {
+                    profile = try await service.profile(uid: id)
+                } catch {
+                    profile = nil
+                }
                 guard let self, self.session == s else { return }
                 self.resolving.remove(id)
-                if let data, let profile = Self.profile(uid: id, data: data) {
+                if let profile {
                     self.profiles[id] = profile
                     self.rebuild()
                 } else {
@@ -427,21 +398,12 @@ final class FriendsStore: ObservableObject {
         }
     }
 
-    /// A `public_profiles` doc, which has no "uid" field: its id is the uid.
-    private nonisolated static func profile(uid: String, data: [String: Any]) -> FriendProfile? {
-        FriendProfile.parse(data, uid: uid)
-    }
-
-    /// When each of these `friend_requests` docs was sent, by sender: its `created_at`
-    /// (ms, or a Timestamp). A request without a readable one gets no entry.
-    private nonisolated static func requestDates(_ docs: [[String: Any]]) -> [String: Date] {
+    /// When each of these requests was sent, by sender. A request without a readable
+    /// `created_at` gets no entry.
+    private static func requestDates(_ requests: [IncomingFriendRequest]) -> [String: Date] {
         var dates: [String: Date] = [:]
-        for data in docs {
-            guard let from = data["from"] as? String,
-                  let sent = ThreadValue.date(data["created_at"]),
-                  sent.timeIntervalSince1970.isFinite
-            else { continue }
-            dates[from] = sent
+        for request in requests {
+            if let sent = request.sentAt { dates[request.from] = sent }
         }
         return dates
     }
@@ -486,9 +448,8 @@ final class FriendsStore: ObservableObject {
     /// the collection cannot be queried.
     private func syncNightListeners(session s: Int) {
         let wanted = Set(friendUids)
-        for (fid, listener) in nightListeners where !wanted.contains(fid) {
-            listener.remove()
-            nightListeners[fid] = nil
+        for case .night(let fid) in listeners.keys where !wanted.contains(fid) {
+            listeners.remove(.night(fid))
         }
         for fid in Array(nightRetries.keys) where !wanted.contains(fid) {
             nightRetries[fid]?.cancel()
@@ -500,13 +461,12 @@ final class FriendsStore: ObservableObject {
         for fid in nights.keys where !wanted.contains(fid) {
             nights[fid] = nil
         }
-        for fid in wanted where nightListeners[fid] == nil && nightRetries[fid] == nil {
+        for fid in wanted where !listeners.contains(.night(fid)) && nightRetries[fid] == nil {
             attachNight(fid, session: s)
         }
 
-        for (fid, listener) in endedListeners where !wanted.contains(fid) {
-            listener.remove()
-            endedListeners[fid] = nil
+        for case .ended(let fid) in listeners.keys where !wanted.contains(fid) {
+            listeners.remove(.ended(fid))
             endedTokens[fid] = nil
         }
         for fid in Array(endedRetries.keys) where !wanted.contains(fid) {
@@ -519,56 +479,40 @@ final class FriendsStore: ObservableObject {
         for fid in Array(endedNights.keys) where !wanted.contains(fid) {
             endedNights[fid] = nil
         }
-        for fid in wanted where endedListeners[fid] == nil && endedRetries[fid] == nil {
+        for fid in wanted where !listeners.contains(.ended(fid)) && endedRetries[fid] == nil {
             attachEnded(fid, session: s)
         }
     }
 
-    /// `shared_nights/{uid}/ended`, unexpired copies only, the 10 that expire last
-    /// (the newest) first. A friend's query must carry the `expires_at` bound or the
-    /// rules deny it whole.
-    private func endedQuery(_ uid: String, after bound: Date) -> Query {
-        db.collection("shared_nights").document(uid).collection("ended")
-            .whereField("expires_at", isGreaterThan: Timestamp(date: bound))
-            .order(by: "expires_at", descending: true)
-            .limit(to: 10)
-    }
-
-    /// Ended copies that can still be shown: parsed, ended and not yet expired.
-    private static func unexpiredEnded(_ docs: [[String: Any]], now: Date) -> [SharedNight] {
-        docs.compactMap { SharedNight(firestore: $0) }
-            .filter { $0.endedAt != nil && $0.expiresAt > now }
+    /// Ended copies that can still be shown: ended and not yet expired.
+    private static func unexpiredEnded(_ nights: [SharedNight], now: Date) -> [SharedNight] {
+        nights.filter { $0.endedAt != nil && $0.expiresAt > now }
     }
 
     private func attachEnded(_ fid: String, session s: Int) {
-        endedListeners[fid]?.remove()
         // A callback already queued by the listener this replaces must not touch the new one.
         let token = UUID()
         endedTokens[fid] = token
         let bound = Date().addingTimeInterval(Self.endedQueryMargin)
-        endedListeners[fid] = endedQuery(fid, after: bound)
-            .addSnapshotListener { [weak self] snap, error in
-                let failed = error != nil || snap == nil
-                let docs = snap?.documents.map { FirestoreValues.decoded($0.data()) } ?? []
-                Task { @MainActor [weak self] in
-                    guard let self, self.session == s, self.endedTokens[fid] == token,
-                          self.friendUids.contains(fid) else { return }
-                    self.endedAnswered.insert(fid)
-                    if failed {
-                        // Keep what was shown (the feed still drops it on expiry): a denial
-                        // here is usually a bound the server clock has passed, fixed by the
-                        // quick re-attach. An unfriending removes the friend's nights anyway.
-                        self.endedListeners[fid]?.remove()
-                        self.endedListeners[fid] = nil
-                        self.retryEnded(fid, session: s)
-                        self.updateNightsKnown()
-                        return
-                    }
-                    self.endedFailures[fid] = nil
-                    self.endedNights[fid] = Self.unexpiredEnded(docs, now: Date())
-                    self.rebuild()
+        listeners.set(service.watchEndedNights(owner: fid, expiringAfter: bound) { [weak self] update in
+            Task { @MainActor [weak self] in
+                guard let self, self.session == s, self.endedTokens[fid] == token,
+                      self.friendUids.contains(fid) else { return }
+                self.endedAnswered.insert(fid)
+                guard case .value(let ended) = update else {
+                    // Keep what was shown (the feed still drops it on expiry): a denial
+                    // here is usually a bound the server clock has passed, fixed by the
+                    // quick re-attach. An unfriending removes the friend's nights anyway.
+                    self.listeners.remove(.ended(fid))
+                    self.retryEnded(fid, session: s)
+                    self.updateNightsKnown()
+                    return
                 }
+                self.endedFailures[fid] = nil
+                self.endedNights[fid] = Self.unexpiredEnded(ended, now: Date())
+                self.rebuild()
             }
+        }, for: .ended(fid))
     }
 
     /// One retry per friend, with growing delays, like `retryNight`.
@@ -581,39 +525,31 @@ final class FriendsStore: ObservableObject {
             try? await Task.sleep(nanoseconds: delay * 1_000_000_000)
             guard !Task.isCancelled, let self, self.session == s else { return }
             self.endedRetries[fid] = nil
-            guard self.friendUids.contains(fid), self.endedListeners[fid] == nil else { return }
+            guard self.friendUids.contains(fid), !self.listeners.contains(.ended(fid)) else { return }
             self.attachEnded(fid, session: s)
         }
     }
 
     private func attachNight(_ fid: String, session s: Int) {
-        nightListeners[fid]?.remove()
-        nightListeners[fid] = db.collection("shared_nights").document(fid)
-            .addSnapshotListener { [weak self] snap, error in
-                let failed = error != nil
-                let data = failed ? nil : snap?.data().map(FirestoreValues.decoded)
-                Task { @MainActor [weak self] in
-                    guard let self, self.session == s, self.friendUids.contains(fid) else { return }
-                    self.nightAnswered.insert(fid)
-                    // Missing, unreadable (permission denied once expired or hidden) and
-                    // expired all mean the same thing: nothing to show. No banner.
-                    if !failed {
-                        self.nightFailures[fid] = nil
-                    }
-                    if let data, let night = SharedNight(firestore: data), night.expiresAt > Date() {
-                        self.nights[fid] = night
-                    } else {
-                        self.nights[fid] = nil
-                    }
-                    if failed {
-                        // An errored listener is dead. Try again later so a new night shows up.
-                        self.nightListeners[fid]?.remove()
-                        self.nightListeners[fid] = nil
-                        self.retryNight(fid, session: s)
-                    }
+        listeners.set(service.watchSharedNight(owner: fid) { [weak self] update in
+            Task { @MainActor [weak self] in
+                guard let self, self.session == s, self.friendUids.contains(fid) else { return }
+                self.nightAnswered.insert(fid)
+                // Missing, unreadable (permission denied once expired or hidden) and
+                // expired all mean the same thing: nothing to show. No banner.
+                guard case .value(let night) = update else {
+                    // An errored listener is dead. Try again later so a new night shows up.
+                    self.nights[fid] = nil
+                    self.listeners.remove(.night(fid))
+                    self.retryNight(fid, session: s)
                     self.rebuild()
+                    return
                 }
+                self.nightFailures[fid] = nil
+                self.nights[fid] = night.flatMap { $0.expiresAt > Date() ? $0 : nil }
+                self.rebuild()
             }
+        }, for: .night(fid))
     }
 
     /// One retry per friend, with growing delays. A friend with no night has a live listener
@@ -627,7 +563,7 @@ final class FriendsStore: ObservableObject {
             try? await Task.sleep(nanoseconds: delay * 1_000_000_000)
             guard !Task.isCancelled, let self, self.session == s else { return }
             self.nightRetries[fid] = nil
-            guard self.friendUids.contains(fid), self.nightListeners[fid] == nil else { return }
+            guard self.friendUids.contains(fid), !self.listeners.contains(.night(fid)) else { return }
             self.attachNight(fid, session: s)
         }
     }
@@ -636,51 +572,43 @@ final class FriendsStore: ObservableObject {
 
     /// The owner may always get their own `shared_nights` doc.
     private func attachMyNight(_ uid: String, session s: Int) {
-        myNightListener?.remove()
-        myNightListener = db.collection("shared_nights").document(uid)
-            .addSnapshotListener { [weak self] snap, error in
-                let failed = error != nil
-                let data = failed ? nil : snap?.data().map(FirestoreValues.decoded)
-                Task { @MainActor [weak self] in
-                    guard let self, self.session == s else { return }
-                    if let data, let night = SharedNight(firestore: data), night.expiresAt > Date() {
-                        self.mySharedNight = night
-                    } else {
-                        self.mySharedNight = nil
-                    }
-                    self.monitoring.step("mynight", "start=\(self.mySharedNight?.startedAtMs ?? 0) doc=\(data != nil) failed=\(failed)")
-                    if failed {
-                        // Dead listener; the next foreground attaches it again.
-                        self.myNightListener?.remove()
-                        self.myNightListener = nil
-                    }
-                    self.rebuildMyNights()
+        listeners.set(service.watchSharedNight(owner: uid) { [weak self] update in
+            Task { @MainActor [weak self] in
+                guard let self, self.session == s else { return }
+                let night: SharedNight?
+                let failed: Bool
+                switch update {
+                case .value(let delivered): (night, failed) = (delivered, false)
+                case .ended: (night, failed) = (nil, true)
                 }
+                self.mySharedNight = night.flatMap { $0.expiresAt > Date() ? $0 : nil }
+                self.monitoring.step("mynight", "start=\(self.mySharedNight?.startedAtMs ?? 0) doc=\(night != nil) failed=\(failed)")
+                if failed {
+                    // Dead listener; the next foreground attaches it again.
+                    self.listeners.remove(.myNight)
+                }
+                self.rebuildMyNights()
             }
+        }, for: .myNight)
     }
 
     /// My ended copies. The owner may read all of them; the bound only skips expired
     /// copies TTL has not collected yet.
     private func attachMyEnded(_ uid: String, session s: Int) {
-        myEndedListener?.remove()
         let token = UUID()
         myEndedToken = token
-        myEndedListener = endedQuery(uid, after: Date())
-            .addSnapshotListener { [weak self] snap, error in
-                let failed = error != nil || snap == nil
-                let docs = snap?.documents.map { FirestoreValues.decoded($0.data()) } ?? []
-                Task { @MainActor [weak self] in
-                    guard let self, self.session == s, self.myEndedToken == token else { return }
-                    if failed {
-                        // Dead listener; the next foreground attaches it again.
-                        self.myEndedListener?.remove()
-                        self.myEndedListener = nil
-                        return
-                    }
-                    self.myEndedNights = Self.unexpiredEnded(docs, now: Date())
-                    self.rebuildMyNights()
+        listeners.set(service.watchEndedNights(owner: uid, expiringAfter: Date()) { [weak self] update in
+            Task { @MainActor [weak self] in
+                guard let self, self.session == s, self.myEndedToken == token else { return }
+                guard case .value(let ended) = update else {
+                    // Dead listener; the next foreground attaches it again.
+                    self.listeners.remove(.myEnded)
+                    return
                 }
+                self.myEndedNights = Self.unexpiredEnded(ended, now: Date())
+                self.rebuildMyNights()
             }
+        }, for: .myEnded)
     }
 
     private func rebuildMyNights() {
@@ -699,11 +627,11 @@ final class FriendsStore: ObservableObject {
     private func reattachDeadNightListeners() {
         guard let uid else { return }
         let s = session
-        if myNightListener == nil { attachMyNight(uid, session: s) }
+        if !listeners.contains(.myNight) { attachMyNight(uid, session: s) }
         attachMyEnded(uid, session: s)
         nightRetries.values.forEach { $0.cancel() }
         nightRetries = [:]
-        for fid in friendUids where nightListeners[fid] == nil {
+        for fid in friendUids where !listeners.contains(.night(fid)) {
             attachNight(fid, session: s)
         }
         endedRetries.values.forEach { $0.cancel() }
@@ -716,7 +644,7 @@ final class FriendsStore: ObservableObject {
     // MARK: - Actions (server callables)
 
     func claimUsername(_ name: String) async throws {
-        try await FirebaseManager.shared.claimUsername(name)
+        try await service.claimUsername(name)
     }
 
     /// Saves my display name ("" clears it) and shows the saved name at once,
@@ -725,7 +653,7 @@ final class FriendsStore: ObservableObject {
     @discardableResult
     func setDisplayName(_ name: String) async throws -> String? {
         let s = session
-        let saved = try await FirebaseManager.shared.setDisplayName(name)
+        let saved = try await service.setDisplayName(name)
         // Signed out or switched account while saving: that profile isn't shown any more.
         if session == s, var me = myProfile, me.name != saved {
             me.name = saved
@@ -735,27 +663,7 @@ final class FriendsStore: ObservableObject {
     }
 
     func search(_ q: String) async throws -> [FriendProfile] {
-        try await FirebaseManager.shared.searchUsers(query: q)
-    }
-
-    func suggestions() async throws -> [PersonSuggestion] {
-        try await FirebaseManager.shared.suggestFriends()
-    }
-
-    /// Checks the numbers, which spends one of the account's two checks a day,
-    /// and saves the answer for this account for 24 hours.
-    func contactMatches(phones: [String]) async throws -> ContactMatchResult {
-        let owner = FirebaseManager.shared.currentUserId()
-        let ownerPhone = FirebaseManager.shared.phoneNumber
-        let checkedAt = Date()
-        let result = try await FirebaseManager.shared.matchContacts(phones: phones)
-        // Signed out, switched account or changed number while checking: keep nothing.
-        if let owner, owner == FirebaseManager.shared.currentUserId(),
-           let ownerPhone, ownerPhone == FirebaseManager.shared.phoneNumber {
-            ContactMatchCache.save(ContactMatchCache(result: result, checkedAt: checkedAt, ownerPhone: ownerPhone),
-                                   uid: owner)
-        }
-        return result
+        try await social.searchUsers(query: q)
     }
 
     // MARK: - Friend requests (optimistic)
@@ -820,9 +728,8 @@ final class FriendsStore: ObservableObject {
 
     func sendRequest(to uid: String) async throws {
         try await performOptimistic(.requested, for: uid) {
-            let status = try await FirebaseManager.shared.sendFriendRequest(toUid: uid)
             // They had already asked me, so the server made us friends.
-            return status == "friends" ? .accepted : .requested
+            try await service.sendRequest(to: uid) == .becameFriends ? .accepted : .requested
         }
         // Only reached on success: the first request sent is the moment to ask.
         Task { await PushRegistration.requestIfNeeded(sentCount: 1) }
@@ -830,42 +737,42 @@ final class FriendsStore: ObservableObject {
 
     func respond(to uid: String, accept: Bool) async throws {
         try await performOptimistic(accept ? .accepted : .declined, for: uid) {
-            try await FirebaseManager.shared.respondToFriendRequest(fromUid: uid, accept: accept)
+            try await service.respond(to: uid, accept: accept)
             return accept ? .accepted : .declined
         }
     }
 
     func cancelRequest(to uid: String) async throws {
         try await performOptimistic(.cancelled, for: uid) {
-            try await FirebaseManager.shared.cancelFriendRequest(toUid: uid)
+            try await service.cancelRequest(to: uid)
             return .cancelled
         }
     }
 
     func remove(_ uid: String) async throws {
-        try await FirebaseManager.shared.removeFriend(friendUid: uid)
+        try await service.removeFriend(uid)
     }
 
     func block(_ uid: String) async throws {
-        try await FirebaseManager.shared.blockUser(targetUid: uid)
+        try await service.block(uid)
     }
 
     func unblock(_ uid: String) async throws {
-        try await FirebaseManager.shared.unblockUser(targetUid: uid)
+        try await service.unblock(uid)
     }
 
     func report(_ uid: String, kind: ReportKind) async throws {
-        try await FirebaseManager.shared.reportUser(targetUid: uid, kind: kind.rawValue)
+        try await service.report(uid, kind: kind)
     }
 
     /// Reports a comment by `authorUid` on the night `key`.
     func reportComment(_ commentId: String, by authorUid: String, on key: NightKey) async throws {
-        try await FirebaseManager.shared.reportComment(key, commentId: commentId, authorUid: authorUid)
+        try await service.reportComment(commentId, by: authorUid, on: key)
     }
 
     /// nil removes the photo.
     func setAvatar(_ image: UIImage?) async throws {
-        var payload: Any = NSNull()
+        var jpeg: Data?
         if let image {
             let size = CGSize(width: 256, height: 256)
             let format = UIGraphicsImageRendererFormat()
@@ -877,13 +784,13 @@ final class FriendsStore: ObservableObject {
                 let h = image.size.height * scale
                 image.draw(in: CGRect(x: (size.width - w) / 2, y: (size.height - h) / 2, width: w, height: h))
             }
-            guard let jpeg = resized.jpegData(compressionQuality: 0.7) else {
+            guard let encoded = resized.jpegData(compressionQuality: 0.7) else {
                 throw NSError(domain: "FriendsStore", code: 400,
                               userInfo: [NSLocalizedDescriptionKey: "That photo could not be used."])
             }
-            payload = jpeg.base64EncodedString()
+            jpeg = encoded
         }
-        try await FirebaseManager.shared.setAvatar(jpegBase64: payload)
+        try await service.setAvatar(jpeg: jpeg)
     }
 }
 

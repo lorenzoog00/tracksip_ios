@@ -163,35 +163,6 @@ private nonisolated struct PhotoNightTarget: Equatable {
     let startedAt: Int64
 }
 
-/// The photo listeners by night key. Stops any still running when it goes (with its
-/// store), so a store dropped with its view never leaves one running.
-private nonisolated final class PhotoListenerBag {
-    private var watches: [String: ListenerWatch] = [:]
-
-    var keys: [String] { Array(watches.keys) }
-
-    func contains(_ key: String) -> Bool { watches[key] != nil }
-
-    func set(_ watch: ListenerWatch, for key: String) {
-        watches[key]?.cancel()
-        watches[key] = watch
-    }
-
-    func remove(_ key: String) {
-        watches[key]?.cancel()
-        watches[key] = nil
-    }
-
-    func removeAll() {
-        watches.values.forEach { $0.cancel() }
-        watches = [:]
-    }
-
-    deinit {
-        watches.values.forEach { $0.cancel() }
-    }
-}
-
 /// The photos of every night FriendsStore shows, friends' and mine, newest first, with my
 /// own posts on their way. One listener per night (the newest 50, through `PhotoService`);
 /// the rules allow it only while that night is visible, so the nights come from
@@ -266,7 +237,8 @@ final class FeedStore {
 
     /// The nights listened to now, by night key.
     @ObservationIgnored private var watched: [String: PhotoNightTarget] = [:]
-    private let listeners = PhotoListenerBag()
+    /// The photo listeners by night key.
+    private let listeners = ListenerBag<String>()
     /// Which attach of each night's listener is current.
     @ObservationIgnored private var tokens: [String: UUID] = [:]
     /// Delivered posts by night key, newest first.

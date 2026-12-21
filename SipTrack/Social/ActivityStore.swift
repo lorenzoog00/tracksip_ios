@@ -2,13 +2,13 @@ import Foundation
 import UIKit
 import Combine
 import UserNotifications
-import FirebaseFirestore
 
 /// The activity bell's live state. Listens to `activity/{uid}` (its `seen_at`: when the
 /// bell was last opened) and that inbox's newest rows, mixes in the friend requests
 /// `FriendsStore` keeps, and keeps three counts in step with them: the bell's and the
 /// Social tab's (`unseenCount`), and the app icon's badge. Starts and stops with sign-in,
-/// like `FriendsStore`; the rules themselves are `ActivityFeed`'s.
+/// like `FriendsStore`; the rules themselves are `ActivityFeed`'s, and the backend is its
+/// `ActivityService`.
 @MainActor
 final class ActivityStore: ObservableObject {
     /// What the list shows, newest first.
@@ -22,12 +22,16 @@ final class ActivityStore: ObservableObject {
     @Published private(set) var arrivals = 0
 
     private let friends: FriendsStore
+    private let service: any ActivityService
     private var uid: String?
-    /// Bumped by every start/stop so a late Firestore callback from an old account is dropped.
+    /// Bumped by every start/stop so a late listener callback from an old account is dropped.
     private var session = 0
-    /// nil after a failure, until the app comes back to the front.
-    private var inboxListener: ListenerRegistration?
-    private var itemsListener: ListenerRegistration?
+    /// What a listener of `listeners` is on.
+    private enum Listener: Hashable {
+        case inbox, items
+    }
+    /// Gone after a failure, until the app comes back to the front.
+    private let listeners = ListenerBag<Listener>()
 
     /// `seen_at` as last read; nil while the bell was never opened. A failure after a read
     /// keeps it.
@@ -66,22 +70,18 @@ final class ActivityStore: ObservableObject {
 
     private var cancellables: Set<AnyCancellable> = []
 
-    private var db: Firestore { Firestore.firestore() }
-
-    init(friends: FriendsStore) {
+    init(friends: FriendsStore, service: any ActivityService = FirebaseActivityService()) {
         self.friends = friends
-        FirebaseManager.shared.$isSignedIn
-            .removeDuplicates()
-            .receive(on: RunLoop.main)
-            .sink { [weak self] signedIn in
-                guard let self else { return }
-                if signedIn, let uid = FirebaseManager.shared.currentUserId() {
-                    self.start(uid: uid)
-                } else {
-                    self.stop()
-                }
+        self.service = service
+        service.watchAccount { [weak self] uid in
+            guard let self else { return }
+            if let uid {
+                self.start(uid: uid)
+            } else {
+                self.stop()
             }
-            .store(in: &cancellables)
+        }
+        .store(in: &cancellables)
 
         friends.$incomingRequests
             .sink { [weak self] requests in
@@ -148,10 +148,7 @@ final class ActivityStore: ObservableObject {
     func stop() {
         let wasSignedIn = uid != nil
         session &+= 1
-        inboxListener?.remove()
-        inboxListener = nil
-        itemsListener?.remove()
-        itemsListener = nil
+        listeners.removeAll()
         uid = nil
         seenAt = nil
         items = []
@@ -221,8 +218,7 @@ final class ActivityStore: ObservableObject {
             items[index].opened = true
             rebuild()
         }
-        db.collection("activity").document(uid).collection("items").document(itemId)
-            .updateData(["opened": true], completion: nil)
+        service.markOpened(uid: uid, itemId: itemId)
     }
 
     /// Accepted on the list: the row says "Friends ✓" at once, until the list closes. A
@@ -286,12 +282,7 @@ final class ActivityStore: ObservableObject {
             return
         }
         seenAt = max(seenAt ?? .distantPast, Date())
-        db.collection("activity").document(uid)
-            .setData(["seen_at": FieldValue.serverTimestamp()]) { _ in
-                // Firestore's callback isn't known to run on the main actor.
-                guard let done else { return }
-                Task { @MainActor in done() }
-            }
+        service.markSeen(uid: uid, completion: done)
     }
 
     // MARK: - Rows and counts
@@ -370,37 +361,30 @@ final class ActivityStore: ObservableObject {
 
     // MARK: - Listeners
 
-    /// `activity/{uid}`. A pending `serverTimestamp` (this phone just opened or closed the
-    /// list) reads as its local estimate, so it counts at once.
+    /// `activity/{uid}`'s `seen_at`.
     private func attachInbox(_ uid: String, session s: Int) {
-        inboxListener?.remove()
-        inboxListener = db.collection("activity").document(uid)
-            .addSnapshotListener { [weak self] snap, error in
-                let failed = error != nil || snap == nil
-                let seen = ThreadValue.date(snap?.data(with: .estimate).map(FirestoreValues.decoded)?["seen_at"])
-                Task { @MainActor [weak self] in
-                    guard let self, self.session == s else { return }
-                    self.applyInbox(seen: seen, failed: failed)
+        listeners.set(service.watchSeenAt(uid: uid) { [weak self] update in
+            Task { @MainActor [weak self] in
+                guard let self, self.session == s else { return }
+                switch update {
+                case .value(let seen): self.applyInbox(seen: seen, failed: false)
+                case .ended: self.applyInbox(seen: nil, failed: true)
                 }
             }
+        }, for: .inbox)
     }
 
-    /// `activity/{uid}/items`, the newest `ActivityFeed.listLimit` by `at`.
+    /// The newest `ActivityFeed.listLimit` rows.
     private func attachItems(_ uid: String, session s: Int) {
-        itemsListener?.remove()
-        itemsListener = db.collection("activity").document(uid).collection("items")
-            .order(by: "at", descending: true)
-            .limit(to: ActivityFeed.listLimit)
-            .addSnapshotListener { [weak self] snap, error in
-                let failed = error != nil || snap == nil
-                let parsed = (snap?.documents ?? []).compactMap { doc in
-                    ActivityItem.parse(FirestoreValues.decoded(doc.data()), id: doc.documentID)
-                }
-                Task { @MainActor [weak self] in
-                    guard let self, self.session == s else { return }
-                    self.applyItems(parsed, failed: failed)
+        listeners.set(service.watchItems(uid: uid, limit: ActivityFeed.listLimit) { [weak self] update in
+            Task { @MainActor [weak self] in
+                guard let self, self.session == s else { return }
+                switch update {
+                case .value(let parsed): self.applyItems(parsed, failed: false)
+                case .ended: self.applyItems([], failed: true)
                 }
             }
+        }, for: .items)
     }
 
     /// An answer without an error is a read (`inboxRead`), a doc that doesn't exist yet
@@ -409,8 +393,7 @@ final class ActivityStore: ObservableObject {
     /// empty and without a number; failing after one, it keeps the last `seen_at`.
     private func applyInbox(seen: Date?, failed: Bool) {
         if failed {
-            inboxListener?.remove()
-            inboxListener = nil
+            listeners.remove(.inbox)
         } else {
             inboxRead = true
             seenAt = seen
@@ -422,8 +405,7 @@ final class ActivityStore: ObservableObject {
     private func applyItems(_ parsed: [ActivityItem], failed: Bool) {
         itemsAnswered = true
         if failed {
-            itemsListener?.remove()
-            itemsListener = nil
+            listeners.remove(.items)
         }
         items = failed ? [] : parsed
         rebuild()
@@ -433,8 +415,8 @@ final class ActivityStore: ObservableObject {
     /// rules not deployed yet) tries again.
     private func reattachDeadListeners() {
         guard let uid else { return }
-        if inboxListener == nil { attachInbox(uid, session: session) }
-        if itemsListener == nil { attachItems(uid, session: session) }
+        if !listeners.contains(.inbox) { attachInbox(uid, session: session) }
+        if !listeners.contains(.items) { attachItems(uid, session: session) }
     }
 }
 
