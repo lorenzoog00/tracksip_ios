@@ -1,5 +1,4 @@
 import Foundation
-import FirebaseFirestore
 
 /// One drink as a friend sees it: name, icon and time only. Never volume, ABV or comment.
 nonisolated struct SharedDrink: Equatable {
@@ -115,13 +114,15 @@ nonisolated struct SharedNight: Equatable {
 
     // MARK: - Firestore
 
-    /// Privacy: drinks carry only name, icon and time. Firestore rules cannot inspect
-    /// list elements, so the client is the only guard against leaking more.
+    /// The `shared_nights` doc, with `expires_at` as a `Date`: the service stores it as a
+    /// Timestamp (`FirestoreValues.encoded`). Privacy: drinks carry only name, icon and time.
+    /// Firestore rules cannot inspect list elements, so the client is the only guard
+    /// against leaking more.
     func firestoreData() -> [String: Any] {
         var data: [String: Any] = [
             "started_at": SharedNight.ms(startedAt),
             "last_drink_at": SharedNight.ms(lastDrinkAt),
-            "expires_at": Timestamp(date: expiresAt),
+            "expires_at": expiresAt,
             "samples": samples,
             "drinks": drinks.map { drink -> [String: Any] in
                 ["name": drink.name, "icon": drink.icon, "at": SharedNight.ms(drink.at)]
@@ -142,12 +143,13 @@ nonisolated struct SharedNight: Equatable {
     /// let through. Rejects non-finite or out-of-window times (2020-01-01 ... now + 2 days)
     /// and non-finite samples; clamps samples to 0...1, and a last drink or end before
     /// the start (older builds can write a backdated last drink) to the start. Nothing
-    /// built here can trap when converted to Int later.
+    /// built here can trap when converted to Int later. `expires_at` is a `Date`, as
+    /// `FirestoreValues.decoded` hands it over.
     init?(firestore data: [String: Any], now: Date = Date()) {
         let latest = now.timeIntervalSince1970 * 1000 + SharedNight.futureSlackMs
         guard let started = SharedNight.time(data["started_at"], latest: latest),
               let rawLastDrink = SharedNight.time(data["last_drink_at"], latest: latest),
-              let expires = data["expires_at"] as? Timestamp,
+              let expiresAt = data["expires_at"] as? Date,
               let rawSamples = data["samples"] as? [Any],
               let rawDrinks = data["drinks"] as? [Any]
         else { return nil }
@@ -175,7 +177,6 @@ nonisolated struct SharedNight: Equatable {
             drinks.append(SharedDrink(name: name, icon: icon, at: SharedNight.date(ms: at)))
         }
 
-        let expiresAt = expires.dateValue()
         guard expiresAt.timeIntervalSince1970.isFinite else { return nil }
 
         self.init(
