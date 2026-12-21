@@ -438,9 +438,11 @@ final class FirebaseManager: ObservableObject {
         readyPhoneAuths.contains { $0.canHandleNotification(userInfo) }
     }
 
-    /// Whether the URL is Firebase phone auth's reCAPTCHA return.
+    /// Whether the URL is a sign-in's return, and taken: Firebase phone auth's reCAPTCHA, then
+    /// Google's.
     func handlesAuthURL(_ url: URL) -> Bool {
         [auth, phoneAuthInstance].compactMap { $0 }.contains { $0.canHandle(url) }
+            || GIDSignIn.sharedInstance.handle(url)
     }
 
     /// Re-reads the account so a number added, changed or removed on another
