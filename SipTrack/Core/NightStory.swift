@@ -68,15 +68,15 @@ struct NightStory {
         }
         if let stretch = review.strongestWindow(seconds: 1800) {
             let drinks = BACCalculator.standardDrinks(alcoholGrams: stretch.grams)
-            add(String(format: "%.1f standard drinks logged in your busiest 30 minutes.", drinks), at: stretch.start)
+            add("\(NightFormat.decimal(drinks)) standard drinks logged in your busiest 30 minutes.", at: stretch.start)
         }
         if let peak = sessionPeak, let limit = review.ceiling.line, peak.bac >= 2 * limit {
-            add(String(format: "The estimated peak was %.1f× the %@.", peak.bac / limit,
-                       review.ceiling.name.lowercased()), at: peak.date)
+            add("The estimated peak was \(NightFormat.decimal(peak.bac / limit))× the \(review.ceiling.name.lowercased()).",
+                at: peak.date)
         }
         if let comparison = review.comparison {
-            add(String(format: "%.1f standard drinks per hour, compared with %.1f on recent nights.",
-                       comparison.pace, comparison.usualPace), at: end)
+            add("\(NightFormat.decimal(comparison.pace)) standard drinks per hour, compared with "
+                + "\(NightFormat.decimal(comparison.usualPace)) on recent nights.", at: end)
         }
         if let water = review.waters.first {
             add("Water logged at \(NightReview.time(water.timestamp))".sentence, at: water.timestamp)

@@ -414,7 +414,7 @@ private struct SummaryShareCard: View {
                     }
                     ShareMiniStat(emoji: "💧", value: "\(waterCount)", label: "water")
                     Rectangle().fill(.white.opacity(0.08)).frame(width: 1, height: 36)
-                    ShareMiniStat(emoji: "🥃", value: String(format: "%.1f", standardDrinks), label: "std")
+                    ShareMiniStat(emoji: "🥃", value: NightFormat.decimal(standardDrinks), label: "std")
                 }
                 .padding(.vertical, 16)
                 .background(.white.opacity(0.05))
