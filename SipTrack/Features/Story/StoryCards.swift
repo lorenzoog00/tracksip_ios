@@ -66,7 +66,7 @@ struct StoryCardView: View {
                     StoryEndCardView(story: story, caption: caption, reservesControls: showsSpine)
                         .background {
                             ZStack {
-                                LinearGradient(colors: [AppColors.surfaceTop, AppColors.background],
+                                LinearGradient(colors: [DSColor.surfaceRaised, DSColor.background],
                                                startPoint: .topLeading, endPoint: .bottomTrailing)
                                 if let image {
                                     GeometryReader { proxy in
@@ -90,7 +90,7 @@ struct StoryCardView: View {
                 }
             }
         }
-        .background(AppColors.background)
+        .background(DSColor.background)
         .foregroundStyle(.white)
         .environment(\.colorScheme, .dark)
     }
@@ -103,13 +103,13 @@ struct StoryCardView: View {
                     .font(.subheadline.monospacedDigit().weight(.semibold))
                     .contentTransition(reduceMotion ? .identity : .opacity)
                 Spacer()
-                Image(systemName: "drop.fill").foregroundStyle(AppColors.accentWarm)
+                Image(systemName: "drop.fill").foregroundStyle(DSColor.accent)
                     .accessibilityLabel("Tracksip")
             }
             Spacer(minLength: 12)
             if !story.review.timeline.isEmpty {
                 Text(BACFormat.percent(moment.bac))
-                    .font(.system(size: min(size.width * 0.18, 72), weight: .bold, design: .serif))
+                    .dsPictureFont(size: min(size.width * 0.18, StoryLayout.bacMaxSize), weight: .bold, design: .serif)
                     .monospacedDigit()
                     .contentTransition(reduceMotion ? .identity : .numericText(value: moment.bac * 1000))
                     .accessibilityLabel("Estimated BAC " + BACFormat.spoken(moment.bac))
@@ -125,14 +125,14 @@ struct StoryCardView: View {
             if showsSpine, !story.review.timeline.isEmpty {
                 StorySpineView(path: story.review.path, ceiling: story.review.ceiling, time: moment.timestamp)
                     .frame(height: 36)
-                    .padding(.top, 10)
+                    .padding(.top, StoryLayout.spineGap)
             } else {
                 Color.clear.frame(height: 46)
             }
         }
-        .padding(.horizontal, 24)
-        .padding(.top, showsSpine ? 92 : 70)
-        .padding(.bottom, showsSpine ? 60 : 42)
+        .padding(.horizontal, DSSpacing.l)
+        .padding(.top, showsSpine ? StoryLayout.topWithControls : StoryLayout.top)
+        .padding(.bottom, showsSpine ? StoryLayout.bottomWithControls : StoryLayout.bottom)
         .frame(width: size.width, height: size.height)
         .background {
             photoBackdrop(color: stage.color)
@@ -143,7 +143,7 @@ struct StoryCardView: View {
     private func photoBackdrop(color: Color) -> some View {
         GeometryReader { geometry in
             ZStack {
-                LinearGradient(colors: [color.opacity(0.28), AppColors.background], startPoint: .topTrailing, endPoint: .bottomLeading)
+                LinearGradient(colors: [color.opacity(0.28), DSColor.background], startPoint: .topTrailing, endPoint: .bottomLeading)
                 if let image {
                     NightPhotoFrame(image: image, size: geometry.size)
                         .id(moment.id)
@@ -198,7 +198,7 @@ struct StorySpineView: View {
         }
         .task(id: sweep?.started) {
             guard let sweep else { return }
-            do { try await Task.sleep(for: .seconds(SpineSweep.duration)) } catch { return }
+            do { try await SpineSweep.played() } catch { return }
             if self.sweep?.started == sweep.started { self.sweep = nil }
         }
         .accessibilityHidden(true)
@@ -221,27 +221,14 @@ struct StorySpineView: View {
             let curve = Path(path.cgPath(in: bounds, yMax: yMax))
             let bac = BACCalculator.interpolatedBAC(at: time, sorted: path.samples)
             let dot = path.point(at: time, bac: bac, in: bounds, yMax: yMax)
-            context.stroke(curve, with: .color(AppColors.accentWarm.opacity(0.27)), lineWidth: 1)
+            context.stroke(curve, with: .color(DSColor.accent.opacity(0.27)), lineWidth: 1)
             var revealed = context
             revealed.clip(to: Path(CGRect(x: -1, y: -2, width: dot.x + 2, height: bounds.height + 4)))
-            revealed.stroke(curve, with: .color(AppColors.accentWarm), lineWidth: 1.5)
+            revealed.stroke(curve, with: .color(DSColor.accent), lineWidth: 1.5)
             context.fill(Path(ellipseIn: CGRect(x: dot.x - 5, y: dot.y - 5, width: 10, height: 10)),
-                         with: .color(AppColors.accentWarm.opacity(0.18)))
+                         with: .color(DSColor.accent.opacity(0.18)))
             context.fill(Path(ellipseIn: CGRect(x: dot.x - 3, y: dot.y - 3, width: 6, height: 6)), with: .color(.white))
         }
-    }
-}
-
-private struct SpineSweep {
-    static let duration = 0.30
-    let from: Date
-    let to: Date
-    let started: Date
-
-    func date(at frame: Date) -> Date {
-        let progress = min(1, max(0, frame.timeIntervalSince(started) / Self.duration))
-        let eased = progress * progress * (3 - 2 * progress)
-        return from.addingTimeInterval(to.timeIntervalSince(from) * eased)
     }
 }
 
@@ -256,15 +243,15 @@ private struct StoryEndCardView: View {
         VStack(alignment: .leading, spacing: 13) {
             Spacer(minLength: reservesControls ? 84 : 54)
             Text(review.event.displayName)
-                .font(.system(size: 30, weight: .bold, design: .serif))
+                .dsPictureFont(size: StoryLayout.endTitleSize, weight: .bold, design: .serif)
                 .lineLimit(2)
                 .minimumScaleFactor(0.8)
             Text(review.event.startTime, format: .dateTime.month(.wide).day().year().english)
                 .font(.subheadline)
-                .foregroundStyle(AppColors.textSecondary)
+                .foregroundStyle(DSColor.textSecondary)
             Text(NightReview.duration(Int(review.end.timeIntervalSince(review.event.startTime) / 60)))
                 .font(.caption)
-                .foregroundStyle(AppColors.textSecondary)
+                .foregroundStyle(DSColor.textSecondary)
 
             HStack(alignment: .top, spacing: 10) {
                 stat("Drinks", value: "\(review.drinkCount)")
@@ -277,15 +264,15 @@ private struct StoryEndCardView: View {
             }
             recapBlock(icon: "waveform.path.ecg", title: "BAC context", text: limitText)
             if let note = caption ?? reportLine ?? story.suggestions["end"] ?? review.highlights.first?.detail, !note.isEmpty {
-                Text(note).font(.caption).lineLimit(3).foregroundStyle(AppColors.textSecondary)
+                Text(note).font(.caption).lineLimit(3).foregroundStyle(DSColor.textSecondary)
             }
             Spacer(minLength: 12)
             Label("Tracksip", systemImage: "drop.fill")
                 .font(.footnote.weight(.semibold))
-                .foregroundStyle(AppColors.accentWarm)
+                .foregroundStyle(DSColor.accent)
         }
-        .padding(.horizontal, 24)
-        .padding(.bottom, reservesControls ? 60 : 44)
+        .padding(.horizontal, DSSpacing.l)
+        .padding(.bottom, reservesControls ? StoryLayout.bottomWithControls : StoryLayout.endBottom)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
     }
 
@@ -329,7 +316,7 @@ private struct StoryEndCardView: View {
     private func stat(_ label: String, value: String) -> some View {
         VStack(alignment: .leading, spacing: 3) {
             Text(value).font(.headline.monospacedDigit()).lineLimit(1).minimumScaleFactor(0.7)
-            Text(label).font(.caption2).foregroundStyle(AppColors.textSecondary)
+            Text(label).font(.caption2).foregroundStyle(DSColor.textSecondary)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -337,12 +324,28 @@ private struct StoryEndCardView: View {
     private func recapBlock(icon: String, title: String, text: String) -> some View {
         VStack(alignment: .leading, spacing: 5) {
             Label(title, systemImage: icon).font(.subheadline.weight(.semibold))
-                .foregroundStyle(AppColors.accentWarm)
+                .foregroundStyle(DSColor.accent)
             Text(text).font(.caption)
-                .foregroundStyle(AppColors.textSecondary)
+                .foregroundStyle(DSColor.textSecondary)
         }
         .frame(maxWidth: .infinity, minHeight: 64, alignment: .topLeading)
-        .padding(12)
-        .background(AppColors.surface, in: RoundedRectangle(cornerRadius: 12))
+        .padding(DSSpacing.s)
+        .background(DSColor.surface, in: RoundedRectangle(cornerRadius: DSRadius.control))
     }
+}
+
+/// The fixed layout of a story card. A card is a picture the size of the phone, the same
+/// in the player and in the exported video, so its margins and sizes are its own and do
+/// not follow the spacing scale.
+enum StoryLayout {
+    /// Above the card's text: room for the progress rail and the buttons, or none in a video.
+    static let topWithControls: CGFloat = 92
+    static let top: CGFloat = 70
+    /// Below it: room for the caption button, or none in a video.
+    static let bottomWithControls: CGFloat = 60
+    static let bottom: CGFloat = 42
+    static let endBottom: CGFloat = 44
+    static let spineGap: CGFloat = 10
+    static let bacMaxSize: CGFloat = 72
+    static let endTitleSize: CGFloat = 30
 }

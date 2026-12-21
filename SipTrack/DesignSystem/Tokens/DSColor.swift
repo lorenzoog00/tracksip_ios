@@ -34,6 +34,14 @@ nonisolated enum DSColor {
     static let brand = accent
     static let onBrand = background
 
+    /// A drink's colour when it has none of its own, by its icon (`DrinkType.color`).
+    nonisolated enum Drink {
+        static let beer = Color(rgb: 0xF0A830)
+        static let redWine = Color(rgb: 0xC0392B)
+        static let whiteWine = Color(rgb: 0xECF0F1)
+        static let sparkling = Color(rgb: 0xF1C40F)
+    }
+
     /// The seven alcohol stages, Sober to Danger, for `IntoxicationStage`. A stage's colour
     /// paints its BAC, its word and the camera on a live night. Sober is teal, so it never
     /// reads as live green; Danger is the one dark enough for white on it.

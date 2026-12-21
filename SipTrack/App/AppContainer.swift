@@ -41,7 +41,8 @@ final class AppContainer {
     /// Starting, editing and deleting a night, with everything else each one reaches.
     let nightActions: NightActions
     /// Each night's story: captions, photos left out, its video.
-    let nightStories = NightStoryStore(storage: DataStore.shared, photos: { NightPhotoStore.assets(eventId: $0) })
+    let nightStories = NightStoryStore(storage: DataStore.shared, photos: { NightPhotoStore.assets(eventId: $0) },
+                                       deletePhoto: { await PhotoPostCenter.shared.delete(localAssetId: $0) })
 
     private init() {
         // Normally a no-op: didFinishLaunching configured Firebase already. Kept so
@@ -102,7 +103,7 @@ final class AppContainer {
             publicProfile: { uid in try await FirebaseManager.shared.fetchPublicProfile(uid: uid) },
             stats: { uid in try await FirebaseManager.shared.fetchProfileStats(uid: uid) }
         )
-        nightActions = NightActions(
+        let nightActions = NightActions(
             start: { state.createEvent(name: $0.name, drivingMode: $0.drivingMode, bacLimit: $0.bacLimit,
                                        targetBAC: $0.targetBAC, stomachState: $0.stomachState,
                                        incognito: $0.incognito) },
@@ -110,6 +111,8 @@ final class AppContainer {
             saveNotes: { state.updateEventNotes(id: $0, notes: $1) },
             retrySync: { state.retrySync() }
         )
+        AppContainer.connectLiveNight(nightActions, to: state)
+        self.nightActions = nightActions
         let router = AppContainer.router(for: state)
         self.router = router
         monitoring.set(.tab(router.selectedTab))
@@ -166,6 +169,26 @@ final class AppContainer {
             Task { @MainActor in self?.reportNightActive(nights) }
         }
         monitoring.set(.nightActive(active))
+    }
+
+    /// The live night's changes on `actions`, over the state: each with its effects.
+    private static func connectLiveNight(_ actions: NightActions, to state: AppState) {
+        actions.deleteLog = { item in
+            switch item {
+            case .drink(let entry): state.deleteEntry(entry.id)
+            case .water(let entry): state.deleteWaterEntry(entry.id)
+            case .food(let entry): state.deleteFoodEntry(entry.id)
+            }
+        }
+        actions.restoreLog = { item in
+            switch item {
+            case .drink(let entry): state.restoreEntry(entry)
+            case .water(let entry): state.restoreWaterEntry(entry)
+            case .food(let entry): state.restoreFoodEntry(entry)
+            }
+        }
+        actions.showNotice = { NoticeCenter.shared.show($0) }
+        actions.showToast = { ToastCenter.shared.show($0) }
     }
 
     /// A Router connected to this state: its links read the running night and the morning

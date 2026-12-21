@@ -204,7 +204,7 @@ struct DrinkFormContent: View {
             let isOn = values.colorHex == swatch.hex
             choice(swatch.name, isOn: isOn, action: { values.colorHex = isOn ? nil : swatch.hex }) {
                 Circle()
-                    .fill(Self.color(swatch.hex))
+                    .fill(DrinkType.color(hex: swatch.hex) ?? DSColor.surfaceRaised)
                     .frame(width: DSSize.swatch, height: DSSize.swatch)
                     .overlay {
                         if isOn {
@@ -241,13 +241,6 @@ struct DrinkFormContent: View {
     }
 
     private static let tile = RoundedRectangle(cornerRadius: DSRadius.inner, style: .continuous)
-
-    /// A drink's stored colour. It is the drink's own data, like an avatar's, not a colour
-    /// of the design.
-    private static func color(_ hex: String) -> Color {
-        guard let fill = DSAvatarFill(hex: hex) else { return DSColor.surfaceRaised }
-        return Color(.sRGB, red: fill.red, green: fill.green, blue: fill.blue)
-    }
 }
 
 /// A field of the drink form: its name on the left, what is typed on the right, and its
