@@ -107,8 +107,8 @@ struct ActiveEventView: View {
         .onAppear { Haptics.shared.prepare() }
         .navigationDestination(isPresented: $showDrinksScreen) { DrinksScreen().endsAboveAppTabBar() }
         .sheet(isPresented: $showDrawer, onDismiss: { afterDrawer(event: event, bacLimit: bacLimit) }) {
-            NightDrinkDrawer(
-                event: event,
+            DrinkPickerScreen(
+                eventId: event.id,
                 onPick: { drink, size in
                     drawerPick = (drink, size)
                     showDrawer = false
@@ -118,7 +118,6 @@ struct ActiveEventView: View {
                     showDrawer = false
                 }
             )
-            .environmentObject(appState)
         }
         .sheet(item: $showEditEntry) { entry in
             EditEntryScreen(entry: entry, onSave: appState.updateEntry,

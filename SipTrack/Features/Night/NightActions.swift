@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import UIKit
 
 /// What a night screen asks of the app beyond `NightStore`: starting, editing and deleting a
 /// night, and each change to the live night, also reach the cloud, the Watch, the Live
@@ -24,6 +25,7 @@ final class NightActions {
     @ObservationIgnored var deleteLog: (NightLogItem) -> Void = { _ in }
     /// Puts a removed log back as it was.
     @ObservationIgnored var restoreLog: (NightLogItem) -> Void = { _ in }
+    @ObservationIgnored var showNotice: (Notice) -> Void = { _ in }
     @ObservationIgnored var showToast: (Toast) -> Void = { _ in }
 
     init(start: @escaping (NightStart) -> NightEvent, delete: @escaping (String) -> Void,
@@ -48,6 +50,35 @@ final class NightActions {
         playHaptic(.light)
         showToast(Toast(icon: "trash", tone: .danger, message: "\(name) removed",
                         action: ToastAction("Undo") { [restoreLog] in restoreLog(item) }))
+    }
+}
+
+extension NightActions {
+    /// "How many milliliters?", for a pour that isn't one of the drink's sizes.
+    func askCustomVolume(for drink: DrinkType, log: @escaping (ServingSizeOption) -> Void) {
+        showNotice(Notice(
+            icon: "drop.fill",
+            title: "How many milliliters?",
+            message: "Enter 1–2,000 mL for \(drink.name).",
+            field: NoticeField(placeholder: "Milliliters (mL)", isSecure: false, keyboardType: .decimalPad) {
+                Self.customVolume(from: $0) != nil
+            },
+            actions: [
+                NoticeAction("Log Drink") { input in
+                    guard let volume = Self.customVolume(from: input) else { return }
+                    log(ServingSizeOption(label: "Custom", volumeMl: volume))
+                },
+                NoticeAction("Cancel", kind: .quiet)
+            ]
+        ))
+    }
+
+    /// The milliliters typed, with a comma or a point, when they are 1 to 2,000.
+    nonisolated static func customVolume(from input: String) -> Double? {
+        let decimal = input.trimmingCharacters(in: .whitespacesAndNewlines)
+            .replacingOccurrences(of: ",", with: ".")
+        guard let volume = Double(decimal), (1...2_000).contains(volume) else { return nil }
+        return volume
     }
 }
 

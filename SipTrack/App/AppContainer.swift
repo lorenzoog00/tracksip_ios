@@ -171,7 +171,6 @@ final class AppContainer {
         monitoring.set(.nightActive(active))
     }
 
-    /// The night screens' changes, each through `AppState`, which runs its effects.
     /// The live night's changes on `actions`, over the state: each with its effects.
     private static func connectLiveNight(_ actions: NightActions, to state: AppState) {
         actions.deleteLog = { item in
@@ -188,6 +187,7 @@ final class AppContainer {
             case .food(let entry): state.restoreFoodEntry(entry)
             }
         }
+        actions.showNotice = { NoticeCenter.shared.show($0) }
         actions.showToast = { ToastCenter.shared.show($0) }
     }
 

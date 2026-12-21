@@ -269,6 +269,7 @@ struct NightDial: View {
     /// How many of each have been logged tonight, by drink type id.
     let counts: [String: Int]
     let onPick: (DrinkType, ServingSizeOption?) -> Void
+    @Environment(NightActions.self) private var actions
 
     var body: some View {
         HStack(alignment: .top, spacing: 18) {
@@ -293,7 +294,7 @@ struct NightDial: View {
                 }
             }
             Button {
-                DrinkPickerList.askCustomVolume(for: drink) { onPick(drink, $0) }
+                actions.askCustomVolume(for: drink) { onPick(drink, $0) }
             } label: {
                 Label("Other…", systemImage: "ellipsis")
             }
@@ -710,57 +711,5 @@ struct NightLogRow: View {
         case .food:
             return nil
         }
-    }
-}
-
-// MARK: - All drinks drawer
-
-struct NightDrinkDrawer: View {
-    let event: NightEvent
-    let onPick: (DrinkType, ServingSizeOption?) -> Void
-    let onManage: () -> Void
-
-    @EnvironmentObject var appState: AppState
-    @Environment(\.dismiss) private var dismiss
-    @State private var showNewDrink = false
-
-    var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(spacing: 18) {
-                    DrinkPickerList(
-                        event: event,
-                        drinkTypes: appState.allDrinkTypes,
-                        onPick: { onPick($0, nil) },
-                        onPickSized: { onPick($0, $1) }
-                    )
-                    Button(action: onManage) {
-                        Label("Manage my drinks", systemImage: "slider.horizontal.3")
-                            .font(.system(size: 16, weight: .semibold))
-                            .foregroundStyle(AppColors.accent)
-                            .frame(minHeight: 44)
-                    }
-                    .buttonStyle(.plain)
-                }
-                .padding(.vertical)
-            }
-            .background(AppColors.background)
-            .scrollDismissesKeyboard(.interactively)
-            .navigationTitle("All drinks")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Close") { dismiss() }
-                }
-                ToolbarItem(placement: .primaryAction) {
-                    Button("New drink") { showNewDrink = true }
-                }
-            }
-            .sheet(isPresented: $showNewDrink) {
-                DrinkFormScreen(existing: nil)
-            }
-        }
-        // "How many milliliters?" is a notice: it has to show over this sheet.
-        .noticeHost()
     }
 }
