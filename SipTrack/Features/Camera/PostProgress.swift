@@ -1,17 +1,5 @@
 import Combine
 import Foundation
-import UIKit
-
-/// A shot on the preview: the photos as the camera arranged them (the big one, then the
-/// small one or nil) and the stamp as it was at the shutter, which is what posts. Held in
-/// memory only: nothing is saved or queued before Post, so Discard (or the app dying on
-/// the preview) leaves nothing behind.
-struct TakenShot: Identifiable {
-    let id = UUID()
-    let main: UIImage
-    let inset: UIImage?
-    let stamp: PhotoStamp
-}
 
 /// What the preview's button says once Post is tapped, following the shot through the
 /// queue: the owner watches it go out where they tapped Post.
@@ -65,7 +53,7 @@ final class PostProgress: ObservableObject {
         }
     }
 
-    /// What became of the shot (`NightPhotoCapture.post`).
+    /// What became of the shot (`NightCameraStore.post`).
     func finished(_ outcome: CaptureOutcome) {
         switch outcome {
         case .queued(let asset):

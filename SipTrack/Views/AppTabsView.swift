@@ -524,7 +524,7 @@ private struct AppTabBarCamera: View {
     var body: some View {
         if let event = appState.activeEvent, event.id == request.eventId {
             // Posts from its own preview, then closes.
-            NightCameraView(event: event, onClose: onClose)
+            NightCameraScreen(event: event, onClose: onClose)
         } else {
             // The night is over or gone: nothing to take a photo for.
             NightGoneCover()

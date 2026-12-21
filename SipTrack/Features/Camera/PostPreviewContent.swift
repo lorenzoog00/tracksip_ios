@@ -96,15 +96,10 @@ struct PostPreviewContent: View {
                 Text("Posting…")
             }
             .opacity(DSOpacity.pressed)
-        case .posted:
+        case .posted, .saved:
             status {
                 Image(systemName: "checkmark")
-                Text("Posted")
-            }
-        case .saved:
-            status {
-                Image(systemName: "checkmark")
-                Text("Saved")
+                Text(model.phase == .posted ? "Posted" : "Saved")
             }
         case .slow:
             closing("Still posting. You can close; it will finish on its own.")
