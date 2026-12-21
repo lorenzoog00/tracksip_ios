@@ -276,9 +276,15 @@ final class FeedStore {
     @ObservationIgnored private var failures: [String: Int] = [:]
 
     /// Starts nothing: a view may make one on every update and keep the first.
-    init(service: any PhotoService = FeedStore.service, posting: PhotoPostCenter? = FeedStore.posting) {
+    init(service: any PhotoService, posting: PhotoPostCenter?) {
         self.service = service
         self.posting = posting
+    }
+
+    /// The app's feed, on the service and queue `AppContainer` set. The statics are read
+    /// here rather than as default arguments, which Swift evaluates outside the main actor.
+    convenience init() {
+        self.init(service: FeedStore.service, posting: FeedStore.posting)
     }
 
     // MARK: - Lifecycle
