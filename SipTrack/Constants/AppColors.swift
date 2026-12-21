@@ -5,7 +5,6 @@ enum AppColors {
     static let surface         = Color(hex: "#141420")
     static let surfaceTop      = Color(hex: "#1C1C2E")   // gradient card top
     static let surfaceBottom   = Color(hex: "#0D0D17")   // gradient card bottom
-    static let surfaceElevated = Color(hex: "#1C1C2E")
     static let card            = Color(hex: "#1A1A2A")
     static let border          = Color(hex: "#2A2A3A")
     static let rimLight        = Color.white.opacity(0.09)   // top-edge glass highlight
