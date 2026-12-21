@@ -1,10 +1,12 @@
 import Foundation
+import SwiftUI
 import Testing
 @testable import siptrack
 
 /// The profile as `ProfileStore` keeps it, on a fake file: saving and what a save sets off,
-/// the first launch's country, Settings' toggles and the limit, favourites, the country
-/// detection prompt, and the account's copy coming down (the fix of PR 183).
+/// the first launch's country, Settings' toggles and the limit, the stats and AI reports
+/// switches, favourites, the country detection prompt, and the account's copy coming down
+/// (the fix of PR 183).
 @MainActor
 struct ProfileStoreTests {
 
@@ -114,6 +116,76 @@ struct ProfileStoreTests {
         profile.update(start)
         profile.updateSetting { $0.bacLimit = 0.05 }
         #expect(profile.userProfile.bacLimit == 0.05)
+    }
+
+    @Test func aBoundSwitchSavesThroughUpdateSetting() {
+        let file = FakeProfileFile()
+        let profile = store(file)
+        var start = UserProfile()
+        start.countryCode = "US"
+        start.driverType = .novice
+        start.bacLimit = 0.08 // out of step with the country, as old code could leave it
+        start.incognitoByDefault = false
+        profile.update(start)
+
+        let incognito = profile.binding(\.incognitoByDefault)
+        incognito.wrappedValue = true
+        #expect(file.stored.incognitoByDefault)
+        #expect(incognito.wrappedValue)
+        #expect(profile.userProfile.bacLimit == us.limit(for: .novice))
+    }
+
+    @Test func caloriesShowAsTheSwitchSays() {
+        let profile = store()
+        profile.updateSetting { $0.showCalories = false }
+        #expect(!profile.showsCalories)
+        profile.updateSetting { $0.showCalories = true }
+        #expect(profile.showsCalories)
+    }
+
+    /// The stats switch is the one save that sends its "on" to the account, and the app is
+    /// told after the save so it can publish or delete the stats.
+    @Test func theStatsSwitchSavesExplicitlyThenTellsTheApp() {
+        let file = FakeProfileFile()
+        let profile = store(file)
+        var saves: [Bool] = []
+        var told: [Bool] = []
+        profile.onSave = { _, explicit in saves.append(explicit) }
+        profile.onShareStatsChanged = { told.append($0) }
+
+        profile.setShareStatsWithFriends(false, signedIn: true)
+        #expect(file.stored.shareStatsWithFriends == false)
+        profile.setShareStatsWithFriends(false, signedIn: true)
+        profile.setShareStatsWithFriends(true, signedIn: true)
+
+        #expect(saves == [true, true])
+        #expect(told == [false, true])
+    }
+
+    @Test func signedOutTheStatsSwitchChangesNothing() {
+        let file = FakeProfileFile()
+        let profile = store(file)
+        var told: [Bool] = []
+        profile.onShareStatsChanged = { told.append($0) }
+        profile.setShareStatsWithFriends(false, signedIn: false)
+        #expect(profile.userProfile.shareStatsWithFriends)
+        #expect(file.saves == 0)
+        #expect(told.isEmpty)
+    }
+
+    @Test func theAIReportsSwitchSavesThenTellsTheAppOnlyWhenItChanges() {
+        let file = FakeProfileFile()
+        let profile = store(file)
+        var told: [Bool] = []
+        profile.onAIReportsChanged = { told.append($0) }
+
+        profile.setAIReportsEnabled(true)
+        profile.setAIReportsEnabled(true)
+        profile.setAIReportsEnabled(false)
+
+        #expect(file.stored.aiReportsEnabled == false)
+        #expect(file.saves == 2)
+        #expect(told == [true, false])
     }
 
     @Test func aFavouriteTogglesAndIsSaved() {
