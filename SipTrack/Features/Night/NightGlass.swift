@@ -195,6 +195,7 @@ struct NightGlass: View {
         }
         .buttonStyle(.plain)
         .padding(.trailing, DSSpacing.xxs)
+        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
         .accessibilityLabel("What the levels mean")
     }
 }

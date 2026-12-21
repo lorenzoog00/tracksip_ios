@@ -27,6 +27,19 @@ final class NightActions {
     @ObservationIgnored var restoreLog: (NightLogItem) -> Void = { _ in }
     @ObservationIgnored var showNotice: (Notice) -> Void = { _ in }
     @ObservationIgnored var showToast: (Toast) -> Void = { _ in }
+    /// Logs a drink into a night, at a size (nil: its usual serving).
+    @ObservationIgnored var addDrink: (_ eventId: String, DrinkType, ServingSizeOption?) -> Void = { _, _, _ in }
+    /// A glass of water, 250 mL.
+    @ObservationIgnored var addWater: (_ eventId: String) -> Void = { _ in }
+    @ObservationIgnored var addFood: (_ eventId: String, StomachState) -> Void = { _, _ in }
+    @ObservationIgnored var updateDrink: (DrinkEntry) -> Void = { _ in }
+    /// Takes back the drink or the glass of water the night screen's toast offers.
+    @ObservationIgnored var undoDrink: () -> Void = {}
+    @ObservationIgnored var undoWater: () -> Void = {}
+    /// Ends the night; "Night over" (`NightOverHost`) plays over the screen as it does.
+    @ObservationIgnored var endNight: (_ eventId: String) -> Void = { _ in }
+    /// True while "Night over" plays.
+    @ObservationIgnored var isNightEnding: () -> Bool = { false }
 
     init(start: @escaping (NightStart) -> NightEvent, delete: @escaping (String) -> Void,
          saveNotes: @escaping (String, String) -> Void, retrySync: @escaping () -> Void) {
