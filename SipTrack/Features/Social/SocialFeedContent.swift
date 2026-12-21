@@ -99,7 +99,10 @@ struct SocialFeedContent<Card: View>: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// Back to the top goes to the scroll's top edge, under the top bar's inset: scrolling to a
     /// row anchored it at the scroll view's own top, behind the bar (the cut-off avatar on 1.0.33).
-    @State private var position = ScrollPosition(edge: .top)
+    /// It starts empty and is emptied again once that scroll ends: a position left on the top
+    /// edge was applied again at every layout (the keyboard of a comment sheet over the feed
+    /// included), sending the feed back to the top and a few points sideways.
+    @State private var position = ScrollPosition(idType: String.self)
 
     var body: some View {
         if scrolls {
@@ -115,6 +118,10 @@ struct SocialFeedContent<Card: View>: View {
             .scrollPosition($position)
             .scrollClipDisabled(zoomedPostId != nil)
             .scrollDisabled(zoomedPostId != nil)
+            // Back at the top, or touched on the way: the top edge is let go of.
+            .onScrollPhaseChange { _, phase in
+                if phase == .idle || phase == .interacting, position.edge != nil { position = ScrollPosition(idType: String.self) }
+            }
             .onChange(of: scrollToTopTrigger) { _, _ in
                 withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.35)) {
                     position.scrollTo(edge: .top)
