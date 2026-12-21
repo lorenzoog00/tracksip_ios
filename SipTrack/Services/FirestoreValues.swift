@@ -38,14 +38,7 @@ extension DocumentReference {
     /// an error.
     func watch<Value>(_ update: @escaping (ListenerUpdate<Value>) -> Void,
                       read: @escaping (DocumentSnapshot) -> Value) -> ListenerWatch {
-        let registration = addSnapshotListener { snap, error in
-            guard error == nil, let snap else {
-                update(.ended)
-                return
-            }
-            update(.value(read(snap)))
-        }
-        return ListenerWatch { registration.remove() }
+        listenerWatch(addSnapshotListener, update, read: read)
     }
 }
 
@@ -54,13 +47,22 @@ extension Query {
     /// an error.
     func watch<Value>(_ update: @escaping (ListenerUpdate<Value>) -> Void,
                       read: @escaping (QuerySnapshot) -> Value) -> ListenerWatch {
-        let registration = addSnapshotListener { snap, error in
-            guard error == nil, let snap else {
-                update(.ended)
-                return
-            }
-            update(.value(read(snap)))
-        }
-        return ListenerWatch { registration.remove() }
+        listenerWatch(addSnapshotListener, update, read: read)
     }
+}
+
+/// The body of both `watch`es: their snapshots share no type.
+private func listenerWatch<Snapshot, Value>(
+    _ listen: (@escaping (Snapshot?, Error?) -> Void) -> ListenerRegistration,
+    _ update: @escaping (ListenerUpdate<Value>) -> Void,
+    read: @escaping (Snapshot) -> Value
+) -> ListenerWatch {
+    let registration = listen { snap, error in
+        guard error == nil, let snap else {
+            update(.ended)
+            return
+        }
+        update(.value(read(snap)))
+    }
+    return ListenerWatch { registration.remove() }
 }

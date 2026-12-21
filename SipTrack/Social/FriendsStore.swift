@@ -184,47 +184,46 @@ final class FriendsStore: ObservableObject {
         attachProfile(uid, session: s)
         armProfileTimeout(session: s)
 
-        listeners.set(service.watchFriends(of: uid) { [weak self] ids in
-            Task { @MainActor [weak self] in
-                guard let self, self.session == s else { return }
-                self.friendUids = ids
-                self.friendsListLoaded = true
-                self.syncNightListeners(session: s)
-                self.resolveProfiles(Set(ids), session: s)
-                self.rebuild()
-            }
-        }, for: .friends)
+        listeners.set(service.watchFriends(of: uid, onMain(s) { store, ids in
+            store.friendUids = ids
+            store.friendsListLoaded = true
+            store.syncNightListeners(session: s)
+            store.resolveProfiles(Set(ids), session: s)
+            store.rebuild()
+        }), for: .friends)
 
-        listeners.set(service.watchRequests(to: uid) { [weak self] requests in
-            Task { @MainActor [weak self] in
-                guard let self, self.session == s else { return }
-                self.incomingUids = requests.map(\.from)
-                self.incomingDates = Self.requestDates(requests)
-                self.resolveProfiles(Set(self.incomingUids), session: s)
-                self.rebuild()
-            }
-        }, for: .incoming)
+        listeners.set(service.watchRequests(to: uid, onMain(s) { store, requests in
+            store.incomingUids = requests.map(\.from)
+            store.incomingDates = Self.requestDates(requests)
+            store.resolveProfiles(Set(store.incomingUids), session: s)
+            store.rebuild()
+        }), for: .incoming)
 
-        listeners.set(service.watchRequests(from: uid) { [weak self] ids in
-            Task { @MainActor [weak self] in
-                guard let self, self.session == s else { return }
-                self.outgoingUids = ids
-                self.resolveProfiles(Set(ids), session: s)
-                self.rebuild()
-            }
-        }, for: .outgoing)
+        listeners.set(service.watchRequests(from: uid, onMain(s) { store, ids in
+            store.outgoingUids = ids
+            store.resolveProfiles(Set(ids), session: s)
+            store.rebuild()
+        }), for: .outgoing)
 
-        listeners.set(service.watchBlocked(by: uid) { [weak self] ids in
-            Task { @MainActor [weak self] in
-                guard let self, self.session == s else { return }
-                self.blockedUids = ids
-                self.resolveProfiles(Set(ids), session: s)
-                self.rebuild()
-            }
-        }, for: .blocked)
+        listeners.set(service.watchBlocked(by: uid, onMain(s) { store, ids in
+            store.blockedUids = ids
+            store.resolveProfiles(Set(ids), session: s)
+            store.rebuild()
+        }), for: .blocked)
 
         attachMyNight(uid, session: s)
         attachMyEnded(uid, session: s)
+    }
+
+    /// A listener's callback that runs `apply` on the main actor, unless the account changed
+    /// since session `s`: a service may call back on any thread, and late.
+    private func onMain<Value>(_ s: Int, _ apply: @escaping (FriendsStore, Value) -> Void) -> (Value) -> Void {
+        { [weak self] value in
+            Task { @MainActor [weak self] in
+                guard let self, self.session == s else { return }
+                apply(self, value)
+            }
+        }
     }
 
     /// My `public_profiles` doc. Firestore ends a listener for good with its error, and
@@ -232,27 +231,24 @@ final class FriendsStore: ObservableObject {
     /// before the first answer says "Couldn't connect" and every listener starts over
     /// after a back-off; one after it changes nothing on screen and only this comes back.
     private func attachProfile(_ uid: String, session s: Int) {
-        listeners.set(service.watchMyProfile(uid: uid) { [weak self] update in
-            Task { @MainActor [weak self] in
-                guard let self, self.session == s else { return }
-                guard case .value(let profile) = update else {
-                    self.profileListenerFailed(uid: uid, session: s)
-                    return
-                }
-                self.applyMyProfile(profile, syncNight: true)
-                self.profileLoaded = true
-                self.profileFailed = false
-                self.profileFailures = 0
-                self.profileTimeout?.cancel()
-                self.profileTimeout = nil
-                self.profileRetry?.cancel()
-                self.profileRetry = nil
-                self.appState?.postingIdentity = self.postingIdentity
-                // Now it is known whether there is a username: without one, photos
-                // still queued are dropped (kept on the phone) before they can post.
-                PhotoPostCenter.shared.resume()
+        listeners.set(service.watchMyProfile(uid: uid, onMain(s) { store, update in
+            guard case .value(let profile) = update else {
+                store.profileListenerFailed(uid: uid, session: s)
+                return
             }
-        }, for: .profile)
+            store.applyMyProfile(profile, syncNight: true)
+            store.profileLoaded = true
+            store.profileFailed = false
+            store.profileFailures = 0
+            store.profileTimeout?.cancel()
+            store.profileTimeout = nil
+            store.profileRetry?.cancel()
+            store.profileRetry = nil
+            store.appState?.postingIdentity = store.postingIdentity
+            // Now it is known whether there is a username: without one, photos
+            // still queued are dropped (kept on the phone) before they can post.
+            PhotoPostCenter.shared.resume()
+        }), for: .profile)
     }
 
     /// No answer from the profile in `profileAnswerTimeout`: "Couldn't connect". The
@@ -508,71 +504,63 @@ final class FriendsStore: ObservableObject {
         let token = UUID()
         endedTokens[fid] = token
         let bound = Date().addingTimeInterval(Self.endedQueryMargin)
-        listeners.set(service.watchEndedNights(owner: fid, expiringAfter: bound) { [weak self] update in
-            Task { @MainActor [weak self] in
-                guard let self, self.session == s, self.endedTokens[fid] == token,
-                      self.friendUids.contains(fid) else { return }
-                self.endedAnswered.insert(fid)
-                guard case .value(let ended) = update else {
-                    // Keep what was shown (the feed still drops it on expiry): a denial
-                    // here is usually a bound the server clock has passed, fixed by the
-                    // quick re-attach. An unfriending removes the friend's nights anyway.
-                    self.listeners.remove(.ended(fid))
-                    self.retry(.ended(fid), session: s)
-                    self.updateNightsKnown()
-                    return
-                }
-                self.failures[.ended(fid)] = nil
-                self.endedNights[fid] = Self.unexpiredEnded(ended, now: Date())
-                self.rebuild()
+        listeners.set(service.watchEndedNights(owner: fid, expiringAfter: bound, onMain(s) { store, update in
+            guard store.endedTokens[fid] == token, store.friendUids.contains(fid) else { return }
+            store.endedAnswered.insert(fid)
+            guard case .value(let ended) = update else {
+                // Keep what was shown (the feed still drops it on expiry): a denial
+                // here is usually a bound the server clock has passed, fixed by the
+                // quick re-attach. An unfriending removes the friend's nights anyway.
+                store.listeners.remove(.ended(fid))
+                store.retry(.ended(fid), session: s)
+                store.updateNightsKnown()
+                return
             }
-        }, for: .ended(fid))
+            store.failures[.ended(fid)] = nil
+            store.endedNights[fid] = Self.unexpiredEnded(ended, now: Date())
+            store.rebuild()
+        }), for: .ended(fid))
     }
 
     private func attachNight(_ fid: String, session s: Int) {
-        listeners.set(service.watchSharedNight(owner: fid) { [weak self] update in
-            Task { @MainActor [weak self] in
-                guard let self, self.session == s, self.friendUids.contains(fid) else { return }
-                self.nightAnswered.insert(fid)
-                // Missing, unreadable (permission denied once expired or hidden) and
-                // expired all mean the same thing: nothing to show. No banner.
-                guard case .value(let night) = update else {
-                    // An errored listener is dead. Try again later so a new night shows up.
-                    self.nights[fid] = nil
-                    self.listeners.remove(.night(fid))
-                    self.retry(.night(fid), session: s)
-                    self.rebuild()
-                    return
-                }
-                self.failures[.night(fid)] = nil
-                self.nights[fid] = night.flatMap { $0.expiresAt > Date() ? $0 : nil }
-                self.rebuild()
+        listeners.set(service.watchSharedNight(owner: fid, onMain(s) { store, update in
+            guard store.friendUids.contains(fid) else { return }
+            store.nightAnswered.insert(fid)
+            // Missing, unreadable (permission denied once expired or hidden) and
+            // expired all mean the same thing: nothing to show. No banner.
+            guard case .value(let night) = update else {
+                // An errored listener is dead. Try again later so a new night shows up.
+                store.nights[fid] = nil
+                store.listeners.remove(.night(fid))
+                store.retry(.night(fid), session: s)
+                store.rebuild()
+                return
             }
-        }, for: .night(fid))
+            store.failures[.night(fid)] = nil
+            store.nights[fid] = night.flatMap { $0.expiresAt > Date() ? $0 : nil }
+            store.rebuild()
+        }), for: .night(fid))
     }
 
     // MARK: - My own night
 
     /// The owner may always get their own `shared_nights` doc.
     private func attachMyNight(_ uid: String, session s: Int) {
-        listeners.set(service.watchSharedNight(owner: uid) { [weak self] update in
-            Task { @MainActor [weak self] in
-                guard let self, self.session == s else { return }
-                let night: SharedNight?
-                let failed: Bool
-                switch update {
-                case .value(let delivered): (night, failed) = (delivered, false)
-                case .ended: (night, failed) = (nil, true)
-                }
-                self.mySharedNight = night.flatMap { $0.expiresAt > Date() ? $0 : nil }
-                self.monitoring.step("mynight", "start=\(self.mySharedNight?.startedAtMs ?? 0) doc=\(night != nil) failed=\(failed)")
-                if failed {
-                    // Dead listener; the next foreground attaches it again.
-                    self.listeners.remove(.myNight)
-                }
-                self.rebuildMyNights()
+        listeners.set(service.watchSharedNight(owner: uid, onMain(s) { store, update in
+            let night: SharedNight?
+            let failed: Bool
+            switch update {
+            case .value(let delivered): (night, failed) = (delivered, false)
+            case .ended: (night, failed) = (nil, true)
             }
-        }, for: .myNight)
+            store.mySharedNight = night.flatMap { $0.expiresAt > Date() ? $0 : nil }
+            store.monitoring.step("mynight", "start=\(store.mySharedNight?.startedAtMs ?? 0) doc=\(night != nil) failed=\(failed)")
+            if failed {
+                // Dead listener; the next foreground attaches it again.
+                store.listeners.remove(.myNight)
+            }
+            store.rebuildMyNights()
+        }), for: .myNight)
     }
 
     /// My ended copies. The owner may read all of them; the bound only skips expired
@@ -580,18 +568,16 @@ final class FriendsStore: ObservableObject {
     private func attachMyEnded(_ uid: String, session s: Int) {
         let token = UUID()
         myEndedToken = token
-        listeners.set(service.watchEndedNights(owner: uid, expiringAfter: Date()) { [weak self] update in
-            Task { @MainActor [weak self] in
-                guard let self, self.session == s, self.myEndedToken == token else { return }
-                guard case .value(let ended) = update else {
-                    // Dead listener; the next foreground attaches it again.
-                    self.listeners.remove(.myEnded)
-                    return
-                }
-                self.myEndedNights = Self.unexpiredEnded(ended, now: Date())
-                self.rebuildMyNights()
+        listeners.set(service.watchEndedNights(owner: uid, expiringAfter: Date(), onMain(s) { store, update in
+            guard store.myEndedToken == token else { return }
+            guard case .value(let ended) = update else {
+                // Dead listener; the next foreground attaches it again.
+                store.listeners.remove(.myEnded)
+                return
             }
-        }, for: .myEnded)
+            store.myEndedNights = Self.unexpiredEnded(ended, now: Date())
+            store.rebuildMyNights()
+        }), for: .myEnded)
     }
 
     private func rebuildMyNights() {

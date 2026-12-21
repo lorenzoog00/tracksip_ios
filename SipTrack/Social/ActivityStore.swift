@@ -192,8 +192,8 @@ final class ActivityStore: ObservableObject {
     /// still there on coming back.
     private func writeSeenInBackground() {
         guard viewing, inboxRead else { return }
-        let task = BackgroundWrite("Marking activity seen")
-        writeSeen { task.end() }
+        let hold = BackgroundHold("Marking activity seen")
+        writeSeen { hold.end() }
     }
 
     /// A row was opened, from the list or from its push: it's no longer unseen. Shown at
@@ -405,27 +405,5 @@ final class ActivityStore: ObservableObject {
         guard let uid else { return }
         if !listeners.contains(.inbox) { attachInbox(uid, session: session) }
         if !listeners.contains(.items) { attachItems(uid, session: session) }
-    }
-}
-
-/// A UIKit background task around one write: the app keeps running after it leaves the
-/// screen until the task ends, so the write reaches the server before iOS suspends it.
-/// Ended once, by `end()` or by iOS running out of time, whichever comes first. UIKit keeps
-/// the expiration handler, and with it this object, until the task ends.
-@MainActor
-private final class BackgroundWrite {
-    private var id = UIBackgroundTaskIdentifier.invalid
-
-    init(_ name: String) {
-        id = UIApplication.shared.beginBackgroundTask(withName: name) {
-            // Not known to run on the main actor: hop, as the listeners do.
-            Task { @MainActor in self.end() }
-        }
-    }
-
-    func end() {
-        guard id != .invalid else { return }
-        UIApplication.shared.endBackgroundTask(id)
-        id = .invalid
     }
 }
