@@ -379,7 +379,7 @@ final class CoachStore {
         } else if !bestBACNight.isEmpty {
             bestBehaviorType = "pace"
             bestBehaviorNight = bestBACNight
-            bestBehaviorDetail = String(format: "%.3f peak BAC", bestBACValue)
+            bestBehaviorDetail = BACFormat.text(bestBACValue) + " peak BAC"
         } else {
             bestBehaviorType = "none"
             bestBehaviorNight = ""

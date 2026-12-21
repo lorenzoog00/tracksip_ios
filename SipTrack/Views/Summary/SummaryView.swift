@@ -375,7 +375,7 @@ private struct SummaryShareCard: View {
                         .blur(radius: 28)
 
                     VStack(spacing: 5) {
-                        Text(String(format: "%.3f%%", meanBAC))
+                        Text(BACFormat.percent(meanBAC))
                             .font(.system(size: 60, weight: .black, design: .monospaced))
                             .foregroundStyle(stage.color)
                             .shadow(color: stage.color.opacity(0.8), radius: 24, x: 0, y: 0)
@@ -489,7 +489,7 @@ private struct ShareHourlyChart: View {
                             .frame(width: barW, height: barH)
                             .overlay(alignment: .top) {
                                 if i == peakIdx && item.bac > 0 {
-                                    Text(String(format: "%.3f", item.bac))
+                                    Text(BACFormat.text(item.bac))
                                         .font(.system(size: 10.5, weight: .bold))
                                         .foregroundStyle(stg.color)
                                         .offset(y: -13)

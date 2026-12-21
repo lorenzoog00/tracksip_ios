@@ -132,7 +132,7 @@ extension CoachSnapshot {
                 let found = facts(event)
                 return CoachReportItem.Night(
                     title: CoachFormat.nightTitle(event.displayName, start: event.startTime),
-                    peak: NightFormat.bac(found.peak),
+                    peak: BACFormat.percent(found.peak),
                     detail: CoachFormat.nightDetail(drinks: found.drinks, start: event.startTime, end: event.endTime)
                 )
             }

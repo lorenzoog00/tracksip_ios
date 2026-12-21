@@ -17,9 +17,6 @@ nonisolated enum Glance {
     static let danger = Color(rgb: 0xFF453A)
     static let water = Color(rgb: 0x40AAFF)
 
-    /// "0.084": the alcohol level to three places. The "%" is drawn apart, smaller.
-    static func bac(_ bac: Double) -> String { String(format: "%.3f", bac) }
-
     /// "1 drink", "3 drinks".
     static func drinks(_ count: Int) -> String { count == 1 ? "1 drink" : "\(count) drinks" }
 

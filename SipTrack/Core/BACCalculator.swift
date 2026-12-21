@@ -20,9 +20,9 @@ nonisolated struct BACRemovalImpact: Equatable, Sendable {
     /// Confirmation text. The peak line only shows while BAC is still heading up,
     /// which is when a just-logged drink matters more ahead than now.
     var message: String {
-        var lines = [String(format: "BAC now: %.3f → %.3f", nowBefore, nowAfter)]
+        var lines = ["BAC now: \(BACFormat.text(nowBefore)) → \(BACFormat.text(nowAfter))"]
         if peakAheadBefore - nowBefore >= 0.001 {
-            lines.append(String(format: "Peak ahead: %.3f → %.3f", peakAheadBefore, peakAheadAfter))
+            lines.append("Peak ahead: \(BACFormat.text(peakAheadBefore)) → \(BACFormat.text(peakAheadAfter))")
         }
         return lines.joined(separator: "\n")
     }

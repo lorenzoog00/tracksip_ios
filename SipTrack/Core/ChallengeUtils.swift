@@ -44,7 +44,7 @@ struct ChallengeUtils {
         case .maxMonthlyAvgBAC:
             label = current == 0
                 ? "No events tracked yet"
-                : String(format: "avg %.3f%% / target %.3f%%", current, challenge.target)
+                : "avg \(BACFormat.percent(current)) / target \(BACFormat.percent(challenge.target))"
         default:
             label = "\(Int(current)) / \(Int(challenge.target)) \(challenge.type.label)"
         }

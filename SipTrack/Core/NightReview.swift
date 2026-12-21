@@ -100,7 +100,7 @@ struct NightReview {
             let note = minutes > 0 ? " · \(minutes) min after the last drink logged" : ""
             let title = peak.date > end ? "Projected peak after close" : "Estimated peak"
             result.append(Highlight(id: "peak", icon: "waveform.path.ecg", title: title,
-                detail: String(format: "%.3f%% at %@", peak.bac, Self.time(peak.date)) + note,
+                detail: "\(BACFormat.percent(peak.bac)) at \(Self.time(peak.date))" + note,
                 time: peak.date, relatedTime: last == peak.date ? nil : last))
         }
         if let first = dose.first?.time, let last = dose.last?.time, last > first {
@@ -276,4 +276,9 @@ struct BACPath {
         }
         return (seconds, firstCrossing, lastReturn)
     }
+}
+
+extension String {
+    /// The text closed with one period: a time that ends in "a.m." gets no second one.
+    var sentence: String { hasSuffix(".") ? self : self + "." }
 }

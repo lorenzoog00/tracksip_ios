@@ -198,7 +198,7 @@ struct FriendNightPeekSheet: View {
                     .accessibilityElement(children: .combine)
 
                     VStack(alignment: .leading, spacing: 0) {
-                        Text(FriendNightFormat.bac(bac))
+                        Text(BACFormat.text(bac))
                             .dsText(.display)
                             .monospacedDigit()
                             .foregroundStyle(IntoxicationStage.stage(for: bac).color)
@@ -207,7 +207,7 @@ struct FriendNightPeekSheet: View {
                             .foregroundStyle(DSColor.textSecondary)
                     }
                     .accessibilityElement(children: .ignore)
-                    .accessibilityLabel("BAC now, \(FriendNightFormat.bac(bac))")
+                    .accessibilityLabel("BAC now, \(BACFormat.text(bac))")
 
                     if !item.night.drinks.isEmpty {
                         NightBACChartCard(data: NightBACChartData(shared: item.night, now: now))

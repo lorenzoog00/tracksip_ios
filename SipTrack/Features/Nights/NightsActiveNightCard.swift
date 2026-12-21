@@ -11,7 +11,6 @@ nonisolated struct NightsActiveNight {
     /// How long the night has run: "1h 20m".
     var elapsed: String
 
-    var bacText: String { BACText.friendly(bac) }
     var drinksText: String { drinks == 1 ? "1 drink" : "\(drinks) drinks" }
 }
 
@@ -47,7 +46,7 @@ struct NightsActiveNightCard: View {
         .dsCard()
         .contentShape(shape)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Live night, \(night.name). \(night.stageName), \(night.bacText) percent. \(night.drinksText), \(night.elapsed).")
+        .accessibilityLabel("Live night, \(night.name). \(night.stageName), \(BACFormat.spoken(night.bac, .glance)). \(night.drinksText), \(night.elapsed).")
         .accessibilityHint("Opens the night")
     }
 
@@ -67,7 +66,7 @@ struct NightsActiveNightCard: View {
 
     private var levelText: some View {
         HStack(alignment: .firstTextBaseline, spacing: 0) {
-            Text(night.bacText)
+            Text(BACFormat.text(night.bac, .glance))
                 .dsNumber(.display)
             Text("%")
                 .dsText(.title)

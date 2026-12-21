@@ -114,7 +114,7 @@ struct SummaryScreenshotTests {
         return SummarySnapshot(
             title: "Wedding",
             dateLine: SummaryFormat.dateLine(start: time(0), end: time(5.5)),
-            peak: SummarySnapshot.Peak(value: NightFormat.bac(0.094),
+            peak: SummarySnapshot.Peak(value: BACFormat.percent(0.094),
                                        detail: SummaryFormat.peakDetail(bac: 0.094, at: time(3.5))),
             curve: curve(until: 5.5, drinks: typicalDrinks),
             stats: [
@@ -150,7 +150,7 @@ struct SummaryScreenshotTests {
         SummarySnapshot(
             title: "Friday drinks",
             dateLine: SummaryFormat.dateLine(start: time(0), end: time(3)),
-            peak: SummarySnapshot.Peak(value: NightFormat.bac(0.061),
+            peak: SummarySnapshot.Peak(value: BACFormat.percent(0.061),
                                        detail: SummaryFormat.peakDetail(bac: 0.061, at: time(2))),
             curve: curve(until: 3, drinks: [0, 0.7, 1.4, 2], peak: 0.061, peakAt: 2),
             stats: [
@@ -247,7 +247,7 @@ struct SummaryFormatTests {
     }
 
     @Test func writesTheLevelWithThreeDecimals() {
-        #expect(NightFormat.bac(0.0941) == "0.094%")
+        #expect(BACFormat.percent(0.0941) == "0.094%")
         #expect(SummaryFormat.peakDetail(bac: 0.17, at: Date()).hasPrefix("Drunk · at "))
     }
 

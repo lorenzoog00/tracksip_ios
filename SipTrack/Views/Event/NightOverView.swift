@@ -144,7 +144,7 @@ struct NightOverView: View {
     /// The number as the night screen's glass shows it.
     private func glassNumber(height: CGFloat) -> some View {
         VStack(spacing: 0) {
-            Text(BACText.friendly(summary.bacNow))
+            Text(BACFormat.text(summary.bacNow, .glance))
                 .font(.system(size: height * 0.17, weight: .bold, design: .rounded))
                 .monospacedDigit()
             Text("BAC %")
@@ -212,7 +212,7 @@ struct NightOverView: View {
             if scrub != nil {
                 let stage = IntoxicationStage.stage(for: moment.bac)
                 VStack(spacing: 2) {
-                    Text(String(format: "%.3f", moment.bac))
+                    Text(BACFormat.text(moment.bac))
                         .font(.system(size: 36, weight: .bold, design: .rounded))
                         .monospacedDigit()
                         .foregroundStyle(stage.color)
@@ -254,7 +254,7 @@ struct NightOverView: View {
         let minutes = Int(moment.time.timeIntervalSince(summary.start) / 60)
         return HStack(spacing: 8) {
             stat("\(moment.drinks)", moment.drinks == 1 ? "drink" : "drinks")
-            stat(String(format: "%.3f", moment.peak), "peak BAC")
+            stat(BACFormat.text(moment.peak), "peak BAC")
             stat(NightReview.duration(minutes), "out")
         }
     }
@@ -327,7 +327,7 @@ struct NightOverView: View {
         .allowsHitTesting(settled && summary.hasCurve)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Your BAC through the night")
-        .accessibilityValue("Peak \(String(format: "%.3f", summary.peak)) percent")
+        .accessibilityValue("Peak " + BACFormat.spoken(summary.peak))
     }
 
     private func place(_ moment: NightOverSummary.Moment, in plot: CGSize) -> CGPoint {

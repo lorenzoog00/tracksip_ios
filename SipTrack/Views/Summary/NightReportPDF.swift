@@ -294,7 +294,7 @@ struct NightReportPDFPage: View {
 
             HStack(spacing: 1) {
                 statCell(
-                    value: String(format: "%.3f%%", data.peakBAC),
+                    value: BACFormat.percent(data.peakBAC),
                     label: "PEAK BAC",
                     icon: "waveform.path.ecg",
                     highlight: data.peakBAC > 0.08

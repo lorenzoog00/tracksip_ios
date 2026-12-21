@@ -72,7 +72,7 @@ struct WatchHomeView: View {
             }
             .padding(.bottom, 4)
 
-            Text(Glance.bac(state.currentBAC) + "%")
+            Text(BACFormat.percent(state.currentBAC))
                 .font(.system(size: 28, weight: .bold, design: .rounded).monospacedDigit())
                 .foregroundStyle(stage.color)
                 .minimumScaleFactor(0.6)

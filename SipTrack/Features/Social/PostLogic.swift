@@ -5,10 +5,6 @@ import SwiftUI
 
 /// Small formatters shared by the feed and a friend's night.
 enum FriendNightFormat {
-    static func bac(_ value: Double) -> String {
-        String(format: "%.3f", max(0, value))
-    }
-
     /// "42m" or "3h 12m".
     nonisolated static func duration(_ interval: TimeInterval) -> String {
         let minutes = wholeMinutes(interval)

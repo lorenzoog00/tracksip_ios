@@ -108,11 +108,11 @@ struct StoryCardView: View {
             }
             Spacer(minLength: 12)
             if !story.review.timeline.isEmpty {
-                Text(String(format: "%.3f%%", moment.bac))
+                Text(BACFormat.percent(moment.bac))
                     .font(.system(size: min(size.width * 0.18, 72), weight: .bold, design: .serif))
                     .monospacedDigit()
                     .contentTransition(reduceMotion ? .identity : .numericText(value: moment.bac * 1000))
-                    .accessibilityLabel(String(format: "Estimated BAC %.3f percent", moment.bac))
+                    .accessibilityLabel("Estimated BAC " + BACFormat.spoken(moment.bac))
             }
             Text(description(stage: stage))
                 .font(.subheadline.weight(.semibold))
@@ -167,7 +167,7 @@ struct StoryCardView: View {
             return moment.id == "start" ? "Night start" : "No alcohol logged"
         }
         if moment.id == "start", let limit = story.review.ceiling.line {
-            return String(format: "%@ %.3f%% · Estimated BAC", story.review.ceiling.name, limit)
+            return "\(story.review.ceiling.name) \(BACFormat.percent(limit)) · Estimated BAC"
         }
         if moment.id == "peak" { return "Estimated peak during the night" }
         if let limit = story.review.ceiling.line, moment.bac > limit {
@@ -268,7 +268,7 @@ private struct StoryEndCardView: View {
 
             HStack(alignment: .top, spacing: 10) {
                 stat("Drinks", value: "\(review.drinkCount)")
-                stat(peakLabel, value: review.peak.map { String(format: "%.3f%%", $0.bac) } ?? "—")
+                stat(peakLabel, value: review.peak.map { BACFormat.percent($0.bac) } ?? "—")
                 stat("Waters logged", value: "\(review.waters.count)")
             }
 
@@ -306,15 +306,15 @@ private struct StoryEndCardView: View {
         guard review.drinkCount > 0 else { return "No alcoholic drinks logged during this night." }
         guard !review.timeline.isEmpty else { return "No BAC estimate available for this log." }
         guard let limit = review.ceiling.line else {
-            return String(format: "%@ %.3f%%. See the chart for the projected decline.", review.ceiling.name, review.ceiling.value)
+            return "\(review.ceiling.name) \(BACFormat.percent(review.ceiling.value)). See the chart for the projected decline."
         }
         let context = review.path.above(limit)
-        let line = String(format: "%.3f%%", limit)
+        let line = BACFormat.percent(limit)
         guard context.seconds > 0 else {
             return "During the logged night, the estimate stayed at or below the \(review.ceiling.name.lowercased()) of \(line)."
         }
         let minutes = max(1, Int((context.seconds / 60).rounded()))
-        let detail = context.lastReturn.map { " Estimated below at \(NightReview.time($0))." } ?? " Above the line at close."
+        let detail = context.lastReturn.map { " " + "Estimated below at \(NightReview.time($0))".sentence } ?? " Above the line at close."
         return "About \(NightReview.duration(minutes)) above the \(line) line during the night." + detail
     }
 

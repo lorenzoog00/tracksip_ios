@@ -55,7 +55,7 @@ struct NightCurveCard: View {
 
     private func spoken(_ curve: NightCurve) -> String {
         let span = "Alcohol curve, \(NightReview.time(curve.start)) to \(NightReview.time(curve.end))"
-        return headline.map { "\($0.spoken). \(span)" } ?? span
+        return headline.map { "\($0.spoken.sentence) \(span)" } ?? span
     }
 
     private func card(_ curve: NightCurve?) -> some View {

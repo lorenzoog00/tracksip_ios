@@ -146,7 +146,7 @@ struct NightProgressTests {
     }
 
     @Test func writesTheNumbersOnce() {
-        #expect(NightFormat.bac(0.0941) == "0.094%")
+        #expect(BACFormat.percent(0.0941) == "0.094%")
         #expect(NightFormat.decimal(2.44) == "2.4")
         #expect(NightReview.label(Self.drinks[2], drinkTypes: DrinkType.presets) == "Tequila ×2")
         #expect(NightReview.label(Self.drinks[0], drinkTypes: []) == "Drink")

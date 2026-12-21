@@ -120,7 +120,7 @@ struct NightGlass: View {
             if let limit { limitLabel(limit) }
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Blood alcohol \(BACText.friendly(bac)) percent, \(stage.name)")
+        .accessibilityLabel("Blood alcohol \(BACFormat.spoken(bac, .glance)), \(stage.name)")
     }
 
     private var levelAnimation: Animation {
@@ -129,7 +129,7 @@ struct NightGlass: View {
 
     private func number(_ color: Color) -> some View {
         VStack(spacing: 0) {
-            Text(BACText.friendly(bac))
+            Text(BACFormat.text(bac, .glance))
                 .font(.system(size: height * 0.17, weight: .bold, design: .rounded))
                 .monospacedDigit()
                 .contentTransition(.numericText(value: bac))
@@ -157,7 +157,7 @@ struct NightGlass: View {
     }
 
     private func limitLabel(_ limit: Double) -> some View {
-        Text("LIMIT\n\(String(format: "%.2f", limit))")
+        Text("LIMIT\n\(BACFormat.text(limit, .limit))")
             .font(.system(size: 10, weight: .bold))
             .multilineTextAlignment(.trailing)
             .foregroundStyle(AppColors.danger)

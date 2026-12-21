@@ -955,11 +955,6 @@ struct AppTabBarMaterial: ViewModifier {
 
 /// What the live night pill says.
 nonisolated enum LiveNightPillText {
-    /// "0.03": the friendly BAC (`BACText`).
-    static func bac(_ value: Double) -> String {
-        BACText.friendly(value)
-    }
-
     /// How long the night has run: "35m", "1h 29m". A start still ahead (the phone's clock
     /// moved back) reads "0m".
     static func elapsed(since start: Date, now: Date) -> String {
@@ -982,7 +977,7 @@ nonisolated enum LiveNightPillText {
     /// driving mode or incognito its icons show.
     static func label(bac: Double, since start: Date, now: Date,
                       drivingMode: Bool, incognito: Bool) -> String {
-        var parts = ["Your night", "BAC \(Self.bac(bac)) percent", spokenElapsed(since: start, now: now)]
+        var parts = ["Your night", "BAC " + BACFormat.spoken(bac, .glance), spokenElapsed(since: start, now: now)]
         if drivingMode { parts.append("driving mode") }
         if incognito { parts.append("incognito") }
         return parts.joined(separator: ", ")
@@ -1020,7 +1015,7 @@ struct LiveNightPill: View {
         let stage = IntoxicationStage.stage(for: bac)
         return HStack(spacing: 8) {
             liveDot
-            Text(verbatim: "\(LiveNightPillText.bac(bac))%")
+            Text(verbatim: BACFormat.percent(bac, .glance))
                 .font(.system(.subheadline, design: .rounded, weight: .bold).monospacedDigit())
                 .foregroundStyle(stage.color)
             if night.drivingMode {

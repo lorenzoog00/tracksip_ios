@@ -492,7 +492,7 @@ private struct DriveWarningBanner: View {
                     .font(.system(size: 17, weight: .bold))
                     .tracking(0.5)
                 Spacer()
-                Text(String(format: "%.3f%%", bac))
+                Text(BACFormat.percent(bac))
                     .font(.system(size: 15, weight: .medium, design: .monospaced))
                     .foregroundStyle(AppColors.danger.opacity(0.6))
             }
@@ -546,12 +546,12 @@ private struct TargetBACBanner: View {
                     .font(.system(size: 16, weight: .semibold))
                     .foregroundStyle(AppColors.text)
                 HStack(spacing: 4) {
-                    Text(String(format: "%.3f%%", bac))
+                    Text(BACFormat.percent(bac))
                         .font(.system(size: 14, weight: .medium, design: .monospaced))
                         .foregroundStyle(AppColors.accent)
                     Text("·")
                         .foregroundStyle(AppColors.textTertiary)
-                    Text(String(format: "ceiling %.2f%%", target))
+                    Text("ceiling " + BACFormat.percent(target, .limit))
                         .font(.system(size: 14))
                         .foregroundStyle(AppColors.textTertiary)
                 }
@@ -736,7 +736,7 @@ struct OverLimitWarningSheet: View {
             }
             .padding(.vertical, 22)
 
-            Text(String(format: "That's %.3f%% over.", over))
+            Text("That's \(BACFormat.percent(over)) over.")
                 .font(.system(size: 15, weight: .medium))
                 .foregroundStyle(stage.color)
                 .padding(.bottom, 16)
@@ -792,7 +792,7 @@ struct OverLimitWarningSheet: View {
 
     private func bacBlock(label: String, value: Double, color: Color) -> some View {
         VStack(spacing: 3) {
-            Text(String(format: "%.3f", value))
+            Text(BACFormat.text(value))
                 .font(.system(size: 20, weight: .bold, design: .monospaced))
                 .foregroundStyle(color)
             Text(label.uppercased())

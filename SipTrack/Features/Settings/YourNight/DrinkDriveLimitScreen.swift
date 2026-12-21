@@ -21,7 +21,7 @@ struct DrinkDriveLimitScreen: View {
                     resolvedLimitRow(country)
                 } else {
                     SettingsPickerRow("BAC limit", selection: profileStore.binding(\.bacLimit),
-                                      segments: Self.manualLimits.map { (value: $0, title: String(format: "%.2f%%", $0)) })
+                                      segments: Self.manualLimits.map { (value: $0, title: BACFormat.percent($0, .limit)) })
                 }
             } footer: {
                 if let note = LegalBACLimits.find(profile.countryCode)?.note {
@@ -50,7 +50,7 @@ struct DrinkDriveLimitScreen: View {
                 Button {
                     profileStore.updateSetting { $0.countryCode = c.countryCode }
                 } label: {
-                    Text("\(c.flagEmoji)  \(c.name)   \(String(format: "%.2f%%", c.general))")
+                    Text("\(c.flagEmoji)  \(c.name)   \(BACFormat.percent(c.general, .limit))")
                 }
             }
         } label: {
@@ -69,7 +69,7 @@ struct DrinkDriveLimitScreen: View {
     private func resolvedLimitRow(_ country: LegalBACLimit) -> some View {
         let resolved = country.limit(for: profile.driverType)
         return DSListRow("Your limit", size: .compact, trailing: {
-            DSListValue(resolved == 0 ? "Zero tolerance" : String(format: "%.2f%% BAC", resolved))
+            DSListValue(resolved == 0 ? "Zero tolerance" : BACFormat.percent(resolved, .limit) + " BAC")
         })
         .accessibilityElement(children: .combine)
     }

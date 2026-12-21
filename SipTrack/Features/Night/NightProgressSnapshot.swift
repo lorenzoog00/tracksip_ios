@@ -55,7 +55,7 @@ extension NightProgressSnapshot {
         var cells: [NightStatCell] = []
         if let peak {
             let label = peak.date > now ? "Peak ahead" : "Peak"
-            cells.append(NightStatCell(id: "peak", value: NightFormat.bac(peak.bac),
+            cells.append(NightStatCell(id: "peak", value: BACFormat.percent(peak.bac),
                                        label: "\(label) · \(NightReview.time(peak.date))", tone: .alcohol))
         }
         cells += NightStatCells.common(review)
@@ -63,7 +63,7 @@ extension NightProgressSnapshot {
             cells += drivingCells(review: review, currentBAC: currentBAC, profile: profile, now: now)
         }
         return NightProgressSnapshot(
-            bac: NightFormat.bac(currentBAC),
+            bac: BACFormat.percent(currentBAC),
             phase: NightStats.phase(current: currentBAC, projection: chart.projection, peak: peak, now: now),
             cells: cells,
             curve: NightCurve.of(review),
@@ -146,7 +146,7 @@ extension NightProgressSnapshot {
                    symbol: drinkTypes.first { $0.id == entry.drinkTypeId }?.sfSymbol ?? "wineglass.fill",
                    title: NightReview.label(entry, drinkTypes: drinkTypes),
                    subtitle: subtitle(entry.timestamp, gap: gap, calories: showsCalories && calories > 0 ? calories : nil),
-                   value: "+" + NightFormat.bac(added))
+                   value: "+" + BACFormat.percent(added))
     }
 
     private static func subtitle(_ time: Date, gap: String?, calories: Int?) -> String {
@@ -162,7 +162,7 @@ extension NightStats.Phase {
         switch self {
         case .rising: "Still rising"
         case .atPeak: "At its peak"
-        case .falling(let below): "Falling · \(NightFormat.bac(below)) under the peak"
+        case .falling(let below): "Falling · \(BACFormat.percent(below)) under the peak"
         case .zero: "At zero"
         }
     }

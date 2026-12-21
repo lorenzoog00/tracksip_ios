@@ -30,7 +30,7 @@ enum SettingsCopy {
     /// "0.08%": the limit warnings use, which is the country's limit for the driver type
     /// once a country is set.
     static func limitDetail(_ profile: UserProfile) -> String {
-        String(format: "%.2f%%", profile.resolvedBACLimit)
+        BACFormat.percent(profile.resolvedBACLimit, .limit)
     }
 
     /// Under the name on the profile card. With no name the @username is the title, so

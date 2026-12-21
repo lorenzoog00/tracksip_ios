@@ -57,7 +57,7 @@ struct StatsDataTests {
     }
 
     @Test func writesTheAverageLevelWithItsStage() {
-        #expect(StatsFormat.bac(0.0821) == "0.082%")
+        #expect(BACFormat.percent(0.0821) == "0.082%")
         #expect(StatsFormat.averageDetail(bac: 0.082, nights: 46) == "Impaired · across 46 nights")
         #expect(StatsFormat.averageDetail(bac: 0.03, nights: 1) == "Buzzed · across 1 night")
         #expect(StatsFormat.dayName("Fri") == "Friday")

@@ -115,7 +115,7 @@ extension CalendarSnapshot {
         let peaks = events.map { facts.peakBAC($0) }.filter { $0 > 0 }
         if !peaks.isEmpty {
             let average = peaks.reduce(0, +) / Double(peaks.count)
-            stats.append(Stat(id: "bac", value: StatsFormat.bac(average), label: "Average peak BAC",
+            stats.append(Stat(id: "bac", value: BACFormat.percent(average), label: "Average peak BAC",
                               isAlcohol: true))
         }
         return stats

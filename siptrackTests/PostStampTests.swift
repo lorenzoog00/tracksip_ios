@@ -40,11 +40,11 @@ struct PostStampTests {
     }
 
     @Test func bacHasTwoDecimals() {
-        #expect(PostStampFormat.bac(0.0514) == "0.05")
-        #expect(PostStampFormat.bac(0.061) == "0.06")
-        #expect(PostStampFormat.bac(0) == "0.00")
+        #expect(BACFormat.text(0.0514, .glance) == "0.05")
+        #expect(BACFormat.text(0.061, .glance) == "0.06")
+        #expect(BACFormat.text(0, .glance) == "0.00")
         // Floored: never the next level's first number before the level changes.
-        #expect(PostStampFormat.bac(0.049) == "0.04")
+        #expect(BACFormat.text(0.049, .glance) == "0.04")
     }
 
 

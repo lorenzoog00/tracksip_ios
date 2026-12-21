@@ -16,7 +16,7 @@ struct SipTrackLiveActivity: Widget {
             DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) {
                     VStack(alignment: .leading, spacing: 1) {
-                        Text(Glance.bac(context.state.bac) + "%")
+                        Text(BACFormat.percent(context.state.bac))
                             .font(.liveNumber(28))
                             .foregroundStyle(context.state.stageColor)
                         Text(context.state.stageName.uppercased())
@@ -58,7 +58,7 @@ struct SipTrackLiveActivity: Widget {
                     Circle()
                         .fill(context.state.stageColor)
                         .frame(width: 5, height: 5)
-                    Text(Glance.bac(context.state.bac))
+                    Text(BACFormat.text(context.state.bac))
                         .font(.liveNumber(12))
                         .foregroundStyle(context.state.stageColor)
                 }

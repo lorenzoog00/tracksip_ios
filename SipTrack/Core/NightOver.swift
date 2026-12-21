@@ -160,7 +160,7 @@ struct NightOverSummary {
     /// An emptied glass mustn't read as sober.
     var stillDrunk: String? {
         guard bacNow > 0 else { return nil }
-        let level = String(format: "%.3f", bacNow)
+        let level = BACFormat.text(bacNow)
         let now = isRising ? "\(level) and still rising" : "Still \(level)"
         guard let soberAt else { return now }
         return "\(now) · sober around \(NightReview.time(soberAt))"

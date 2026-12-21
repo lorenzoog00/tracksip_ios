@@ -115,7 +115,7 @@ enum CompareTable {
             row("average", "Drinks per night", { StatsFormat.perNight($0) }, { $0.avgDrinksPerNight }),
             showsCalories ? row("calories", "Calories", { "\(Int($0.totalCalories))" }, { $0.totalCalories }) : nil,
             row("alcohol", "Alcohol", { "\(Int($0.totalAlcoholG))g" }, { $0.totalAlcoholG }),
-            row("bac", "Avg mean BAC", { $0.avgMeanBAC > 0 ? StatsFormat.bac($0.avgMeanBAC) : "—" }, { $0.avgMeanBAC }),
+            row("bac", "Avg mean BAC", { $0.avgMeanBAC > 0 ? BACFormat.percent($0.avgMeanBAC) : "—" }, { $0.avgMeanBAC }),
         ]
         return rows.compactMap { $0 }
     }
@@ -130,11 +130,6 @@ enum CompareTable {
 
 /// How Stats writes its numbers.
 enum StatsFormat {
-    /// "0.082%".
-    static func bac(_ value: Double) -> String {
-        String(format: "%.3f%%", value)
-    }
-
     /// "5.6".
     static func decimal(_ value: Double) -> String {
         String(format: "%.1f", value)

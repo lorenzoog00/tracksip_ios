@@ -400,7 +400,7 @@ private struct NightBACPlot: View {
                 AxisGridLine().foregroundStyle(AppColors.border)
                 AxisValueLabel {
                     if let bac = value.as(Double.self) {
-                        Text(String(format: "%.2f", bac))
+                        Text(BACFormat.text(bac, .limit))
                             .font(.caption2)
                             .foregroundStyle(AppColors.textSecondary)
                     }
@@ -430,7 +430,7 @@ private struct NightBACSelection: View {
                     Text("Projected").foregroundStyle(AppColors.water)
                 }
                 Spacer(minLength: 4)
-                Text(String(format: "%.3f%% BAC", bac))
+                Text(BACFormat.percent(bac) + " BAC")
                     .monospacedDigit()
                     .contentTransition(reduceMotion ? .identity : .numericText(value: bac * 1000))
             }

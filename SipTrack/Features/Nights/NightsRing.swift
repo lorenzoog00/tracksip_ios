@@ -94,7 +94,7 @@ nonisolated enum RingMetric: String, CaseIterable {
     /// The number in the middle.
     func formatted(_ value: Double) -> String {
         switch self {
-        case .peakBAC: String(format: "%.3f", value)
+        case .peakBAC: BACFormat.text(value)
         case .calories: Int(value.rounded()).formatted()
         case .drinks, .nights: "\(Int(value))"
         }
