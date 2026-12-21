@@ -8,7 +8,7 @@ import SipTrackActivityKit
 ///
 /// In `State/` with `AppState`, not in `Services/`: like `AppState` it decides what happens
 /// across several stores and system services, while a service is one thin door to one of
-/// them. `AppState` tells it when a night starts, ends or changes, and runs everything else
+/// them. `NightOperations` tells it when a night starts, ends or changes, and runs everything else
 /// a change does (the cloud, the Watch, friends).
 @MainActor
 @Observable

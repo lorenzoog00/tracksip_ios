@@ -68,7 +68,7 @@ final class WatchBridge: NSObject, WCSessionDelegate {
                     signedInUid: FirebaseManager.shared.currentUserId()
                 )
                 if started {
-                    appState.createEvent(name: nil, drivingMode: false, bacLimit: nil)
+                    appState.nightOps.createEvent(name: nil, drivingMode: false, bacLimit: nil)
                 }
                 pushState()
                 replyHandler(["ok": started, "hasActiveEvent": appState.activeEvent != nil])
@@ -78,7 +78,7 @@ final class WatchBridge: NSObject, WCSessionDelegate {
                       let typeId  = message["drinkTypeId"] as? String else {
                     replyHandler(["ok": false]); return
                 }
-                appState.addDrink(eventId: eventId, drinkTypeId: typeId)
+                appState.nightOps.addDrink(eventId: eventId, drinkTypeId: typeId)
                 pushState()
                 replyHandler(["ok": true])
 
@@ -86,12 +86,12 @@ final class WatchBridge: NSObject, WCSessionDelegate {
                 guard let eventId = appState.activeEvent?.id else {
                     replyHandler(["ok": false]); return
                 }
-                appState.addWater(eventId: eventId)
+                appState.nightOps.addWater(eventId: eventId)
                 replyHandler(["ok": true])
 
             case "endEvent":
                 let eventId = message["eventId"] as? String ?? appState.activeEvent?.id
-                if let id = eventId { appState.endEvent(id) }
+                if let id = eventId { appState.nightOps.endEvent(id) }
                 pushState()
                 replyHandler(["ok": true])
 

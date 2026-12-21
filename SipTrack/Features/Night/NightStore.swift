@@ -35,7 +35,7 @@ struct NightSources {
 /// Every night, its drinks, water and food, and the "Undo" offered for 5 seconds after a
 /// drink or a glass of water. It keeps them in memory and on the phone and answers what they
 /// add up to (`NightStore+Reading`), and nothing else: the effects of a change (haptics,
-/// warnings, the lock screen, the cloud, the Watch, friends, reminders) are `AppState`'s,
+/// warnings, the lock screen, the cloud, the Watch, friends, reminders) are `NightOperations`'s,
 /// which calls in here for the data and then runs them in order.
 @MainActor
 @Observable

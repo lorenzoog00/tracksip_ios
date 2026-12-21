@@ -8,7 +8,7 @@ nonisolated enum SharedNightAction: Equatable {
 }
 
 /// Keeps `shared_nights/{uid}`, the night friends see, in step with this phone's nights, and
-/// takes ended nights' copies off friends' feeds. `AppState` calls it after every change to a
+/// takes ended nights' copies off friends' feeds. `NightOperations` calls it after every change to a
 /// night; the friends store tells it when there is a username. Privacy: an incognito night
 /// can never produce a write.
 @MainActor

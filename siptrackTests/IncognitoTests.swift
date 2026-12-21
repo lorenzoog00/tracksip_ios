@@ -41,13 +41,13 @@ struct IncognitoTests {
     }
 
     @Test func unspecifiedIncognitoUsesProfileDefault() {
-        #expect(AppState.resolveIncognito(nil, profileDefault: true) == true)
-        #expect(AppState.resolveIncognito(nil, profileDefault: false) == false)
+        #expect(NightOperations.resolveIncognito(nil, profileDefault: true) == true)
+        #expect(NightOperations.resolveIncognito(nil, profileDefault: false) == false)
     }
 
     @Test func explicitIncognitoBeatsProfileDefault() {
-        #expect(AppState.resolveIncognito(false, profileDefault: true) == false)
-        #expect(AppState.resolveIncognito(true, profileDefault: false) == true)
+        #expect(NightOperations.resolveIncognito(false, profileDefault: true) == false)
+        #expect(NightOperations.resolveIncognito(true, profileDefault: false) == true)
     }
 
     @Test func cloudIncognitoWinsOverAStaleLocalCopy() {
