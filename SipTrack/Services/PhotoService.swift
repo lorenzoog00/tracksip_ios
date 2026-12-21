@@ -41,19 +41,14 @@ struct FirebasePhotoService: PhotoService {
 
     func watchPhotos(owner: String, startedAt: Int64, limit: Int,
                      _ update: @escaping (ListenerUpdate<[PhotoPost]>) -> Void) -> ListenerWatch {
-        let registration = photos(owner: owner, startedAt: startedAt)
+        photos(owner: owner, startedAt: startedAt)
             .order(by: "taken_at", descending: true)
             .limit(to: limit)
-            .addSnapshotListener { snap, error in
-                guard error == nil, let snap else {
-                    update(.ended)
-                    return
-                }
-                update(.value(snap.documents.compactMap { doc in
+            .watch(update) { snap in
+                snap.documents.compactMap { doc in
                     PhotoPost.parse(FirestoreValues.decoded(doc.data()), id: doc.documentID, owner: owner, startedAt: startedAt)
-                }))
+                }
             }
-        return ListenerWatch { registration.remove() }
     }
 
     func photo(owner: String, startedAt: Int64, photoId: String) async throws -> PhotoPost? {

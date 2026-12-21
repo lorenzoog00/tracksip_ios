@@ -32,3 +32,35 @@ nonisolated enum FirestoreValues {
         }
     }
 }
+
+extension DocumentReference {
+    /// A listener that hands `read` each snapshot, and `.ended` once Firestore ends it with
+    /// an error.
+    func watch<Value>(_ update: @escaping (ListenerUpdate<Value>) -> Void,
+                      read: @escaping (DocumentSnapshot) -> Value) -> ListenerWatch {
+        let registration = addSnapshotListener { snap, error in
+            guard error == nil, let snap else {
+                update(.ended)
+                return
+            }
+            update(.value(read(snap)))
+        }
+        return ListenerWatch { registration.remove() }
+    }
+}
+
+extension Query {
+    /// A listener that hands `read` each snapshot, and `.ended` once Firestore ends it with
+    /// an error.
+    func watch<Value>(_ update: @escaping (ListenerUpdate<Value>) -> Void,
+                      read: @escaping (QuerySnapshot) -> Value) -> ListenerWatch {
+        let registration = addSnapshotListener { snap, error in
+            guard error == nil, let snap else {
+                update(.ended)
+                return
+            }
+            update(.value(read(snap)))
+        }
+        return ListenerWatch { registration.remove() }
+    }
+}

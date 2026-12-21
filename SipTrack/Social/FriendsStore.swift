@@ -73,6 +73,14 @@ final class FriendsStore: ObservableObject {
         case myNight, myEnded
         /// A friend's shared night and their ended copies, by uid.
         case night(String), ended(String)
+
+        /// The friend whose night this listens to.
+        var friend: String? {
+            switch self {
+            case .night(let fid), .ended(let fid): fid
+            default: nil
+            }
+        }
     }
 
     private let service: any FriendsService
@@ -92,16 +100,16 @@ final class FriendsStore: ObservableObject {
     private static let profileAutoRetries = 8
     private var nights: [String: SharedNight] = [:]
     private var mySharedNight: SharedNight?
-    /// Per-friend back-off for night listeners the server denied (expired, not yet TTL-deleted).
-    private var nightRetries: [String: Task<Void, Never>] = [:]
-    private var nightFailures: [String: Int] = [:]
+    /// The back-off of friends' night listeners the server ended: the next try of each,
+    /// and its failures in a row.
+    private var retries: [Listener: Task<Void, Never>] = [:]
+    private var failures: [Listener: Int] = [:]
+    /// A denied shared night is most often one that expired and isn't TTL-deleted yet.
     private static let retryDelays: [UInt64] = [120, 300, 900]
 
     /// Per friend, the unexpired ended copies (`shared_nights/{fid}/ended`): nights that
     /// ended and were since replaced in the main doc by a newer night.
     private var endedNights: [String: [SharedNight]] = [:]
-    private var endedRetries: [String: Task<Void, Never>] = [:]
-    private var endedFailures: [String: Int] = [:]
     /// Which attach of each friend's ended listener is current.
     private var endedTokens: [String: UUID] = [:]
     /// A denied ended query is most often one whose bound fell behind the server's
@@ -324,13 +332,10 @@ final class FriendsStore: ObservableObject {
         profileRetry = nil
         profileFailures = 0
         profileFailed = false
-        nightRetries.values.forEach { $0.cancel() }
-        nightRetries = [:]
-        nightFailures = [:]
+        retries.values.forEach { $0.cancel() }
+        retries = [:]
+        failures = [:]
         nights = [:]
-        endedRetries.values.forEach { $0.cancel() }
-        endedRetries = [:]
-        endedFailures = [:]
         endedTokens = [:]
         endedNights = [:]
         mySharedNight = nil
@@ -448,39 +453,48 @@ final class FriendsStore: ObservableObject {
     /// the collection cannot be queried.
     private func syncNightListeners(session s: Int) {
         let wanted = Set(friendUids)
-        for case .night(let fid) in listeners.keys where !wanted.contains(fid) {
-            listeners.remove(.night(fid))
+        let unfriended = { (listener: Listener) in listener.friend.map { !wanted.contains($0) } ?? false }
+        for listener in listeners.keys where unfriended(listener) {
+            listeners.remove(listener)
         }
-        for fid in Array(nightRetries.keys) where !wanted.contains(fid) {
-            nightRetries[fid]?.cancel()
-            nightRetries[fid] = nil
+        for listener in retries.keys where unfriended(listener) {
+            retries.removeValue(forKey: listener)?.cancel()
         }
-        for fid in Array(nightFailures.keys) where !wanted.contains(fid) {
-            nightFailures[fid] = nil
+        failures = failures.filter { !unfriended($0.key) }
+        nights = nights.filter { wanted.contains($0.key) }
+        endedNights = endedNights.filter { wanted.contains($0.key) }
+        endedTokens = endedTokens.filter { wanted.contains($0.key) }
+        for fid in wanted {
+            for listener in [Listener.night(fid), .ended(fid)]
+            where !listeners.contains(listener) && retries[listener] == nil {
+                attach(listener, session: s)
+            }
         }
-        for fid in nights.keys where !wanted.contains(fid) {
-            nights[fid] = nil
-        }
-        for fid in wanted where !listeners.contains(.night(fid)) && nightRetries[fid] == nil {
-            attachNight(fid, session: s)
-        }
+    }
 
-        for case .ended(let fid) in listeners.keys where !wanted.contains(fid) {
-            listeners.remove(.ended(fid))
-            endedTokens[fid] = nil
+    private func attach(_ listener: Listener, session s: Int) {
+        switch listener {
+        case .night(let fid): attachNight(fid, session: s)
+        case .ended(let fid): attachEnded(fid, session: s)
+        default: break
         }
-        for fid in Array(endedRetries.keys) where !wanted.contains(fid) {
-            endedRetries[fid]?.cancel()
-            endedRetries[fid] = nil
-        }
-        for fid in Array(endedFailures.keys) where !wanted.contains(fid) {
-            endedFailures[fid] = nil
-        }
-        for fid in Array(endedNights.keys) where !wanted.contains(fid) {
-            endedNights[fid] = nil
-        }
-        for fid in wanted where !listeners.contains(.ended(fid)) && endedRetries[fid] == nil {
-            attachEnded(fid, session: s)
+    }
+
+    /// One retry per friend's listener, with growing delays. A friend with no night has a
+    /// live listener (the rules allow a missing doc), so a denial means there is nothing to
+    /// show for now.
+    private func retry(_ listener: Listener, session s: Int) {
+        guard retries[listener] == nil, let fid = listener.friend else { return }
+        let failed = (failures[listener] ?? 0) + 1
+        failures[listener] = failed
+        let delays = if case .ended = listener { Self.endedRetryDelays } else { Self.retryDelays }
+        let delay = delays[min(failed - 1, delays.count - 1)]
+        retries[listener] = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: delay * 1_000_000_000)
+            guard !Task.isCancelled, let self, self.session == s else { return }
+            self.retries[listener] = nil
+            guard self.friendUids.contains(fid), !self.listeners.contains(listener) else { return }
+            self.attach(listener, session: s)
         }
     }
 
@@ -504,30 +518,15 @@ final class FriendsStore: ObservableObject {
                     // here is usually a bound the server clock has passed, fixed by the
                     // quick re-attach. An unfriending removes the friend's nights anyway.
                     self.listeners.remove(.ended(fid))
-                    self.retryEnded(fid, session: s)
+                    self.retry(.ended(fid), session: s)
                     self.updateNightsKnown()
                     return
                 }
-                self.endedFailures[fid] = nil
+                self.failures[.ended(fid)] = nil
                 self.endedNights[fid] = Self.unexpiredEnded(ended, now: Date())
                 self.rebuild()
             }
         }, for: .ended(fid))
-    }
-
-    /// One retry per friend, with growing delays, like `retryNight`.
-    private func retryEnded(_ fid: String, session s: Int) {
-        guard endedRetries[fid] == nil else { return }
-        let failures = (endedFailures[fid] ?? 0) + 1
-        endedFailures[fid] = failures
-        let delay = Self.endedRetryDelays[min(failures - 1, Self.endedRetryDelays.count - 1)]
-        endedRetries[fid] = Task { [weak self] in
-            try? await Task.sleep(nanoseconds: delay * 1_000_000_000)
-            guard !Task.isCancelled, let self, self.session == s else { return }
-            self.endedRetries[fid] = nil
-            guard self.friendUids.contains(fid), !self.listeners.contains(.ended(fid)) else { return }
-            self.attachEnded(fid, session: s)
-        }
     }
 
     private func attachNight(_ fid: String, session s: Int) {
@@ -541,31 +540,15 @@ final class FriendsStore: ObservableObject {
                     // An errored listener is dead. Try again later so a new night shows up.
                     self.nights[fid] = nil
                     self.listeners.remove(.night(fid))
-                    self.retryNight(fid, session: s)
+                    self.retry(.night(fid), session: s)
                     self.rebuild()
                     return
                 }
-                self.nightFailures[fid] = nil
+                self.failures[.night(fid)] = nil
                 self.nights[fid] = night.flatMap { $0.expiresAt > Date() ? $0 : nil }
                 self.rebuild()
             }
         }, for: .night(fid))
-    }
-
-    /// One retry per friend, with growing delays. A friend with no night has a live listener
-    /// (the rules allow a missing doc); a denial only means expired-but-not-yet-deleted.
-    private func retryNight(_ fid: String, session s: Int) {
-        guard nightRetries[fid] == nil else { return }
-        let failures = (nightFailures[fid] ?? 0) + 1
-        nightFailures[fid] = failures
-        let delay = Self.retryDelays[min(failures - 1, Self.retryDelays.count - 1)]
-        nightRetries[fid] = Task { [weak self] in
-            try? await Task.sleep(nanoseconds: delay * 1_000_000_000)
-            guard !Task.isCancelled, let self, self.session == s else { return }
-            self.nightRetries[fid] = nil
-            guard self.friendUids.contains(fid), !self.listeners.contains(.night(fid)) else { return }
-            self.attachNight(fid, session: s)
-        }
     }
 
     // MARK: - My own night
@@ -629,14 +612,10 @@ final class FriendsStore: ObservableObject {
         let s = session
         if !listeners.contains(.myNight) { attachMyNight(uid, session: s) }
         attachMyEnded(uid, session: s)
-        nightRetries.values.forEach { $0.cancel() }
-        nightRetries = [:]
-        for fid in friendUids where !listeners.contains(.night(fid)) {
-            attachNight(fid, session: s)
-        }
-        endedRetries.values.forEach { $0.cancel() }
-        endedRetries = [:]
+        retries.values.forEach { $0.cancel() }
+        retries = [:]
         for fid in friendUids {
+            if !listeners.contains(.night(fid)) { attachNight(fid, session: s) }
             attachEnded(fid, session: s)
         }
     }

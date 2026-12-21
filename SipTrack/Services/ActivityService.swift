@@ -34,31 +34,18 @@ struct FirebaseActivityService: ActivityService {
     }
 
     func watchSeenAt(uid: String, _ update: @escaping (ListenerUpdate<Date?>) -> Void) -> ListenerWatch {
-        let registration = inbox(uid).addSnapshotListener { snap, error in
-            guard error == nil, let snap else {
-                update(.ended)
-                return
-            }
-            let data = snap.data(with: .estimate).map(FirestoreValues.decoded)
-            update(.value(ThreadValue.date(data?["seen_at"])))
+        inbox(uid).watch(update) { snap in
+            ThreadValue.date(snap.data(with: .estimate).map(FirestoreValues.decoded)?["seen_at"])
         }
-        return ListenerWatch { registration.remove() }
     }
 
     func watchItems(uid: String, limit: Int, _ update: @escaping (ListenerUpdate<[ActivityItem]>) -> Void) -> ListenerWatch {
-        let registration = inbox(uid).collection("items")
+        inbox(uid).collection("items")
             .order(by: "at", descending: true)
             .limit(to: limit)
-            .addSnapshotListener { snap, error in
-                guard error == nil, let snap else {
-                    update(.ended)
-                    return
-                }
-                update(.value(snap.documents.compactMap { doc in
-                    ActivityItem.parse(FirestoreValues.decoded(doc.data()), id: doc.documentID)
-                }))
+            .watch(update) { snap in
+                snap.documents.compactMap { ActivityItem.parse(FirestoreValues.decoded($0.data()), id: $0.documentID) }
             }
-        return ListenerWatch { registration.remove() }
     }
 
     func markOpened(uid: String, itemId: String) {

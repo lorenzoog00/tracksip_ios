@@ -71,13 +71,9 @@ struct FirebaseFriendsService: FriendsService {
     private var db: Firestore { Firestore.firestore() }
     private var manager: FirebaseManager { FirebaseManager.shared }
 
-    func watchAccount(_ handler: @escaping (String?) -> Void) -> AnyCancellable {
-        manager.watchAccount(handler)
-    }
+    func watchAccount(_ handler: @escaping (String?) -> Void) -> AnyCancellable { manager.watchAccount(handler) }
 
-    func currentUid() -> String? {
-        manager.currentUserId()
-    }
+    func currentUid() -> String? { manager.currentUserId() }
 
     func watchMyProfile(uid: String, _ update: @escaping (ListenerUpdate<FriendProfile?>) -> Void) -> ListenerWatch {
         // includeMetadataChanges: a cache-only "missing" snapshot is skipped below, and the
@@ -97,9 +93,7 @@ struct FirebaseFriendsService: FriendsService {
         return ListenerWatch { registration.remove() }
     }
 
-    func profile(uid: String) async throws -> FriendProfile? {
-        try await manager.fetchPublicProfile(uid: uid)
-    }
+    func profile(uid: String) async throws -> FriendProfile? { try await manager.fetchPublicProfile(uid: uid) }
 
     func watchFriends(of uid: String, _ update: @escaping ([String]) -> Void) -> ListenerWatch {
         watchList(db.collection("friendships").document(uid).collection("friends"), row: { $0.documentID }, update)
@@ -120,40 +114,28 @@ struct FirebaseFriendsService: FriendsService {
     }
 
     func watchSharedNight(owner: String, _ update: @escaping (ListenerUpdate<SharedNight?>) -> Void) -> ListenerWatch {
-        let registration = db.collection("shared_nights").document(owner)
-            .addSnapshotListener { snap, error in
-                guard error == nil else {
-                    update(.ended)
-                    return
-                }
-                update(.value(snap?.data().flatMap { SharedNight(firestore: FirestoreValues.decoded($0)) }))
-            }
-        return ListenerWatch { registration.remove() }
+        db.collection("shared_nights").document(owner).watch(update) { snap in
+            snap.data().flatMap { SharedNight(firestore: FirestoreValues.decoded($0)) }
+        }
     }
 
     func watchEndedNights(owner: String, expiringAfter bound: Date,
                           _ update: @escaping (ListenerUpdate<[SharedNight]>) -> Void) -> ListenerWatch {
-        let registration = db.collection("shared_nights").document(owner).collection("ended")
+        db.collection("shared_nights").document(owner).collection("ended")
             .whereField("expires_at", isGreaterThan: Timestamp(date: bound))
             .order(by: "expires_at", descending: true)
             .limit(to: 10)
-            .addSnapshotListener { snap, error in
-                guard error == nil, let snap else {
-                    update(.ended)
-                    return
-                }
-                update(.value(snap.documents.compactMap { SharedNight(firestore: FirestoreValues.decoded($0.data())) }))
+            .watch(update) { snap in
+                snap.documents.compactMap { SharedNight(firestore: FirestoreValues.decoded($0.data())) }
             }
-        return ListenerWatch { registration.remove() }
     }
 
-    func claimUsername(_ name: String) async throws {
-        _ = try await manager.claimUsername(name)
-    }
-
-    func setDisplayName(_ name: String) async throws -> String? {
-        try await manager.setDisplayName(name)
-    }
+    func claimUsername(_ name: String) async throws { _ = try await manager.claimUsername(name) }
+    func setDisplayName(_ name: String) async throws -> String? { try await manager.setDisplayName(name) }
+    func cancelRequest(to uid: String) async throws { try await manager.cancelFriendRequest(toUid: uid) }
+    func removeFriend(_ uid: String) async throws { try await manager.removeFriend(friendUid: uid) }
+    func block(_ uid: String) async throws { try await manager.blockUser(targetUid: uid) }
+    func unblock(_ uid: String) async throws { try await manager.unblockUser(targetUid: uid) }
 
     func sendRequest(to uid: String) async throws -> FriendRequestOutcome {
         try await manager.sendFriendRequest(toUid: uid) == "friends" ? .becameFriends : .requested
@@ -161,22 +143,6 @@ struct FirebaseFriendsService: FriendsService {
 
     func respond(to uid: String, accept: Bool) async throws {
         try await manager.respondToFriendRequest(fromUid: uid, accept: accept)
-    }
-
-    func cancelRequest(to uid: String) async throws {
-        try await manager.cancelFriendRequest(toUid: uid)
-    }
-
-    func removeFriend(_ uid: String) async throws {
-        try await manager.removeFriend(friendUid: uid)
-    }
-
-    func block(_ uid: String) async throws {
-        try await manager.blockUser(targetUid: uid)
-    }
-
-    func unblock(_ uid: String) async throws {
-        try await manager.unblockUser(targetUid: uid)
     }
 
     func report(_ uid: String, kind: ReportKind) async throws {

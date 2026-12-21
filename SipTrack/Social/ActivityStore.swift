@@ -83,37 +83,13 @@ final class ActivityStore: ObservableObject {
         }
         .store(in: &cancellables)
 
-        friends.$incomingRequests
-            .sink { [weak self] requests in
-                guard let self else { return }
-                self.requests = requests
-                self.rebuild()
-            }
-            .store(in: &cancellables)
-        friends.$feed
-            .sink { [weak self] feed in
-                guard let self else { return }
-                self.feed = feed
-                self.rebuild()
-            }
-            .store(in: &cancellables)
-        friends.$myNights
-            .sink { [weak self] nights in
-                guard let self else { return }
-                self.myNights = nights
-                self.rebuild()
-            }
-            .store(in: &cancellables)
+        follow(friends.$incomingRequests, into: \.requests)
+        follow(friends.$feed, into: \.feed)
+        follow(friends.$myNights, into: \.myNights)
+        follow(friends.$nightsKnown, into: \.nightsKnown)
         // The blocks themselves are read off `blockedUidSet`, which is set by then.
         friends.$blocked
             .sink { [weak self] _ in self?.rebuild() }
-            .store(in: &cancellables)
-        friends.$nightsKnown
-            .sink { [weak self] known in
-                guard let self else { return }
-                self.nightsKnown = known
-                self.rebuild()
-            }
             .store(in: &cancellables)
 
         // Back in front: nights may have expired meanwhile, and pushes may have put
@@ -131,6 +107,18 @@ final class ActivityStore: ObservableObject {
         NotificationCenter.default
             .publisher(for: UIApplication.didEnterBackgroundNotification)
             .sink { [weak self] _ in self?.writeSeenInBackground() }
+            .store(in: &cancellables)
+    }
+
+    /// Keeps `property` as FriendsStore last published it, and the rows with it.
+    private func follow<Value>(_ published: Published<Value>.Publisher,
+                               into property: ReferenceWritableKeyPath<ActivityStore, Value>) {
+        published
+            .sink { [weak self] value in
+                guard let self else { return }
+                self[keyPath: property] = value
+                self.rebuild()
+            }
             .store(in: &cancellables)
     }
 
