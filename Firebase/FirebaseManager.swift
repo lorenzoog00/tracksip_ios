@@ -6,7 +6,6 @@ import Combine
 import AuthenticationServices
 import GoogleSignIn
 import FirebaseCore
-import FirebaseAppCheck
 
 @MainActor
 final class FirebaseManager: ObservableObject {
@@ -19,6 +18,8 @@ final class FirebaseManager: ObservableObject {
 
     private let auth = Auth.auth()
     private let db = Firestore.firestore()
+    /// The project and App Check token every callable is made with.
+    private let appCheck: any AppCheckTokenProvider = FirebaseAppCheckTokenProvider()
 
     @Published var isSignedIn = false
     /// Firebase has said whether someone is signed in: false until the auth listener's
@@ -1119,7 +1120,7 @@ final class FirebaseManager: ObservableObject {
         _ name: String, data: [String: Any], idToken: String?,
         forcingTokenRefresh: Bool
     ) async throws -> [String: Any] {
-        guard let project = FirebaseApp.app()?.options.projectID,
+        guard let project = appCheck.projectID,
               let url = URL(string: "https://us-central1-\(project).cloudfunctions.net/\(name)") else {
             throw NSError(domain: "FirebaseManager", code: 500,
                           userInfo: [NSLocalizedDescriptionKey: "This build is misconfigured. Please reinstall the app."])
@@ -1134,12 +1135,12 @@ final class FirebaseManager: ObservableObject {
             }
             token = try await user.getIDToken(forcingRefresh: forcingTokenRefresh)
         }
-        let appCheck = try await appCheckToken()
+        let appCheckHeader = try await appCheckToken()
         var request = URLRequest(url: url, timeoutInterval: 130)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-        request.setValue(appCheck, forHTTPHeaderField: "X-Firebase-AppCheck")
+        request.setValue(appCheckHeader, forHTTPHeaderField: "X-Firebase-AppCheck")
         request.httpBody = try JSONSerialization.data(withJSONObject: ["data": data])
         let (body, response) = try await URLSession.shared.data(for: request)
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
@@ -1184,7 +1185,7 @@ final class FirebaseManager: ObservableObject {
     /// in this Firebase project fails here rather than at the server.
     private func appCheckToken() async throws -> String {
         do {
-            return try await AppCheck.appCheck().token(forcingRefresh: false).token
+            return try await appCheck.token()
         } catch {
             throw NSError(domain: "FirebaseManager", code: 419,
                           userInfo: [NSLocalizedDescriptionKey: Self.appCheckFailureMessage])
