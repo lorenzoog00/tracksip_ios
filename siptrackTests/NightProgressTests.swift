@@ -96,7 +96,7 @@ struct NightProgressTests {
     @Test func addsTheDrivingCellsAfterTheSummarys() {
         let live = Self.progress(at: Self.at(2.5), driving: true)
         #expect(live.cells.map(\.id) == ["peak", "drinks", "duration", "water", "calories", "standard", "pace",
-                                         "sober", "above"])
+                                         "drive", "sober", "above"])
     }
 
     @Test func readsTheReviewsNumbersFromNightStats() {
@@ -122,19 +122,19 @@ struct NightProgressTests {
         #expect(live.timeline[1].subtitle.contains("54 min later"))
         #expect(live.timeline[2].value == "250 mL")
         #expect(live.timeline[3].title == "Tequila ×2")
-        #expect(live.timeline.allSatisfy { $0.kind == .water || $0.value.hasPrefix("+") })
+        #expect(live.timeline.allSatisfy { $0.kind == .water || $0.value?.hasPrefix("+") == true })
     }
 
     @Test func namesWhereTheLevelIsHeading() {
         let now = Self.at(3)
         let peak = BACDataPoint(date: Self.at(2), bac: 0.08)
         let ahead = [BACDataPoint(date: now, bac: 0.05), BACDataPoint(date: Self.at(3.5), bac: 0.07)]
-        #expect(NightProgressSnapshot.phase(current: 0.05, projection: ahead, peak: peak, now: now) == .rising)
-        let falling = NightProgressSnapshot.phase(current: 0.05, projection: [], peak: peak, now: now)
+        #expect(NightStats.phase(current: 0.05, projection: ahead, peak: peak, now: now) == .rising)
+        let falling = NightStats.phase(current: 0.05, projection: [], peak: peak, now: now)
         #expect(falling == .falling(belowPeak: 0.08 - 0.05))
         #expect(falling.line == "Falling · 0.030% under the peak")
-        #expect(NightProgressSnapshot.phase(current: 0.078, projection: [], peak: peak, now: now) == .atPeak)
-        #expect(NightProgressSnapshot.phase(current: 0, projection: [], peak: nil, now: now) == .zero)
+        #expect(NightStats.phase(current: 0.078, projection: [], peak: peak, now: now) == .atPeak)
+        #expect(NightStats.phase(current: 0, projection: [], peak: nil, now: now) == .zero)
     }
 
     @Test func offersRemovalOnlyWhileTheNightIsOn() {
