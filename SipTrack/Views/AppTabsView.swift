@@ -59,7 +59,7 @@ struct AppTabsView: View {
 
     private var nights: some View {
         NavigationStack(path: $path) {
-            HomeView()
+            NightsScreen()
                 .endsAboveAppTabBar()
                 .task {
                     if appState.profileStore.shouldAttemptCountryDetection(signedIn: appState.currentUserId != nil) {
