@@ -212,6 +212,33 @@ final class FirebaseManager: ObservableObject {
         monitoring.setUser(result.user.uid)
     }
 
+    /// "Continue with Google": Google's sheet over the top-most screen, then that account
+    /// in Firebase. Backing out of the sheet throws Google's cancel error
+    /// (`googleSignInErrorDomain`, code -5).
+    func signInWithGoogle() async throws {
+        // The top-most controller, once anything mid-dismissal has gone: the root alone is
+        // wrong whenever the button is itself inside a sheet.
+        let anchor = try await Self.presentationAnchor()
+        try await signInWithCredential(Self.googleCredential(presenting: anchor))
+    }
+
+    /// Google's sheet over `anchor`, and the Firebase credential of the account picked in it.
+    private static func googleCredential(presenting anchor: UIViewController) async throws -> AuthCredential {
+        let plistPath = Bundle.main.path(forResource: "GoogleService-Info", ofType: "plist")
+        let plistDict = plistPath.flatMap { NSDictionary(contentsOfFile: $0) }
+        guard let clientID = plistDict?["CLIENT_ID"] as? String else {
+            throw NSError(domain: "FirebaseManager", code: 500,
+                          userInfo: [NSLocalizedDescriptionKey: "Google sign-in is not configured in this build."])
+        }
+        GIDSignIn.sharedInstance.configuration = GIDConfiguration(clientID: clientID)
+        let result = try await GIDSignIn.sharedInstance.signIn(withPresenting: anchor)
+        guard let idToken = result.user.idToken?.tokenString else {
+            throw NSError(domain: "FirebaseManager", code: 400,
+                          userInfo: [NSLocalizedDescriptionKey: "Google did not return an ID token. Please try again."])
+        }
+        return GoogleAuthProvider.credential(withIDToken: idToken, accessToken: result.user.accessToken.tokenString)
+    }
+
     // MARK: - Phone number (finding friends)
 
     /// Texts a code to `e164` and returns the verification id that
@@ -1310,23 +1337,7 @@ final class FirebaseManager: ObservableObject {
             }
             return code
         } else if providerIDs.contains("google.com") {
-            let plistPath = Bundle.main.path(forResource: "GoogleService-Info", ofType: "plist")
-            let plistDict = plistPath.flatMap { NSDictionary(contentsOfFile: $0) }
-            guard let clientID = plistDict?["CLIENT_ID"] as? String else {
-                throw NSError(domain: "FirebaseManager", code: 500,
-                              userInfo: [NSLocalizedDescriptionKey: "Google sign-in is not configured in this build."])
-            }
-            GIDSignIn.sharedInstance.configuration = GIDConfiguration(clientID: clientID)
-            let result = try await GIDSignIn.sharedInstance.signIn(withPresenting: anchor)
-            guard let idToken = result.user.idToken?.tokenString else {
-                throw NSError(domain: "FirebaseManager", code: 400,
-                              userInfo: [NSLocalizedDescriptionKey: "Google did not return an ID token. Please try again."])
-            }
-            let credential = GoogleAuthProvider.credential(
-                withIDToken: idToken,
-                accessToken: result.user.accessToken.tokenString
-            )
-            try await user.reauthenticate(with: credential)
+            try await user.reauthenticate(with: Self.googleCredential(presenting: anchor))
         } else if providerIDs.contains("password") {
             guard let email = user.email, let password, !password.isEmpty else {
                 throw NSError(domain: "FirebaseManager", code: 401,

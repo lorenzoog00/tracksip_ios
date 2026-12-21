@@ -1,7 +1,5 @@
 import SwiftUI
 import AuthenticationServices
-import GoogleSignIn
-import FirebaseAuth
 
 /// "Continue with Apple" and "Continue with Google", on the welcome and on the sign-in
 /// form. Backing out of either sheet is a choice, never an error. Kept out of
@@ -79,27 +77,7 @@ struct SignInProviderButtons: View {
         errorMessage = nil
         defer { isLoading = false }
         do {
-            let plistPath = Bundle.main.path(forResource: "GoogleService-Info", ofType: "plist")
-            let plistDict = plistPath.flatMap { NSDictionary(contentsOfFile: $0) }
-            guard let clientID = plistDict?["CLIENT_ID"] as? String else {
-                errorMessage = "CLIENT_ID not found in GoogleService-Info.plist — make sure the plist is added to the app target."
-                return
-            }
-            GIDSignIn.sharedInstance.configuration = GIDConfiguration(clientID: clientID)
-            // Same anchor the delete-account re-auth uses: the top-most controller, once
-            // anything mid-dismissal has gone. The root alone is wrong whenever this view
-            // is itself inside a sheet.
-            let anchor = try await FirebaseManager.presentationAnchor()
-            let result = try await GIDSignIn.sharedInstance.signIn(withPresenting: anchor)
-            guard let idToken = result.user.idToken?.tokenString else {
-                errorMessage = "Google did not return an ID token. Please try again."
-                return
-            }
-            let credential = GoogleAuthProvider.credential(
-                withIDToken: idToken,
-                accessToken: result.user.accessToken.tokenString
-            )
-            try await firebase.signInWithCredential(credential)
+            try await firebase.signInWithGoogle()
             onSignedIn()
         } catch let error as NSError
             where error.domain == googleSignInErrorDomain && error.code == -5 {
