@@ -1,6 +1,4 @@
 import Foundation
-import FirebaseCore
-import FirebaseAppCheck
 
 /// Where the TikTok App Secret comes from.
 ///
@@ -46,9 +44,9 @@ enum TikTokSecret {
     }
 
     /// Asks once. Nil on any failure: TikTok staying off is never worth an error.
-    static func fetchOnce() async -> String? {
-        guard let project = FirebaseApp.app()?.options.projectID,
-              let token = try? await AppCheck.appCheck().token(forcingRefresh: false).token,
+    static func fetchOnce(appCheck: any AppCheckTokenProvider = FirebaseAppCheckTokenProvider()) async -> String? {
+        guard let project = appCheck.projectID,
+              let token = try? await appCheck.token(),
               let request = request(project: project, appCheckToken: token),
               let answer = try? await URLSession.shared.data(for: request) else { return nil }
         return parse(answer.0)

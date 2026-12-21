@@ -1,5 +1,4 @@
 import SwiftUI
-import FirebaseFirestore
 
 /// A photo opened from the bell, from its row or its push: its card as the feed shows it,
 /// then, once, its comment sheet on its own, on the comment the row was about (marked). The feed's copy when it has one; else its doc is read and shown on its night.
@@ -272,7 +271,7 @@ struct ActivityPhotoView: View {
         else { return }
         var failures = 0
         while !Task.isCancelled {
-            let outcome = await Self.readPost(key)
+            let outcome = await readPost(key)
             // The screen left, or wants another doc: this read is dropped.
             guard !Task.isCancelled else { return }
             switch outcome {
@@ -292,34 +291,19 @@ struct ActivityPhotoView: View {
         }
     }
 
-    /// `night_photos/{owner}/nights/{startedAt}/photos/{photoId}`, where the feed reads its
-    /// photos. Gone when the ids can't name a doc, the doc doesn't exist or doesn't parse,
-    /// or the read is denied (no longer a friend's photo, or a block either way). Failed on
-    /// any other error (offline, a timeout), which says nothing about the photo.
-    private static func readPost(_ key: NightKey) async -> ReadOutcome {
-        guard let photoId = key.photoId, isDocId(key.owner), isDocId(photoId) else { return .gone }
+    /// The photo's doc, where the feed reads its photos. Gone when the ids can't name a
+    /// doc, the doc doesn't exist or doesn't parse, or the read is denied (no longer a
+    /// friend's photo, or a block either way). Failed on any other error (offline, a
+    /// timeout), which says nothing about the photo.
+    private func readPost(_ key: NightKey) async -> ReadOutcome {
+        guard let photoId = key.photoId else { return .gone }
         do {
-            let snap = try await Firestore.firestore()
-                .collection("night_photos").document(key.owner)
-                .collection("nights").document(String(key.startedAt))
-                .collection("photos").document(photoId)
-                .getDocument()
-            guard let data = snap.data(),
-                  let post = PhotoPost.parse(data, id: photoId, owner: key.owner,
-                                             startedAt: key.startedAt)
-            else { return .gone }
-            return .found(post)
-        } catch let error as NSError
-            where error.domain == FirestoreErrorDomain
-               && error.code == FirestoreErrorCode.permissionDenied.rawValue {
+            let post = try await photoFeed.readPhoto(owner: key.owner, startedAt: key.startedAt, photoId: photoId)
+            return post.map(ReadOutcome.found) ?? .gone
+        } catch PhotoServiceError.notVisible {
             return .gone
         } catch {
             return .failed
         }
-    }
-
-    /// One path segment: never empty and never with a "/", or the reference can't be made.
-    private static func isDocId(_ value: String) -> Bool {
-        !value.isEmpty && !value.contains("/")
     }
 }

@@ -75,4 +75,23 @@ struct TikTokSecretTests {
         #expect(secret == "abc123")
         #expect(waits.isEmpty)
     }
+
+    /// App Check as the test sets it: a project, or none yet, and a token, or a refusal.
+    private struct FixedAppCheck: AppCheckTokenProvider {
+        var projectID: String?
+        var vouches = true
+
+        func token() async throws -> String {
+            guard vouches else { throw URLError(.userAuthenticationRequired) }
+            return "token-1"
+        }
+    }
+
+    @Test func asksNothingBeforeFirebaseIsConfigured() async {
+        #expect(await TikTokSecret.fetchOnce(appCheck: FixedAppCheck(projectID: nil)) == nil)
+    }
+
+    @Test func asksNothingWhenAppCheckRefuses() async {
+        #expect(await TikTokSecret.fetchOnce(appCheck: FixedAppCheck(projectID: "demo-project", vouches: false)) == nil)
+    }
 }
