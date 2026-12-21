@@ -44,6 +44,14 @@ struct StatsDataTests {
         #expect(StatsFormat.change(0.01) == "=")
     }
 
+    @Test func writesAChangeLikeTheNumbersOfItsRow() {
+        #expect(StatsFormat.change(-21023.9, .whole) == "↓ 21,024")
+        #expect(StatsFormat.change(-2788.4, .grams) == "↓ 2,788 g")
+        #expect(StatsFormat.change(0.073 - 0.121, .bac) == "↓ 0.048")
+        #expect(StatsFormat.change(0.0002, .bac) == "=")
+        #expect(StatsFormat.change(0.3, .whole) == "=")
+    }
+
     @Test func comparesTheAveragesOfTwoPeriods() {
         let last = Self.period("Last Month", nights: 3, average: 5.1)
         let this = Self.period("This Month", nights: 2, average: 4.2)
@@ -105,7 +113,7 @@ struct StatsDataTests {
         #expect(rows.map(\.id) == ["nights", "drinks", "average", "alcohol", "bac"])
         #expect(rows[1] == CompareRow(id: "drinks", label: "Total drinks", a: "6", b: "9", change: "↑ 3"))
         #expect(rows[2].change == "=")
-        #expect(rows[3].a == "80g" && rows[3].b == "120g")
+        #expect(rows[3].a == "80 g" && rows[3].b == "120 g")
         #expect(rows[4].a == "—" && rows[4].b == "0.051%")
         #expect(CompareTable.rows(a: a, b: b, showsCalories: true).contains { $0.id == "calories" })
     }

@@ -30,10 +30,10 @@ struct MorningCheckInCardContent: View {
                             Image(systemName: "chevron.right")
                         }
                         .dsText(.footnote, weight: .semibold)
-                        .foregroundStyle(DSColor.onPrimary)
+                        .foregroundStyle(DSColor.onBrand)
                         .padding(.horizontal, DSSpacing.s)
                         .frame(minHeight: DSSize.pill)
-                        .background(DSColor.primaryFill, in: Capsule())
+                        .background(DSColor.brand, in: Capsule())
                     }
                 }
             }
