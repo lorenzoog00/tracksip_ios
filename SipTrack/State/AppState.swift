@@ -7,10 +7,8 @@ final class AppState: ObservableObject {
 
     // MARK: - Published state
 
-    /// Set by `AppContainer`; silent in tests.
-    var monitoring: any Monitoring = SilentMonitoring()
     /// Every night, its drinks, water and food, and their "Undo". The views not moved to it
-    /// yet read them through the forwarding properties below; the effects of a change stay here.
+    /// yet read them through the forwarding properties below; a change goes through `nightOps`.
     let nightStore: NightStore
     var events: [NightEvent] { get { nightStore.events } set { nightStore.events = newValue } }
     var entries: [DrinkEntry] { get { nightStore.entries } set { nightStore.entries = newValue } }
@@ -67,13 +65,9 @@ final class AppState: ObservableObject {
     /// What runs while a night is live: the tick, the lock screen, the warnings, the reminders.
     let liveNight: LiveNightController
 
-    /// The night that just ended, until its "Night over" screen is closed (`NightOverHost`).
-    @Published private(set) var nightEnding: NightEnding? = NightEnding.unseen()
-
     /// Called when a sign-out wipes this account's data, so a screen that pointed at it
     /// (the morning check-in) closes too. Connected by `AppContainer`.
     var onReset: () -> Void = {}
-
 
     // MARK: - Computed
 
@@ -102,6 +96,10 @@ final class AppState: ObservableObject {
         profileStore = profile
         self.session = session
         self.reports = reports
+        let push = NightOperations.cloudPush { [session] in session.syncFailed = true }
+        self.push = push
+        nightOps = NightOperations(nights: nights, liveNight: liveNight, sharedNight: sharedNight,
+                                   profileStats: profileStats, photoNudge: photoNudge, reports: reports, push: push)
         let sources = NightSources(
             uid: { [weak self] in self?.currentUserId },
             profile: { [weak self] in self?.userProfile ?? UserProfile() },
@@ -204,7 +202,7 @@ final class AppState: ObservableObject {
         nightStore.clear()
         customDrinkTypes = []; challenges = []; coachReports = []
         onReset()
-        setNightEnding(nil)
+        nightOps.nightEndingClosed()
         profileStore.reset()
         // Bypasses updateUserProfile, so hand Haptics the reset value directly.
         Haptics.shared.setEnabled(userProfile.hapticsEnabled)
@@ -241,43 +239,12 @@ final class AppState: ObservableObject {
         session.refreshQuietly()
     }
 
-    // MARK: - Events
+    // MARK: - Night
 
-    @discardableResult
-    func createEvent(
-        name: String?,
-        drivingMode: Bool,
-        bacLimit: Double?,
-        targetBAC: Double? = nil,
-        startTime: Date = Date(),
-        stomachState: StomachState = .empty,
-        incognito: Bool? = nil
-    ) -> NightEvent {
-        // Whole seconds, as the phone stores it: a start with fractions of a second came
-        // back different after a relaunch and moved the night's keys (`SharedNight.wholeSecond`).
-        let startTime = SharedNight.wholeSecond(startTime)
-        // The night friends see until this one replaces it.
-        sharedNight.ensureEndedCopy()
-        // A new night ends the previous night's check-in, notification included.
-        reports.cancelMorningNotifications()
-        setNightEnding(nil)
-        let incognito = Self.resolveIncognito(incognito, profileDefault: userProfile.incognitoByDefault)
-        let event = nightStore.createEvent(name: name, drivingMode: drivingMode, bacLimit: bacLimit,
-                                           userId: currentUserId, startTime: startTime) {
-            $0.incognito = incognito
-            $0.stomachState = stomachState
-            $0.stomachStateTimestamp = startTime
-            $0.targetBAC = targetBAC
-        }
-        monitoring.event(.nightStarted)
-        monitoring.step("night", "event=\(Breadcrumb.short(event.id)) start=\(SharedNight.startMs(ofLocalNight: event.startTime))")
-        Haptics.shared.play(.light)
-        push { try await FirebaseManager.shared.pushEvent(event) }
-        WatchBridge.shared.pushState()
-        liveNight.nightStarted(event)
-        sharedNight.sync()
-        return event
-    }
+    /// Every change to a night and its log, with what each one does beyond the store.
+    let nightOps: NightOperations
+    /// Set by `AppContainer` (the night's changes report through it); silent in tests.
+    var monitoring: any Monitoring { get { nightOps.monitoring } set { nightOps.monitoring = newValue } }
 
     // MARK: - Friends
 
@@ -299,193 +266,6 @@ final class AppState: ObservableObject {
 
     /// "Add photo" on the camera buttons after a drink.
     let photoNudge: PhotoNudgeStore
-    func endEvent(_ id: String, at end: Date = Date(), how: NightEnding.How = .you) {
-        updateEvent(id: id) { $0.endTime = end }
-        setNightEnding(NightEnding(eventId: id, how: how))
-        Haptics.shared.play(.success)
-        liveNight.nightEnded()
-        WatchBridge.shared.pushState()
-        // No night report or recovery brief any more: the morning check-in
-        // builds a recovery plan instead.
-        reports.scheduleMorningNotification(for: id)
-        sharedNight.sync()
-        profileStats.publish()
-    }
-
-    private func setNightEnding(_ ending: NightEnding?) {
-        nightEnding = ending
-        NightEnding.saveUnseen(ending)
-    }
-
-    /// Its screen is on: the next launch doesn't play it again.
-    func nightEndingPlayed() {
-        NightEnding.saveUnseen(nil)
-    }
-
-    func nightEndingClosed() {
-        setNightEnding(nil)
-    }
-
-    /// nil means the caller didn't choose (Watch, intents): use the profile default.
-    nonisolated static func resolveIncognito(_ explicit: Bool?, profileDefault: Bool) -> Bool {
-        explicit ?? profileDefault
-    }
-
-    func updateEventNotes(id: String, notes: String) {
-        updateEvent(id: id) { $0.notes = notes }
-    }
-
-    func deleteEvent(_ id: String) {
-        let wasShared = sharedNight.sharedEvent()?.id == id
-        let deleted = events.first { $0.id == id }
-        nightStore.deleteEvent(id)
-        reports.forget(eventId: id)
-        liveNight.refreshWaterReminder()
-        push { try await FirebaseManager.shared.deleteEvent(id) }
-        // The night's plan doc (or old brief) goes with it: a plan holds that
-        // morning's symptoms, and a reinstall would otherwise restore it.
-        push { try await FirebaseManager.shared.deleteNightRecovery(eventId: id) }
-        sharedNight.nightDeleted(deleted, wasShared: wasShared)
-        profileStats.publish()
-        // Its queued photos leave the queue (and "Posting…") now; any that may have posted
-        // are deleted from the server by the sweep.
-        PhotoPostCenter.shared.resume()
-    }
-
-    private func updateEvent(id: String, explicitIncognito: Bool = false,
-                             mutate: (inout NightEvent) -> Void) {
-        guard let updated = nightStore.updateEvent(id: id, mutate: mutate) else { return }
-        push { try await FirebaseManager.shared.pushEvent(updated, explicitIncognito: explicitIncognito) }
-    }
-
-    // MARK: - Entries
-
-    /// Returns the new entry's id, for an undo offered somewhere other than the toast.
-    @discardableResult
-    func addDrink(
-        eventId: String,
-        drinkTypeId: String,
-        quantity: Int = 1,
-        comment: String? = nil,
-        volumeOverride: Double? = nil,
-        abvOverride: Double? = nil,
-        servingSizeLabel: String? = nil
-    ) -> String {
-        let entry = nightStore.addDrink(
-            eventId: eventId, drinkTypeId: drinkTypeId, quantity: quantity, comment: comment,
-            volumeOverride: volumeOverride, abvOverride: abvOverride, servingSizeLabel: servingSizeLabel
-        )
-        monitoring.event(.drinkLogged)
-        Haptics.shared.play(.pourEnd)
-        nightStore.drinkUndo.offer(entry)
-        liveNight.checkWarnings(afterDrinkOn: eventId)
-        // Before the lock screen updates, so its camera button says "Add photo" with it.
-        photoNudge.drinkLogged(on: eventId, incognito: events.first { $0.id == eventId }?.isIncognito ?? true,
-                               activeEventId: activeEvent?.id)
-        liveNight.nightChanged(eventId)
-        push { try await FirebaseManager.shared.pushEntry(entry) }
-        WatchBridge.shared.pushState()
-        sharedNight.sync()
-        liveNight.refreshIdleReminder()
-        return entry.id
-    }
-
-    func updateEntry(_ entry: DrinkEntry) {
-        nightStore.updateDrink(entry)
-        push { try await FirebaseManager.shared.pushEntry(entry) }
-        entriesChanged(on: entry.eventId)
-    }
-
-    /// Puts a removed drink back as it was: no new-drink buzz, toast or warnings.
-    func restoreEntry(_ entry: DrinkEntry) {
-        guard events.contains(where: { $0.id == entry.eventId }), nightStore.restoreDrink(entry) else { return }
-        push { try await FirebaseManager.shared.pushEntry(entry) }
-        entriesChanged(on: entry.eventId)
-    }
-
-    /// A drink already in the night changed: the lock screen, watch and friends follow.
-    private func entriesChanged(on eventId: String) {
-        if activeEvent?.id == eventId {
-            // Warnings on screen were worked out with the old drink.
-            liveNight.dismissWarnings()
-            liveNight.nightChanged(eventId)
-        }
-        WatchBridge.shared.pushState()
-        sharedNight.sync()
-        liveNight.refreshIdleReminder()
-    }
-
-    func deleteEntry(_ id: String) {
-        let releasesLatch = liveNight.ceilingLatchReleases(removingEntry: id)
-        // Takes its undo toast down with it.
-        nightStore.deleteDrink(id)
-        push { try await FirebaseManager.shared.deleteEntry(id) }
-        // Warnings on screen were computed with the drink in the night.
-        liveNight.dismissWarnings()
-        // Undoing a drink changes the curve, so the lock screen and the push
-        // server need the new one; before this they kept counting the drink.
-        if let active = activeEvent {
-            if releasesLatch { liveNight.releaseCeilingLatch(eventId: active.id) }
-            liveNight.nightChanged(active.id)
-        }
-        WatchBridge.shared.pushState()
-        sharedNight.sync()
-        liveNight.refreshIdleReminder()
-    }
-
-    func undoLastEntry() {
-        guard let entry = nightStore.drinkUndo.take() else { return }
-        deleteEntry(entry.id)
-        Haptics.shared.play(.light)
-    }
-
-    func addWater(eventId: String, volumeMl: Double = 250) {
-        let entry = nightStore.addWater(eventId: eventId, volumeMl: volumeMl)
-        Haptics.shared.play(.light)
-        nightStore.waterUndo.offer(entry)
-        if activeEvent?.id == eventId {
-            liveNight.refreshWaterReminder()
-            liveNight.updateLiveActivity(for: eventId)
-        }
-    }
-
-    func undoLastWaterEntry() {
-        guard let entry = nightStore.waterUndo.take() else { return }
-        deleteWaterEntry(entry.id)
-        Haptics.shared.play(.light)
-    }
-
-    func deleteWaterEntry(_ id: String) {
-        // Its "added" toast goes with it.
-        nightStore.deleteWater(id)
-        liveNight.refreshWaterReminder()
-        if let active = activeEvent { liveNight.updateLiveActivity(for: active.id) }
-    }
-
-    func restoreWaterEntry(_ entry: WaterEntry) {
-        guard events.contains(where: { $0.id == entry.eventId }), nightStore.restoreWater(entry) else { return }
-        liveNight.refreshWaterReminder()
-        if activeEvent?.id == entry.eventId { liveNight.updateLiveActivity(for: entry.eventId) }
-    }
-
-    // MARK: - Food
-
-    func addFoodEntry(eventId: String, type: StomachState) {
-        nightStore.addFood(eventId: eventId, type: type)
-        sharedNight.sync()
-        liveNight.refreshIdleReminder()
-    }
-
-    func deleteFoodEntry(_ id: String) {
-        nightStore.deleteFood(id)
-        sharedNight.sync()
-    }
-
-    func restoreFoodEntry(_ entry: FoodEntry) {
-        guard events.contains(where: { $0.id == entry.eventId }), nightStore.restoreFood(entry) else { return }
-        sharedNight.sync()
-        liveNight.refreshIdleReminder()
-    }
 
     // MARK: - Profile
 
@@ -497,12 +277,8 @@ final class AppState: ObservableObject {
 
     // MARK: - Push helper
 
-    private func push(_ operation: @escaping () async throws -> Void) {
-        Task {
-            let ok = await FirebaseManager.shared.attempt(operation)
-            if !ok { syncFailed = true }
-        }
-    }
+    /// Sends a change to the account; a failure lights "Sync failed" (`NightOperations.cloudPush`).
+    private let push: NightOperations.Push
 
     func retrySync() {
         syncFailed = false
@@ -554,7 +330,7 @@ final class AppState: ObservableObject {
         if data.succeeded { sharedNight.hasAppliedCloudData = true }
         sharedNight.sync()
         if data.succeeded, let end = liveNight.idleEnd(cloudEvents: data.events, idleEndedIds: data.idleEndedIds) {
-            endEvent(end.eventId, at: end.at, how: end.how)
+            nightOps.endEvent(end.eventId, at: end.at, how: end.how)
         }
         // A night another phone just made incognito comes out of the stats too.
         if incognitoChanged { profileStats.held = true }

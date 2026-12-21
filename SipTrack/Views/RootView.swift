@@ -270,7 +270,7 @@ struct RootView: View {
             actions: [
                 NoticeAction("Add a glass") {
                     if let eventId = appState.activeEvent?.id {
-                        appState.addWater(eventId: eventId)
+                        appState.nightOps.addWater(eventId: eventId)
                     }
                     appState.liveNight.dismissWaterNudge()
                 },
@@ -306,7 +306,7 @@ struct RootView: View {
         guard WhatsNew.isUnseen else { return }
         try? await Task.sleep(for: .seconds(2))
         guard !Task.isCancelled, showsTabs, firebase.isSignedIn,
-              NoticeCenter.shared.current == nil, appState.activeEvent == nil, appState.nightEnding == nil,
+              NoticeCenter.shared.current == nil, appState.activeEvent == nil, appState.nightOps.nightEnding == nil,
               router.pendingCheckIn == nil, router.pendingFriendLink == nil,
               router.pendingActivity == nil, pendingCamera == nil else { return }
         NoticeCenter.shared.show(Notice(
@@ -338,7 +338,7 @@ struct RootView: View {
             guard !Task.isCancelled, firebase.isSignedIn, let uid = appState.currentUserId else { return }
             let profile = appState.userProfile
             if profile.aiReportsEnabled == true || CoachIntro.isAnswered(uid: uid) { return }
-            let quiet = showsTabs && NoticeCenter.shared.current == nil && appState.nightEnding == nil
+            let quiet = showsTabs && NoticeCenter.shared.current == nil && appState.nightOps.nightEnding == nil
                 && router.pendingCheckIn == nil && router.pendingFriendLink == nil
                 && router.pendingActivity == nil && pendingCamera == nil
             if quiet, CoachIntro.shouldAsk(coachOn: false, onboardingComplete: profile.onboardingComplete,

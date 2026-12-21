@@ -112,8 +112,8 @@ struct LiveNightTests {
     private func startNight(_ state: AppState, targetBAC: Double? = nil, drivingMode: Bool = false,
                             bacLimit: Double? = nil) async -> NightEvent {
         let pauses = system.pauses.count
-        let night = state.createEvent(name: nil, drivingMode: drivingMode, bacLimit: bacLimit, targetBAC: targetBAC,
-                                      startTime: system.now.addingTimeInterval(-1800))
+        let night = state.nightOps.createEvent(name: nil, drivingMode: drivingMode, bacLimit: bacLimit,
+                                               targetBAC: targetBAC, startTime: system.now.addingTimeInterval(-1800))
         await system.waitForPause(after: pauses)
         return night
     }
@@ -155,7 +155,7 @@ struct LiveNightTests {
         let night = await startNight(state)
 
         system.now = system.now.addingTimeInterval(3)
-        state.addDrink(eventId: night.id, drinkTypeId: "beer")
+        state.nightOps.addDrink(eventId: night.id, drinkTypeId: "beer")
         #expect(state.liveNight.bacTick == system.now)
 
         system.now = system.now.addingTimeInterval(300)
@@ -171,7 +171,7 @@ struct LiveNightTests {
         let night = await startNight(state)
         let cancels = system.waterCancels
 
-        state.endEvent(night.id)
+        state.nightOps.endEvent(night.id)
         let pauses = system.pauses.count
         await system.tick()
 
@@ -203,7 +203,7 @@ struct LiveNightTests {
         await system.tick()
         #expect(system.updates.last?.pushSamples == nil)
 
-        state.addDrink(eventId: night.id, drinkTypeId: "beer")
+        state.nightOps.addDrink(eventId: night.id, drinkTypeId: "beer")
         let afterDrink = try #require(system.updates.last)
         #expect(afterDrink.drinkCount == 1)
         #expect(afterDrink.hydrationBalance == -1)
@@ -264,7 +264,7 @@ struct LiveNightTests {
         #expect(system.ceilingBuzzes == 1)
 
         let pauses = system.pauses.count
-        let resumed = state.createEvent(name: nil, drivingMode: false, bacLimit: nil, targetBAC: 0.02,
+        let resumed = state.nightOps.createEvent(name: nil, drivingMode: false, bacLimit: nil, targetBAC: 0.02,
                                         startTime: system.now.addingTimeInterval(-1800))
         // Read by the new tick when it starts: this night buzzed before a relaunch.
         system.ceilingCrossedEventIds.insert(resumed.id)
@@ -298,7 +298,7 @@ struct LiveNightTests {
         #expect(system.ceilingBuzzes == 1)
 
         let pauses = system.pauses.count
-        state.deleteEntry(mistake.id)
+        state.nightOps.deleteEntry(mistake.id)
         await system.waitForPause(after: pauses)
         #expect(system.ceilingCrossedEventIds.isEmpty)
         #expect(system.pauses.count == pauses + 1)
@@ -316,7 +316,7 @@ struct LiveNightTests {
         state.entries = [heavyDrink(on: night.id), extra]
         await system.tick()
 
-        state.deleteEntry(extra.id)
+        state.nightOps.deleteEntry(extra.id)
 
         #expect(system.ceilingCrossedEventIds == [night.id])
     }
@@ -331,12 +331,12 @@ struct LiveNightTests {
         #expect(system.waterSchedules.last?.intervalMinutes == 45)
         #expect(system.waterSchedules.last?.lastWaterEntryId == nil)
 
-        state.addWater(eventId: night.id)
+        state.nightOps.addWater(eventId: night.id)
         let glass = try #require(state.waterEntries.first)
         #expect(system.waterSchedules.last?.lastWaterEntryId == glass.id)
 
         let cancels = system.waterCancels
-        state.endEvent(night.id)
+        state.nightOps.endEvent(night.id)
         #expect(system.waterCancels == cancels + 1)
     }
 
@@ -355,7 +355,7 @@ struct LiveNightTests {
         state.liveNight.stillOut(eventId: night.id)
         #expect(abs((system.stillOutQuestions.last?.delay ?? 0) - IdleNight.askAfter) < 0.001)
 
-        state.endEvent(night.id)
+        state.nightOps.endEvent(night.id)
         #expect(system.stillOutWithdrawals >= 1)
     }
 
@@ -393,7 +393,7 @@ struct LiveNightTests {
         state.applyCloudData(pulled)
         let ended = try #require(state.events.first { $0.id == night.id })
         #expect(ended.endTime == last.addingTimeInterval(IdleNight.tail))
-        #expect(state.nightEnding == NightEnding(eventId: night.id, how: .quiet))
+        #expect(state.nightOps.nightEnding == NightEnding(eventId: night.id, how: .quiet))
     }
 
     @Test func aNightTheServerEndedEndsHereAtItsTime() async throws {
@@ -410,6 +410,64 @@ struct LiveNightTests {
         state.applyCloudData(pulled)
 
         #expect(state.events.first { $0.id == night.id }?.endTime == end)
-        #expect(state.nightEnding == NightEnding(eventId: night.id, how: .quiet))
+        #expect(state.nightOps.nightEnding == NightEnding(eventId: night.id, how: .quiet))
+    }
+
+    // MARK: - Starting and ending (`NightOperations`)
+
+    @Test func anEndedNightWaitsForItsScreenUntilItIsClosedOrANewNightStarts() async throws {
+        let saved = NightEnding.unseen()
+        defer { NightEnding.saveUnseen(saved) }
+        let state = app()
+        defer { removeSaved(state) }
+        let night = await startNight(state)
+        #expect(state.nightOps.nightEnding == nil)
+
+        state.nightOps.endEvent(night.id)
+        let ending = NightEnding(eventId: night.id, how: .you)
+        #expect(state.nightOps.nightEnding == ending)
+        #expect(NightEnding.unseen() == ending)
+
+        // On screen: the next launch doesn't play it again, but it stays until closed.
+        state.nightOps.nightEndingPlayed()
+        #expect(NightEnding.unseen() == nil)
+        #expect(state.nightOps.nightEnding == ending)
+        state.nightOps.nightEndingClosed()
+        #expect(state.nightOps.nightEnding == nil)
+
+        state.nightOps.endEvent(night.id)
+        _ = await startNight(state)
+        #expect(state.nightOps.nightEnding == nil)
+        #expect(NightEnding.unseen() == nil)
+    }
+
+    @Test func aNewNightTakesTheProfilesIncognitoUnlessTheCallerChose() async throws {
+        let state = app()
+        defer { removeSaved(state) }
+        state.userProfile.incognitoByDefault = true
+        let byDefault = state.nightOps.createEvent(name: nil, drivingMode: false, bacLimit: nil)
+        #expect(byDefault.isIncognito)
+        state.nightOps.endEvent(byDefault.id)
+
+        let chosen = state.nightOps.createEvent(name: "Out", drivingMode: true, bacLimit: 0.05, targetBAC: 0.04,
+                                                stomachState: .fullMeal, incognito: false)
+        #expect(!chosen.isIncognito)
+        let saved = try #require(state.events.first { $0.id == chosen.id })
+        #expect(saved.name == "Out" && saved.drivingMode && saved.bacLimit == 0.05 && saved.targetBAC == 0.04)
+        #expect(saved.stomachState == .fullMeal && saved.stomachStateTimestamp == saved.startTime)
+        // Whole seconds, as the phone stores it.
+        #expect(saved.startTime.timeIntervalSince1970.rounded() == saved.startTime.timeIntervalSince1970)
+        #expect(state.activeEvent?.id == chosen.id)
+        state.nightOps.endEvent(chosen.id)
+        state.nightOps.nightEndingClosed()
+    }
+
+    @Test func aNightsNoteIsSavedOnTheNight() async throws {
+        let state = app()
+        defer { removeSaved(state) }
+        let night = await startNight(state)
+        state.nightOps.updateEventNotes(id: night.id, notes: "Great night")
+        #expect(state.events.first { $0.id == night.id }?.notes == "Great night")
+        #expect(DataStore.shared.loadEvents().first { $0.id == night.id }?.notes == "Great night")
     }
 }

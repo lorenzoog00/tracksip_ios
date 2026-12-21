@@ -63,7 +63,7 @@ final class Haptics {
     private static let peakEndIntensity: Float = 1.0
 
     // The confirmation tap for a logged drink — named for the pour it once closed,
-    // but `AppState.addDrink` plays it now, so it follows the add rather than the
+    // but `NightOperations.addDrink` plays it now, so it follows the add rather than the
     // gesture. Crisp and middling-strong: it has to read as "that landed" through
     // a pocket, without competing with the ceiling alarm.
     private static let pourEndIntensity: Float = 0.60
@@ -228,7 +228,7 @@ final class Haptics {
 
     // Ends the buzz, and nothing else. It deliberately plays no closing tap: the
     // buzz also ends when the grid takes the touch to scroll, and no drink is
-    // added then, so the confirmation tap belongs to `AppState.addDrink` instead.
+    // added then, so the confirmation tap belongs to `NightOperations.addDrink` instead.
     // Needs no gate of its own — with haptics off there is no player to stop.
     func endContinuous() {
         stopContinuousPlayer()

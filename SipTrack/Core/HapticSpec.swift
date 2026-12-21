@@ -15,7 +15,7 @@ enum HapticPattern {
     case ceilingCrossed
     case peak
     // The confirmation tap for a logged drink. Named for the pour it used to
-    // close, but it no longer belongs to the pour: `AppState.addDrink` plays it,
+    // close, but it no longer belongs to the pour: `NightOperations.addDrink` plays it,
     // so every logged drink gets it on every path (tile, sized pour, the add
     // behind the limit-warning sheet, deep link, Watch) and a press cancelled by
     // a scroll gets nothing. It is the app's most frequent haptic.

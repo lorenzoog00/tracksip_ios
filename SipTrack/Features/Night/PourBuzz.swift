@@ -5,7 +5,7 @@ import Foundation
 /// `peakIntensity`. It ends when the press ends, or `peakHold` after the swell tops out,
 /// whichever comes first. It never plays the closing tap: a press also ends when the grid
 /// takes the touch to scroll, and no drink is added then, so that tap belongs to the log
-/// itself (`AppState.addDrink`).
+/// itself (`NightOperations.addDrink`).
 @MainActor
 final class PourBuzz {
     /// How long a finger must rest before the buzz starts. Shorter than this is a tap, and a

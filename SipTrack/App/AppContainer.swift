@@ -107,14 +107,14 @@ final class AppContainer {
             stats: { uid in try await FirebaseManager.shared.fetchProfileStats(uid: uid) }
         )
         let nightActions = NightActions(
-            start: { state.createEvent(name: $0.name, drivingMode: $0.drivingMode, bacLimit: $0.bacLimit,
-                                       targetBAC: $0.targetBAC, stomachState: $0.stomachState,
-                                       incognito: $0.incognito) },
-            delete: { state.deleteEvent($0) },
-            saveNotes: { state.updateEventNotes(id: $0, notes: $1) },
+            start: { state.nightOps.createEvent(name: $0.name, drivingMode: $0.drivingMode, bacLimit: $0.bacLimit,
+                                                targetBAC: $0.targetBAC, stomachState: $0.stomachState,
+                                                incognito: $0.incognito) },
+            delete: { state.nightOps.deleteEvent($0) },
+            saveNotes: { state.nightOps.updateEventNotes(id: $0, notes: $1) },
             retrySync: { state.retrySync() }
         )
-        AppContainer.connectLiveNight(nightActions, to: state)
+        AppContainer.connectLiveNight(nightActions, to: state.nightOps)
         self.nightActions = nightActions
         let router = AppContainer.router(for: state)
         self.router = router
@@ -164,14 +164,14 @@ final class AppContainer {
             guard let state, state.localDataReady else { return }
             let name = state.allDrinkTypes.first { $0.id == drinkTypeId }?.name ?? "Drink"
             LiveActivityManager.shared.alertOnNextUpdate("\(name) added")
-            state.addDrink(eventId: eventId, drinkTypeId: drinkTypeId)
+            state.nightOps.addDrink(eventId: eventId, drinkTypeId: drinkTypeId)
             await LiveActivityManager.shared.flush()
             await LiveActivityActions.showActionBriefly()
         }
         LiveActivityActions.addWater = { [weak state] eventId in
             guard let state, state.localDataReady else { return }
             LiveActivityManager.shared.alertOnNextUpdate("Water added")
-            state.addWater(eventId: eventId)
+            state.nightOps.addWater(eventId: eventId)
             await LiveActivityManager.shared.flush()
             await LiveActivityActions.showActionBriefly()
         }
@@ -187,35 +187,35 @@ final class AppContainer {
         monitoring.set(.nightActive(active))
     }
 
-    /// The live night's changes on `actions`, over the state: each with its effects.
-    private static func connectLiveNight(_ actions: NightActions, to state: AppState) {
+    /// The live night's changes on `actions`, through the night log: each with its effects.
+    private static func connectLiveNight(_ actions: NightActions, to ops: NightOperations) {
         actions.deleteLog = { item in
             switch item {
-            case .drink(let entry): state.deleteEntry(entry.id)
-            case .water(let entry): state.deleteWaterEntry(entry.id)
-            case .food(let entry): state.deleteFoodEntry(entry.id)
+            case .drink(let entry): ops.deleteEntry(entry.id)
+            case .water(let entry): ops.deleteWaterEntry(entry.id)
+            case .food(let entry): ops.deleteFoodEntry(entry.id)
             }
         }
         actions.restoreLog = { item in
             switch item {
-            case .drink(let entry): state.restoreEntry(entry)
-            case .water(let entry): state.restoreWaterEntry(entry)
-            case .food(let entry): state.restoreFoodEntry(entry)
+            case .drink(let entry): ops.restoreEntry(entry)
+            case .water(let entry): ops.restoreWaterEntry(entry)
+            case .food(let entry): ops.restoreFoodEntry(entry)
             }
         }
         actions.showNotice = { NoticeCenter.shared.show($0) }
         actions.showToast = { ToastCenter.shared.show($0) }
         actions.addDrink = { eventId, drink, size in
-            state.addDrink(eventId: eventId, drinkTypeId: drink.id, volumeOverride: size?.volumeMl,
-                           servingSizeLabel: size?.label)
+            ops.addDrink(eventId: eventId, drinkTypeId: drink.id, volumeOverride: size?.volumeMl,
+                         servingSizeLabel: size?.label)
         }
-        actions.addWater = { state.addWater(eventId: $0) }
-        actions.addFood = { state.addFoodEntry(eventId: $0, type: $1) }
-        actions.updateDrink = { state.updateEntry($0) }
-        actions.undoDrink = { state.undoLastEntry() }
-        actions.undoWater = { state.undoLastWaterEntry() }
-        actions.endNight = { state.endEvent($0) }
-        actions.isNightEnding = { state.nightEnding != nil }
+        actions.addWater = { ops.addWater(eventId: $0) }
+        actions.addFood = { ops.addFoodEntry(eventId: $0, type: $1) }
+        actions.updateDrink = { ops.updateEntry($0) }
+        actions.undoDrink = { ops.undoLastEntry() }
+        actions.undoWater = { ops.undoLastWaterEntry() }
+        actions.endNight = { ops.endEvent($0) }
+        actions.isNightEnding = { ops.nightEnding != nil }
     }
 
     /// A Router connected to this state: its links read the running night and the morning
@@ -234,11 +234,11 @@ final class AppContainer {
             night: { command in
                 switch command {
                 case .logDrink(let eventId, let drinkTypeId):
-                    _ = state.addDrink(eventId: eventId, drinkTypeId: drinkTypeId)
+                    _ = state.nightOps.addDrink(eventId: eventId, drinkTypeId: drinkTypeId)
                 case .logWater(let eventId):
-                    state.addWater(eventId: eventId)
+                    state.nightOps.addWater(eventId: eventId)
                 case .end(let eventId):
-                    state.endEvent(eventId)
+                    state.nightOps.endEvent(eventId)
                 case .stillOut(let eventId):
                     state.liveNight.stillOut(eventId: eventId)
                 }
