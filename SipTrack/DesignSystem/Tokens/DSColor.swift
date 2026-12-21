@@ -25,6 +25,9 @@ nonisolated enum DSColor {
     static let success = Glance.success
     static let danger = Glance.danger
     static let water = Glance.water
+    /// Food on the night screen, beside water's blue and End's red: the night's quick
+    /// actions are told apart by colour.
+    static let food = accent
 
     /// The primary button is white, with its label in the background colour.
     static let primaryFill = textPrimary
@@ -36,6 +39,13 @@ nonisolated enum DSColor {
         static let redWine = Color(rgb: 0xC0392B)
         static let whiteWine = Color(rgb: 0xECF0F1)
         static let sparkling = Color(rgb: 0xF1C40F)
+    }
+
+    /// The turtle on the bar of the drink under way: its skin and the lines of its shell,
+    /// which is `success`.
+    nonisolated enum Turtle {
+        static let skin = Color(rgb: 0x7BED9F)
+        static let shellLines = Color(rgb: 0x14804A)
     }
 
     /// The seven alcohol stages, Sober to Danger, for `IntoxicationStage`. A stage's colour
