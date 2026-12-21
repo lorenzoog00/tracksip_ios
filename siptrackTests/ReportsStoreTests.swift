@@ -8,8 +8,6 @@ import Testing
 struct ReportsStoreTests {
     private static let user = "reports-store-user"
 
-    private struct Refused: Error {}
-
     private let service = FakeReportsService()
     private let storage = MemoryReportsStorage()
     private let friday: NightEvent = {
@@ -25,10 +23,8 @@ struct ReportsStoreTests {
                       createdAt: Date(timeIntervalSince1970: 1_795_161_600))
     }
 
-    /// A signed-in account with Friday's three beers and its AI switch on. `saved` collects
-    /// the reports kept on a night, `errors` the failures shown.
-    private func store(saved: ((String, String) -> Void)? = nil,
-                       errors: ((Error) -> Void)? = nil) -> ReportsStore {
+    /// A signed-in account with Friday's three beers and its AI switch on.
+    private func store() -> ReportsStore {
         let store = ReportsStore(service: service, storage: storage, pause: { _ in })
         var profile = UserProfile()
         profile.aiReportsEnabled = true
@@ -36,88 +32,11 @@ struct ReportsStoreTests {
                                  timestamp: Date().addingTimeInterval(-39 * 3600), quantity: 3,
                                  comment: nil, volumeOverrideMl: nil, abvOverride: nil)]
         store.nights = ReportsNights(
-            uid: { Self.user }, profile: { profile }, nights: { [friday] }, drinks: { drinks },
-            saveReport: saved ?? { _, _ in }, showError: errors ?? { _ in })
+            uid: { Self.user }, profile: { profile }, nights: { [friday] }, drinks: { drinks })
         return store
     }
 
-    // MARK: - Night report
-
-    @Test func aReportIsAskedForAfterTheNightIsSentAndKeptOnTheNight() async {
-        var kept: [String: String] = [:]
-        let store = store(saved: { kept[$0] = $1 })
-        service.nightReports["friday"] = "\(ReportAlcoholDose.reportHeading) 3 beers"
-
-        store.generateAiReport(for: "friday")
-        #expect(store.generatingReportForEventId == "friday")
-        await settle { store.generatingReportForEventId == nil }
-
-        #expect(service.pushed == ["friday"])
-        #expect(service.reportRequests["friday"]?["eventId"] as? String == "friday")
-        #expect(service.reportRequests["friday"]?["eventName"] as? String == "Friday")
-        #expect(kept == ["friday": "\(ReportAlcoholDose.reportHeading) 3 beers"])
-        #expect(service.notified == ["siptrack.ai-report"])
-        #expect(store.failedReportEventIds.isEmpty)
-    }
-
-    @Test func aReportThatNeverGetsItsHeadingFails() async {
-        var kept: [String: String] = [:]
-        let store = store(saved: { kept[$0] = $1 })
-        service.nightReports["friday"] = "Still writing"
-
-        store.generateAiReport(for: "friday")
-        await settle { store.generatingReportForEventId == nil }
-
-        #expect(kept.isEmpty)
-        #expect(store.failedReportEventIds == ["friday"])
-        #expect(service.notified.isEmpty)
-    }
-
-    @Test func aRefusedRequestShowsItsErrorAndCanBeRetried() async {
-        var shown = 0
-        let store = store(errors: { _ in shown += 1 })
-        service.failure = Refused()
-
-        store.generateAiReport(for: "friday")
-        await settle { store.generatingReportForEventId == nil }
-        #expect(shown == 1)
-        #expect(store.failedReportEventIds == ["friday"])
-
-        service.failure = nil
-        service.nightReports["friday"] = "\(ReportAlcoholDose.reportHeading) 3 beers"
-        store.retryNightReport(eventId: "friday")
-        await settle { store.generatingReportForEventId == nil }
-        #expect(store.failedReportEventIds.isEmpty)
-    }
-
-    // MARK: - Recovery brief
-
-    @Test func theSeverityFollowsThePeakAndTheWater() {
-        #expect(ReportsStore.recoverySeverity(peakBAC: 0.16, hydration: .great) == .rough)
-        #expect(ReportsStore.recoverySeverity(peakBAC: 0.11, hydration: .none) == .rough)
-        #expect(ReportsStore.recoverySeverity(peakBAC: 0.11, hydration: .balanced) == .moderate)
-        #expect(ReportsStore.recoverySeverity(peakBAC: 0.07, hydration: .great) == .mild)
-        #expect(ReportsStore.recoverySeverity(peakBAC: 0.07, hydration: .behind) == .moderate)
-        #expect(ReportsStore.recoverySeverity(peakBAC: 0.05, hydration: .none) == .mild)
-    }
-
-    @Test func aBriefIsKeptPendingThenFilledIn() async {
-        let store = store()
-        service.briefs["friday"] = "Drink water."
-
-        store.generateRecoveryBrief(for: "friday")
-        #expect(storage.recoveries.map(\.id) == ["friday"])
-        #expect(storage.recoveries.first?.report == nil)
-        await settle { store.nightRecoveries.first?.report != nil }
-
-        #expect(store.nightRecoveries.first?.report == "Drink water.")
-        #expect(storage.recoveries.first?.report == "Drink water.")
-        #expect(service.briefRequests["friday"]?["status"] as? String == "pending")
-
-        // Asked once per night.
-        store.generateRecoveryBrief(for: "friday")
-        #expect(store.nightRecoveries.count == 1)
-    }
+    // MARK: - Old recovery briefs
 
     @Test func pendingBriefsFromAnEarlierRunAreFetched() async {
         let store = store()

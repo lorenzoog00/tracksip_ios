@@ -1,16 +1,11 @@
 import Foundation
 import UserNotifications
 
-/// What the night report, the recovery brief and the morning plan ask of the outside: the
-/// server that writes them and the notifications that say they are ready.
+/// What the morning plan asks of the outside: the server that writes it and the
+/// notifications that invite the check-in. Also reads the old recovery briefs.
 @MainActor
 protocol ReportsService {
-    /// Sends the night up first, so the report is written from what this phone has.
-    func pushNight(_ event: NightEvent) async throws
-    func requestNightReport(eventId: String, data: [String: Any]) async throws
-    /// The night's report once the server has written it, else nil.
-    func nightReport(eventId: String) async -> String?
-    func requestRecoveryBrief(eventId: String, data: [String: Any]) async throws
+    /// A night's old recovery brief once the server has written it, else nil.
     func recoveryBrief(eventId: String) async -> String?
     func requestMorningPlan(eventId: String, payload: [String: Any]) async throws -> MorningCheckIn.Response
     func morningPlan(eventId: String) async -> MorningRecord?
@@ -27,18 +22,6 @@ protocol ReportsService {
 struct FirebaseReportsService: ReportsService {
     private var firebase: FirebaseManager { .shared }
     private var center: UNUserNotificationCenter { .current() }
-
-    func pushNight(_ event: NightEvent) async throws { try await firebase.pushEvent(event) }
-
-    func requestNightReport(eventId: String, data: [String: Any]) async throws {
-        try await firebase.requestAiReport(eventId: eventId, data: data)
-    }
-
-    func nightReport(eventId: String) async -> String? { await firebase.fetchAiReport(eventId: eventId) }
-
-    func requestRecoveryBrief(eventId: String, data: [String: Any]) async throws {
-        try await firebase.requestRecoveryBrief(eventId: eventId, data: data)
-    }
 
     func recoveryBrief(eventId: String) async -> String? { await firebase.fetchRecoveryBrief(eventId: eventId) }
 

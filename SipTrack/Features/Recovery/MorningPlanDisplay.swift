@@ -1,9 +1,9 @@
 import Foundation
 
-/// What a night's row in the summary shows, in place of the old Night Analysis
-/// card (`NightAnalysisCard`).
+/// What a night's morning row in the summary shows.
 enum MorningSummaryRow: Equatable {
-    /// The night has an old night report or recovery brief: today's card, untouched.
+    /// The night has a night report or recovery brief from before the morning plan: a row
+    /// that opens it (`OldNightReport`).
     case oldReport
     /// It is the check-in night, but its morning time hasn't come yet.
     case tomorrowMorning
@@ -39,11 +39,10 @@ enum MorningPlanDisplay {
     static let checkInHint = "Pick all that fit"
     static let checkInButton = "Get my plan"
     static let disclosure = "Sent to Anthropic with your night details to build your plan."
-    static let tomorrowLine = "Recovery plan: tomorrow morning"
     static let dontDriveLine = "Alcohol may still be in your system. Don't drive this morning."
     static let medicalHelpLine = "Can't keep water down for hours, or confused and hard to wake? Get medical help."
     static let unavailableLine = "No plan for this one — nothing in our menu fits this morning yet."
-    /// Same wording and link as the old Night Analysis card.
+    /// Where the morning row points while AI reports are off.
     static let enableAILine = "Enable AI reports in Settings to share your night data with Anthropic."
 
     static let planLabel = "YOUR RECOVERY PLAN"

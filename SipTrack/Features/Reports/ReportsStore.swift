@@ -1,6 +1,5 @@
 import Foundation
 import Observation
-import UserNotifications
 
 /// Where reports and plans are kept on the phone (`DataStore`).
 protocol ReportsStorage: AnyObject {
@@ -12,8 +11,8 @@ protocol ReportsStorage: AnyObject {
 
 extension DataStore: ReportsStorage {}
 
-/// The account's nights and logs a report is written from, read from the app's state when
-/// asked (`AppState` connects them), and what a report changes back there.
+/// The account's nights and logs a morning plan is written from, read from the app's state
+/// when asked (`AppState` connects them).
 struct ReportsNights {
     var uid: () -> String? = { nil }
     var profile: () -> UserProfile = { UserProfile() }
@@ -22,22 +21,15 @@ struct ReportsNights {
     var waters: () -> [WaterEntry] = { [] }
     var foods: () -> [FoodEntry] = { [] }
     var drinkTypes: () -> [DrinkType] = { DrinkType.presets }
-    /// Keeps a finished night report on its night.
-    var saveReport: (_ eventId: String, _ report: String) -> Void = { _, _ in }
-    /// Says why a request failed (`AppState.reportErrorMessage`).
-    var showError: (Error) -> Void = { _ in }
 }
 
-/// A night's report, its old recovery brief and its morning recovery plan: asking the server
-/// for them, waiting for them, keeping them, and the notifications that say they are ready.
+/// A night's morning recovery plan: asking the server for it, waiting for it, keeping it, and
+/// the notifications that invite the check-in. Also keeps the recovery briefs older nights
+/// were given before the plan, which are only read now (`OldNightReport` shows them).
 @Observable
 final class ReportsStore {
     /// Each night's recovery brief, from before the morning plan. A pending one has no report.
     var nightRecoveries: [NightRecovery] = []
-    var generatingReportForEventId: String?
-    var failedReportEventIds: Set<String> = []
-    var generatingRecoveryForEventId: String?
-    var failedRecoveryEventIds: Set<String> = []
     /// Each night's morning recovery plan, keyed by event id. Final once made.
     var morningPlans: [String: MorningRecord] = [:]
     /// The night whose morning plan is being built right now.
@@ -107,230 +99,10 @@ final class ReportsStore {
         return nil
     }
 
-    private func calories(_ eventId: String, _ source: ReportsNights) -> Double {
-        NightStats.totalCalories(source.drinks().filter { $0.eventId == eventId }, drinkTypes: source.drinkTypes())
-    }
+    // MARK: - Old recovery briefs
 
-    // MARK: - Night report
-
-    func generateAiReport(for eventId: String) {
-        let source = self.source
-        let profile = source.profile()
-        guard profile.aiReportsEnabled == true else { return }
-        guard generatingReportForEventId == nil else { return }
-        guard let event = source.nights().first(where: { $0.id == eventId }),
-              let endTime = event.endTime else { return }
-        if event.aiReport?.hasPrefix(ReportAlcoholDose.reportHeading) == true { return }
-        let drinkTypes = source.drinkTypes()
-        let allDrinks = source.drinks()
-        let eventEntries = allDrinks.filter { $0.eventId == eventId }
-        let eventWater = source.waters().filter { $0.eventId == eventId }
-        let eventFoodEntries = source.foods().filter { $0.eventId == eventId }
-        let dose = ReportAlcoholDose(entries: eventEntries, drinkTypes: drinkTypes)
-
-        let timeline = BACCalculator.bacTimeline(
-            entries: eventEntries,
-            drinkTypes: drinkTypes,
-            profile: profile,
-            eventStart: event.startTime
-        )
-        let peakPoint = timeline.max(by: { $0.bac < $1.bac })
-        let peakBAC = peakPoint?.bac ?? 0
-        let peakBacTime: String = {
-            guard let date = peakPoint?.date else { return "" }
-            let f = DateFormatter(); f.timeStyle = .short
-            return f.string(from: date)
-        }()
-        let durationMinutes = Int(event.duration / 60)
-        let nightOutcome: String = {
-            if dose.grams == 0, dose.missingServings == 0 { return "sober" }
-            if dose.missingServings > 0 { return "heavy" }
-            if let target = event.targetBAC { return peakBAC <= target ? "solid" : "heavy" }
-            return peakBAC <= 0.06 ? "solid" : "heavy"
-        }()
-
-        let cals = calories(eventId, source)
-        let thirtyDaysAgo = event.startTime.addingTimeInterval(-30 * 24 * 3600)
-        let uid = source.uid()
-        let recentDoses = source.nights().filter {
-            $0.userId == uid && ($0.endTime ?? .distantFuture) <= event.startTime
-            && $0.id != eventId && $0.startTime >= thirtyDaysAgo
-        }.map { recent in
-            ReportAlcoholDose(entries: allDrinks.filter { $0.eventId == recent.id }, drinkTypes: drinkTypes)
-        }.filter { $0.missingServings == 0 }
-        let dayOfWeekFmt = AppDates.formatter("EEEE")
-        let dayOfWeek = dayOfWeekFmt.string(from: event.startTime)
-        let currentYear = Calendar.current.component(.year, from: Date())
-
-        var params: [String: Any] = [
-            "eventId": eventId,
-            "durationMinutes": durationMinutes,
-            "peakBac": peakBAC,
-            "peakBacTime": peakBacTime,
-            "waterMl": eventWater.reduce(0) { $0 + $1.volumeMl },
-            "userSex": profile.sex.rawValue,
-            "userWeightKg": profile.weightKg,
-            "dayOfWeek": dayOfWeek,
-            "stomachState": (event.stomachState ?? .empty).rawValue,
-            "foodEntryCount": eventFoodEntries.count,
-        ]
-        if profile.showCalories { params["totalCalories"] = cals }
-        if let name = event.name { params["eventName"] = name }
-        if let birthYear = profile.birthYear { params["userAge"] = currentYear - birthYear }
-        params["nightOutcome"] = nightOutcome
-        params.merge(dose.fields(start: event.startTime, end: endTime)) { _, new in new }
-        if !recentDoses.isEmpty, dose.missingServings == 0 {
-            params["avgStandardDrinksLast30Days"] = recentDoses.reduce(0) { $0 + $1.standardDrinks } / Double(recentDoses.count)
-        }
-        if event.drivingMode {
-            params["drivingMode"] = true
-            params["drivingLimit"] = event.bacLimit ?? profile.resolvedBACLimit
-        }
-
-        // Tonight's goal (targetBAC)
-        if let target = event.targetBAC {
-            params["targetBAC"] = target
-            let overTarget = timeline.filter { $0.bac >= target }
-            params["exceededTarget"]     = !overTarget.isEmpty
-            params["minutesOverTarget"]  = overTarget.count * 5
-        }
-
-        let eventDisplayName = event.displayName
-        generatingReportForEventId = eventId
-        failedReportEventIds.remove(eventId)
-        Task {
-            defer { generatingReportForEventId = nil }
-            do {
-                try await service.pushNight(event)
-                try await service.requestNightReport(eventId: eventId, data: params)
-                let report = await poll {
-                    await self.service.nightReport(eventId: eventId)
-                        .flatMap { $0.hasPrefix(ReportAlcoholDose.reportHeading) ? $0 : nil }
-                }
-                guard let report else {
-                    failedReportEventIds.insert(eventId)
-                    return
-                }
-                nights.saveReport(eventId, report)
-                notifyReportReady(eventName: eventDisplayName)
-            } catch {
-                nights.showError(error)
-                failedReportEventIds.insert(eventId)
-            }
-        }
-    }
-
-    func retryNightReport(eventId: String) {
-        failedReportEventIds.remove(eventId)
-        generateAiReport(for: eventId)
-    }
-
-    private func notifyReportReady(eventName: String) {
-        let content = UNMutableNotificationContent()
-        content.title = "Your night report is ready"
-        content.body = "\(eventName) — tap to read your personalized health summary."
-        content.sound = .default
-        let trigger = UNTimeIntervalNotificationTrigger(timeInterval: 1, repeats: false)
-        service.notify(UNNotificationRequest(identifier: "siptrack.ai-report", content: content, trigger: trigger))
-    }
-
-    // MARK: - Recovery brief
-
-    /// Whether a recovery brief may be requested from the model: the AI switch is on,
-    /// the account is signed in, and this night has not been asked for yet.
-    nonisolated static func canRequestRecoveryBrief(
-        aiReportsEnabled: Bool,
-        signedIn: Bool,
-        alreadyRequested: Bool
-    ) -> Bool {
-        aiReportsEnabled && signedIn && !alreadyRequested
-    }
-
-    static func recoverySeverity(peakBAC: Double, hydration: BACCalculator.HydrationLevel) -> RecoverySeverity {
-        if peakBAC >= 0.15 || (peakBAC >= 0.10 && hydration == .none) { return .rough }
-        if peakBAC < 0.06 || (peakBAC < 0.08 && hydration == .great) { return .mild }
-        return .moderate
-    }
-
-    func generateRecoveryBrief(for eventId: String) {
-        let source = self.source
-        let profile = source.profile()
-        guard Self.canRequestRecoveryBrief(
-            aiReportsEnabled: profile.aiReportsEnabled == true,
-            signedIn: source.uid() != nil,
-            alreadyRequested: nightRecoveries.contains(where: { $0.id == eventId })
-        ) else { return }
-        guard let event = source.nights().first(where: { $0.id == eventId }),
-              let endTime = event.endTime else { return }
-
-        let drinkTypes = source.drinkTypes()
-        let evEntries = source.drinks().filter { $0.eventId == eventId }
-        guard !evEntries.isEmpty else { return }
-        let evWater = source.waters().filter { $0.eventId == eventId }
-        let dose = ReportAlcoholDose(entries: evEntries, drinkTypes: drinkTypes)
-
-        let timeline = BACCalculator.bacTimeline(
-            entries: evEntries, drinkTypes: drinkTypes,
-            profile: profile, eventStart: event.startTime
-        )
-        let peakBAC = timeline.max(by: { $0.bac < $1.bac })?.bac ?? 0
-        let drinkCount = evEntries.reduce(0) { $0 + $1.quantity }
-        let hydration = BACCalculator.hydrationLevel(waterEntries: evWater, drinkCount: drinkCount)
-        let severity = Self.recoverySeverity(peakBAC: peakBAC, hydration: hydration)
-
-        let placeholder = NightRecovery(id: eventId, severity: severity, report: nil, createdAt: Date())
-        nightRecoveries.append(placeholder)
-        storage.saveNightRecoveries(nightRecoveries)
-
-        let currentYear = Calendar.current.component(.year, from: Date())
-        var requestData: [String: Any] = [
-            "userSex": profile.sex.rawValue,
-            "userWeightKg": profile.weightKg,
-            "peakBac": peakBAC,
-            "waterMl": evWater.reduce(0) { $0 + $1.volumeMl },
-        ]
-        if profile.showCalories { requestData["totalCalories"] = calories(eventId, source) }
-        requestData.merge(dose.fields(start: event.startTime, end: endTime)) { _, new in new }
-        if let birthYear = profile.birthYear { requestData["userAge"] = currentYear - birthYear }
-
-        Task {
-            generatingRecoveryForEventId = eventId
-            failedRecoveryEventIds.remove(eventId)
-            defer { generatingRecoveryForEventId = nil }
-            let payload: [String: Any] = [
-                "status": "pending",
-                "created_at": Date().timeIntervalSince1970 * 1000,
-                "request_data": requestData
-            ]
-            do {
-                try await service.requestRecoveryBrief(eventId: eventId, data: payload)
-                guard let report = await poll({ await self.service.recoveryBrief(eventId: eventId) }) else {
-                    failedRecoveryEventIds.insert(eventId)
-                    return
-                }
-                if let idx = nightRecoveries.firstIndex(where: { $0.id == eventId }) {
-                    nightRecoveries[idx].report = report
-                    storage.saveNightRecoveries(nightRecoveries)
-                }
-                // Only once there is something to read. Scheduling this before the
-                // request meant a refused quota, a network failure or a timed-out
-                // poll still woke the user at 8am for a brief that never arrived.
-                notifyRecoveryReady(for: event)
-            } catch {
-                nights.showError(error)
-                failedRecoveryEventIds.insert(eventId)
-            }
-        }
-    }
-
-    func retryRecoveryBrief(eventId: String) {
-        guard generatingRecoveryForEventId != eventId else { return }
-        nightRecoveries.removeAll { $0.id == eventId && $0.report == nil }
-        failedRecoveryEventIds.remove(eventId)
-        generateRecoveryBrief(for: eventId)
-    }
-
-    /// Fetches the briefs still pending from an earlier run.
+    /// Fetches the briefs an earlier version asked for and never got back: the server may have
+    /// written them since. Nothing asks for a new brief any more; the morning plan took its place.
     func syncPendingRecoveries() {
         let pending = nightRecoveries.filter { $0.report == nil }
         guard !pending.isEmpty else { return }
@@ -343,21 +115,6 @@ final class ReportsStore {
                 }
             }
         }
-    }
-
-    private func notifyRecoveryReady(for event: NightEvent) {
-        let cal = Calendar.current
-        guard let tomorrow = cal.date(byAdding: .day, value: 1, to: event.startTime) else { return }
-        var comps = cal.dateComponents([.year, .month, .day], from: tomorrow)
-        comps.hour = 8; comps.minute = 0
-        guard let fireDate = cal.date(from: comps), fireDate > Date() else { return }
-        let content = UNMutableNotificationContent()
-        content.title = "Recovery Brief Ready"
-        content.body = "\(event.displayName) — your morning recovery guide is ready."
-        content.sound = .default
-        let trigger = UNCalendarNotificationTrigger(dateMatching: comps, repeats: false)
-        service.notify(UNNotificationRequest(identifier: "siptrack.recovery-\(event.id)",
-                                             content: content, trigger: trigger))
     }
 
     // MARK: - Morning recovery plan

@@ -49,7 +49,7 @@ final class AppState: ObservableObject {
     @Published var generatingCoachReportId: String? = nil
     @Published var failedCoachReportIds: Set<String> = []
     @Published var reportErrorMessage: String? = nil
-    /// Each night's report, old recovery brief and morning plan. It reads the nights from here.
+    /// Each night's morning plan and old recovery brief. It reads the nights from here.
     let reports: ReportsStore
 
     /// Fires every 10 s while an event is active. All views that show live BAC
@@ -120,13 +120,7 @@ final class AppState: ObservableObject {
             drinks: { [weak self] in self?.entries ?? [] },
             waters: { [weak self] in self?.waterEntries ?? [] },
             foods: { [weak self] in self?.foodEntries ?? [] },
-            drinkTypes: { [weak self] in self?.allDrinkTypes ?? DrinkType.presets },
-            saveReport: { [weak self] eventId, report in
-                guard let self, let idx = self.events.firstIndex(where: { $0.id == eventId }) else { return }
-                self.events[idx].aiReport = report
-                DataStore.shared.updateEvent(self.events[idx])
-            },
-            showError: { [weak self] in self?.reportErrorMessage = friendlyAuthError($0) })
+            drinkTypes: { [weak self] in self?.allDrinkTypes ?? DrinkType.presets })
         reportsCancellable = objectWillChange.sink { [weak reports] _ in reports?.nightsChanged() }
         if Self.protectedDataAvailable {
             loadAll()

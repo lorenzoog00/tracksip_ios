@@ -2,10 +2,9 @@ import Foundation
 import Testing
 @testable import siptrack
 
-/// What the night report, the recovery brief and the morning plan do today, read through the
-/// app's state, before they move to their own store: the check-in's recap, which card a
-/// night's summary shows, which night the Home card is for, and what is never asked of the
-/// server while the AI switch is off.
+/// What the old reports and the morning plan do, read through the app's state: the check-in's
+/// recap, which row a night's summary shows, which night the Home card is for, and that no
+/// plan is asked for without a symptom.
 @Suite(.serialized)
 @MainActor
 struct ReportsCharacterizationTests {
@@ -48,8 +47,6 @@ struct ReportsCharacterizationTests {
         state.userProfile = profile
         state.reports.morningPlans = [:]
         state.reports.nightRecoveries = []
-        state.reports.failedReportEventIds = []
-        state.reports.failedRecoveryEventIds = []
         return state
     }
 
@@ -83,30 +80,6 @@ struct ReportsCharacterizationTests {
 
         state.reports.nightRecoveries = [brief(for: "friday")]
         #expect(state.reports.morningCheckInEventId() == nil)
-    }
-
-    @Test func retryingABriefDropsItsPendingOneAndAsksNothingWhileAIIsOff() {
-        let state = app(nights: [night("friday"), night("saturday")], drinks: [beers(on: "friday", 2)])
-        state.reports.nightRecoveries = [brief(for: "friday"), brief(for: "saturday", report: "Done")]
-        state.reports.failedRecoveryEventIds = ["friday"]
-
-        state.reports.retryRecoveryBrief(eventId: "friday")
-
-        #expect(state.reports.nightRecoveries.map(\.id) == ["saturday"])
-        #expect(state.reports.failedRecoveryEventIds.isEmpty)
-        #expect(state.reports.generatingRecoveryForEventId == nil)
-    }
-
-    @Test func nothingIsAskedOfTheServerWhileAIIsOff() {
-        let state = app(nights: [night("friday")], drinks: [beers(on: "friday", 2)])
-        state.reports.failedReportEventIds = ["friday"]
-
-        state.reports.generateRecoveryBrief(for: "friday")
-        #expect(state.reports.nightRecoveries.isEmpty)
-
-        state.reports.retryNightReport(eventId: "friday")
-        #expect(state.reports.failedReportEventIds.isEmpty)
-        #expect(state.reports.generatingReportForEventId == nil)
     }
 
     @Test func aMorningPlanNeedsAtLeastOneSymptom() {
