@@ -96,17 +96,10 @@ enum NightStats {
         BACCalculator.hydrationLevel(waterEntries: log.water, drinkCount: totalDrinks(log.entries)) == .behind
     }
 
-    /// The night's estimated peak BAC, worked out as the calendar does: drinks only.
+    /// The night's peak BAC: the top of its curve, food and stomach included, so the calendar,
+    /// Nights and Coach show the same peak as the night and its summary (`NightReview.peak`).
     static func peakBAC(_ log: NightLog, drinkTypes: [DrinkType], profile: UserProfile) -> Double {
-        BACCalculator.estimatePeakBAC(
-            entries: log.entries,
-            drinkTypes: drinkTypes,
-            weightKg: profile.weightKg,
-            sex: profile.sex,
-            eventStart: log.event.startTime,
-            r: BACCalculator.profileR(profile: profile),
-            beta: BACCalculator.eliminationRate(profile: profile)
-        )
+        peak(timeline(log, drinkTypes: drinkTypes, profile: profile))?.bac ?? 0
     }
 
     /// What removing one drink does to BAC now and to the peak ahead.

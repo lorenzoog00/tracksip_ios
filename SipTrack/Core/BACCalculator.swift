@@ -377,29 +377,6 @@ struct BACCalculator {
         return out
     }
 
-    static func estimatePeakBAC(
-        entries: [DrinkEntry],
-        drinkTypes: [DrinkType],
-        weightKg: Double,
-        sex: Sex,
-        eventStart: Date,
-        r: Double? = nil,
-        beta: Double? = nil,
-        stomachState: StomachState = .empty,
-        stomachStateTimestamp: Date? = nil,
-        foodEntries: [FoodEntry] = []
-    ) -> Double {
-        guard !entries.isEmpty else { return 0 }
-        let points = integrateBAC(
-            entries: entries, drinkTypes: drinkTypes, weightKg: weightKg,
-            r: r ?? widmarkR(sex: sex), beta: beta ?? eliminationRate(sex: sex), sex: sex,
-            stomachState: stomachState,
-            stomachStateTimestamp: stomachStateTimestamp ?? eventStart,
-            foodEntries: foodEntries, until: nil, sampleSeconds: 300
-        )
-        return points.map(\.bac).max() ?? 0
-    }
-
     static func bacTimeline(
         entries: [DrinkEntry],
         drinkTypes: [DrinkType],
