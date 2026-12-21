@@ -27,26 +27,32 @@ concurrency:
   group: testflight
   cancel-in-progress: false
 
-# Releases are built, signed and uploaded on a Mac by Build Hub
-# (builder.tenapatricio.com), which watches this workflow and starts once the
-# `check` job passes. The GitHub-hosted archive below is kept as a fallback:
-# it runs only when the repository variable GITHUB_MAC_UPLOAD is 'true', or
-# when started by hand from the Actions tab. Turning the variable on while
-# Build Hub's trigger is also on uploads every release twice, and the second
-# upload of the same version is rejected.
+# Who builds, signs and uploads a release depends on the repository variable
+# MAC_RUNNER:
+# - 'self-hosted': the owner's own Mac, registered as a self-hosted runner with
+#   the label `tracksip` (see "Building on the owner's Mac" in CLAUDE.md). The
+#   `upload` job below runs there, and Build Hub's `check` job is skipped, so
+#   Build Hub never starts and the release is uploaded once.
+# - anything else: Build Hub (builder.tenapatricio.com), which watches this
+#   workflow and starts once the `check` job passes. The GitHub-hosted archive
+#   below is then the fallback: it runs only when the repository variable
+#   GITHUB_MAC_UPLOAD is 'true', or when started by hand from the Actions tab.
+#   Turning that variable on while Build Hub's trigger is also on uploads every
+#   release twice, and the second upload of the same version is rejected.
 #
 # The release PR into main already ran ci.yml, simulator tests included, so a
-# Build Hub release does not run it again: that would park every release in
-# the GitHub macOS queue before the Mac could start. Merge a release PR only
-# once its checks are green; main has no branch protection to enforce it.
-# The GitHub-hosted fallback still runs ci.yml first.
+# release on Build Hub or on the owner's Mac does not run it again: a push to
+# main goes straight to the archive. Merge a release PR only once its checks
+# are green; main has no branch protection to enforce it. The GitHub-hosted
+# fallback and a manual run still run ci.yml first.
 #
 # A manual run can be started from any branch in the Actions tab; every job
 # skips unless it is main, so a dev or feature branch never reaches TestFlight.
 jobs:
   # Build Hub's trigger: it starts the Mac build when this job passes.
+  # Skipped when the owner's Mac uploads (MAC_RUNNER), so Build Hub stays idle.
   check:
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && vars.MAC_RUNNER != 'self-hosted'
     runs-on: ubuntu-latest
     steps:
       - run: echo "Release $GITHUB_SHA handed to Build Hub."
@@ -57,14 +63,20 @@ jobs:
       (vars.GITHUB_MAC_UPLOAD == 'true' || github.event_name == 'workflow_dispatch')
     uses: ./.github/workflows/ci.yml
 
+  # `checks` is skipped on a push when the owner's Mac uploads; !cancelled() lets
+  # this job run after a skipped `checks`, and the result test keeps a failed one
+  # from shipping.
   upload:
     needs: checks
     if: >-
+      !cancelled() &&
+      (needs.checks.result == 'success' || needs.checks.result == 'skipped') &&
       github.ref == 'refs/heads/main' &&
-      (vars.GITHUB_MAC_UPLOAD == 'true' || github.event_name == 'workflow_dispatch')
+      (vars.MAC_RUNNER == 'self-hosted' || vars.GITHUB_MAC_UPLOAD == 'true' || github.event_name == 'workflow_dispatch')
     name: Archive & upload
-    # Xcode 27, for the iOS 27 SDK Apple requires from April 2027; same as ci.yml.
-    runs-on: xcode-27
+    # The owner's Mac when MAC_RUNNER is 'self-hosted'; otherwise GitHub's Xcode 27
+    # image, for the iOS 27 SDK Apple requires from April 2027 (same as ci.yml).
+    runs-on: ${{ vars.MAC_RUNNER == 'self-hosted' && fromJSON('["self-hosted", "macOS", "tracksip"]') || 'xcode-27' }}
     timeout-minutes: 60
 
     env:
@@ -74,6 +86,14 @@ jobs:
 
     steps:
       - uses: actions/checkout@v4
+
+      # GitHub's image has Node; the owner's Mac may not. The certificate clean-up needs it.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Toolchain versions
+        run: xcodebuild -version
 
       # Restored here and saved by its own step once the packages are resolved, as in
       # ci.yml: actions/cache's post step evaluates the key again at the end of the job,
@@ -108,6 +128,10 @@ jobs:
         run: |
           KEYCHAIN=$RUNNER_TEMP/build.keychain
           KEYCHAIN_PASSWORD=$(uuidgen)
+          # On the owner's Mac the search list below is the owner's own: keep a copy,
+          # which "Remove the signing keychain" puts back after the job.
+          security list-keychains -d user | tr -d '"' | awk '{$1=$1};1' > "$RUNNER_TEMP/keychains-before.txt"
+          echo "SIGNING_KEYCHAIN=$KEYCHAIN" >> "$GITHUB_ENV"
 
           security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
           security set-keychain-settings -lut 3600 "$KEYCHAIN"
@@ -295,6 +319,25 @@ jobs:
             --file "$IPA" \
             --apiKey "$ASC_KEY_ID" \
             --apiIssuer "$ASC_ISSUER_ID"
+
+      # A GitHub-hosted Mac is thrown away after the job, but the owner's Mac is not:
+      # the run's keychain is deleted and the keychain search list put back as it was.
+      - name: Remove the signing keychain
+        if: always()
+        continue-on-error: true
+        run: |
+          if [ -n "${SIGNING_KEYCHAIN:-}" ]; then
+            security delete-keychain "$SIGNING_KEYCHAIN" 2> /dev/null || true
+          fi
+          if [ -s "$RUNNER_TEMP/keychains-before.txt" ]; then
+            # One path per line; read into an array so a path with spaces stays whole.
+            keychains=()
+            while IFS= read -r line; do
+              [ -n "$line" ] && keychains+=("$line")
+            done < "$RUNNER_TEMP/keychains-before.txt"
+            security list-keychains -d user -s "${keychains[@]}"
+          fi
+          security list-keychains -d user
 
       # Evidence only: an upload that fails warns and never adds a failure of its own.
       - name: Upload archive on failure
