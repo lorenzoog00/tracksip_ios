@@ -59,7 +59,7 @@ private struct ActivityBellFace: View {
                 }
             }
             .frame(width: ActivityBellButton.diameter, height: ActivityBellButton.diameter)
-            .modifier(AppTabBarMaterial())
+            .dsGlass()
             .overlay(alignment: .topTrailing) {
                 // On the overlay, which is always there, so the count that arrives with the
                 // ring pops too.
