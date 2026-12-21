@@ -96,7 +96,7 @@ struct LiveNightTests {
         let state = AppState(
             profile: ProfileStore(storage: DataStore.shared), session: SessionStore(auth: FakeAuthService()),
             reports: ReportsStore(service: FirebaseReportsService(), storage: DataStore.shared),
-            liveNightSystem: system, friendsPublishing: FakeFriendsPublishing()
+            liveNightSystem: system, friendsPublishing: FakeFriendsPublishing(), cloud: FakeCloudSync()
         )
         state.currentUserId = nil
         state.events = []
@@ -386,11 +386,11 @@ struct LiveNightTests {
                                                 profile: nil, coachReports: [], succeeded: true)
 
         system.now = last.addingTimeInterval(IdleNight.endAfter - 1)
-        state.applyCloudData(pulled)
+        state.cloudSync.apply(pulled)
         #expect(state.activeEvent?.id == night.id)
 
         system.now = last.addingTimeInterval(IdleNight.endAfter)
-        state.applyCloudData(pulled)
+        state.cloudSync.apply(pulled)
         let ended = try #require(state.events.first { $0.id == night.id })
         #expect(ended.endTime == last.addingTimeInterval(IdleNight.tail))
         #expect(state.nightOps.nightEnding == NightEnding(eventId: night.id, how: .quiet))
@@ -407,7 +407,7 @@ struct LiveNightTests {
                                                 profile: nil, coachReports: [], succeeded: true,
                                                 idleEndedIds: [night.id])
 
-        state.applyCloudData(pulled)
+        state.cloudSync.apply(pulled)
 
         #expect(state.events.first { $0.id == night.id }?.endTime == end)
         #expect(state.nightOps.nightEnding == NightEnding(eventId: night.id, how: .quiet))

@@ -6,7 +6,7 @@ import Foundation
 /// and delete runs in a Task, and nothing awaits it.
 @MainActor
 final class ProfileStatsPublisher {
-    /// A publish waiting for a server pull to be merged. Released in `AppState.applyCloudData`.
+    /// A publish waiting for a server pull to be merged. Released in `CloudSync.apply`.
     var held = false
 
     /// What this session last wrote, or is writing, to `profile_stats/{uid}`. Nil before

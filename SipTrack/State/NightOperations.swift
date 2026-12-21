@@ -7,7 +7,7 @@ import Foundation
 /// the stats card, and the "Night over" screen.
 ///
 /// In `State/` with `LiveNightController`: it decides what happens across several stores and
-/// system services. `AppState` builds it and hands it the cloud push.
+/// system services. `AppState` builds it and hands it the cloud push (`CloudSync.push`).
 @MainActor
 @Observable
 final class NightOperations {
@@ -37,16 +37,6 @@ final class NightOperations {
         self.photoNudge = photoNudge
         self.reports = reports
         self.push = push
-    }
-
-    /// The push every store uses: a change that still fails after the retries lights "Sync failed".
-    static func cloudPush(failed: @escaping @MainActor () -> Void) -> Push {
-        { operation in
-            Task {
-                let ok = await FirebaseManager.shared.attempt(operation)
-                if !ok { failed() }
-            }
-        }
     }
 
     private var activeEvent: NightEvent? { nightStore.activeEvent }

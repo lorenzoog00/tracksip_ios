@@ -65,7 +65,7 @@ final class SharedNightSync {
 
         switch Self.action(isIncognito: event?.isIncognito, night: night, lastSent: lastSent, hasUsername: hasUsername) {
         case .write(let toSend):
-            // applyCloudData calls this again once the first pull is merged.
+            // CloudSync.apply calls this again once the first pull is merged.
             guard hasAppliedCloudData else { return }
             generation &+= 1
             let gen = generation

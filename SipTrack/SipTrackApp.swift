@@ -74,7 +74,9 @@ struct SipTrackApp: App {
                     Haptics.shared.prepare()
                     appState.liveNight.refreshWaterReminder()
                     appState.liveNight.refreshLiveState()
-                    appState.refreshOnForeground()
+                    // In front before the unlock notification reached the app: read the files
+                    // now. That load runs the full launch pull itself.
+                    if appState.localDataReady { appState.cloudSync.refreshOnForeground() } else { appState.loadAfterUnlock() }
                     // Back in front with a night running, a photo is likely next: wake the
                     // posting function now, as the camera does, so the post doesn't wait on
                     // a cold start (at most once a minute, see `PostWarmUp`).
