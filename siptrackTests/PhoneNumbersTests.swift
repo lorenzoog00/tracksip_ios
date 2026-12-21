@@ -92,4 +92,17 @@ struct PhoneNumbersTests {
         #expect(!regions.contains("001"))   // PhoneNumberKit's non-geographic numbering plans
         #expect(Set(regions).count == regions.count)
     }
+
+    @Test func theCountryPickerFindsCountriesByDialCodeOrName() {
+        let byCode = PhoneNumbers.countries(matching: " +52 ").map(\.region)
+        #expect(byCode.contains("MX"))
+        #expect(!byCode.contains("US"))
+        #expect(PhoneNumbers.countries(matching: "1").map(\.region).contains("US"))
+        let mexico = PhoneNumbers.countries.first { $0.region == "MX" }!
+        let byName = PhoneNumbers.countries(matching: String(mexico.name.prefix(3)).lowercased())
+        #expect(byName.contains(mexico))
+        #expect(PhoneNumbers.countries(matching: "+").count == PhoneNumbers.countries.count)
+        #expect(PhoneNumbers.countries(matching: "  ").count == PhoneNumbers.countries.count)
+        #expect(PhoneNumbers.countries(matching: "zzzz").isEmpty)
+    }
 }

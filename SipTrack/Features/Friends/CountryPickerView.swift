@@ -10,20 +10,7 @@ struct CountryPickerView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var query = ""
 
-    private var results: [PhoneCountry] {
-        let trimmed = query.trimmingCharacters(in: .whitespaces)
-        guard !trimmed.isEmpty else { return PhoneNumbers.countries }
-        // Only digits (and a "+") means a dial code: match its leading digits.
-        let isDialCode = trimmed.allSatisfy { character in
-            (character.isASCII && character.isWholeNumber) || character == "+" || character == " "
-        }
-        if isDialCode {
-            let digits = trimmed.filter { character in character.isASCII && character.isWholeNumber }
-            guard !digits.isEmpty else { return PhoneNumbers.countries }
-            return PhoneNumbers.countries.filter { country in String(country.dialCode).hasPrefix(digits) }
-        }
-        return PhoneNumbers.countries.filter { country in country.name.localizedStandardContains(trimmed) }
-    }
+    private var results: [PhoneCountry] { PhoneNumbers.countries(matching: query) }
 
     var body: some View {
         NavigationStack {
@@ -32,28 +19,28 @@ struct CountryPickerView: View {
                     onPick(country)
                     dismiss()
                 } label: {
-                    HStack(spacing: 12) {
+                    HStack(spacing: DSSpacing.s) {
                         Text(country.flag)
-                            .font(.system(size: 24))
+                            .dsText(.title)
                         Text(country.name)
-                            .foregroundStyle(AppColors.text)
+                            .foregroundStyle(DSColor.textPrimary)
                         Spacer()
                         Text(verbatim: "+\(country.dialCode)")
-                            .foregroundStyle(AppColors.textSecondary)
+                            .foregroundStyle(DSColor.textSecondary)
                         if country.region == selected {
                             Image(systemName: "checkmark")
-                                .font(.system(size: 14, weight: .semibold))
-                                .foregroundStyle(AppColors.accent)
+                                .dsText(.footnote, weight: .semibold)
+                                .foregroundStyle(DSColor.accent)
                         }
                     }
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .listRowBackground(AppColors.surface)
+                .listRowBackground(DSColor.surface)
                 .accessibilityAddTraits(country.region == selected ? .isSelected : [])
             }
             .scrollContentBackground(.hidden)
-            .background(AppColors.background)
+            .background(DSColor.background)
             .overlay {
                 if results.isEmpty {
                     ContentUnavailableView.search(text: query)

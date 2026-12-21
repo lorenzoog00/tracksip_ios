@@ -361,6 +361,7 @@ extension SocialServices {
                 try await FeedPhotoLoader.shared.image(for: source.url, pixels: pixels)
             },
             preview: { data, url in FeedPhotoLoader.shared.previewImage(data, for: url) },
+            prefetch: { posts, pixels in FeedPhotoLoader.shared.prefetch(posts, pixels: pixels) },
             haptic: { Haptics.shared.play($0) }
         )
     }

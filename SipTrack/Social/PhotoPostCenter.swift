@@ -122,6 +122,12 @@ nonisolated enum PostingIdentity: Equatable {
 
     /// Anything but a profile known to have no username.
     var mayPost: Bool { self != .noUsername }
+
+    /// Whether a photo taken now would post: I'm out on a night that isn't incognito, and I may post.
+    func canPost(during night: NightEvent?) -> Bool {
+        guard let night, !night.isIncognito else { return false }
+        return mayPost
+    }
 }
 
 /// "Add photo" on the camera buttons for a while after a drink: the Live Activity's and

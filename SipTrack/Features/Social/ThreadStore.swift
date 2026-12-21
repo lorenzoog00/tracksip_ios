@@ -25,10 +25,12 @@ final class ThreadStore {
     /// account (after a sign-out) is replaced. With no signed-in user (an empty uid)
     /// the store is inert and uncached: it never reaches the backend.
     static func store(for key: NightKey, myUid: String) -> ThreadStore {
-        guard !myUid.isEmpty else { return ThreadStore(key: key, myUid: "", service: service) }
+        guard !myUid.isEmpty else {
+            return ThreadStore(key: key, myUid: "", service: service, notify: NoticeCenter.showFailure)
+        }
         if let existing = cache[key], existing.myUid == myUid { return existing }
         cache[key]?.stop()
-        let store = ThreadStore(key: key, myUid: myUid, service: service)
+        let store = ThreadStore(key: key, myUid: myUid, service: service, notify: NoticeCenter.showFailure)
         cache[key] = store
         return store
     }
@@ -104,7 +106,7 @@ final class ThreadStore {
     @ObservationIgnored private var deleting: Set<String> = []
 
     init(key: NightKey, myUid: String, service: any ThreadService,
-         notify: @escaping (_ title: String, _ message: String) -> Void = { showSocialNotice(title: $0, message: $1) }) {
+         notify: @escaping (_ title: String, _ message: String) -> Void) {
         self.key = key
         self.myUid = myUid
         self.service = service

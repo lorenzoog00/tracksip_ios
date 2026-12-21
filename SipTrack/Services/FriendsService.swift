@@ -58,6 +58,8 @@ protocol FriendsService: AccountWatching {
     func unblock(_ uid: String) async throws
     func report(_ uid: String, kind: ReportKind) async throws
     func reportComment(_ commentId: String, by authorUid: String, on key: NightKey) async throws
+    /// Reports one photo `post.owner` posted.
+    func reportPost(_ post: PhotoPost) async throws
     /// A square JPEG; nil removes the photo.
     func setAvatar(jpeg: Data?) async throws
 }
@@ -152,6 +154,8 @@ struct FirebaseFriendsService: FriendsService {
     func reportComment(_ commentId: String, by authorUid: String, on key: NightKey) async throws {
         try await manager.reportComment(key, commentId: commentId, authorUid: authorUid)
     }
+
+    func reportPost(_ post: PhotoPost) async throws { try await manager.reportPost(post) }
 
     func setAvatar(jpeg: Data?) async throws {
         // The callable takes the photo as base64, and null to remove it.

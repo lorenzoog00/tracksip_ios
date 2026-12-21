@@ -29,7 +29,6 @@ final class SettingsEnvironment {
 
     /// A failure that has no place on the page.
     func showFailure(_ title: String, message: String) {
-        showNotice(Notice(icon: "exclamationmark.triangle.fill", tone: .danger, title: title,
-                          message: message, actions: [NoticeAction("OK")]))
+        showNotice(.failure(title, message: message))
     }
 }
