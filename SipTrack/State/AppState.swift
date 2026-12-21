@@ -887,9 +887,4 @@ final class AppState: ObservableObject {
 
     /// Off hides everything about calories (Settings).
     var showsCalories: Bool { profileStore.showsCalories }
-
-    /// A report's text as it is shown: without its calories once they are turned off.
-    func shownReport(_ text: String) -> String {
-        showsCalories ? text : CalorieText.removed(from: text)
-    }
 }

@@ -1,7 +1,7 @@
 import SwiftUI
 import UIKit
 
-/// Where a row of the Summary leads. `SummaryView` pushes it.
+/// Where a row of the Summary leads. `SummaryScreen` pushes it.
 enum SummaryDestination: Hashable {
     case story
     case morningPlan
@@ -11,7 +11,7 @@ enum SummaryDestination: Hashable {
     case log
 }
 
-/// What the Summary asks for when it is touched. `SummaryView` answers; a picture of the
+/// What the Summary asks for when it is touched. `SummaryScreen` answers; a picture of the
 /// screen answers with nothing.
 struct SummaryActions {
     /// Opens the full chart, at a moment if one was touched.

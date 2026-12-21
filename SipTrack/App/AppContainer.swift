@@ -40,6 +40,8 @@ final class AppContainer {
     let profileReads: FriendProfileReads
     /// Starting, editing and deleting a night, with everything else each one reaches.
     let nightActions: NightActions
+    /// Each night's story: captions, photos left out, its video.
+    let nightStories = NightStoryStore(storage: DataStore.shared, photos: { NightPhotoStore.assets(eventId: $0) })
 
     private init() {
         // Normally a no-op: didFinishLaunching configured Firebase already. Kept so
