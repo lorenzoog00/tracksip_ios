@@ -362,13 +362,19 @@ struct NightCharacterizationTests {
         let mine = entries.filter { $0.eventId == n.id }
         let types = DrinkType.mergedWith(custom: [])
 
-        let expectedPeak = BACCalculator.estimatePeakBAC(
-            entries: mine, drinkTypes: types, weightKg: 80, sex: .male, eventStart: start,
-            r: BACCalculator.profileR(profile: Self.profile),
-            beta: BACCalculator.eliminationRate(profile: Self.profile)
+        // The peak is the top of the night's curve with its food and stomach, the one the night
+        // screen and the summary draw; the drinks alone would peak higher.
+        let curve = BACCalculator.bacTimeline(
+            entries: mine, drinkTypes: types, profile: Self.profile, eventStart: start,
+            stomachState: .snack, stomachStateTimestamp: start.addingTimeInterval(-1800), foodEntries: food
         )
+        let expectedPeak = curve.map(\.bac).max() ?? 0
         #expect(abs(state.peakBAC(for: n) - expectedPeak) < 1e-12)
         #expect(expectedPeak > 0)
+        let drinksOnly = BACCalculator.bacTimeline(
+            entries: mine, drinkTypes: types, profile: Self.profile, eventStart: start
+        ).map(\.bac).max() ?? 0
+        #expect(expectedPeak < drinksOnly)
 
         let now = state.currentBAC(for: n.id)
         let expectedNow = BACCalculator.currentBAC(

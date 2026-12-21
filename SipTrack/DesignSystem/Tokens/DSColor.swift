@@ -14,6 +14,8 @@ nonisolated enum DSColor {
     /// What sits on a surface: a neutral pill, an icon tile, the selected segment.
     static let surfaceRaised = Color(rgb: 0x2C2C2E)
     static let separator = Color(rgb: 0xFFFFFF, opacity: 0.08)
+    /// Darkens a photo under text or a spinner drawn on it.
+    static let scrim = Color(rgb: 0x000000, opacity: 0.6)
 
     static let textPrimary = Glance.textPrimary
     static let textSecondary = Glance.textSecondary
