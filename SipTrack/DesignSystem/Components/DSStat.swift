@@ -1,16 +1,19 @@
 import SwiftUI
 
 /// What a number is about, which is the only thing that colours it.
-nonisolated enum DSStatTone {
+nonisolated enum DSStatTone: Equatable {
     case neutral
     /// An alcohol level: the one use of amber for a number.
     case alcohol
+    /// This BAC, in the colour of its stage, as everywhere else a BAC is shown.
+    case bac(Double)
     case water
 
     var color: Color {
         switch self {
         case .neutral: DSColor.textPrimary
         case .alcohol: DSColor.accent
+        case .bac(let value): IntoxicationStage.stage(for: value).color
         case .water: DSColor.water
         }
     }
