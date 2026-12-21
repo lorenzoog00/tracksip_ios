@@ -60,7 +60,7 @@ struct SocialRootView: View {
     /// "Choose a username" before the delete has finished.
     @State private var deletionHeldStage: SocialRootStage?
     /// Photos posted to every night FriendsStore shows; follows FriendsStore once started.
-    @StateObject private var photoFeed = PhotoFeedStore()
+    @State private var photoFeed = FeedStore()
 
     private var liveStage: SocialRootStage {
         SocialRootStage.pick(signedIn: firebase.isSignedIn, profileLoaded: friends.profileLoaded,
@@ -166,7 +166,7 @@ struct SocialRootView: View {
         .onChange(of: photoFeed.friendPhotosLoaded, initial: true) { _, loaded in
             LaunchFeedState.shared.report(friendPhotosLoaded: loaded)
         }
-        .modifier(PhotoRejectionNotice())
+        .modifier(PhotoRejectionNotice(feed: photoFeed))
     }
 
     /// Before the profile has loaded: "Connecting…" over two posts still loading.
@@ -377,18 +377,18 @@ struct SocialRootView: View {
 /// so it can't take the place of a notice already up (a safety warning above all). A
 /// modifier of its own so SocialRootView isn't rebuilt whenever the photo queue changes.
 private struct PhotoRejectionNotice: ViewModifier {
-    @ObservedObject private var posts = PhotoPostCenter.shared
+    let feed: FeedStore
 
     func body(content: Content) -> some View {
         content
             // One turned down before this view existed is still owed.
             .onAppear { announce() }
-            .onChange(of: posts.lastRejection) { _, _ in announce() }
+            .onChange(of: feed.lastRejection) { _, _ in announce() }
     }
 
     private func announce() {
-        guard let rejection = posts.lastRejection else { return }
-        posts.lastRejection = nil
+        guard let rejection = feed.lastRejection else { return }
+        feed.clearRejection()
         let title = rejection.title.hasSuffix(".") ? rejection.title : rejection.title + "."
         ToastCenter.shared.show(Toast(
             icon: "exclamationmark.triangle.fill",

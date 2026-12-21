@@ -84,8 +84,8 @@ final class ThreadStore {
     /// returns late must not overwrite a newer one.
     @ObservationIgnored private var lastAppliedSeq = 0
 
-    @ObservationIgnored private var summaryWatch: ThreadWatch?
-    @ObservationIgnored private var reactionWatch: ThreadWatch?
+    @ObservationIgnored private var summaryWatch: ListenerWatch?
+    @ObservationIgnored private var reactionWatch: ListenerWatch?
     /// Bumped by every attach/detach so a late update from a removed listener is dropped.
     @ObservationIgnored private var generation = 0
     /// Views on screen that hold this store (`hold()`). Its listeners run while there is one.

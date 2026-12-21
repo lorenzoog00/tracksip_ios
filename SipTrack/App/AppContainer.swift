@@ -101,6 +101,10 @@ final class AppContainer {
             .removeDuplicates()
             .sink { monitoring.set(.nightActive($0)) }
         PhotoPostCenter.shared.monitoring = monitoring
+        // The photo feed: every `FeedStore` made from here on listens through it and follows
+        // the app's posting queue.
+        FeedStore.service = FirebasePhotoService()
+        FeedStore.posting = PhotoPostCenter.shared
         WatchBridge.shared.appState = state
         // Everything that arrives from outside the screen goes through the Router's one door
         // (`DeepLink`). A URL is the fifth way in: `SipTrackApp` hands it over in `onOpenURL`.
