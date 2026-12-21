@@ -370,7 +370,7 @@ final class FriendsStore: ObservableObject {
         if myProfile != profile { myProfile = profile }
         rebuildMyNights()
         appState?.hasSocialProfile = (profile != nil)
-        if syncNight { appState?.syncSharedNight() }
+        if syncNight { appState?.sharedNight.sync() }
     }
 
     // MARK: - Profiles

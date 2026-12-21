@@ -194,18 +194,3 @@ extension ProfileStats {
         return value.isFinite ? value : nil
     }
 }
-
-enum ProfileStatsPublisher {
-    /// Off never writes (the caller deletes the doc instead). Otherwise only a change is
-    /// written: `ProfileStats` has no `updated_at`, so equal stats mean nothing changed.
-    nonisolated static func shouldWrite(new: ProfileStats, last: ProfileStats?, enabled: Bool) -> Bool {
-        guard enabled else { return false }
-        return new != last
-    }
-
-    /// True when the stats were never computed this session, or a day or more ago.
-    nonisolated static func isStale(checkedAt: Date?, now: Date) -> Bool {
-        guard let checkedAt else { return true }
-        return now.timeIntervalSince(checkedAt) >= ProfileStats.refreshInterval
-    }
-}
