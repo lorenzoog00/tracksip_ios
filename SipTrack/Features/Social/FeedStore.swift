@@ -343,6 +343,12 @@ final class FeedStore {
         rebuild()
     }
 
+    /// One photo's doc, for a screen showing a photo this feed doesn't hold (one opened
+    /// from the bell): `PhotoService.photo`.
+    func readPhoto(owner: String, startedAt: Int64, photoId: String) async throws -> PhotoPost? {
+        try await service.photo(owner: owner, startedAt: startedAt, photoId: photoId)
+    }
+
     /// Whether this post was reported from this phone, for this account (`hide`): opening it
     /// from the bell never brings it back.
     func isHidden(_ postId: String) -> Bool {
