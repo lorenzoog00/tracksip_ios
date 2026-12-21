@@ -45,12 +45,14 @@ extension GoalRow {
     }
 }
 
-/// A goal the empty screen suggests.
+/// A goal the empty screen suggests; tapped, it opens New Goal with its kind and target.
 struct GoalSuggestion: Identifiable, Equatable {
     var id: String { title }
     let icon: String
     let title: String
     let detail: String
+    let type: ChallengeType
+    let target: Double
 }
 
 /// How Goals words and bounds each kind of goal.
@@ -145,14 +147,18 @@ enum GoalFormat {
 
     static func suggestions(showsCalories: Bool) -> [GoalSuggestion] {
         var all = [
-            GoalSuggestion(icon: "wineglass", title: "10 drinks / week", detail: "A solid start for most people"),
-            GoalSuggestion(icon: "moon.fill", title: "3 nights / month", detail: "Keep nights out intentional"),
+            GoalSuggestion(icon: "wineglass", title: "10 drinks / week", detail: "A solid start for most people",
+                           type: .maxDrinksPerWeek, target: 10),
+            GoalSuggestion(icon: "moon.fill", title: "3 nights / month", detail: "Keep nights out intentional",
+                           type: .maxNightsPerMonth, target: 3),
         ]
         if showsCalories {
-            all.append(GoalSuggestion(icon: "flame.fill", title: "1,200 cal / week", detail: "Mind what you drink"))
+            all.append(GoalSuggestion(icon: "flame.fill", title: "1,200 cal / week", detail: "Mind what you drink",
+                                      type: .maxCaloriesPerWeek, target: 1200))
         }
         all.append(GoalSuggestion(icon: "waveform.path.ecg", title: "Avg BAC under 0.05%",
-                                  detail: "A measured night, every night."))
+                                  detail: "A measured night, every night.",
+                                  type: .maxMonthlyAvgBAC, target: 0.05))
         return all
     }
 }
