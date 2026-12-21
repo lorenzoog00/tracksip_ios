@@ -40,7 +40,7 @@ struct HelpScreen: View {
             if AdminAccess.canReviewPhotos(uid: appState.currentUserId) {
                 SettingsSection("Admin") {
                     SettingsLinkRow("Review photos", icon: "photo.badge.checkmark") {
-                        PhotoReviewView()
+                        PhotoReviewScreen(service: FirebasePhotoReviewService())
                     }
                 }
             }

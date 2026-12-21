@@ -1,16 +1,6 @@
 import SwiftUI
 import UIKit
 
-// MARK: - Share Sheet wrapper
-
-struct ShareSheet: UIViewControllerRepresentable {
-    let items: [Any]
-    func makeUIViewController(context: Context) -> UIActivityViewController {
-        UIActivityViewController(activityItems: items, applicationActivities: nil)
-    }
-    func updateUIViewController(_ vc: UIActivityViewController, context: Context) {}
-}
-
 // MARK: - Data model
 
 struct NightReportData {

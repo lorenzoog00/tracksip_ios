@@ -163,12 +163,6 @@ nonisolated enum OutTonightCopy {
         liveCount > 0 ? "Out tonight · \(liveCount)" : LiveNowHeading.title(anyLive: false)
     }
 
-    /// How long they've been out: "40 min", "1 h", "2 h".
-    static func timeOut(since start: Date, now: Date) -> String {
-        let minutes = FriendNightFormat.wholeMinutes(now.timeIntervalSince(start))
-        return minutes < 60 ? "\(minutes) min" : "\(minutes / 60) h"
-    }
-
     /// "out for 40 minutes", "out for 2 hours".
     static func spokenTimeOut(since start: Date, now: Date) -> String {
         let minutes = FriendNightFormat.wholeMinutes(now.timeIntervalSince(start))

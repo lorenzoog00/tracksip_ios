@@ -473,9 +473,6 @@ nonisolated struct DriveCountdown: Equatable {
         self.init(hoursRemaining: BACCalculator.hoursToReduceBAC(from: bac, to: bacLimit, beta: beta))
     }
 
-    /// Nothing left to count down: already below the limit, or under a minute to go.
-    var isZero: Bool { hours == 0 && minutes == 0 }
-
     /// "~1h 20m", or "~20m" under an hour.
     var compactText: String {
         hours > 0 ? "~\(hours)h \(minutes)m" : "~\(minutes)m"
