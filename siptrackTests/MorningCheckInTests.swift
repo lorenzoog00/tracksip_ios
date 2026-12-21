@@ -216,8 +216,7 @@ struct MorningCheckInTests {
         var profile = UserProfile()
         profile.countryCode = countryCode
         return MorningCheckIn.payload(
-            event: friday, entries: fridayEntries, waters: fridayWaters, foods: fridayFoods,
-            drinkTypes: DrinkType.presets, profile: profile, symptoms: symptoms, now: nov(21, 3, 30),
+            night: fridayNight, drinkTypes: DrinkType.presets, profile: profile, symptoms: symptoms, now: nov(21, 3, 30),
             calendar: Self.utc, region: region
         )
     }
@@ -225,6 +224,9 @@ struct MorningCheckInTests {
     private var fridayEntries: [DrinkEntry] {
         (0..<6).map { tequila("t\($0)", minute: $0 * 40) } + [tequila("elsewhere", minute: 10, eventId: "other")]
     }
+
+    /// Friday's own logs: the drink logged on another night is left out.
+    private var fridayNight: NightLog { NightLog(friday, from: fridayEntries, water: fridayWaters, food: fridayFoods) }
 
     private var fridayWaters: [WaterEntry] {
         [WaterEntry(id: "w1", eventId: "friday", timestamp: nov(20, 23), volumeMl: 250),
@@ -305,8 +307,7 @@ struct MorningCheckInTests {
         var profile = UserProfile()
         profile.countryCode = nil
         let payload = MorningCheckIn.payload(
-            event: friday, entries: fridayEntries, waters: fridayWaters, foods: fridayFoods,
-            drinkTypes: DrinkType.presets, profile: profile, symptoms: [.wrecked], now: nov(21, 10)
+            night: fridayNight, drinkTypes: DrinkType.presets, profile: profile, symptoms: [.wrecked], now: nov(21, 10)
         )
         let region = Locale.current.region?.identifier
         if let region, region.range(of: "^[A-Z]{2}$", options: .regularExpression) != nil {

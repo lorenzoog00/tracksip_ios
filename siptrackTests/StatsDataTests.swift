@@ -152,4 +152,33 @@ struct StatsDataTests {
         #expect(days.filter(\.isSelected).map(\.number) == ["4"])
         #expect(CalendarSnapshot.stats([], facts: facts, showsCalories: true).isEmpty)
     }
+
+    /// Stats' and Goals' mean BAC count a night's food and stomach as its Summary does.
+    @Test func theMeanBACIsTheSummarysWithTheNightsFood() {
+        let start = Self.date(2026, 12, 5)
+        let night = NightEvent(id: "n", userId: "me", name: nil, startTime: start,
+                               endTime: start.addingTimeInterval(4 * 3600), drivingMode: false,
+                               bacLimit: nil, notes: nil, aiReport: nil, createdAt: start)
+        let drinks = (0..<4).map {
+            DrinkEntry(id: "d\($0)", eventId: "n", drinkTypeId: "beer",
+                       timestamp: start.addingTimeInterval(600 + Double($0) * 1200), quantity: 1)
+        }
+        let food = [FoodEntry(id: "meal", eventId: "n", type: .fullMeal, timestamp: start)]
+        let profile = UserProfile()
+        let review = NightReview(event: night, entries: drinks, waters: [], foods: food,
+                                 drinkTypes: DrinkType.presets, profile: profile, previousEvents: [])
+        let summary = NightStats.meanBAC(review.log, drinkTypes: DrinkType.presets, profile: profile)
+        let drinksOnly = NightStats.meanBAC(NightLog(night, from: drinks), drinkTypes: DrinkType.presets, profile: profile)
+        #expect(summary > 0)
+        #expect(summary < drinksOnly)
+
+        let stats = AnalyticsEngine.allTime(events: [night], entries: drinks, foods: food,
+                                            drinkTypes: DrinkType.presets, profile: profile)
+        #expect(stats.avgMeanBAC == summary)
+        let goal = Challenge(id: "g", type: .maxMonthlyAvgBAC, target: 0.08, startDate: start.addingTimeInterval(-86_400),
+                             endDate: start.addingTimeInterval(86_400), createdAt: start, completed: false)
+        let progress = ChallengeUtils.progress(challenge: goal, events: [night], entries: drinks, foods: food,
+                                               drinkTypes: DrinkType.presets, profile: profile)
+        #expect(progress.current == summary)
+    }
 }

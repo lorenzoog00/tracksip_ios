@@ -112,11 +112,7 @@ extension NightProgressSnapshot {
     }
 
     private static func timeline(review: NightReview, drinkTypes: [DrinkType], profile: UserProfile) -> [Row] {
-        let contributions = BACCalculator.drinkContributions(
-            entries: review.entries, drinkTypes: drinkTypes, profile: profile,
-            eventStart: review.event.startTime, stomachState: review.event.stomachState ?? .empty,
-            stomachStateTimestamp: review.event.stomachStateTimestamp, foodEntries: review.foods
-        )
+        let contributions = NightStats.drinkContributions(review.log, drinkTypes: drinkTypes, profile: profile)
         let logged = (review.entries.map(Logged.drink) + review.waters.map(Logged.water)
                       + review.foods.map(Logged.food))
             .sorted { $0.time < $1.time }

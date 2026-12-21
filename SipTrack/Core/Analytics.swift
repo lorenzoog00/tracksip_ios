@@ -44,7 +44,7 @@ struct MonthlyStats {
 
 struct AnalyticsEngine {
 
-    static func allTime(events: [NightEvent], entries: [DrinkEntry], drinkTypes: [DrinkType], profile: UserProfile) -> AllTimeStats {
+    static func allTime(events: [NightEvent], entries: [DrinkEntry], foods: [FoodEntry], drinkTypes: [DrinkType], profile: UserProfile) -> AllTimeStats {
         let finished = events.filter { $0.endTime != nil }
         guard !finished.isEmpty else { return AllTimeStats() }
 
@@ -57,7 +57,7 @@ struct AnalyticsEngine {
         stats.avgDrinksPerNight = finished.isEmpty ? 0 : Double(stats.totalDrinks) / Double(finished.count)
         stats.totalAlcoholG = totalAlcoholG(relevant, drinkTypes: drinkTypes)
         stats.totalCalories = NightStats.totalCalories(relevant, drinkTypes: drinkTypes)
-        stats.avgMeanBAC = computeAvgMeanBAC(events: finished, entries: relevant, drinkTypes: drinkTypes, profile: profile)
+        stats.avgMeanBAC = computeAvgMeanBAC(finished.map { NightLog($0, from: relevant, food: foods) }, drinkTypes: drinkTypes, profile: profile)
         stats.favoriteDrink = favoriteDrink(entries: relevant, drinkTypes: drinkTypes)
         stats.busiestDay = busiestDay(events: finished, entries: relevant)
         stats.avgMinutesPerDrink = avgMinutesPerDrink(events: finished, entries: relevant)
@@ -68,7 +68,7 @@ struct AnalyticsEngine {
         return stats
     }
 
-    static func monthly(year: Int, month: Int, events: [NightEvent], entries: [DrinkEntry], drinkTypes: [DrinkType], profile: UserProfile) -> MonthlyStats {
+    static func monthly(year: Int, month: Int, events: [NightEvent], entries: [DrinkEntry], foods: [FoodEntry], drinkTypes: [DrinkType], profile: UserProfile) -> MonthlyStats {
         let cal = Calendar.current
         let finished = events.filter { event in
             guard let _ = event.endTime else { return false }
@@ -86,7 +86,7 @@ struct AnalyticsEngine {
         stats.avgDrinksPerNight = Double(stats.totalDrinks) / Double(finished.count)
         stats.totalAlcoholG = totalAlcoholG(relevant, drinkTypes: drinkTypes)
         stats.totalCalories = NightStats.totalCalories(relevant, drinkTypes: drinkTypes)
-        stats.avgMeanBAC = computeAvgMeanBAC(events: finished, entries: relevant, drinkTypes: drinkTypes, profile: profile)
+        stats.avgMeanBAC = computeAvgMeanBAC(finished.map { NightLog($0, from: relevant, food: foods) }, drinkTypes: drinkTypes, profile: profile)
         stats.favoriteDrink = favoriteDrink(entries: relevant, drinkTypes: drinkTypes)
         stats.recordNight = recordNight(events: finished, entries: relevant)
         stats.drinksByType = drinksByType(entries: relevant, drinkTypes: drinkTypes)
@@ -99,6 +99,7 @@ struct AnalyticsEngine {
         label: String,
         events: [NightEvent],
         entries: [DrinkEntry],
+        foods: [FoodEntry],
         drinkTypes: [DrinkType],
         profile: UserProfile
     ) -> PeriodStats {
@@ -113,7 +114,7 @@ struct AnalyticsEngine {
         stats.totalAlcoholG = totalAlcoholG(relevant, drinkTypes: drinkTypes)
         stats.totalCalories = NightStats.totalCalories(relevant, drinkTypes: drinkTypes)
         stats.drinksByType = drinksByType(entries: relevant, drinkTypes: drinkTypes)
-        stats.avgMeanBAC = computeAvgMeanBAC(events: finished, entries: relevant, drinkTypes: drinkTypes, profile: profile)
+        stats.avgMeanBAC = computeAvgMeanBAC(finished.map { NightLog($0, from: relevant, food: foods) }, drinkTypes: drinkTypes, profile: profile)
 
         let dayMap: [(String, Int)] = [
             ("Mon", 2), ("Tue", 3), ("Wed", 4), ("Thu", 5),
@@ -143,14 +144,10 @@ struct AnalyticsEngine {
         }
     }
 
-    static func computeAvgMeanBAC(events: [NightEvent], entries: [DrinkEntry], drinkTypes: [DrinkType], profile: UserProfile) -> Double {
-        let means: [Double] = events.compactMap { event in
-            guard let endTime = event.endTime else { return nil }
-            let eventEntries = entries.filter { $0.eventId == event.id }
-            guard !eventEntries.isEmpty else { return nil }
-            let m = BACCalculator.meanBACForEvent(entries: eventEntries, drinkTypes: drinkTypes, profile: profile, eventStart: event.startTime, eventEnd: endTime)
-            return m > 0 ? m : nil
-        }
+    /// The nights' average of each night's mean BAC (`NightStats.meanBAC`, food included, as
+    /// the Summary shows it), over the nights that have one.
+    static func computeAvgMeanBAC(_ nights: [NightLog], drinkTypes: [DrinkType], profile: UserProfile) -> Double {
+        let means = nights.map { NightStats.meanBAC($0, drinkTypes: drinkTypes, profile: profile) }.filter { $0 > 0 }
         guard !means.isEmpty else { return 0 }
         return means.reduce(0, +) / Double(means.count)
     }

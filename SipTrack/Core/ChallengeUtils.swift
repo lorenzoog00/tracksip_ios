@@ -19,11 +19,12 @@ struct ChallengeUtils {
         challenge: Challenge,
         events: [NightEvent],
         entries: [DrinkEntry],
+        foods: [FoodEntry],
         drinkTypes: [DrinkType],
         profile: UserProfile
     ) -> ChallengeProgress {
         let now = Date()
-        let current = computeCurrent(challenge: challenge, events: events, entries: entries, drinkTypes: drinkTypes, profile: profile)
+        let current = computeCurrent(challenge: challenge, events: events, entries: entries, foods: foods, drinkTypes: drinkTypes, profile: profile)
         let pct = challenge.target > 0 ? min(current / challenge.target, 2.0) : (current > 0 ? 1.0 : 0.0)
         let isOver = current > challenge.target
         let daysLeft = max(0, Calendar.current.dateComponents([.day], from: now, to: challenge.endDate).day ?? 0)
@@ -65,6 +66,7 @@ struct ChallengeUtils {
         challenge: Challenge,
         events: [NightEvent],
         entries: [DrinkEntry],
+        foods: [FoodEntry],
         drinkTypes: [DrinkType],
         profile: UserProfile
     ) -> Double {
@@ -97,9 +99,8 @@ struct ChallengeUtils {
 
         case .maxMonthlyAvgBAC:
             let relevant = events.filter { $0.startTime >= start && $0.startTime <= end && $0.endTime != nil }
-            let relevantIds = Set(relevant.map(\.id))
-            let relevantEntries = entries.filter { relevantIds.contains($0.eventId) }
-            return AnalyticsEngine.computeAvgMeanBAC(events: relevant, entries: relevantEntries, drinkTypes: drinkTypes, profile: profile)
+            return AnalyticsEngine.computeAvgMeanBAC(relevant.map { NightLog($0, from: entries, food: foods) },
+                                                     drinkTypes: drinkTypes, profile: profile)
         }
     }
 

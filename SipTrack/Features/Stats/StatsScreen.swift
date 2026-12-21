@@ -33,7 +33,7 @@ struct StatsScreen: View {
                 switch tab {
                 case .allTime:
                     AllTimeSection(
-                        stats: AnalyticsEngine.allTime(events: nights.events, entries: nights.entries,
+                        stats: AnalyticsEngine.allTime(events: nights.events, entries: nights.entries, foods: nights.foodEntries,
                                                        drinkTypes: catalog.allDrinkTypes, profile: profile.userProfile),
                         weeks: StatsTrends.weekly(events: nights.events, entries: nights.entries),
                         weekdays: StatsTrends.dayOfWeek(events: nights.events, entries: nights.entries),
@@ -71,6 +71,7 @@ struct StatsScreen: View {
         let month = Calendar.current.dateComponents([.year, .month], from: shownMonth)
         return AnalyticsEngine.monthly(
             year: month.year ?? 0, month: month.month ?? 0, events: nights.events, entries: nights.entries,
+            foods: nights.foodEntries,
             drinkTypes: catalog.allDrinkTypes, profile: profile.userProfile
         )
     }
@@ -79,7 +80,7 @@ struct StatsScreen: View {
         let range = period.dateRange()
         return AnalyticsEngine.period(
             from: range.from, to: range.to, label: period.rawValue,
-            events: nights.events, entries: nights.entries,
+            events: nights.events, entries: nights.entries, foods: nights.foodEntries,
             drinkTypes: catalog.allDrinkTypes, profile: profile.userProfile
         )
     }

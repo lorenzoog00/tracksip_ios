@@ -39,6 +39,8 @@ struct NightReview {
     var standardDrinks: Double { BACCalculator.standardDrinks(alcoholGrams: alcoholGrams) }
     var peak: BACDataPoint? { NightStats.peak(timeline) }
     var path: BACPath { BACPath(timeline: timeline, start: event.startTime, end: end) }
+    /// The logs the review reads, up to its end.
+    var log: NightLog { NightLog(event: event, entries: entries, water: waters, food: foods) }
 
     init(event: NightEvent, entries: [DrinkEntry], waters: [WaterEntry], foods: [FoodEntry],
          drinkTypes: [DrinkType], profile: UserProfile, previousEvents: [NightEvent], now: Date = .now) {

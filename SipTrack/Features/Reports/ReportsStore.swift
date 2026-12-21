@@ -17,9 +17,8 @@ struct ReportsNights {
     var uid: () -> String? = { nil }
     var profile: () -> UserProfile = { UserProfile() }
     var nights: () -> [NightEvent] = { [] }
-    var drinks: () -> [DrinkEntry] = { [] }
-    var waters: () -> [WaterEntry] = { [] }
-    var foods: () -> [FoodEntry] = { [] }
+    /// The night's own drinks, water and food (`NightStore.log(for:)`).
+    var log: (NightEvent) -> NightLog = { NightLog($0, from: []) }
     var drinkTypes: () -> [DrinkType] = { DrinkType.presets }
 }
 
@@ -121,13 +120,11 @@ final class ReportsStore {
         var planned = Set(morningPlans.keys)
         planned.formUnion(nightRecoveries.map(\.id))
         planned.formUnion(mine.filter { $0.aiReport != nil }.map(\.id))
-        let drinks = nights.drinks()
         let drinkTypes = nights.drinkTypes()
         return MorningCheckIn.checkInEventId(
             events: mine,
             loggedServings: { night in
-                ReportAlcoholDose(entries: drinks.filter { $0.eventId == night.id },
-                                  drinkTypes: drinkTypes).loggedServings
+                ReportAlcoholDose(entries: nights.log(night).entries, drinkTypes: drinkTypes).loggedServings
             },
             plannedIds: planned, now: now
         )
@@ -153,12 +150,12 @@ final class ReportsStore {
 
     /// The check-in's one-line recap of the night (`MorningPlanDisplay.recap`).
     func morningRecap(for event: NightEvent) -> String {
-        let nightEntries = nights.drinks().filter { $0.eventId == event.id }
+        let night = nights.log(event)
         return MorningPlanDisplay.recap(
-            drinks: nightEntries.reduce(0) { $0 + $1.quantity },
-            topDrink: MorningPlanDisplay.topDrinkName(entries: nightEntries, drinkTypes: nights.drinkTypes()),
+            drinks: NightStats.totalDrinks(night.entries),
+            topDrink: MorningPlanDisplay.topDrinkName(entries: night.entries, drinkTypes: nights.drinkTypes()),
             ended: NightReview.time(event.endTime ?? Date()),
-            waters: nights.waters().filter { $0.eventId == event.id }.count
+            waters: night.water.count
         )
     }
 
@@ -167,10 +164,8 @@ final class ReportsStore {
     func requestMorningPlan(eventId: String, symptoms: Set<Symptom>) {
         guard buildingMorningPlanFor == nil, morningPlans[eventId] == nil, !symptoms.isEmpty,
               let event = nights.nights().first(where: { $0.id == eventId }), event.endTime != nil else { return }
-        let payload = MorningCheckIn.payload(
-            event: event, entries: nights.drinks(), waters: nights.waters(), foods: nights.foods(),
-            drinkTypes: nights.drinkTypes(), profile: nights.profile(), symptoms: symptoms, now: Date()
-        )
+        let payload = MorningCheckIn.payload(night: nights.log(event), drinkTypes: nights.drinkTypes(),
+                                             profile: nights.profile(), symptoms: symptoms, now: Date())
         buildingMorningPlanFor = eventId
         morningPlanFailed.remove(eventId)
         morningPlanUnavailable.remove(eventId)
@@ -259,8 +254,7 @@ final class ReportsStore {
     func scheduleMorningNotification(for eventId: String) {
         guard let event = nights.nights().first(where: { $0.id == eventId }), let end = event.endTime,
               MorningCheckIn.notificationDate(nightEnd: end, now: Date()) != nil else { return }
-        let dose = ReportAlcoholDose(entries: nights.drinks().filter { $0.eventId == eventId },
-                                     drinkTypes: nights.drinkTypes())
+        let dose = ReportAlcoholDose(entries: nights.log(event).entries, drinkTypes: nights.drinkTypes())
         guard MorningCheckIn.shouldNotify(
             standardDrinks: dose.standardDrinks, missingServings: dose.missingServings,
             signedIn: nights.uid() != nil, aiEnabled: nights.profile().aiReportsEnabled == true

@@ -32,7 +32,7 @@ struct ReportsStoreTests {
                                  timestamp: Date().addingTimeInterval(-39 * 3600), quantity: 3,
                                  comment: nil, volumeOverrideMl: nil, abvOverride: nil)]
         store.nights = ReportsNights(
-            uid: { Self.user }, profile: { profile }, nights: { [friday] }, drinks: { drinks })
+            uid: { Self.user }, profile: { profile }, nights: { [friday] }, log: { NightLog($0, from: drinks) })
         return store
     }
 

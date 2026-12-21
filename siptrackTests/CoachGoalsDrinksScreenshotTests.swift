@@ -65,7 +65,7 @@ struct CoachGoalsDrinksScreenshotTests {
 
     private static var goalRows: [GoalRow] {
         CoachSamples.challenges.map {
-            GoalRow(ChallengeUtils.progress(challenge: $0, events: CoachSamples.events, entries: CoachSamples.entries,
+            GoalRow(ChallengeUtils.progress(challenge: $0, events: CoachSamples.events, entries: CoachSamples.entries, foods: [],
                                             drinkTypes: DrinkType.mergedWith(custom: CoachSamples.custom),
                                             profile: UserProfile()))
         }

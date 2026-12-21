@@ -117,7 +117,7 @@ struct GoalFormatTests {
 
     @Test func turnsProgressIntoARow() {
         let rows = CoachSamples.challenges.map {
-            GoalRow(ChallengeUtils.progress(challenge: $0, events: CoachSamples.events, entries: CoachSamples.entries,
+            GoalRow(ChallengeUtils.progress(challenge: $0, events: CoachSamples.events, entries: CoachSamples.entries, foods: [],
                                             drinkTypes: DrinkType.presets, profile: UserProfile()))
         }
         let dry = rows.first { $0.id == "g-dry" }

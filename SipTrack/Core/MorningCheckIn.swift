@@ -280,19 +280,16 @@ enum MorningCheckIn {
         return nil
     }
 
-    /// The `morning` request payload for one night.
+    /// The `morning` request payload for one night, from its own logs.
     ///
     /// `symptoms` must not be empty (the check-in button is disabled until a
     /// tile is picked). If `fine` arrives alongside others it is dropped,
     /// because the server only accepts `fine` alone. `country` is omitted
     /// when neither the profile nor the device region gives a valid code.
-    static func payload(event: NightEvent, entries: [DrinkEntry], waters: [WaterEntry], foods: [FoodEntry],
-                        drinkTypes: [DrinkType], profile: UserProfile, symptoms: Set<Symptom>, now: Date,
-                        calendar: Calendar = .current,
+    static func payload(night: NightLog, drinkTypes: [DrinkType], profile: UserProfile, symptoms: Set<Symptom>,
+                        now: Date, calendar: Calendar = .current,
                         region: String? = Locale.current.region?.identifier) -> [String: Any] {
-        let night = NightLog(event: event, entries: entries.filter { $0.eventId == event.id },
-                             water: waters.filter { $0.eventId == event.id },
-                             food: foods.filter { $0.eventId == event.id })
+        let event = night.event
         let end = event.endTime ?? now
 
         let picked = symptoms.count > 1 ? symptoms.subtracting([Symptom.fine]) : symptoms

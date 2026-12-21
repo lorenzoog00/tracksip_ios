@@ -14,7 +14,7 @@ struct GoalsScreen: View {
     private var rows: [GoalRow] {
         let shown = ChallengeType.choices(showsCalories: showsCalories)
         return goals.challenges.filter { shown.contains($0.type) }.map {
-            GoalRow(ChallengeUtils.progress(challenge: $0, events: nights.events, entries: nights.entries,
+            GoalRow(ChallengeUtils.progress(challenge: $0, events: nights.events, entries: nights.entries, foods: nights.foodEntries,
                                             drinkTypes: catalog.allDrinkTypes, profile: profile.userProfile))
         }
     }

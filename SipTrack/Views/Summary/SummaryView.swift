@@ -202,13 +202,7 @@ struct SummaryView: View {
     // MARK: Share
 
     private func shareCard(event: NightEvent, review: NightReview) {
-        let meanBAC = event.endTime.map {
-            BACCalculator.meanBACForEvent(
-                entries: review.entries, drinkTypes: appState.allDrinkTypes, profile: appState.userProfile,
-                eventStart: event.startTime, eventEnd: $0, stomachState: event.stomachState ?? .empty,
-                stomachStateTimestamp: event.stomachStateTimestamp, foodEntries: review.foods
-            )
-        } ?? 0
+        let meanBAC = NightStats.meanBAC(review.log, drinkTypes: appState.allDrinkTypes, profile: appState.userProfile)
         let card = SummaryShareCard(
             event: event,
             meanBAC: meanBAC,
