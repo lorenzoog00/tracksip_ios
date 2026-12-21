@@ -4,13 +4,13 @@ import SwiftUI
 
 /// The night in progress, "How am I going?". It reads the night from app state as a
 /// `NightReview` up to now, the Summary's source, and draws it with `NightProgressContent`;
-/// it owns the clock, the question before a drink is taken out, and the full chart.
+/// it owns the clock, taking a drink out (as the night screen does, with "Undo") and the full
+/// chart.
 struct NightStatsSheet: View {
     let eventId: String
     var opensAtTimeline = false
     @EnvironmentObject var appState: AppState
     @Environment(\.dismiss) private var dismiss
-    @State private var pendingRemoval: PendingRemoval?
     @State private var showsChart = false
 
     private var event: NightEvent? { appState.events.first { $0.id == eventId } }
@@ -39,7 +39,7 @@ struct NightStatsSheet: View {
                             snapshot: current,
                             actions: NightProgressActions(
                                 openChart: { showsChart = true },
-                                remove: { askToRemove($0) }
+                                remove: { remove($0) }
                             )
                         )
                     }
@@ -59,23 +59,6 @@ struct NightStatsSheet: View {
                     Button("Done") { dismiss() }
                 }
             }
-            .confirmationDialog(
-                removalTitle,
-                isPresented: Binding(
-                    get: { pendingRemoval != nil },
-                    set: { if !$0 { pendingRemoval = nil } }
-                ),
-                titleVisibility: .visible,
-                presenting: pendingRemoval
-            ) { pending in
-                Button("Remove", role: .destructive) {
-                    appState.deleteEntry(pending.entry.id)
-                    Haptics.shared.play(.light)
-                }
-                Button("Cancel", role: .cancel) {}
-            } message: { pending in
-                Text(pending.impact.message)
-            }
             .sheet(isPresented: $showsChart) {
                 if let current {
                     NightChartSheet(data: current.chart)
@@ -86,27 +69,10 @@ struct NightStatsSheet: View {
 
     // MARK: - Removing a mistaken drink
 
-    private struct PendingRemoval: Identifiable {
-        let entry: DrinkEntry
-        let drinkName: String
-        let impact: BACRemovalImpact
-        var id: String { entry.id }
-    }
-
-    /// Reads the BAC effect once, when the user asks, so the dialog shows the numbers for
-    /// that moment rather than recomputing the model on every render. Only tonight's drinks
-    /// offer it (`NightProgressSnapshot.canRemove`).
-    private func askToRemove(_ row: NightProgressSnapshot.Row) {
+    /// Only tonight's drinks offer it (`NightProgressSnapshot.canRemove`).
+    private func remove(_ row: NightProgressSnapshot.Row) {
         guard case .drink(let id) = row.kind, event?.isActive == true,
-              let entry = appState.entries.first(where: { $0.id == id }),
-              let impact = appState.removalImpact(ofEntry: id) else { return }
-        let name = appState.allDrinkTypes.first { $0.id == entry.drinkTypeId }?.name ?? "this drink"
-        pendingRemoval = PendingRemoval(entry: entry, drinkName: name, impact: impact)
-    }
-
-    private var removalTitle: String {
-        guard let pending = pendingRemoval else { return "" }
-        let time = pending.entry.timestamp.formatted(date: .omitted, time: .shortened)
-        return "Remove \(pending.drinkName) (\(time))?"
+              let entry = appState.entries.first(where: { $0.id == id }) else { return }
+        NightLogRemoval.remove(.drink(entry), from: appState)
     }
 }

@@ -20,12 +20,39 @@ final class AppState: ObservableObject {
     var foodEntries: [FoodEntry] { get { nightStore.foodEntries } set { nightStore.foodEntries = newValue } }
     var undoEntry: DrinkEntry? { get { nightStore.drinkUndo.entry } set { nightStore.drinkUndo.entry = newValue } }
     var undoWaterEntry: WaterEntry? { get { nightStore.waterUndo.entry } set { nightStore.waterUndo.entry = newValue } }
-    @Published var customDrinkTypes: [DrinkType] = []
+    /// Coach reports, goals and the drink catalog. AppState still loads them with the phone's
+    /// other files and forwards them for the screens that read them here.
+    private(set) lazy var coach: CoachStore = CoachStore(
+        storage: DataStore.shared, service: FirebaseManager.shared, sources: CoachSources(
+            nights: { [weak self] in self?.events ?? [] },
+            entries: { [weak self] in self?.entries ?? [] },
+            water: { [weak self] in self?.waterEntries ?? [] },
+            drinkTypes: { [weak self] in self?.allDrinkTypes ?? DrinkType.presets },
+            profile: { [weak self] in self?.userProfile ?? UserProfile() },
+            uid: { [weak self] in self?.currentUserId },
+            reportReady: { [weak self] in self?.scheduleCoachReportNotification(type: $0, periodLabel: $1) },
+            failed: { [weak self] in self?.reportErrorMessage = $0 },
+            deleted: { [weak self] id in self?.push { try await FirebaseManager.shared.deleteCoachReport(reportId: id) } }
+        ))
+    private(set) lazy var challengesStore: ChallengesStore = {
+        let store = ChallengesStore(storage: DataStore.shared)
+        store.onAdd = { [weak self] goal in self?.push { try await FirebaseManager.shared.pushChallenge(goal) } }
+        store.onDelete = { [weak self] id in self?.push { try await FirebaseManager.shared.deleteChallenge(id) } }
+        return store
+    }()
+    private(set) lazy var drinkCatalog: DrinkCatalogStore = {
+        let store = DrinkCatalogStore(storage: DataStore.shared, lookup: FirebaseManager.shared)
+        store.onSave = { [weak self] type in self?.push { try await FirebaseManager.shared.pushDrinkType(type) } }
+        store.onDelete = { [weak self] id in self?.push { try await FirebaseManager.shared.deleteDrinkType(id) } }
+        store.onFilled = { Haptics.shared.play(.success) }
+        return store
+    }()
+    var customDrinkTypes: [DrinkType] { get { drinkCatalog.customDrinkTypes } set { drinkCatalog.customDrinkTypes = newValue } }
     /// The profile and the session, forwarded for the screens that still read them here.
     let profileStore: ProfileStore
     let session: SessionStore
     var userProfile: UserProfile { get { profileStore.userProfile } set { profileStore.userProfile = newValue } }
-    @Published var challenges: [Challenge]   = []
+    var challenges: [Challenge] { get { challengesStore.challenges } set { challengesStore.challenges = newValue } }
 
     @Published var activeWarnings: [DrinkWarning] = []
     @Published var showWaterNudge: Bool      = false
@@ -46,9 +73,7 @@ final class AppState: ObservableObject {
     /// camera), so an open night screen recounts its photos.
     @Published var nightPhotoRevision = 0
     @Published var failedReportEventIds: Set<String> = []
-    @Published var coachReports: [CoachReport] = []
-    @Published var generatingCoachReportId: String? = nil
-    @Published var failedCoachReportIds: Set<String> = []
+    var coachReports: [CoachReport] { get { coach.coachReports } set { coach.coachReports = newValue } }
     @Published var nightRecoveries: [NightRecovery] = []
     @Published var generatingRecoveryForEventId: String? = nil
     @Published var failedRecoveryEventIds: Set<String> = []
@@ -79,7 +104,7 @@ final class AppState: ObservableObject {
 
     // MARK: - Computed
 
-    var allDrinkTypes: [DrinkType] { DrinkType.mergedWith(custom: customDrinkTypes) }
+    var allDrinkTypes: [DrinkType] { drinkCatalog.allDrinkTypes }
     /// Whether a recovery brief may be requested from the model: the AI switch is on,
     /// the account is signed in, and this night has not been asked for yet.
     nonisolated static func canRequestRecoveryBrief(
@@ -105,13 +130,8 @@ final class AppState: ObservableObject {
         events.first { $0.isActive && $0.userId == currentUserId }
     }
 
-    var latestWeeklyReport: CoachReport? {
-        coachReports.filter { $0.type == .weekly }.max(by: { $0.createdAt < $1.createdAt })
-    }
-
-    var latestMonthlyReport: CoachReport? {
-        coachReports.filter { $0.type == .monthly }.max(by: { $0.createdAt < $1.createdAt })
-    }
+    var latestWeeklyReport: CoachReport? { coach.latestWeeklyReport }
+    var latestMonthlyReport: CoachReport? { coach.latestMonthlyReport }
 
     var visibleEvents: [NightEvent] {
         guard let uid = currentUserId else { return [] }
@@ -1267,213 +1287,7 @@ final class AppState: ObservableObject {
     }
 
     func checkAndGenerateAutoReports() {
-        guard userProfile.aiReportsEnabled == true else { return }
-        guard currentUserId != nil else { return }
-        let cal = Calendar(identifier: .iso8601)
-        let now = Date()
-
-        guard let prevWeekDate = cal.date(byAdding: .weekOfYear, value: -1, to: now) else { return }
-        let weekId = weeklyReportId(for: prevWeekDate)
-        if !coachReports.contains(where: { $0.id == weekId }) {
-            guard let weekStart = cal.date(from: cal.dateComponents([.yearForWeekOfYear, .weekOfYear], from: prevWeekDate)),
-                  let weekEnd = cal.date(byAdding: .day, value: 7, to: weekStart) else { return }
-            let hasNights = events.contains { $0.endTime != nil && $0.startTime >= weekStart && $0.startTime < weekEnd }
-            if hasNights { generateWeeklyReport(for: prevWeekDate) }
-        }
-
-        guard let prevMonth = cal.date(byAdding: .month, value: -1, to: now) else { return }
-        let y = cal.component(.year, from: prevMonth)
-        let m = cal.component(.month, from: prevMonth)
-        let monthId = "monthly-\(y)-\(String(format: "%02d", m))"
-        if !coachReports.contains(where: { $0.id == monthId }) {
-            let comps = DateComponents(year: y, month: m, day: 1)
-            guard let monthStart = cal.date(from: comps),
-                  let monthEnd = cal.date(byAdding: .month, value: 1, to: monthStart) else { return }
-            let hasNights  = events.contains { $0.endTime != nil && $0.startTime >= monthStart && $0.startTime < monthEnd }
-            if hasNights { generateMonthlyReport(year: y, month: m) }
-        }
-    }
-
-    private func weeklyReportId(for date: Date) -> String {
-        let cal = Calendar(identifier: .iso8601)
-        let year = cal.component(.yearForWeekOfYear, from: date)
-        let week = cal.component(.weekOfYear, from: date)
-        return "weekly-\(year)-W\(String(format: "%02d", week))"
-    }
-
-    private func generateWeeklyReport(for refDate: Date = Date()) {
-        guard userProfile.aiReportsEnabled == true else { return }
-        guard currentUserId != nil else { return }
-        let cal = Calendar(identifier: .iso8601)
-        let now = Date()
-        guard let weekStart = cal.date(from: cal.dateComponents([.yearForWeekOfYear, .weekOfYear], from: refDate)),
-              let weekEnd   = cal.date(byAdding: .day, value: 7, to: weekStart) else { return }
-        let reportId  = weeklyReportId(for: refDate)
-
-        guard !coachReports.contains(where: { $0.id == reportId }) else { return }
-
-        let data = buildWeeklyData(from: weekStart, to: weekEnd)
-        guard !data.isEmpty else { return }
-
-        let fmt = AppDates.formatter(dateStyle: .medium, timeStyle: .none)
-        let placeholder = CoachReport(
-            id: reportId, type: .weekly,
-            periodStart: weekStart, periodEnd: weekEnd,
-            report: nil, createdAt: now
-        )
-        coachReports.append(placeholder)
-
-        Task {
-            generatingCoachReportId = reportId
-            failedCoachReportIds.remove(reportId)
-            defer { generatingCoachReportId = nil }
-            var payload: [String: Any] = [
-                "type": "weekly",
-                "period_start": weekStart.timeIntervalSince1970 * 1000,
-                "period_end":   weekEnd.timeIntervalSince1970 * 1000,
-                "created_at":   now.timeIntervalSince1970 * 1000,
-                "status": "pending",
-                "request_data": data
-            ]
-            payload["week_start_label"] = fmt.string(from: weekStart)
-            payload["week_end_label"]   = fmt.string(from: weekEnd)
-            do {
-                try await FirebaseManager.shared.requestCoachReport(reportId: reportId, data: payload)
-                let report = await pollCoachReport(id: reportId)
-                if let report, let idx = coachReports.firstIndex(where: { $0.id == reportId }) {
-                    coachReports[idx].report = report
-                    DataStore.shared.saveCoachReports(coachReports)
-                    let label = payload["week_start_label"] as? String ?? "this week"
-                    scheduleCoachReportNotification(type: .weekly, periodLabel: label)
-                } else {
-                    failedCoachReportIds.insert(reportId)
-                }
-            } catch {
-                reportErrorMessage = friendlyAuthError(error)
-                failedCoachReportIds.insert(reportId)
-            }
-        }
-    }
-
-    private func generateMonthlyReport(year: Int? = nil, month: Int? = nil) {
-        guard userProfile.aiReportsEnabled == true else { return }
-        guard currentUserId != nil else { return }
-        let cal = Calendar(identifier: .iso8601)
-        let now = Date()
-        guard let prevMonth = cal.date(byAdding: .month, value: -1, to: now) else { return }
-        let y = year  ?? cal.component(.year,  from: prevMonth)
-        let m = month ?? cal.component(.month, from: prevMonth)
-        let reportId = "monthly-\(y)-\(String(format: "%02d", m))"
-
-        guard !coachReports.contains(where: { $0.id == reportId }) else { return }
-
-        let comps = DateComponents(year: y, month: m, day: 1)
-        guard let monthStart = cal.date(from: comps),
-              let monthEnd   = cal.date(byAdding: .month, value: 1, to: monthStart) else { return }
-
-        let data = buildMonthlyData(from: monthStart, to: monthEnd)
-        guard !data.isEmpty else { return }
-
-        let placeholder = CoachReport(
-            id: reportId, type: .monthly,
-            periodStart: monthStart, periodEnd: monthEnd,
-            report: nil, createdAt: now
-        )
-        coachReports.append(placeholder)
-
-        Task {
-            generatingCoachReportId = reportId
-            failedCoachReportIds.remove(reportId)
-            defer { generatingCoachReportId = nil }
-            let payload: [String: Any] = [
-                "type": "monthly",
-                "period_start": monthStart.timeIntervalSince1970 * 1000,
-                "period_end":   monthEnd.timeIntervalSince1970 * 1000,
-                "created_at":   now.timeIntervalSince1970 * 1000,
-                "status": "pending",
-                "request_data": data
-            ]
-            do {
-                try await FirebaseManager.shared.requestCoachReport(reportId: reportId, data: payload)
-                let report = await pollCoachReport(id: reportId)
-                if let report, let idx = coachReports.firstIndex(where: { $0.id == reportId }) {
-                    coachReports[idx].report = report
-                    DataStore.shared.saveCoachReports(coachReports)
-                    let fmt = AppDates.formatter("MMMM yyyy")
-                    let label = fmt.string(from: monthStart)
-                    scheduleCoachReportNotification(type: .monthly, periodLabel: label)
-                } else {
-                    failedCoachReportIds.insert(reportId)
-                }
-            } catch {
-                reportErrorMessage = friendlyAuthError(error)
-                failedCoachReportIds.insert(reportId)
-            }
-        }
-    }
-
-    func generateComparisonReport(eventA: NightEvent, eventB: NightEvent) {
-        guard userProfile.aiReportsEnabled == true else {
-            reportErrorMessage = "Enable AI reports in Settings to share your night data with Anthropic."
-            return
-        }
-        guard currentUserId != nil else { return }
-        let now = Date()
-        let reportId = "comparison-\(eventA.id)-\(eventB.id)"
-
-        if coachReports.contains(where: { $0.id == reportId }) { return }
-
-        let aData = buildEventSummaryData(event: eventA)
-        let bData = buildEventSummaryData(event: eventB)
-        guard !aData.isEmpty, !bData.isEmpty else { return }
-
-        let currentYear = Calendar.current.component(.year, from: now)
-        var userData: [String: Any] = [
-            "userSex": userProfile.sex.rawValue,
-            "userWeightKg": userProfile.weightKg,
-        ]
-        if let birthYear = userProfile.birthYear { userData["userAge"] = currentYear - birthYear }
-
-        let placeholder = CoachReport(
-            id: reportId, type: .comparison,
-            periodStart: min(eventA.startTime, eventB.startTime),
-            periodEnd: max(eventA.endTime ?? eventA.startTime, eventB.endTime ?? eventB.startTime),
-            report: nil, createdAt: now,
-            eventAId: eventA.id, eventBId: eventB.id
-        )
-        coachReports.append(placeholder)
-
-        Task {
-            generatingCoachReportId = reportId
-            failedCoachReportIds.remove(reportId)
-            defer { generatingCoachReportId = nil }
-            var requestData = userData
-            requestData["eventA"] = aData
-            requestData["eventB"] = bData
-            let payload: [String: Any] = [
-                "type": "comparison",
-                "period_start": placeholder.periodStart.timeIntervalSince1970 * 1000,
-                "period_end":   placeholder.periodEnd.timeIntervalSince1970 * 1000,
-                "created_at":   now.timeIntervalSince1970 * 1000,
-                "event_a_id": eventA.id,
-                "event_b_id": eventB.id,
-                "status": "pending",
-                "request_data": requestData
-            ]
-            do {
-                try await FirebaseManager.shared.requestCoachReport(reportId: reportId, data: payload)
-                let report = await pollCoachReport(id: reportId)
-                if let report, let idx = coachReports.firstIndex(where: { $0.id == reportId }) {
-                    coachReports[idx].report = report
-                    DataStore.shared.saveCoachReports(coachReports)
-                } else {
-                    failedCoachReportIds.insert(reportId)
-                }
-            } catch {
-                reportErrorMessage = friendlyAuthError(error)
-                failedCoachReportIds.insert(reportId)
-            }
-        }
+        coach.checkAndGenerateAutoReports()
     }
 
     func retryNightReport(eventId: String) {
@@ -1486,340 +1300,6 @@ final class AppState: ObservableObject {
         nightRecoveries.removeAll { $0.id == eventId && $0.report == nil }
         failedRecoveryEventIds.remove(eventId)
         generateRecoveryBrief(for: eventId)
-    }
-
-    func retryCoachReport(id: String) {
-        guard let report = coachReports.first(where: { $0.id == id }) else { return }
-        coachReports.removeAll { $0.id == id }
-        failedCoachReportIds.remove(id)
-        switch report.type {
-        case .weekly:
-            generateWeeklyReport(for: report.periodStart)
-        case .monthly:
-            let cal = Calendar(identifier: .iso8601)
-            let y = cal.component(.year,  from: report.periodStart)
-            let m = cal.component(.month, from: report.periodStart)
-            generateMonthlyReport(year: y, month: m)
-        case .comparison:
-            guard let aId = report.eventAId, let bId = report.eventBId,
-                  let eventA = events.first(where: { $0.id == aId }),
-                  let eventB = events.first(where: { $0.id == bId }) else { return }
-            generateComparisonReport(eventA: eventA, eventB: eventB)
-        }
-    }
-
-    private func pollCoachReport(id: String) async -> String? {
-        for _ in 0..<15 {
-            try? await Task.sleep(nanoseconds: 3_000_000_000)
-            if let report = await FirebaseManager.shared.fetchCoachReport(reportId: id) {
-                return report
-            }
-        }
-        #if DEBUG
-        print("❌ Coach report timeout: \(id)")
-        #endif
-        return nil
-    }
-
-    private func buildWeeklyData(from weekStart: Date, to weekEnd: Date) -> [String: Any] {
-        let cal = Calendar(identifier: .iso8601)
-        let now = Date()
-        let weekNights = events.filter {
-            $0.endTime != nil && $0.userId == currentUserId
-            && $0.startTime >= weekStart && $0.startTime < weekEnd
-        }
-        guard !weekNights.isEmpty else { return [:] }
-
-        var totalCals = 0.0; var totalWater = 0
-        var peakBac = 0.0; var peakBacNight = ""
-        var bacValues: [Double] = []
-        var highestAlcoholNight = ""; var highestAlcoholGrams = 0.0
-        var drivingNights = 0; var drivingExceeded = 0
-        var bestHydrationNight = ""; var bestHydrationCount = 0 // one WaterEntry == one logged glass
-        var bestBACNight = ""; var bestBACValue = Double.infinity
-
-        for event in weekNights {
-            let evEntries = entries.filter { $0.eventId == event.id }
-            let evWater   = waterEntries.filter { $0.eventId == event.id }
-            let nightDose = ReportAlcoholDose(entries: evEntries, drinkTypes: allDrinkTypes)
-            totalCals   += totalCalories(for: event.id)
-            totalWater  += evWater.count
-
-            let timeline = BACCalculator.bacTimeline(
-                entries: evEntries,
-                drinkTypes: allDrinkTypes,
-                profile: userProfile,
-                eventStart: event.startTime
-            )
-            let nightPeak = timeline.max(by: { $0.bac < $1.bac })?.bac ?? 0
-            bacValues.append(nightPeak)
-            if nightPeak > peakBac { peakBac = nightPeak; peakBacNight = event.displayName }
-
-            if nightDose.grams > highestAlcoholGrams {
-                highestAlcoholGrams = nightDose.grams
-                highestAlcoholNight = event.displayName
-            }
-
-            if evWater.count > bestHydrationCount {
-                bestHydrationCount = evWater.count
-                bestHydrationNight = event.displayName
-            }
-            if nightPeak > 0 && nightPeak < bestBACValue {
-                bestBACValue = nightPeak
-                bestBACNight = event.displayName
-            }
-
-            if event.drivingMode {
-                drivingNights += 1
-                if nightPeak > (event.bacLimit ?? 0.08) { drivingExceeded += 1 }
-            }
-        }
-
-        let bestBehaviorType: String
-        let bestBehaviorNight: String
-        let bestBehaviorDetail: String
-        if bestHydrationCount >= 2 {
-            bestBehaviorType = "hydration"
-            bestBehaviorNight = bestHydrationNight
-            bestBehaviorDetail = "\(bestHydrationCount) glasses of water"
-        } else if !bestBACNight.isEmpty {
-            bestBehaviorType = "pace"
-            bestBehaviorNight = bestBACNight
-            bestBehaviorDetail = String(format: "%.3f peak BAC", bestBACValue)
-        } else {
-            bestBehaviorType = "none"
-            bestBehaviorNight = ""
-            bestBehaviorDetail = ""
-        }
-
-        let avgBac = bacValues.isEmpty ? 0.0 : bacValues.reduce(0, +) / Double(bacValues.count)
-        let dateFmt = AppDates.formatter("MMM d")
-        let currentYear = cal.component(.year, from: now)
-
-        let weekEntries = weekNights.flatMap { event in entries.filter { $0.eventId == event.id } }
-        let dose = ReportAlcoholDose(entries: weekEntries, drinkTypes: allDrinkTypes)
-
-        var d: [String: Any] = [
-            "userSex": userProfile.sex.rawValue,
-            "userWeightKg": userProfile.weightKg,
-            "weekStart": dateFmt.string(from: weekStart),
-            "weekEnd":   dateFmt.string(from: cal.date(byAdding: .day, value: -1, to: weekEnd) ?? weekEnd),
-            "nightCount": weekNights.count,
-            "peakBac": peakBac,
-            "peakBacNight": peakBacNight,
-            "avgBacPerNight": avgBac,
-            "totalWater": totalWater,
-            "highestAlcoholNight": highestAlcoholNight,
-            "bestBehaviorType": bestBehaviorType,
-            "bestBehaviorNight": bestBehaviorNight,
-            "bestBehaviorDetail": bestBehaviorDetail,
-            "drivingNights": drivingNights,
-            "drivingExceededBACLimit": drivingExceeded,
-        ]
-        if showsCalories { d["totalCalories"] = totalCals }
-        d.merge(dose.fields()) { _, new in new }
-        if let birthYear = userProfile.birthYear { d["userAge"] = currentYear - birthYear }
-        if let h = userProfile.heightCm {
-            d["userHeightCm"] = h
-            d["userBMI"] = String(format: "%.1f", userProfile.weightKg / ((h / 100) * (h / 100)))
-        }
-        return d
-    }
-
-    private func buildMonthlyData(from monthStart: Date, to monthEnd: Date) -> [String: Any] {
-        let cal = Calendar.current
-        let monthNights = events.filter {
-            $0.endTime != nil && $0.userId == currentUserId
-            && $0.startTime >= monthStart && $0.startTime < monthEnd
-        }
-        guard !monthNights.isEmpty else { return [:] }
-
-        var totalCals = 0.0; var totalWater = 0
-        var peakBac = 0.0; var peakBacNight = ""
-        var bacValues: [Double] = []
-        var nightDates = Set<Date>()
-        var drivingNights = 0; var drivingExceeded = 0
-        var bestMonthBACNight = ""; var bestMonthBACValue = Double.infinity
-        var frontLoadedNights = 0; var lateDrinkNights = 0; var mixingNights = 0
-
-        for event in monthNights {
-            let evEntries = entries.filter { $0.eventId == event.id }
-            let evWater   = waterEntries.filter { $0.eventId == event.id }
-            let nightDose = ReportAlcoholDose(entries: evEntries, drinkTypes: allDrinkTypes)
-            totalCals   += totalCalories(for: event.id)
-            totalWater  += evWater.count
-            nightDates.insert(cal.startOfDay(for: event.startTime))
-
-            let timeline = BACCalculator.bacTimeline(
-                entries: evEntries,
-                drinkTypes: allDrinkTypes,
-                profile: userProfile,
-                eventStart: event.startTime
-            )
-            let nightPeak = timeline.max(by: { $0.bac < $1.bac })?.bac ?? 0
-            bacValues.append(nightPeak)
-            if nightPeak > peakBac { peakBac = nightPeak; peakBacNight = event.displayName }
-
-            // Best night (lowest non-zero peak BAC)
-            if nightPeak > 0 && nightPeak < bestMonthBACValue {
-                bestMonthBACValue = nightPeak
-                bestMonthBACNight = event.displayName
-            }
-
-            // Front-loading measures alcohol mass in the first half of the night.
-            if let evEnd = event.endTime {
-                let duration = evEnd.timeIntervalSince(event.startTime)
-                if duration > 0 {
-                    let midPoint = event.startTime.addingTimeInterval(duration / 2)
-                    if nightDose.grams > 0, nightDose.missingServings == 0,
-                       nightDose.grams(upTo: midPoint) / nightDose.grams > 0.6 {
-                        frontLoadedNights += 1
-                    }
-                }
-            }
-
-            // Late drinker detection (last drink between midnight and 5am)
-            if let lastEntry = evEntries.max(by: { $0.timestamp < $1.timestamp }) {
-                let hour = Calendar.current.component(.hour, from: lastEntry.timestamp)
-                if hour < 5 { lateDrinkNights += 1 }
-            }
-
-            // Mixing detection (beer/wine AND spirits/agave in same night)
-            var hasBeerWine = false; var hasSpirits = false
-            for entry in evEntries {
-                if let dt = allDrinkTypes.first(where: { $0.id == entry.drinkTypeId }) {
-                    let cat = dt.drinkCategory
-                    if cat == "beer" || cat == "wine" { hasBeerWine = true }
-                    if cat == "spirits" || cat == "agave" { hasSpirits = true }
-                }
-            }
-            if hasBeerWine && hasSpirits { mixingNights += 1 }
-
-            if event.drivingMode {
-                drivingNights += 1
-                if nightPeak > (event.bacLimit ?? 0.08) { drivingExceeded += 1 }
-            }
-        }
-
-        let nightCountM = monthNights.count
-        let signatureMove: String
-        if frontLoadedNights > nightCountM / 2 { signatureMove = "front_loads" }
-        else if lateDrinkNights > nightCountM / 2 { signatureMove = "late_drinker" }
-        else if mixingNights > nightCountM / 2 { signatureMove = "mixes_drinks" }
-        else { signatureMove = "none" }
-
-        let daysInMonth = cal.range(of: .day, in: .month, for: monthStart)?.count ?? 30
-        let soberDays = daysInMonth - nightDates.count
-        let avgBac = bacValues.isEmpty ? 0.0 : bacValues.reduce(0, +) / Double(bacValues.count)
-
-        var weekBreakdowns: [[String: Any]] = []
-        var weekStart = monthStart
-        while weekStart < monthEnd {
-            let weekEnd = min(cal.date(byAdding: .day, value: 7, to: weekStart) ?? monthEnd, monthEnd)
-            let wNights = monthNights.filter { $0.startTime >= weekStart && $0.startTime < weekEnd }
-            let wEntries = wNights.flatMap { night in entries.filter { $0.eventId == night.id } }
-            let weekDose = ReportAlcoholDose(entries: wEntries, drinkTypes: allDrinkTypes)
-            let wPeakBac = wNights.reduce(0.0) { (acc, event) -> Double in
-                let evEntries = entries.filter { $0.eventId == event.id }
-                let timeline = BACCalculator.bacTimeline(
-                    entries: evEntries, drinkTypes: allDrinkTypes,
-                    profile: userProfile, eventStart: event.startTime
-                )
-                return max(acc, timeline.max(by: { $0.bac < $1.bac })?.bac ?? 0)
-            }
-            weekBreakdowns.append(["nights": wNights.count, "standardDrinks": weekDose.standardDrinks,
-                                   "missingServings": weekDose.missingServings, "peakBac": wPeakBac])
-            weekStart = weekEnd
-        }
-
-        let prevMonthStart = cal.date(byAdding: .month, value: -1, to: monthStart) ?? monthStart
-        let prevMonthNightCount = events.filter {
-            $0.endTime != nil && $0.userId == currentUserId
-            && $0.startTime >= prevMonthStart && $0.startTime < monthStart
-        }.count
-
-        let monthFmt = AppDates.formatter("MMMM")
-        let yearFmt  = DateFormatter(); yearFmt.dateFormat  = "yyyy"
-        let currentYear = cal.component(.year, from: Date())
-
-        let monthEntries = monthNights.flatMap { event in entries.filter { $0.eventId == event.id } }
-        let dose = ReportAlcoholDose(entries: monthEntries, drinkTypes: allDrinkTypes)
-
-        var d: [String: Any] = [
-            "userSex": userProfile.sex.rawValue,
-            "userWeightKg": userProfile.weightKg,
-            "monthName": monthFmt.string(from: monthStart),
-            "year": yearFmt.string(from: monthStart),
-            "nightCount": monthNights.count,
-            "peakBac": peakBac,
-            "peakBacNight": peakBacNight,
-            "avgBacPerNight": avgBac,
-            "totalWater": totalWater,
-            "soberDays": soberDays,
-            "prevMonthNightCount": prevMonthNightCount,
-            "weekBreakdowns": weekBreakdowns,
-            "signatureMove": signatureMove,
-            "bestMonthNight": bestMonthBACNight,
-            "drivingNights": drivingNights,
-            "drivingExceededBACLimit": drivingExceeded,
-        ]
-        if showsCalories { d["totalCalories"] = totalCals }
-        d.merge(dose.fields()) { _, new in new }
-        if let birthYear = userProfile.birthYear { d["userAge"] = currentYear - birthYear }
-        if let h = userProfile.heightCm {
-            d["userHeightCm"] = h
-            d["userBMI"] = String(format: "%.1f", userProfile.weightKg / ((h / 100) * (h / 100)))
-        }
-        return d
-    }
-
-    private func buildEventSummaryData(event: NightEvent) -> [String: Any] {
-        guard let endTime = event.endTime else { return [:] }
-        let evEntries = entries.filter { $0.eventId == event.id }
-        guard !evEntries.isEmpty else { return [:] }
-        let evWater = waterEntries.filter { $0.eventId == event.id }
-        let dose = ReportAlcoholDose(entries: evEntries, drinkTypes: allDrinkTypes)
-
-        let timeline = BACCalculator.bacTimeline(
-            entries: evEntries, drinkTypes: allDrinkTypes,
-            profile: userProfile, eventStart: event.startTime
-        )
-        let peakPoint  = timeline.max(by: { $0.bac < $1.bac })
-        let peakBAC    = peakPoint?.bac ?? 0
-        let peakBacTime: String = {
-            guard let date = peakPoint?.date else { return "" }
-            let f = DateFormatter(); f.timeStyle = .short
-            return f.string(from: date)
-        }()
-        let durationMinutes = Int(event.duration / 60)
-        let cals = totalCalories(for: event.id)
-
-        var result: [String: Any] = [
-            "name": event.displayName,
-            "durationMinutes": durationMinutes,
-            "peakBac": peakBAC,
-            "peakBacTime": peakBacTime,
-            "waterMl": evWater.reduce(0) { $0 + $1.volumeMl },
-        ]
-        if showsCalories { result["totalCalories"] = cals }
-        result.merge(dose.fields(start: event.startTime, end: endTime)) { _, new in new }
-        if event.drivingMode {
-            result["drivingMode"] = true
-            result["drivedAboveLimit"] = peakBAC > (event.bacLimit ?? 0.08)
-        }
-        return result
-    }
-
-    func deleteCoachReport(id: String) {
-        coachReports.removeAll { $0.id == id }
-        DataStore.shared.saveCoachReports(coachReports)
-        push { try await FirebaseManager.shared.deleteCoachReport(reportId: id) }
-    }
-
-    func cancelCoachReport(id: String) {
-        coachReports.removeAll { $0.id == id }
-        DataStore.shared.saveCoachReports(coachReports)
-        if generatingCoachReportId == id { generatingCoachReportId = nil }
     }
 
     func updateEventNotes(id: String, notes: String) {
@@ -2149,26 +1629,6 @@ final class AppState: ObservableObject {
 
     func foodList(for eventId: String) -> [FoodEntry] { nightStore.food(on: eventId) }
 
-    // MARK: - Drink Types
-
-    func saveDrinkType(_ type: DrinkType) {
-        var types = customDrinkTypes
-        if let idx = types.firstIndex(where: { $0.id == type.id }) {
-            types[idx] = type
-        } else {
-            types.append(type)
-        }
-        customDrinkTypes = types
-        DataStore.shared.saveCustomDrinkTypes(types)
-        push { try await FirebaseManager.shared.pushDrinkType(type) }
-    }
-
-    func deleteDrinkType(_ id: String) {
-        customDrinkTypes.removeAll { $0.id == id }
-        DataStore.shared.saveCustomDrinkTypes(customDrinkTypes)
-        push { try await FirebaseManager.shared.deleteDrinkType(id) }
-    }
-
     // MARK: - Profile
 
     /// `explicitShareStats`: only the stats switch passes true, so its "on" reaches the
@@ -2210,20 +1670,6 @@ final class AppState: ObservableObject {
     func applyDetectedCountry(_ country: LegalBACLimit) { profileStore.applyDetectedCountry(country) }
     func dismissDetectedCountry(_ code: String) { profileStore.dismissDetectedCountry(code) }
     func disableCountryDetection() { profileStore.disableCountryDetection() }
-
-    // MARK: - Challenges
-
-    func addChallenge(_ challenge: Challenge) {
-        challenges.append(challenge)
-        DataStore.shared.saveChallenges(challenges)
-        push { try await FirebaseManager.shared.pushChallenge(challenge) }
-    }
-
-    func deleteChallenge(_ id: String) {
-        challenges.removeAll { $0.id == id }
-        DataStore.shared.saveChallenges(challenges)
-        push { try await FirebaseManager.shared.deleteChallenge(id) }
-    }
 
     // MARK: - Warnings
 
@@ -2297,19 +1743,8 @@ final class AppState: ObservableObject {
 
         nightStore.mergeCloudEntries(data.entries)
 
-        // Full replace: presets first so user-specific entries override them in mergedWith
-        let cloudTypes = data.drinkTypes.sorted { $0.isPreset && !$1.isPreset }
-        if !cloudTypes.isEmpty {
-            customDrinkTypes = cloudTypes
-            DataStore.shared.saveCustomDrinkTypes(customDrinkTypes)
-        }
-
-        let localChallengeIds = Set(challenges.map { $0.id })
-        let newChallenges = data.challenges.filter { !localChallengeIds.contains($0.id) }
-        if !newChallenges.isEmpty {
-            challenges.append(contentsOf: newChallenges)
-            DataStore.shared.saveChallenges(challenges)
-        }
+        drinkCatalog.mergeCloud(data.drinkTypes)
+        challengesStore.mergeCloud(data.challenges)
 
         let sharedStatsBefore = userProfile.shareStatsWithFriends
         if let cloud = data.profile {
@@ -2324,20 +1759,7 @@ final class AppState: ObservableObject {
         // publish below runs.
         if userProfile.shareStatsWithFriends != sharedStatsBefore { profileStatsHeld = true }
 
-        let localCoachIds = Set(coachReports.map { $0.id })
-        let newCoach = data.coachReports.filter { !localCoachIds.contains($0.id) }
-        if !newCoach.isEmpty {
-            coachReports.append(contentsOf: newCoach)
-            DataStore.shared.saveCoachReports(coachReports)
-        }
-        for cloud in data.coachReports {
-            if let report = cloud.report,
-               let idx = coachReports.firstIndex(where: { $0.id == cloud.id }),
-               coachReports[idx].report == nil {
-                coachReports[idx].report = report
-                DataStore.shared.saveCoachReports(coachReports)
-            }
-        }
+        coach.mergeCloud(data.coachReports)
         refreshWaterReminder()
         // Releases any shared-night write held back until now, and deletes the shared
         // night if the merge just made it incognito. A failed or cache-only pull keeps writes

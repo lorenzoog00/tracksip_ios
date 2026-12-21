@@ -44,6 +44,9 @@ struct SipTrackApp: App {
         WindowGroup {
             RootView()
                 .environmentObject(appState)
+                .environment(appState.coach)
+                .environment(appState.challengesStore)
+                .environment(appState.drinkCatalog)
                 .environmentObject(friends)
                 .environmentObject(activity)
                 .environmentObject(firebase)

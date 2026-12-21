@@ -62,7 +62,7 @@ struct SocialFeedActions {
 struct SocialPendingRows {
     var cards: [QueuedPost] = []
     var collapsed: [QueuedPost] = []
-    /// Posted, their answer unread (`PhotoFeedStore.myPostedAwaiting`).
+    /// Posted, their answer unread (`FeedStore.myPostedAwaiting`).
     var postedAwaiting: Set<String> = []
     var offline = false
 }

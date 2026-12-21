@@ -72,7 +72,7 @@ struct NightProgressContent: View {
     private var timeline: some View {
         if snapshot.timeline.isEmpty {
             DSEmptyState(systemImage: "wineglass", title: "Nothing logged yet",
-                         message: "Drinks and water show here as you log them.")
+                         message: "Drinks, water and food show here as you log them.")
                 .background(DSColor.surface, in: RoundedRectangle(cornerRadius: DSRadius.card, style: .continuous))
         } else {
             DSListGroup {
@@ -91,7 +91,7 @@ struct NightProgressContent: View {
                       leading: { tile },
                       trailing: {
                           HStack(spacing: DSSpacing.xs) {
-                              DSListValue(row.value)
+                              value(row)
                               Menu {
                                   removeButton(row)
                               } label: {
@@ -107,8 +107,15 @@ struct NightProgressContent: View {
         } else {
             DSListRow(row.title, subtitle: Text(row.subtitle),
                       leading: { tile },
-                      trailing: { DSListValue(row.value) })
+                      trailing: { value(row) })
                 .accessibilityElement(children: .combine)
+        }
+    }
+
+    @ViewBuilder
+    private func value(_ row: NightProgressSnapshot.Row) -> some View {
+        if let value = row.value {
+            DSListValue(value)
         }
     }
 
