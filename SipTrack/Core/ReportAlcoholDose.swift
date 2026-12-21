@@ -1,8 +1,6 @@
 import Foundation
 
 struct ReportAlcoholDose {
-    static let reportHeading = "ALCOHOL LOGGED:"
-
     private struct Pour: Hashable {
         let typeId: String
         let name: String

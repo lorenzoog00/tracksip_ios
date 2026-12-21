@@ -108,7 +108,7 @@ struct MorningCheckInContent: View {
                 .disabled(!canAsk)
         case .building:
             VStack(spacing: 0) {
-                AnalysisEKGLine(accentColor: DSColor.accent)
+                DSPulseLine(color: DSColor.accent)
                     .frame(height: DSSize.sparkline)
                 DSEmptyState(title: "Building your plan", message: "Picking what fits this morning…")
             }

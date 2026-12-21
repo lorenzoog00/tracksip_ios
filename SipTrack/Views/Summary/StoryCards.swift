@@ -318,16 +318,12 @@ private struct StoryEndCardView: View {
         return "About \(NightReview.duration(minutes)) above the \(line) line during the night." + detail
     }
 
+    /// The first sentence of the night's old report.
     private var reportLine: String? {
-        guard let full = review.event.aiReport else { return nil }
-        let report = review.showsCalories ? full : CalorieText.removed(from: full)
-        guard let body = NightReportParser.parse(report).first?.body else { return nil }
-        var first: String?
-        body.enumerateSubstrings(in: body.startIndex..<body.endIndex, options: .bySentences) { sentence, _, _, stop in
-            first = sentence
-            stop = true
-        }
-        return first
+        guard let report = review.event.aiReport,
+              let body = CoachReportParser.parse(report, showsCalories: review.showsCalories).first?.body,
+              !body.isEmpty else { return nil }
+        return CoachFormat.firstSentence(of: body).sentence
     }
 
     private func stat(_ label: String, value: String) -> some View {

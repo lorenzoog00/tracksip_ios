@@ -910,11 +910,7 @@ final class FirebaseManager: ObservableObject {
                                 payload: data["request_data"] as? [String: Any] ?? [:], metadata: data)
     }
 
-    func requestRecoveryBrief(eventId: String, data: [String: Any]) async throws {
-        try await requestReport(kind: "recovery", id: eventId,
-                                payload: data["request_data"] as? [String: Any] ?? [:])
-    }
-
+    /// A night's old recovery brief, or nil while its doc still has a `status` (pending).
     func fetchRecoveryBrief(eventId: String) async -> String? {
         guard let uid = currentUserId() else { return nil }
         let doc = try? await db.collection("users").document(uid)
@@ -980,12 +976,6 @@ final class FirebaseManager: ObservableObject {
         let doc = try? await db.collection("users").document(uid)
             .collection("ai_coach_reports").document(reportId).getDocument()
         return doc?.data()?["report"] as? String
-    }
-
-    // MARK: - AI Report (Firestore trigger)
-
-    func requestAiReport(eventId: String, data: [String: Any]) async throws {
-        try await requestReport(kind: "night", id: eventId, payload: data)
     }
 
     // MARK: - Lock-screen live BAC
@@ -1205,12 +1195,6 @@ final class FirebaseManager: ObservableObject {
         default:
             return "Unexpected server response (\(status)). Please try again."
         }
-    }
-
-    func fetchAiReport(eventId: String) async -> String? {
-        guard let col = col("night_events") else { return nil }
-        let doc = try? await col.document(eventId).getDocument()
-        return doc?.data()?["ai_report"] as? String
     }
 
     // MARK: - Account deletion

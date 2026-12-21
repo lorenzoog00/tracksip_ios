@@ -8,7 +8,8 @@ struct RecoveryPlanView: View {
     /// closes the sheet replaces the back button.
     var onDone: (() -> Void)? = nil
 
-    @EnvironmentObject var appState: AppState
+    @Environment(ReportsStore.self) private var reports
+    @Environment(\.playHaptic) private var playHaptic
     @State private var ticked: Set<String>
 
     init(eventId: String, onDone: (() -> Void)? = nil) {
@@ -19,10 +20,10 @@ struct RecoveryPlanView: View {
 
     var body: some View {
         ScrollView {
-            if let record = appState.morningPlans[eventId] {
+            if let record = reports.morningPlans[eventId] {
                 RecoveryPlanContent(model: .make(record, ticked: ticked)) { key in
                     ticked = RecoveryPlanTicks.toggle(key, in: ticked)
-                    Haptics.shared.play(.selection)
+                    playHaptic(.selection)
                 }
             } else {
                 DSEmptyState(title: "No plan for this night yet")
@@ -40,19 +41,6 @@ struct RecoveryPlanView: View {
                 }
             }
         }
-        .task(id: eventId) { await pollForPhotos() }
-    }
-
-    /// A photo still being generated when the plan arrived lands in the plan
-    /// doc later: re-read it every 5 s for up to 60 s while this is on screen.
-    /// The icon tile shows meanwhile, and stays if the photo never comes.
-    private func pollForPhotos() async {
-        for _ in 0..<MorningPlanDisplay.photoPollAttempts {
-            guard let plan = appState.morningPlans[eventId]?.plan,
-                  MorningPlanDisplay.hasMissingPhotos(plan) else { return }
-            try? await Task.sleep(for: .seconds(MorningPlanDisplay.photoPollSeconds))
-            if Task.isCancelled { return }
-            await appState.refreshMorningPlan(eventId: eventId)
-        }
+        .task(id: eventId) { await reports.keepPhotosComing(eventId: eventId) }
     }
 }

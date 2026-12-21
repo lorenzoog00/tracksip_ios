@@ -5,6 +5,7 @@ import UIKit
 enum SummaryDestination: Hashable {
     case story
     case morningPlan
+    /// The night's report or recovery brief from before the morning plan.
     case analysis
     case enableAIReports
     case log
@@ -417,22 +418,6 @@ struct SummaryLogScreen: View {
         }
         .background(DSColor.background)
         .navigationTitle("Log")
-        .navigationBarTitleDisplayMode(.inline)
-    }
-}
-
-/// An old night's report or recovery brief, as it has always looked, on a page of its own.
-struct SummaryAnalysisScreen: View {
-    let eventId: String
-
-    var body: some View {
-        ScrollView {
-            NightAnalysisCard(eventId: eventId)
-                .padding(.horizontal, DSSpacing.m)
-                .padding(.vertical, DSSpacing.s)
-        }
-        .background(DSColor.background)
-        .navigationTitle("Night analysis")
         .navigationBarTitleDisplayMode(.inline)
     }
 }
