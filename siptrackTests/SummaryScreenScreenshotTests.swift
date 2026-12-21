@@ -10,22 +10,24 @@ import UIKit
 @testable import siptrack
 
 /// Draws a past night's whole Summary from app state, its toolbar included, into
-/// `build/screenshots/summary-screen/before/`.
+/// `build/screenshots/summary-screen/after/`.
 @Suite(.serialized)
 @MainActor
 struct SummaryScreenScreenshotTests {
-    @Test func rendersTheOldScreen() async throws {
+    @Test func rendersTheScreen() async throws {
         let state = Self.appState()
         let screen = NavigationStack {
-            SummaryView(eventId: Self.night.id)
+            SummaryScreen(eventId: Self.night.id)
         }
-        .environmentObject(state)
         .environment(state.nightStore)
         .environment(state.profileStore)
         .environment(state.reports)
         .environment(state.drinkCatalog)
+        .environment(NightActions.inert)
+        .environment(SettingsEnvironment.inert)
+        .environment(NightStoryStore(storage: DataStore.shared, photos: { _ in [] }))
         .environment(Router())
-        try await ScreenshotRig.shoot([("night", AnyView(screen))], into: "summary-screen/before") { view, text, scene in
+        try await ScreenshotRig.shoot([("night", AnyView(screen))], into: "summary-screen/after") { view, text, scene in
             try await ScreenshotRig.draw(view.environment(\.dynamicTypeSize, text).preferredColorScheme(.dark),
                                          height: ScreenshotRig.phoneHeight * 2, in: scene, settle: .seconds(1))
         }

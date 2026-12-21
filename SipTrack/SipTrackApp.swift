@@ -26,6 +26,7 @@ struct SipTrackApp: App {
     private var settings: SettingsEnvironment { AppContainer.shared.settings }
     private var profileReads: FriendProfileReads { AppContainer.shared.profileReads }
     private var nightActions: NightActions { AppContainer.shared.nightActions }
+    private var nightStories: NightStoryStore { AppContainer.shared.nightStories }
     private var monitoring: any Monitoring { AppContainer.shared.monitoring }
     private var session: SessionStore { AppContainer.shared.session }
     private var profile: ProfileStore { AppContainer.shared.profile }
@@ -62,6 +63,7 @@ struct SipTrackApp: App {
                 .environment(settings)
                 .environment(profileReads)
                 .environment(nightActions)
+                .environment(nightStories)
                 .environment(session)
                 .environment(profile)
                 .preferredColorScheme(.dark)

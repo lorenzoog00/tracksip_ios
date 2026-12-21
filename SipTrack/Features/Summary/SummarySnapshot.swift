@@ -1,7 +1,7 @@
 import Foundation
 import UIKit
 
-/// Everything a past night's Summary screen draws, as plain values. `SummaryView` builds it
+/// Everything a past night's Summary screen draws, as plain values. `SummaryScreen` builds it
 /// from app state; a picture of the screen builds it by hand.
 struct SummarySnapshot {
     /// The night's highest estimated level, the screen's headline number.

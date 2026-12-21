@@ -92,6 +92,11 @@ final class ProfileStore {
     /// Off hides everything about calories (Settings).
     var showsCalories: Bool { userProfile.showCalories }
 
+    /// A report's text as it is shown: without its calories once they are turned off.
+    func shownReport(_ text: String) -> String {
+        showsCalories ? text : CalorieText.removed(from: text)
+    }
+
     /// "Show my stats to friends", saved to the profile, which pushes it to the account so a
     /// reinstall or another phone follows it. Signed out there are no stats to share, so
     /// nothing changes.

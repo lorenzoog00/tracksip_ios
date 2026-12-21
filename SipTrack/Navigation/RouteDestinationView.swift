@@ -16,7 +16,7 @@ struct RouteDestinationView: View {
             case .guidedEvent(let id, let target):
                 ActiveEventView(eventId: id, guideTarget: target)
             case .summary(let id):
-                SummaryView(eventId: id)
+                SummaryScreen(eventId: id)
             case .stories(let id):
                 StoriesView(eventId: id)
             case .calendar:
