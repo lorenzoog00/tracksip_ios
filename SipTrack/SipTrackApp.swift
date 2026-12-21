@@ -158,6 +158,14 @@ enum FirebaseSetup {
         guard !configured else { return }
         configured = true
         #if DEBUG
+        #if targetEnvironment(simulator)
+        // The debug token registered in the Firebase console, kept on the Mac outside the
+        // repository (docs/WORKFLOW.md), so every simulator and every ⌘R passes App Check.
+        if let home = ProcessInfo.processInfo.environment["SIMULATOR_HOST_HOME"],
+           let token = try? String(contentsOfFile: home + "/.tracksip/appcheck-debug-token", encoding: .utf8) {
+            UserDefaults.standard.set(token.trimmingCharacters(in: .whitespacesAndNewlines), forKey: "GACAppCheckDebugToken")
+        }
+        #endif
         AppCheck.setAppCheckProviderFactory(AppCheckDebugProviderFactory())
         #else
         AppCheck.setAppCheckProviderFactory(ProductionAppCheckProviderFactory())
