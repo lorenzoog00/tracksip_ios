@@ -1,5 +1,4 @@
 import Foundation
-import FirebaseFirestore
 
 /// The two reactions: a beer (cheers) or a water (have some water). Stored and sent
 /// by key (`rawValue`), never by emoji. Older keys (fire, laugh, woozy, heart) can
@@ -244,9 +243,10 @@ nonisolated enum ThreadValue {
         return url
     }
 
-    /// ms since 1970, or a Firestore Timestamp.
+    /// ms since 1970, or a Firestore Timestamp, which `FirestoreValues.decoded` hands over
+    /// as a `Date`.
     static func date(_ value: Any?) -> Date? {
-        if let timestamp = value as? Timestamp { return timestamp.dateValue() }
+        if let date = value as? Date { return date }
         return number(value).map { Date(timeIntervalSince1970: $0 / 1000) }
     }
 }

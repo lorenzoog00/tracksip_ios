@@ -47,7 +47,7 @@ nonisolated struct PhotoPost: Identifiable, Equatable {
     }
 
     /// A photo doc from Firestore, or `postNightPhoto`'s answer: both use snake_case keys
-    /// and `taken_at` in ms (a Firestore Timestamp is read too). Missing optionals come
+    /// and `taken_at` in ms (or the Date a Firestore Timestamp is read as). Missing optionals come
     /// as absent keys or NSNull. nil without an https `main_url` or a finite `taken_at`;
     /// an unusable `inset_url` only drops the inset, and an unusable light copy or preview
     /// only drops that (the feed falls back to the photos as posted). Docs are written by

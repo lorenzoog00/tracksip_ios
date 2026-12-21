@@ -305,7 +305,7 @@ struct ActivityPhotoView: View {
                 .collection("photos").document(photoId)
                 .getDocument()
             guard let data = snap.data(),
-                  let post = PhotoPost.parse(data, id: photoId, owner: key.owner,
+                  let post = PhotoPost.parse(FirestoreValues.decoded(data), id: photoId, owner: key.owner,
                                              startedAt: key.startedAt)
             else { return .gone }
             return .found(post)

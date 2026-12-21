@@ -190,7 +190,7 @@ final class FriendsStore: ObservableObject {
             .addSnapshotListener { [weak self] snap, _ in
                 guard let snap else { return }
                 let ids = snap.documents.compactMap { $0.data()["from"] as? String }
-                let dates = Self.requestDates(snap.documents.map { $0.data() })
+                let dates = Self.requestDates(snap.documents.map { FirestoreValues.decoded($0.data()) })
                 Task { @MainActor [weak self] in
                     guard let self, self.session == s else { return }
                     self.incomingUids = ids
@@ -549,7 +549,7 @@ final class FriendsStore: ObservableObject {
         endedListeners[fid] = endedQuery(fid, after: bound)
             .addSnapshotListener { [weak self] snap, error in
                 let failed = error != nil || snap == nil
-                let docs = snap?.documents.map { $0.data() } ?? []
+                let docs = snap?.documents.map { FirestoreValues.decoded($0.data()) } ?? []
                 Task { @MainActor [weak self] in
                     guard let self, self.session == s, self.endedTokens[fid] == token,
                           self.friendUids.contains(fid) else { return }
@@ -591,7 +591,7 @@ final class FriendsStore: ObservableObject {
         nightListeners[fid] = db.collection("shared_nights").document(fid)
             .addSnapshotListener { [weak self] snap, error in
                 let failed = error != nil
-                let data = failed ? nil : snap?.data()
+                let data = failed ? nil : snap?.data().map(FirestoreValues.decoded)
                 Task { @MainActor [weak self] in
                     guard let self, self.session == s, self.friendUids.contains(fid) else { return }
                     self.nightAnswered.insert(fid)
@@ -640,7 +640,7 @@ final class FriendsStore: ObservableObject {
         myNightListener = db.collection("shared_nights").document(uid)
             .addSnapshotListener { [weak self] snap, error in
                 let failed = error != nil
-                let data = failed ? nil : snap?.data()
+                let data = failed ? nil : snap?.data().map(FirestoreValues.decoded)
                 Task { @MainActor [weak self] in
                     guard let self, self.session == s else { return }
                     if let data, let night = SharedNight(firestore: data), night.expiresAt > Date() {
@@ -668,7 +668,7 @@ final class FriendsStore: ObservableObject {
         myEndedListener = endedQuery(uid, after: Date())
             .addSnapshotListener { [weak self] snap, error in
                 let failed = error != nil || snap == nil
-                let docs = snap?.documents.map { $0.data() } ?? []
+                let docs = snap?.documents.map { FirestoreValues.decoded($0.data()) } ?? []
                 Task { @MainActor [weak self] in
                     guard let self, self.session == s, self.myEndedToken == token else { return }
                     if failed {

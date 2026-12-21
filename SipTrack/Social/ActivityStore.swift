@@ -377,7 +377,7 @@ final class ActivityStore: ObservableObject {
         inboxListener = db.collection("activity").document(uid)
             .addSnapshotListener { [weak self] snap, error in
                 let failed = error != nil || snap == nil
-                let seen = ThreadValue.date(snap?.data(with: .estimate)?["seen_at"])
+                let seen = ThreadValue.date(snap?.data(with: .estimate).map(FirestoreValues.decoded)?["seen_at"])
                 Task { @MainActor [weak self] in
                     guard let self, self.session == s else { return }
                     self.applyInbox(seen: seen, failed: failed)
@@ -394,7 +394,7 @@ final class ActivityStore: ObservableObject {
             .addSnapshotListener { [weak self] snap, error in
                 let failed = error != nil || snap == nil
                 let parsed = (snap?.documents ?? []).compactMap { doc in
-                    ActivityItem.parse(doc.data(), id: doc.documentID)
+                    ActivityItem.parse(FirestoreValues.decoded(doc.data()), id: doc.documentID)
                 }
                 Task { @MainActor [weak self] in
                     guard let self, self.session == s else { return }

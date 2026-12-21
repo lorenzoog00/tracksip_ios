@@ -42,7 +42,7 @@ struct FirebasePhotoService: PhotoService {
                     return
                 }
                 update(.value(snap.documents.compactMap { doc in
-                    PhotoPost.parse(doc.data(), id: doc.documentID, owner: owner, startedAt: startedAt)
+                    PhotoPost.parse(FirestoreValues.decoded(doc.data()), id: doc.documentID, owner: owner, startedAt: startedAt)
                 }))
             }
         return ListenerWatch { registration.remove() }

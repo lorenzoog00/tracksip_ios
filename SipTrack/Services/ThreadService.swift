@@ -44,7 +44,7 @@ struct FirebaseThreadService: ThreadService {
                 update(.ended)
                 return
             }
-            update(.value(snap.data().flatMap { ThreadSummary.parse($0) } ?? ThreadSummary()))
+            update(.value(snap.data().flatMap { ThreadSummary.parse(FirestoreValues.decoded($0)) } ?? ThreadSummary()))
         }
         return ListenerWatch { registration.remove() }
     }

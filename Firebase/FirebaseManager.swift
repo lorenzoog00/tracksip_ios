@@ -547,7 +547,7 @@ final class FirebaseManager: ObservableObject {
     func writeSharedNight(_ night: SharedNight) async throws {
         guard let uid = currentUserId() else { return }
         let main = db.collection("shared_nights").document(uid)
-        let data = night.firestoreData()
+        let data = FirestoreValues.encoded(night.firestoreData())
         let batch = db.batch()
         batch.setData(data, forDocument: main)
         if night.endedAt != nil {
@@ -572,7 +572,7 @@ final class FirebaseManager: ObservableObject {
     /// doc. An open night has no copy.
     func writeEndedSharedNight(_ night: SharedNight) async throws {
         guard let uid = currentUserId(), night.endedAt != nil else { return }
-        try await endedSharedNight(uid: uid, startedAtMs: night.startedAtMs).setData(night.firestoreData())
+        try await endedSharedNight(uid: uid, startedAtMs: night.startedAtMs).setData(FirestoreValues.encoded(night.firestoreData()))
     }
 
     /// Takes one earlier night's ended copy off friends' feeds (that night was deleted or
@@ -1660,7 +1660,7 @@ extension FirebaseManager {
             .collection("photos").document(photoId)
             .getDocument(source: .server)
         guard let data = snapshot.data() else { return nil }
-        return PhotoPost.parse(data, id: photoId, owner: uid, startedAt: startedAt)
+        return PhotoPost.parse(FirestoreValues.decoded(data), id: photoId, owner: uid, startedAt: startedAt)
     }
 
     /// Deletes one of my posts. Deleting one that is already gone is fine.
