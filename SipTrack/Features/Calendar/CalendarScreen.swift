@@ -29,9 +29,9 @@ struct CalendarScreen: View {
         CalendarSnapshot.make(
             month: month, selectedDay: selectedDay, events: appState.visibleEvents,
             facts: CalendarNightFacts(
-                drinks: appState.totalDrinks(for:),
-                calories: appState.totalCalories(for:),
-                peakBAC: appState.peakBAC(for:),
+                drinks: appState.nightStore.totalDrinks(for:),
+                calories: appState.nightStore.totalCalories(for:),
+                peakBAC: appState.nightStore.peakBAC(for:),
                 hasMedia: { NightPhotoStore.hasMedia(eventId: $0) }
             ),
             showsCalories: appState.showsCalories

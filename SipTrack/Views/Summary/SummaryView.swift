@@ -36,7 +36,7 @@ struct SummaryView: View {
     }
 
     private func content(event: NightEvent) -> some View {
-        let review = appState.nightReview(for: event)
+        let review = appState.nightStore.nightReview(for: event)
         let snapshot = SummarySnapshot.make(
             event: event, review: review, drinkTypes: appState.allDrinkTypes,
             morning: morningRow(), story: shownStory(event: event, review: review)

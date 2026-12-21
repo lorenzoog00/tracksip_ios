@@ -122,7 +122,7 @@ struct StoriesView: View {
         guard review == nil, let event = appState.events.first(where: { $0.id == eventId }) else { return }
         state = DataStore.shared.loadNightStoryState(eventId: eventId)
         movieURL = DataStore.shared.savedNightStoryVideo(eventId: eventId)
-        review = appState.nightReview(for: event)
+        review = appState.nightStore.nightReview(for: event)
         reloadAssets()
     }
 

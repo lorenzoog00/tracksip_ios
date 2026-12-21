@@ -329,7 +329,7 @@ final class AppState: ObservableObject {
                 // `try?` swallows the cancellation error, so a cancelled task still
                 // reaches this line once. Don't judge a night that was just ended.
                 if !Task.isCancelled {
-                    let bac = currentBAC(for: eventId)
+                    let bac = nightStore.currentBAC(for: eventId)
                     // `previousBAC` is nil only on this night's first observation,
                     // which has nothing to form an edge with and so asks a
                     // different question: has this night been announced? The
@@ -445,7 +445,7 @@ final class AppState: ObservableObject {
     private func updateLiveActivity(for eventId: String, bac: Double? = nil) {
         if #available(iOS 16.2, *) {
             guard let event = events.first(where: { $0.id == eventId }) else { return }
-            let resolvedBAC = bac ?? currentBAC(for: eventId)
+            let resolvedBAC = bac ?? nightStore.currentBAC(for: eventId)
             let stage = IntoxicationStage.stage(for: resolvedBAC)
             let elapsed = Int(max(0, -event.startTime.timeIntervalSinceNow) / 60)
 
@@ -466,7 +466,7 @@ final class AppState: ObservableObject {
 
             LiveActivityManager.shared.update(
                 bac: resolvedBAC,
-                drinkCount: totalDrinks(for: eventId),
+                drinkCount: nightStore.totalDrinks(for: eventId),
                 stageName: stage.name,
                 stageColorHex: stage.colorHex,
                 elapsedMinutes: elapsed,
@@ -474,7 +474,7 @@ final class AppState: ObservableObject {
                 soberAt: soberAt,
                 startedAt: event.startTime,
                 hydrationBalance: nightStore.water(on: eventId).count
-                    - totalDrinks(for: eventId),
+                    - nightStore.totalDrinks(for: eventId),
                 currentDrink: latestDrinkForLockScreen(eventId: eventId),
                 quickDrinks: lockScreenQuickDrinks(for: eventId),
                 photoNudgeUntil: photoNudgeUntil(for: event),
@@ -1184,8 +1184,6 @@ final class AppState: ObservableObject {
         refreshIdleReminder()
     }
 
-    func foodList(for eventId: String) -> [FoodEntry] { nightStore.food(on: eventId) }
-
     // MARK: - Profile
 
     /// `explicitShareStats`: only the stats switch passes true, so its "on" reaches the
@@ -1295,21 +1293,6 @@ final class AppState: ObservableObject {
         // A stats publish held for this merge (sign-in, launch, a stale foreground, or a
         // night ended before it) goes now. A failed pull keeps it held.
         if profileStatsHeld { publishProfileStats() }
-    }
-
-    // MARK: - Night reads, forwarded to NightStore for the screens not moved to it yet
-
-    func currentBAC(for eventId: String) -> Double { nightStore.currentBAC(for: eventId) }
-    func totalDrinks(for eventId: String) -> Int { nightStore.totalDrinks(for: eventId) }
-    func totalCalories(for eventId: String) -> Double { nightStore.totalCalories(for: eventId) }
-    func peakBAC(for event: NightEvent) -> Double { nightStore.peakBAC(for: event) }
-
-    func nightReview(for event: NightEvent, now: Date = .now) -> NightReview {
-        nightStore.nightReview(for: event, now: now)
-    }
-
-    func drinkWarning(for drinkType: DrinkType, size: ServingSizeOption?, event: NightEvent) -> PendingDrinkWarning? {
-        nightStore.drinkWarning(for: drinkType, size: size, event: event)
     }
 
     /// Off hides everything about calories (Settings).

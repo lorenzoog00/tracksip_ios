@@ -534,7 +534,7 @@ struct NightCameraView: View {
 
     private var currentBAC: Double {
         _ = appState.bacTick
-        return appState.currentBAC(for: event.id)
+        return appState.nightStore.currentBAC(for: event.id)
     }
 
     /// The stamp's text in white, its BAC part in the stage colour.
