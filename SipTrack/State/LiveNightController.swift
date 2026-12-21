@@ -108,44 +108,23 @@ final class LiveNightController {
     private func startTick(for eventId: String) {
         tick?.cancel()
         tick = Task {
-            // BAC at the previous tick, for edge detection. Local to this task so it
-            // cannot carry over to another event (a new event starts a new task), and
-            // empty until the first tick has something to compare against.
+            // Both local to this task, so neither carries over to another night. The latch is
+            // read from disk once: only `releaseCeilingLatch` clears it, and that restarts the tick.
             var previousBAC: Double?
-            // Whether this night has already fired. Read from disk once, here, and
-            // set to true when it fires: the file stays the source of truth across
-            // launches, but re-reading it every 10 s would only re-learn a settled
-            // fact. No staleness risk: this task is recreated on every launch and
-            // every new event, and the one other writer — removing the drink that
-            // caused the buzz (`releaseCeilingLatch`) — restarts this task.
             var alreadyFired = hasFiredCeilingCrossing(eventId: eventId)
             while !Task.isCancelled {
                 await system.pause(for: .seconds(10))
                 bacTick = system.now  // single clock: all views re-render here
-                // A cancelled pause returns at once, so a cancelled task still reaches
-                // this line once. Don't judge a night that was just ended.
-                if !Task.isCancelled {
-                    let bac = nights.currentBAC(for: eventId)
-                    // `previousBAC` is nil only on this night's first observation,
-                    // which has nothing to form an edge with and so asks a
-                    // different question: has this night been announced? The
-                    // persisted latch is the only thing that tells "already
-                    // announced" from merely "already above" — resumed above the
-                    // ceiling having buzzed stays silent, resumed above it having
-                    // never buzzed (an eviction or force-quit mid-climb) buzzes
-                    // now, and nothing else ever would. Every later tick is the
-                    // plain upward edge.
-                    if checkCeilingCrossing(eventId: eventId, from: previousBAC, to: bac, alreadyFired: alreadyFired) {
-                        alreadyFired = true
-                    }
-                    previousBAC = bac
-                    // Inside the guard with the crossing check, and handed the BAC
-                    // already computed above: recomputing it would run the full
-                    // kinetics model and three array filters twice every 10 s, and
-                    // a cancelled task's last pass must not update the Live
-                    // Activity for a night `nightEnded` has just ended.
-                    updateLiveActivity(for: eventId, bac: bac)
+                // A cancelled pause returns at once: don't judge, or push the lock screen of,
+                // a night that was just ended.
+                guard !Task.isCancelled else { break }
+                let bac = nights.currentBAC(for: eventId)
+                if checkCeilingCrossing(eventId: eventId, from: previousBAC, to: bac, alreadyFired: alreadyFired) {
+                    alreadyFired = true
                 }
+                previousBAC = bac
+                // Handed the BAC just computed: the kinetics model is not worth running twice a tick.
+                updateLiveActivity(for: eventId, bac: bac)
             }
         }
     }
@@ -177,32 +156,19 @@ final class LiveNightController {
 
     // MARK: - The ceiling
 
-    /// Whether this night's ceiling-crossed haptic has already played. The file is
-    /// the source of truth, so a force-quit and relaunch keeps it latched and
-    /// sign-out (which deletes the file) resets it with no extra step.
-    ///
-    /// A live tick does hold an in-memory copy: it reads this once when it starts
-    /// and latches its own `alreadyFired` when it fires, rather than re-reading a
-    /// settled fact every 10 s. That copy can only be stale in the safe direction —
-    /// it is seeded from disk, it never un-latches on its own, and the task is
-    /// recreated on every launch and every new event — so a wrong guess means one
-    /// haptic too few, never one too many. The one un-latch is removing the drink
-    /// whose buzz it was: `releaseCeilingLatch` clears the file and restarts the
-    /// tick, so the copy is re-read.
+    /// Whether this night's ceiling-crossed haptic has already played. Kept on the phone, so a
+    /// relaunch keeps it latched and sign-out (which deletes the file) resets it.
     private func hasFiredCeilingCrossing(eventId: String) -> Bool {
         system.ceilingCrossedEventIds.contains(eventId)
     }
 
-    /// Plays the ceiling-crossed haptic the first time BAC is seen at or above the
-    /// night's ceiling, and records the night so it never plays again. Returns true
-    /// when it fired, so the caller can latch `alreadyFired`. Runs from the 10 s
-    /// tick: the banner predicate in ActiveEventView is re-evaluated on every tick,
-    /// so firing from there would buzz all night.
+    /// Plays the ceiling-crossed haptic the first time BAC is seen at or above the night's
+    /// ceiling, records the night so it never plays again, and says whether it fired. Run from
+    /// the tick, not from the banner, which is redrawn every tick and would buzz all night.
     ///
-    /// `previousBAC` is nil for this night's first observation, which has no edge to
-    /// test and leans on the persisted latch instead; every later tick passes the
-    /// previous tick's value and tests a strict upward edge. Both predicates live in
-    /// `HapticSpec` so the decision stays testable without hardware.
+    /// With no `previousBAC` (the night's first tick since launch) there is no edge, so the
+    /// latch decides: resumed above the ceiling unannounced (a force-quit mid-climb) buzzes
+    /// now. Every later tick tests a strict upward edge (`HapticSpec`).
     private func checkCeilingCrossing(eventId: String, from previousBAC: Double?, to bac: Double,
                                       alreadyFired: Bool) -> Bool {
         guard let event = nights.events.first(where: { $0.id == eventId }),
@@ -269,11 +235,7 @@ final class LiveNightController {
         }
     }
 
-    /// Pushes the lock-screen state. `bac` is for a caller that has just computed
-    /// this night's BAC and can hand it over — the 10 s tick needs it for the
-    /// ceiling check anyway, and `currentBAC(for:)` is the full kinetics model plus
-    /// three array filters, not worth running twice per tick. Omit it and this
-    /// computes its own, which is what the one-off callers (an added drink) do.
+    /// Pushes the lock-screen state, with `bac` when the caller has just computed it.
     func updateLiveActivity(for eventId: String, bac: Double? = nil) {
         guard let event = nights.events.first(where: { $0.id == eventId }) else { return }
         let now = system.now

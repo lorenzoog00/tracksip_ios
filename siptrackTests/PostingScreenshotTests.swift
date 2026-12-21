@@ -188,7 +188,7 @@ struct PostingScreenshotTests {
             drivingMode: false, bacLimit: nil, notes: nil, aiReport: nil, createdAt: start
         )
         state.events = [event]
-        state.bacTick = now
+        state.liveNight.bacTick = now
         return state
     }
 

@@ -178,7 +178,7 @@ final class AppContainer {
                 case .end(let eventId):
                     state.endEvent(eventId)
                 case .stillOut(let eventId):
-                    state.stillOut(eventId: eventId)
+                    state.liveNight.stillOut(eventId: eventId)
                 }
             }
         )

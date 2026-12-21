@@ -73,11 +73,8 @@ final class AppState: ObservableObject {
     /// Each night's morning plan and old recovery brief. It reads the nights from here.
     let reports: ReportsStore
 
-    /// What runs while a night is live, forwarded for the screens not moved to it yet.
+    /// What runs while a night is live: the tick, the lock screen, the warnings, the reminders.
     let liveNight: LiveNightController
-    var bacTick: Date { get { liveNight.bacTick } set { liveNight.bacTick = newValue } }
-    var activeWarnings: [DrinkWarning] { get { liveNight.activeWarnings } set { liveNight.activeWarnings = newValue } }
-    var showWaterNudge: Bool { liveNight.showWaterNudge }
 
     /// The night that just ended, until its "Night over" screen is closed (`NightOverHost`).
     @Published private(set) var nightEnding: NightEnding? = NightEnding.unseen()
@@ -119,8 +116,7 @@ final class AppState: ObservableObject {
             uid: { [weak self] in self?.currentUserId },
             profile: { [weak self] in self?.userProfile ?? UserProfile() },
             drinkTypes: { [weak self] in self?.allDrinkTypes ?? DrinkType.presets })
-        nightStore.sources = sources
-        let nights = nightStore
+        nights.sources = sources
         reports.nights = ReportsNights(
             uid: sources.uid, profile: sources.profile, nights: { nights.events }, drinks: { nights.entries },
             waters: { nights.waterEntries }, foods: { nights.foodEntries }, drinkTypes: sources.drinkTypes)
@@ -520,17 +516,6 @@ final class AppState: ObservableObject {
         profileStatsDeleted = false
         profileStatsCheckedAt = nil
         profileStatsHeld = false
-    }
-
-    // MARK: - The live night, forwarded for the screens not moved to LiveNightController yet
-
-    func refreshLiveState() { liveNight.refreshLiveState() }
-    func refreshWaterReminder() { liveNight.refreshWaterReminder() }
-    func stillOut(eventId: String) { liveNight.stillOut(eventId: eventId) }
-    func dismissWarnings() { liveNight.dismissWarnings() }
-    func dismissWaterNudge() { liveNight.dismissWaterNudge() }
-    func quickPicks(for eventId: String, among drinkTypes: [DrinkType]) -> [DrinkType] {
-        liveNight.quickPicks(for: eventId, among: drinkTypes)
     }
 
     func endEvent(_ id: String, at end: Date = Date(), how: NightEnding.How = .you) {

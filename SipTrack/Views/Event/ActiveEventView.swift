@@ -24,7 +24,7 @@ struct ActiveEventView: View {
     var eventFood: [FoodEntry] { appState.foodEntries.filter { $0.eventId == eventId } }
     private var eventWater: [WaterEntry] { appState.waterEntries.filter { $0.eventId == eventId } }
     private var currentBAC: Double {
-        _ = appState.bacTick
+        _ = appState.liveNight.bacTick
         return appState.nightStore.currentBAC(for: eventId)
     }
 
@@ -47,7 +47,7 @@ struct ActiveEventView: View {
 
     /// The lock screen's three drinks, in the same places (`LiveNightController.quickPicks`).
     private var dialDrinks: [DrinkType] {
-        appState.quickPicks(for: eventId, among: appState.allDrinkTypes)
+        appState.liveNight.quickPicks(for: eventId, among: appState.allDrinkTypes)
     }
 
     var body: some View {
@@ -95,7 +95,7 @@ struct ActiveEventView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .principal) {
-                Text("\(event.displayName) · \(NightFormat.duration(appState.bacTick.timeIntervalSince(event.startTime)))")
+                Text("\(event.displayName) · \(NightFormat.duration(appState.liveNight.bacTick.timeIntervalSince(event.startTime)))")
                     .font(.system(size: 16, weight: .semibold))
                     .foregroundStyle(AppColors.textSecondary)
                     .lineLimit(1)

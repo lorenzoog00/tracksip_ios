@@ -164,7 +164,7 @@ private struct ActiveNight: View {
 
     var body: some View {
         // Read so the level and the time redraw on every tick.
-        let _ = appState.bacTick
+        let _ = appState.liveNight.bacTick
         let bac = appState.nightStore.currentBAC(for: event.id)
         let stage = IntoxicationStage.stage(for: bac)
         NightsActiveNightCard(night: NightsActiveNight(

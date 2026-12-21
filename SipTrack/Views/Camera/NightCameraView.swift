@@ -533,7 +533,7 @@ struct NightCameraView: View {
     }
 
     private var currentBAC: Double {
-        _ = appState.bacTick
+        _ = appState.liveNight.bacTick
         return appState.nightStore.currentBAC(for: event.id)
     }
 

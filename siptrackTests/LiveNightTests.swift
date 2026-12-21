@@ -143,9 +143,9 @@ struct LiveNightTests {
         #expect(system.pauses == [.seconds(10)])
 
         await system.tick()
-        #expect(state.bacTick == system.now)
+        #expect(state.liveNight.bacTick == system.now)
         await system.tick()
-        #expect(state.bacTick == system.now)
+        #expect(state.liveNight.bacTick == system.now)
         #expect(system.pauses == [.seconds(10), .seconds(10), .seconds(10)])
     }
 
@@ -156,12 +156,12 @@ struct LiveNightTests {
 
         system.now = system.now.addingTimeInterval(3)
         state.addDrink(eventId: night.id, drinkTypeId: "beer")
-        #expect(state.bacTick == system.now)
+        #expect(state.liveNight.bacTick == system.now)
 
         system.now = system.now.addingTimeInterval(300)
         let updates = system.updates.count
-        state.refreshLiveState()
-        #expect(state.bacTick == system.now)
+        state.liveNight.refreshLiveState()
+        #expect(state.liveNight.bacTick == system.now)
         #expect(system.updates.count == updates + 1)
     }
 
@@ -187,7 +187,7 @@ struct LiveNightTests {
         defer { removeSaved(state) }
         let night = await startNight(state)
         #expect(system.started.map(\.eventId) == [night.id])
-        #expect(system.started.first?.quickDrinks.map(\.id) == state.quickPicks(for: night.id, among: state.allDrinkTypes).map(\.id))
+        #expect(system.started.first?.quickDrinks.map(\.id) == state.liveNight.quickPicks(for: night.id, among: state.allDrinkTypes).map(\.id))
 
         await system.tick()
         let first = try #require(system.updates.last)
@@ -352,7 +352,7 @@ struct LiveNightTests {
         #expect(abs(first.delay - (IdleNight.askAfter - system.now.timeIntervalSince(started))) < 0.001)
 
         system.now = system.now.addingTimeInterval(1800)
-        state.stillOut(eventId: night.id)
+        state.liveNight.stillOut(eventId: night.id)
         #expect(abs((system.stillOutQuestions.last?.delay ?? 0) - IdleNight.askAfter) < 0.001)
 
         state.endEvent(night.id)
@@ -368,11 +368,11 @@ struct LiveNightTests {
         #expect(touches >= 1)
         #expect(system.touches.last?.eventId == night.id)
 
-        state.refreshWaterReminder()
+        state.liveNight.refreshWaterReminder()
         #expect(system.touches.count == touches)
 
         system.now = system.now.addingTimeInterval(60)
-        state.stillOut(eventId: night.id)
+        state.liveNight.stillOut(eventId: night.id)
         #expect(system.touches.count == touches + 1)
         #expect(system.touches.last?.lastActivity == system.now)
     }
