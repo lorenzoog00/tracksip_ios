@@ -189,6 +189,17 @@ final class AppContainer {
         }
         actions.showNotice = { NoticeCenter.shared.show($0) }
         actions.showToast = { ToastCenter.shared.show($0) }
+        actions.addDrink = { eventId, drink, size in
+            state.addDrink(eventId: eventId, drinkTypeId: drink.id, volumeOverride: size?.volumeMl,
+                           servingSizeLabel: size?.label)
+        }
+        actions.addWater = { state.addWater(eventId: $0) }
+        actions.addFood = { state.addFoodEntry(eventId: $0, type: $1) }
+        actions.updateDrink = { state.updateEntry($0) }
+        actions.undoDrink = { state.undoLastEntry() }
+        actions.undoWater = { state.undoLastWaterEntry() }
+        actions.endNight = { state.endEvent($0) }
+        actions.isNightEnding = { state.nightEnding != nil }
     }
 
     /// A Router connected to this state: its links read the running night and the morning

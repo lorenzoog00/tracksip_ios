@@ -57,15 +57,15 @@ State column: **AS** = names `AppState` / `appState`; **FB** = imports a Firebas
 
 | File | Lines | What it is | Used by | Replacement? | Lock | State | Tests |
 |---|---:|---|---|---|---|---|---|
-| `Event/ActiveEventView.swift` | 854 | The live night screen; also `PendingDrinkWarning`, `DriveCountdown`, drive/target banners, drink/water toasts, `OverLimitWarningSheet` | `RootView` (Route `.event`/`.guidedEvent`); `PendingDrinkWarning` from `Core/DrinkGate`; `DriveCountdown` from `NightGlass` | Partly: "How am I going?" already moved to `Features/Night/NightProgressContent` | **F40** H2 R15 **P33** S4 | AS (22 members) | `NightProgressScreenshotTests`, `SocialHubTests` (`DriveCountdown`); behaviour pinned by `NightCharacterizationTests` (27 tests, via AppState) |
-| `Event/NightGlass.swift` | 788 | Night hero: glass, wave, dial (`QuickPicks`), drink time bar and turtle, action row, `NightLogItem`/`NightLogRow`, drink drawer | `ActiveEventView`, `NightOverView` (`GlassShape`, `NightWave`), `NightLogRemoval` | None | F21 H2 R4 P4 Sl2 | AS (allDrinkTypes) | `NightHeroScreenshotTests`, `BACCalculatorKineticsTests` + `TabBarScreenshotTests` (`DrinkTime`) |
-| `Event/DrinkPickerList.swift` | 481 | Drink grid with filters, tiles, hold-to-pour haptic | `NightGlass` | None (`Features/Drinks` is the catalogue, not the picker) | F11 H4 R4 P7 S5 Sl3 | AS (entries, isFavorite, quickPicks) | none (`QuickPicksTests` covers `Core/QuickPicks`) |
+| ~~`Event/ActiveEventView.swift`~~ moved in B3 to `Features/Night/NightScreen.swift`, `NightBanners`, `DrinkWarningSheet`, `FoodSheet`, `DriveCountdown` | 854 | The live night screen; also `PendingDrinkWarning`, `DriveCountdown`, drive/target banners, drink/water toasts, `OverLimitWarningSheet` | `RootView` (Route `.event`/`.guidedEvent`); `PendingDrinkWarning` from `Core/DrinkGate`; `DriveCountdown` from `NightGlass` | Partly: "How am I going?" already moved to `Features/Night/NightProgressContent` | **F40** H2 R15 **P33** S4 | AS (22 members) | `NightProgressScreenshotTests`, `SocialHubTests` (`DriveCountdown`); behaviour pinned by `NightCharacterizationTests` (27 tests, via AppState) |
+| ~~`Event/NightGlass.swift`~~ moved in B3 to `Features/Night/NightGlass.swift`, `NightDial`, `NightLogRow`, `DrinkTime`, `DrinkTimeBar`, `NightLogItem` | 788 | Night hero: glass, wave, dial (`QuickPicks`), drink time bar and turtle, action row, `NightLogItem`/`NightLogRow`, drink drawer | `ActiveEventView`, `NightOverView` (`GlassShape`, `NightWave`), `NightLogRemoval` | None | F21 H2 R4 P4 Sl2 | AS (allDrinkTypes) | `NightHeroScreenshotTests`, `BACCalculatorKineticsTests` + `TabBarScreenshotTests` (`DrinkTime`) |
+| ~~`Event/DrinkPickerList.swift`~~ moved in B3 to `Features/Night/DrinkPickerScreen.swift`, `PourBuzz`, `PressableTile` | 481 | Drink grid with filters, tiles, hold-to-pour haptic | `NightGlass` | None (`Features/Drinks` is the catalogue, not the picker) | F11 H4 R4 P7 S5 Sl3 | AS (entries, isFavorite, quickPicks) | none (`QuickPicksTests` covers `Core/QuickPicks`) |
 | `Event/CreateEventView.swift` | 527 | New Night sheet: name, goal ceiling meter, location, driving limit | `AppTabsView` (centre button), `Features/Onboarding/GettingStartedView` | None | **F29** R10 P13 S3 | AS (activeEvent, createEvent, userProfile) | none |
 | `Event/NightOverView.swift` | 506 | "Night over" animation + `NightOverHost` | `RootView` | None (logic in `Core/NightOver`) | F15 P4 S4 Sl1 | AS (nightEnding…) | `NightOverTests` cover `Core/NightOver` only |
-| `Event/NightBACChart.swift` | 450 | Swift Charts BAC card: `NightBACChartData`, `NightBACChartCard`, plot, selection | **Features**: `Night/NightChartSheet`, `Night/NightProgressSnapshot`, `Social/LiveNowRow`; Views: `FriendNightView`, `FeedPostCard`, `SummaryView` | It is a **shared component** that features already use. Move it, don't replace it. | R1 P4 (29 `AppColors`) | — | `NightBACChartTests`, `FriendLinkTests` |
-| `Event/NightStatsSheet.swift` | 78 | Host of "How am I going?": reads AppState, draws `NightProgressContent` | `ActiveEventView` | **Content already in `Features/Night`**: only the host is left | — | AS | `NightProgressScreenshotTests` |
-| `Event/NightLogRemoval.swift` | 32 | Delete drink/water/food with Undo toast | `ActiveEventView`, `NightStatsSheet` | Logic for `NightStore` | S2 | AS | none directly (restore paths pinned in `NightCharacterizationTests`) |
-| `Event/DrinkType+Color.swift` | 16 | `DrinkType.color` (4 hex literals + `AppColors.accent`) | `NightGlass`, `DrinkPickerList` | DS token (`DSColor.Drink…`) | H5 | — | none |
+| ~~`Event/NightBACChart.swift`~~ moved in B3 to `Features/Night/NightBACChartData.swift`, `NightBACChartCard` | 450 | Swift Charts BAC card: `NightBACChartData`, `NightBACChartCard`, plot, selection | **Features**: `Night/NightChartSheet`, `Night/NightProgressSnapshot`, `Social/LiveNowRow`; Views: `FriendNightView`, `FeedPostCard`, `SummaryView` | It is a **shared component** that features already use. Move it, don't replace it. | R1 P4 (29 `AppColors`) | — | `NightBACChartTests`, `FriendLinkTests` |
+| ~~`Event/NightStatsSheet.swift`~~ moved in B3 to `Features/Night/NightProgressScreen.swift` | 78 | Host of "How am I going?": reads AppState, draws `NightProgressContent` | `ActiveEventView` | **Content already in `Features/Night`**: only the host is left | — | AS | `NightProgressScreenshotTests` |
+| ~~`Event/NightLogRemoval.swift`~~ moved in B3 to `NightActions.remove` (`Features/Night/NightActions.swift`) | 32 | Delete drink/water/food with Undo toast | `ActiveEventView`, `NightStatsSheet` | Logic for `NightStore` | S2 | AS | none directly (restore paths pinned in `NightCharacterizationTests`) |
+| ~~`Event/DrinkType+Color.swift`~~ moved in B3 to `DesignSystem/DrinkType+Color.swift` | 16 | `DrinkType.color` (4 hex literals + `AppColors.accent`) | `NightGlass`, `DrinkPickerList` | DS token (`DSColor.Drink…`) | H5 | — | none |
 
 ### Home / Nights tab
 
@@ -184,7 +184,7 @@ These are production-dead. Either the tests pin a helper that nothing ships, or 
 | `NightPhotoStore.deleteAll(eventId:)` | `Services/NightPhotoStore.swift:83` | 3 | 2 tests |
 | `Invite.invitedAt(contactID:uid:)` | `Social/Invite.swift:51` | 3 | 4 tests |
 | `MonitoringKey.allKeys` | `Services/Monitoring.swift:98` | 1 | 2 tests (probably a deliberate test seam: keep) |
-| `DriveCountdown.isZero` | `Views/Event/ActiveEventView.swift:477` | 1 | 1 test |
+| `DriveCountdown.isZero` | `Views/Event/ActiveEventView.swift:477` (now `Features/Night/DriveCountdown.swift`) | 1 | 1 test |
 | `AppState.canRequestRecoveryBrief`, `mergedIncognito`, `cloudEndHow`, `resolveIncognito` (static) | `State/AppState.swift` | — | Used inside AppState and pinned by tests: keep, and move them with their domain |
 
 ### Low confidence: legacy flow that is probably unreachable (needs a product decision)
@@ -227,7 +227,7 @@ These are production-dead. Either the tests pin a helper that nothing ships, or 
 | File | Member | Move to |
 |---|---|---|
 | `Core/NightReview.swift` | `nightReview(for:now:)` | NightStore (Core must not know AppState) |
-| `Core/DrinkGate.swift` | `drinkWarning(for:size:event:)` (returns `PendingDrinkWarning`, a type of `Views/Event/ActiveEventView`) | NightStore / LiveNightController; move `PendingDrinkWarning` into `Core/DrinkGate` |
+| `Core/DrinkGate.swift` | `drinkWarning(for:size:event:)` (returns `PendingDrinkWarning`, a type of `Views/Event/ActiveEventView`, now `Core/DrinkGate`) | NightStore / LiveNightController; move `PendingDrinkWarning` into `Core/DrinkGate` |
 | `Views/Recovery/MorningPlanDisplay.swift` | `morningSummaryRow`, `morningRecap` | ReportsStore (#225 does it) |
 | `Views/Settings/AppState+Settings.swift` | `updateSetting`, `settingBinding` | ProfileStore (`updateSetting` already exists; add `binding(_:)`) |
 | `Views/AppTabsView.swift` | `private centerTap(signedIn:)` | the tab bar's own model |

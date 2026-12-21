@@ -238,7 +238,3 @@ struct SummaryChartFocus: Identifiable {
     let time: Date?
     let relatedTime: Date?
 }
-
-/// `ActiveEventView` (Views/Event, rebuilt in B3 in parallel) still names the old view.
-/// Delete this once that screen names `SummaryScreen`.
-typealias SummaryView = SummaryScreen

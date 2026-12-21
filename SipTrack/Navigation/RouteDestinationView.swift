@@ -12,9 +12,9 @@ struct RouteDestinationView: View {
         Group {
             switch route {
             case .event(let id):
-                ActiveEventView(eventId: id)
+                NightScreen(eventId: id)
             case .guidedEvent(let id, let target):
-                ActiveEventView(eventId: id, guideTarget: target)
+                NightScreen(eventId: id, guideTarget: target)
             case .summary(let id):
                 SummaryScreen(eventId: id)
             case .stories(let id):
