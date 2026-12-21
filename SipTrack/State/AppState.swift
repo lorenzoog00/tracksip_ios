@@ -88,7 +88,6 @@ final class AppState: ObservableObject {
     var onReset: () -> Void = {}
 
     private var bacTimerTask: Task<Void, Never>?
-    private var reportsCancellable: AnyCancellable?
 
     // MARK: - Computed
 
@@ -137,7 +136,6 @@ final class AppState: ObservableObject {
             waters: { [weak self] in self?.waterEntries ?? [] },
             foods: { [weak self] in self?.foodEntries ?? [] },
             drinkTypes: { [weak self] in self?.allDrinkTypes ?? DrinkType.presets })
-        reportsCancellable = objectWillChange.sink { [weak reports] _ in reports?.nightsChanged() }
         if Self.protectedDataAvailable {
             loadAll()
             localDataReady = true
