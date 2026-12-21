@@ -95,7 +95,7 @@ struct SocialFeedScreen: View {
             .refreshable { await photoFeed.refresh() }
         }
         .navigationDestination(isPresented: $openedNight.isPresent()) {
-            if let openedNight { FriendNightView(item: openedNight).endsAboveAppTabBar() }
+            if let openedNight { FriendNightScreen(item: openedNight).endsAboveAppTabBar() }
         }
         .navigationDestination(isPresented: $openedProfile.isPresent()) {
             if let openedProfile { FriendProfileScreen(profile: openedProfile).endsAboveAppTabBar() }

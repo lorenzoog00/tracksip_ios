@@ -15,6 +15,8 @@ nonisolated enum DSSize {
     static let iconButton: CGFloat = 34
     static let iconButtonSmall: CGFloat = 30
     static let iconTile: CGFloat = 30
+    /// An avatar as small as an icon: in the tab bar, or two overlapping in a row.
+    static let avatarSmall: CGFloat = 24
     static let avatar: CGFloat = 38
     static let avatarLarge: CGFloat = 52
     /// A brand mark beside a button's label, such as Google's G.

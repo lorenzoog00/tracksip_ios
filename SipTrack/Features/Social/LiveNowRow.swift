@@ -158,13 +158,15 @@ nonisolated enum FriendNightPeek {
         count == 1 ? "1 drink" : "\(count) drinks"
     }
 
-    /// "Live · 1h 35m" or "Ended 2h ago".
-    static func status(_ night: SharedNight, now: Date) -> String {
+    /// "Live · 1h 35m" or "Ended 2h ago"; with its length, "Ended 2h ago · 4h 30m".
+    static func status(_ night: SharedNight, now: Date, withLength: Bool = false) -> String {
         if night.isLive(now: now) {
             return "Live · \(FriendNightFormat.duration(now.timeIntervalSince(night.startedAt)))"
         }
-        let ago = FriendNightFormat.ago(now.timeIntervalSince(night.endedAt ?? night.lastDrinkAt))
-        return ago == "just now" ? "Ended just now" : "Ended \(ago)"
+        let end = night.endedAt ?? night.lastDrinkAt
+        let ago = FriendNightFormat.ago(now.timeIntervalSince(end))
+        let status = ago == "just now" ? "Ended just now" : "Ended \(ago)"
+        return withLength ? "\(status) · \(FriendNightFormat.duration(end.timeIntervalSince(night.startedAt)))" : status
     }
 }
 

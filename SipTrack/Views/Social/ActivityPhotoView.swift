@@ -80,7 +80,7 @@ struct ActivityPhotoView: View {
         .toolbar(.visible, for: .navigationBar)
         .navigationDestination(isPresented: openedNightBinding) {
             if let openedNight {
-                FriendNightView(item: openedNight)
+                FriendNightScreen(item: openedNight)
                     .endsAboveAppTabBar()
             }
         }

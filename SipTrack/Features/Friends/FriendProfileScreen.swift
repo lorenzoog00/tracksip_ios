@@ -68,7 +68,7 @@ struct FriendProfileScreen: View {
         }
         .navigationDestination(isPresented: $openedNight.isPresent()) {
             if let openedNight {
-                FriendNightView(item: openedNight)
+                FriendNightScreen(item: openedNight)
                     .endsAboveAppTabBar()
             }
         }
@@ -304,7 +304,7 @@ struct FriendProfileContent: View {
     private func cards(_ items: [FeedItem]) -> some View {
         VStack(spacing: DSSpacing.s) {
             ForEach(items) { item in
-                FeedPostCard(item: item, now: now, isMine: false, onOpenNight: { onOpenNight(item) })
+                FriendNightCard(night: FriendNightSummary(item, now: now), open: { onOpenNight(item) })
             }
         }
     }
