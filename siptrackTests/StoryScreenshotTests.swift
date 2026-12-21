@@ -10,11 +10,11 @@ import UIKit
 @testable import siptrack
 
 /// Draws a night's story, its first, peak and end cards (no photos, so the stage backdrop),
-/// into `build/screenshots/story/before/`.
+/// into `build/screenshots/story/after/`.
 @Suite(.serialized)
 @MainActor
 struct StoryScreenshotTests {
-    @Test func rendersTheOldCards() async throws {
+    @Test func rendersTheCards() async throws {
         let review = Self.review()
         let story = NightStory(review: review, assets: [], state: NightStoryState())
         let pages: [ScreenshotRig.Page] = ["start", "peak", "end"].compactMap { id in
@@ -23,7 +23,7 @@ struct StoryScreenshotTests {
                                               caption: id == "peak" ? "Dancing on the roof" : nil)))
         }
         #expect(pages.count == 3)
-        try await ScreenshotRig.shoot(pages, into: "story/before") { view, text, scene in
+        try await ScreenshotRig.shoot(pages, into: "story/after") { view, text, scene in
             try await ScreenshotRig.draw(view.environment(\.dynamicTypeSize, text).preferredColorScheme(.dark),
                                          height: ScreenshotRig.phoneHeight, in: scene, settle: .seconds(1))
         }

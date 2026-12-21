@@ -41,7 +41,8 @@ final class AppContainer {
     /// Starting, editing and deleting a night, with everything else each one reaches.
     let nightActions: NightActions
     /// Each night's story: captions, photos left out, its video.
-    let nightStories = NightStoryStore(storage: DataStore.shared, photos: { NightPhotoStore.assets(eventId: $0) })
+    let nightStories = NightStoryStore(storage: DataStore.shared, photos: { NightPhotoStore.assets(eventId: $0) },
+                                       deletePhoto: { await PhotoPostCenter.shared.delete(localAssetId: $0) })
 
     private init() {
         // Normally a no-op: didFinishLaunching configured Firebase already. Kept so

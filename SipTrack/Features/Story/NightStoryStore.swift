@@ -12,17 +12,21 @@ protocol NightStoryStorage: AnyObject {
 extension DataStore: NightStoryStorage {}
 
 /// A night's story: its captions, the photos left out, the video made of it, and the story
-/// row the Summary shows. Read by the Summary and the story player.
+/// row the Summary shows. Read by the Summary and `StoryScreen`.
 @MainActor
 @Observable
 final class NightStoryStore {
     @ObservationIgnored private let storage: any NightStoryStorage
     /// The night's photos taken on this phone (`NightPhotoStore` in the app).
     @ObservationIgnored private let photos: (String) -> [StoryAsset]
+    /// Deletes a photo from the phone and, if it was posted, the post (`PhotoPostCenter`).
+    @ObservationIgnored let deletePhoto: (String) async -> Void
 
-    init(storage: any NightStoryStorage, photos: @escaping (String) -> [StoryAsset]) {
+    init(storage: any NightStoryStorage, photos: @escaping (String) -> [StoryAsset],
+         deletePhoto: @escaping (String) async -> Void = { _ in }) {
         self.storage = storage
         self.photos = photos
+        self.deletePhoto = deletePhoto
     }
 
     func state(of eventId: String) -> NightStoryState { storage.loadNightStoryState(eventId: eventId) }

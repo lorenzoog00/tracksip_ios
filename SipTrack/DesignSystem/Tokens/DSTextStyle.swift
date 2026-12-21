@@ -107,4 +107,11 @@ extension View {
         modifier(DSTextStyleModifier(style, weight: weight, color: color, design: .rounded))
             .monospacedDigit()
     }
+
+    /// Type sized by the picture it sits in rather than by the person's text size: the BAC
+    /// on a story card, which scales with the card, the same in the player and the video.
+    func dsPictureFont(size: CGFloat, weight: Font.Weight = .regular,
+                       design: Font.Design = .default) -> some View {
+        font(.system(size: size, weight: weight, design: design))
+    }
 }

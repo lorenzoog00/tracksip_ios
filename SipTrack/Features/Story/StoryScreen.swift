@@ -7,10 +7,15 @@ struct StoryOpeningPhoto {
     let image: UIImage?
 }
 
-struct StoriesView: View {
+/// A night's story: a card per moment, the night's photos with the BAC at each, then the
+/// night in numbers. Tapped through like a story; it can be captioned, its photos chosen,
+/// and saved as a video.
+struct StoryScreen: View {
     let eventId: String
     let openingPhoto: StoryOpeningPhoto?
-    @EnvironmentObject private var appState: AppState
+    @Environment(NightStore.self) private var nights
+    @Environment(NightStoryStore.self) private var stories
+    @Environment(\.playHaptic) private var playHaptic
     @Environment(Router.self) private var router
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
@@ -38,7 +43,7 @@ struct StoriesView: View {
 
     var body: some View {
         ZStack {
-            AppColors.background.ignoresSafeArea()
+            DSColor.background.ignoresSafeArea()
             if let story, !story.moments.isEmpty {
                 let position = story.moments.firstIndex { $0.id == momentId } ?? 0
                 let moment = story.moments[position]
@@ -50,9 +55,8 @@ struct StoriesView: View {
                     Spacer()
                     footer(moment: moment)
                 }
-                .padding(.horizontal, 16)
-                .padding(.top, 8)
-                .padding(.bottom, 8)
+                .padding(.horizontal, DSSpacing.m)
+                .padding(.vertical, DSSpacing.xs)
             } else if review == nil, let image = openingPhoto?.image {
                 GeometryReader { geometry in
                     NightPhotoFrame(image: image, size: geometry.size)
@@ -66,7 +70,7 @@ struct StoriesView: View {
                 exportOverlay(progress)
             }
         }
-        .foregroundStyle(AppColors.text)
+        .foregroundStyle(DSColor.textPrimary)
         .toolbar(.hidden, for: .navigationBar)
         .statusBarHidden()
         // Full screen, like the night screen: no tab bar over the story.
@@ -82,7 +86,7 @@ struct StoriesView: View {
         .sheet(item: $editor) { moment in
             StoryCaptionEditor(caption: state.captions[moment.id] ?? "", suggestion: story?.suggestions[moment.id]) { caption in
                 state.setCaption(caption, for: moment.id)
-                DataStore.shared.saveNightStoryState(state, eventId: eventId)
+                stories.save(state, of: eventId)
             }
         }
         .sheet(isPresented: $curating) {
@@ -92,13 +96,13 @@ struct StoriesView: View {
                 } else {
                     state.excludedAssetIds.insert(asset.id)
                 }
-                DataStore.shared.saveNightStoryState(state, eventId: eventId)
+                stories.save(state, of: eventId)
             } delete: { asset in
                 // The phone copy and, if it posted, the post. The grid drops it now; the
                 // server delete can take a while.
                 assets.removeAll { $0.id == asset.id }
                 Task {
-                    await PhotoPostCenter.shared.delete(localAssetId: asset.id)
+                    await stories.deletePhoto(asset.id)
                     reloadAssets()
                 }
             }
@@ -119,20 +123,20 @@ struct StoriesView: View {
     }
 
     private func loadStory() async {
-        guard review == nil, let event = appState.events.first(where: { $0.id == eventId }) else { return }
-        state = DataStore.shared.loadNightStoryState(eventId: eventId)
-        movieURL = DataStore.shared.savedNightStoryVideo(eventId: eventId)
-        review = appState.nightStore.nightReview(for: event)
+        guard review == nil, let event = nights.events.first(where: { $0.id == eventId }) else { return }
+        state = stories.state(of: eventId)
+        movieURL = stories.savedVideo(of: eventId)
+        review = nights.nightReview(for: event)
         reloadAssets()
     }
 
     private func reloadAssets() {
         guard let review else { return }
-        assets = NightPhotoStore.assets(eventId: eventId)
+        assets = stories.assets(of: eventId)
         let hasMoments = review.drinkCount > 0 || assets.contains { !state.excludedAssetIds.contains($0.id) }
         if state.generatedAt == nil, hasMoments {
             state.generatedAt = .now
-            DataStore.shared.saveNightStoryState(state, eventId: eventId)
+            stories.save(state, of: eventId)
         }
     }
 
@@ -161,8 +165,9 @@ struct StoriesView: View {
             }
             .buttonStyle(.plain)
         }
-        .padding(.top, 84)
-        .padding(.bottom, 55)
+        // Clear of the rail and buttons on top and the caption button below.
+        .padding(.top, StoryLayout.tapZoneTop)
+        .padding(.bottom, StoryLayout.tapZoneBottom)
     }
 
     private func move(to position: Int, in story: NightStory, from current: Int) {
@@ -170,7 +175,7 @@ struct StoriesView: View {
         withAnimation(reduceMotion ? nil : .smooth(duration: 0.30)) {
             momentId = story.moments[position].id
         }
-        Haptics.shared.play(.storyAdvance(bacDelta: abs(story.moments[position].bac - story.moments[current].bac)))
+        playHaptic(.storyAdvance(bacDelta: abs(story.moments[position].bac - story.moments[current].bac)))
     }
 
     private func progressRail(story: NightStory, position: Int) -> some View {
@@ -180,7 +185,7 @@ struct StoriesView: View {
                 if count > 16 {
                     ZStack(alignment: .leading) {
                         Capsule().fill(.white.opacity(0.22))
-                        Capsule().fill(AppColors.accentWarm)
+                        Capsule().fill(DSColor.accent)
                             .frame(width: geometry.size.width * CGFloat(position + 1) / CGFloat(count))
                     }
                     .frame(height: 3)
@@ -188,7 +193,7 @@ struct StoriesView: View {
                     HStack(spacing: 3) {
                         ForEach(0..<count, id: \.self) { segment in
                             Capsule()
-                                .fill(segment == position ? AppColors.accentWarm : .white.opacity(segment < position ? 0.8 : 0.25))
+                                .fill(segment == position ? DSColor.accent : .white.opacity(segment < position ? 0.8 : 0.25))
                                 .frame(height: 3)
                         }
                     }
@@ -251,21 +256,21 @@ struct StoriesView: View {
 
     private var emptyStory: some View {
         VStack(spacing: 14) {
-            if review == nil, appState.events.contains(where: { $0.id == eventId }) {
+            if review == nil, nights.events.contains(where: { $0.id == eventId }) {
                 ProgressView()
             } else {
-                Image(systemName: "photo.on.rectangle").font(.system(size: 30))
+                Image(systemName: "photo.on.rectangle").dsPictureFont(size: StoryLayout.endTitleSize)
                 Text("No moments to show").font(.headline)
                 Text("Tap the camera during a night to take photos. They show up here with your BAC at that moment.")
                     .font(.subheadline)
-                    .foregroundStyle(AppColors.textSecondary)
+                    .foregroundStyle(DSColor.textSecondary)
                 if !assets.isEmpty { Button("Choose photos") { curating = true } }
                 Button("Done") { dismiss() }
                     .buttonStyle(.bordered)
             }
         }
         .multilineTextAlignment(.center)
-        .padding(24)
+        .padding(DSSpacing.l)
     }
 
     private func iconButton(_ icon: String, label: String, action: @escaping () -> Void) -> some View {
@@ -278,8 +283,8 @@ struct StoriesView: View {
 
     private func controlIcon(_ icon: String) -> some View {
         Image(systemName: icon)
-            .font(.system(size: 16, weight: .semibold))
-            .frame(width: 44, height: 44)
+            .dsPictureFont(size: StoryLayout.controlIconSize, weight: .semibold)
+            .frame(width: DSSize.touchTarget, height: DSSize.touchTarget)
             .background(.black.opacity(0.56), in: Circle())
     }
 
@@ -288,11 +293,11 @@ struct StoriesView: View {
             Color.black.opacity(0.72).ignoresSafeArea()
             VStack(spacing: 15) {
                 Text("Preparing your video").font(.headline)
-                ProgressView(value: progress).tint(AppColors.accentWarm)
+                ProgressView(value: progress).tint(DSColor.accent)
                 Button("Cancel") { exportTask?.cancel() }.buttonStyle(.bordered)
             }
-            .padding(22)
-            .frame(maxWidth: 310)
+            .padding(StoryLayout.exportPadding)
+            .frame(maxWidth: StoryLayout.exportWidth)
             .premiumCard(radius: 18)
         }
     }
@@ -309,8 +314,8 @@ struct StoriesView: View {
                 let temporaryVideo = try await StoryVideoExporter.export(story: story, state: state) { progress = $0 }
                 defer { try? FileManager.default.removeItem(at: temporaryVideo) }
                 try Task.checkCancellation()
-                movieURL = try DataStore.shared.saveNightStoryVideo(from: temporaryVideo, eventId: eventId)
-                Haptics.shared.play(.exportDone)
+                movieURL = try stories.saveVideo(from: temporaryVideo, of: eventId)
+                playHaptic(.exportDone)
                 previewing = true
             } catch is CancellationError {
                 return
@@ -386,7 +391,7 @@ private struct StoryCaptionEditor: View {
                     .onChange(of: caption) { _, text in
                         if text.count > 90 { caption = String(text.prefix(90)) }
                     }
-                Text("\(caption.count)/90").font(.caption).foregroundStyle(AppColors.textSecondary)
+                Text("\(caption.count)/90").font(.caption).foregroundStyle(DSColor.textSecondary)
                 if let suggestion {
                     HStack(alignment: .top) {
                         Button {
@@ -460,7 +465,7 @@ private struct StoryThumbnail: View {
     var body: some View {
         GeometryReader { geometry in
             ZStack(alignment: .topTrailing) {
-                AppColors.surface
+                DSColor.surface
                 if let image {
                     Image(uiImage: image).resizable().scaledToFill()
                         .frame(width: geometry.size.width, height: geometry.size.height)
@@ -468,10 +473,10 @@ private struct StoryThumbnail: View {
                         .opacity(included ? 1 : 0.35)
                 }
                 Image(systemName: included ? "checkmark.circle.fill" : "circle")
-                    .foregroundStyle(included ? AppColors.accentWarm : .white)
-                    .padding(7)
+                    .foregroundStyle(included ? DSColor.accent : .white)
+                    .padding(DSSpacing.xs)
             }
-            .clipShape(RoundedRectangle(cornerRadius: 8))
+            .clipShape(RoundedRectangle(cornerRadius: DSRadius.inner))
         }
         .aspectRatio(1, contentMode: .fit)
         .task(id: asset.id) {
@@ -496,7 +501,7 @@ struct StoryMoviePreview: View {
                     Text("Your night video").font(.headline)
                     Label("Saved on this device", systemImage: "checkmark.circle")
                         .font(.caption)
-                        .foregroundStyle(AppColors.textSecondary)
+                        .foregroundStyle(DSColor.textSecondary)
                 }
                 Spacer()
                 Button("Done") { dismiss() }
@@ -513,7 +518,7 @@ struct StoryMoviePreview: View {
             .tint(AppColors.accent)
         }
         .padding()
-        .background(AppColors.background.ignoresSafeArea())
+        .background(DSColor.background.ignoresSafeArea())
         .onAppear {
             if player == nil { player = AVPlayer(url: url) }
             player?.play()
@@ -521,4 +526,13 @@ struct StoryMoviePreview: View {
         .onDisappear { player?.pause() }
         .sheet(isPresented: $sharing) { ShareSheet(items: [url]) }
     }
+}
+
+extension StoryLayout {
+    /// Where taps move the story: below the rail and buttons, above the caption button.
+    static let tapZoneTop: CGFloat = 84
+    static let tapZoneBottom: CGFloat = 55
+    static let controlIconSize: CGFloat = 16
+    static let exportPadding: CGFloat = 22
+    static let exportWidth: CGFloat = 310
 }

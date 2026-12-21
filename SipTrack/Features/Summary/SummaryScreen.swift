@@ -61,7 +61,7 @@ struct SummaryScreen: View {
             destinationView(destination, event: event, log: snapshot.log)
         }
         .navigationDestination(item: $openedPhoto) { photo in
-            let destination = StoriesView(eventId: eventId,
+            let destination = StoryScreen(eventId: eventId,
                                           openingPhoto: StoryOpeningPhoto(asset: photo.asset, image: photo.image))
             if reduceMotion {
                 destination
