@@ -1,13 +1,7 @@
-//
-//  DrinkGate.swift
-//  SipTrack
-//
-//  The driving-limit / BAC-ceiling check that runs before a drink is logged.
-//  Shared by the night screen and the Social hub so both warn identically.
-//
-
 import Foundation
 
+/// The driving-limit / BAC-ceiling check that runs before a drink is logged. Shared by the
+/// night screen and the Social hub so both warn identically.
 nonisolated enum DrinkGate {
     /// Which line (if any) this drink would cross, and what to call it.
     static func threshold(
