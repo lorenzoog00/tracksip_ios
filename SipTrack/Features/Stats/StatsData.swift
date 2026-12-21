@@ -105,17 +105,22 @@ struct CompareRow: Identifiable, Equatable {
 enum CompareTable {
     static func rows(a: PeriodStats, b: PeriodStats, showsCalories: Bool) -> [CompareRow] {
         /// A line: how a period's number is written, and the number B's change is taken from.
+        /// The change is written the way the row's numbers are, so it never shows more or fewer
+        /// places than they do.
         func row(_ id: String, _ label: String, _ text: (PeriodStats) -> String,
-                 _ number: (PeriodStats) -> Double) -> CompareRow {
-            CompareRow(id: id, label: label, a: text(a), b: text(b), change: StatsFormat.change(number(b) - number(a)))
+                 _ number: (PeriodStats) -> Double, change written: StatsFormat.Change = .decimal) -> CompareRow {
+            CompareRow(id: id, label: label, a: text(a), b: text(b),
+                       change: StatsFormat.change(number(b) - number(a), written))
         }
         let rows: [CompareRow?] = [
             row("nights", "Nights", { "\($0.totalEvents)" }, { Double($0.totalEvents) }),
             row("drinks", "Total drinks", { "\($0.totalDrinks)" }, { Double($0.totalDrinks) }),
             row("average", "Drinks per night", { StatsFormat.perNight($0) }, { $0.avgDrinksPerNight }),
-            showsCalories ? row("calories", "Calories", { "\(Int($0.totalCalories))" }, { $0.totalCalories }) : nil,
-            row("alcohol", "Alcohol", { "\(Int($0.totalAlcoholG))g" }, { $0.totalAlcoholG }),
-            row("bac", "Avg mean BAC", { $0.avgMeanBAC > 0 ? BACFormat.percent($0.avgMeanBAC) : "—" }, { $0.avgMeanBAC }),
+            showsCalories ? row("calories", "Calories", { StatsFormat.whole($0.totalCalories) }, { $0.totalCalories },
+                                change: .whole) : nil,
+            row("alcohol", "Alcohol", { StatsFormat.grams($0.totalAlcoholG) }, { $0.totalAlcoholG }, change: .grams),
+            row("bac", "Avg mean BAC", { $0.avgMeanBAC > 0 ? BACFormat.percent($0.avgMeanBAC) : "—" }, { $0.avgMeanBAC },
+                change: .bac),
         ]
         return rows.compactMap { $0 }
     }
@@ -170,13 +175,41 @@ enum StatsFormat {
         "\(count) drink\(count == 1 ? "" : "s")"
     }
 
-    /// How B differs from A: "↓ 3", "↑ 1.5", or "=" under a twentieth.
-    static func change(_ delta: Double) -> String {
-        guard abs(delta) >= 0.05 else { return "=" }
-        let size = abs(delta)
-        let arrow = delta < 0 ? "↓" : "↑"
-        if size == Double(Int(size)) { return "\(arrow) \(Int(size))" }
-        return "\(arrow) \(NightFormat.decimal(size))"
+    /// How a change is written: like the numbers of its row.
+    enum Change {
+        /// "↓ 3", "↑ 1.5": counts and drinks per night.
+        case decimal
+        /// "↓ 21,024": calories.
+        case whole
+        /// "↓ 2,788 g": alcohol.
+        case grams
+        /// "↓ 0.048%": a BAC.
+        case bac
+
+        /// The smallest change that is not written "=": what the row's format would round away.
+        var smallest: Double {
+            switch self {
+            case .decimal: 0.05
+            case .whole, .grams: 0.5
+            case .bac: 0.0005
+            }
+        }
+
+        func text(_ size: Double) -> String {
+            switch self {
+            case .decimal: size == size.rounded() ? "\(Int(size))" : NightFormat.decimal(size)
+            case .whole: StatsFormat.whole(size.rounded())
+            case .grams: StatsFormat.grams(size.rounded())
+            case .bac: BACFormat.percent(size)
+            }
+        }
+    }
+
+    /// How B differs from A: "↓ 3", "↑ 1.5", "↓ 0.048%", or "=" when the row's format would
+    /// round it away.
+    static func change(_ delta: Double, _ written: Change = .decimal) -> String {
+        guard abs(delta) >= written.smallest else { return "=" }
+        return "\(delta < 0 ? "↓" : "↑") \(written.text(abs(delta)))"
     }
 
     /// The line under Compare's number: "18% lighter than Last Month", "Same pace both

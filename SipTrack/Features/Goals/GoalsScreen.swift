@@ -8,6 +8,8 @@ struct GoalsScreen: View {
     @Environment(DrinkCatalogStore.self) private var catalog
     @Environment(ProfileStore.self) private var profile
     @State private var showCreate = false
+    /// The popular goal New Goal opens on, or nil for the default.
+    @State private var preset: GoalSuggestion?
 
     private var showsCalories: Bool { profile.showsCalories }
 
@@ -25,12 +27,14 @@ struct GoalsScreen: View {
             active: all.filter { $0.tone == .active },
             history: all.filter { $0.tone != .active },
             suggestions: GoalFormat.suggestions(showsCalories: showsCalories),
-            onCreate: { showCreate = true },
+            onCreate: { preset = nil; showCreate = true },
+            onPick: { preset = $0; showCreate = true },
             onDelete: { goals.delete($0) }
         )
         .sheet(isPresented: $showCreate) {
             NavigationStack {
-                CreateGoalContent(showsCalories: showsCalories, onCancel: { showCreate = false }) { type, target in
+                CreateGoalContent(showsCalories: showsCalories, type: preset?.type ?? .maxDrinksPerWeek,
+                                  target: preset?.target, onCancel: { showCreate = false }) { type, target in
                     let now = Date()
                     goals.add(Challenge(
                         id: generateId(),

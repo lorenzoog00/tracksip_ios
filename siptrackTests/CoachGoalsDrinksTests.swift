@@ -115,6 +115,12 @@ struct GoalFormatTests {
         #expect(GoalFormat.suggestions(showsCalories: true).count == 4)
     }
 
+    @Test func aPopularGoalOpensNewGoalOnItsKindAndTarget() {
+        let picks = GoalFormat.suggestions(showsCalories: true).map { "\($0.type.rawValue) \($0.target)" }
+        #expect(picks == ["max_drinks_per_week 10.0", "max_nights_per_month 3.0",
+                          "max_calories_per_week 1200.0", "max_monthly_avg_bac 0.05"])
+    }
+
     @Test func turnsProgressIntoARow() {
         let rows = CoachSamples.challenges.map {
             GoalRow(ChallengeUtils.progress(challenge: $0, events: CoachSamples.events, entries: CoachSamples.entries, foods: [],
