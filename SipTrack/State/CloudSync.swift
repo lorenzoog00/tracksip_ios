@@ -1,0 +1,131 @@
+import Foundation
+
+/// The account's copy of this phone's data: the push every store sends its changes through,
+/// the merge of a pull into the stores, "Retry" after "Sync failed", and the quiet pull on
+/// each foreground. Moved out of `AppState`, which builds it.
+@MainActor
+final class CloudSync {
+    /// Sends a change to the account; a failure lights "Sync failed".
+    let push: NightOperations.Push
+
+    private let service: any CloudSyncService
+    private let nightStore: NightStore
+    private let catalog: DrinkCatalogStore
+    private let challenges: ChallengesStore
+    private let profile: ProfileStore
+    private let session: SessionStore
+    private let coach: CoachStore
+    private let liveNight: LiveNightController
+    private let sharedNight: SharedNightSync
+    private let profileStats: ProfileStatsPublisher
+    private let nightOps: NightOperations
+    /// False while the phone's files are unread (`AppState.localDataReady`).
+    private let isReady: () -> Bool
+
+    init(service: any CloudSyncService, nights: NightStore, catalog: DrinkCatalogStore, challenges: ChallengesStore,
+         profile: ProfileStore, session: SessionStore, coach: CoachStore, liveNight: LiveNightController,
+         sharedNight: SharedNightSync, profileStats: ProfileStatsPublisher, nightOps: NightOperations,
+         isReady: @escaping () -> Bool) {
+        self.service = service
+        push = Self.push(service) { [session] in session.syncFailed = true }
+        nightStore = nights
+        self.catalog = catalog
+        self.challenges = challenges
+        self.profile = profile
+        self.session = session
+        self.coach = coach
+        self.liveNight = liveNight
+        self.sharedNight = sharedNight
+        self.profileStats = profileStats
+        self.nightOps = nightOps
+        self.isReady = isReady
+        catalog.onSave = { [weak self] type in self?.send { try await $0.pushDrinkType(type) } }
+        catalog.onDelete = { [weak self] id in self?.send { try await $0.deleteDrinkType(id) } }
+        challenges.onAdd = { [weak self] goal in self?.send { try await $0.pushChallenge(goal) } }
+        challenges.onDelete = { [weak self] id in self?.send { try await $0.deleteChallenge(id) } }
+    }
+
+    /// The push every store uses: a change that still fails after the retries lights "Sync failed".
+    static func push(_ service: any CloudSyncService, failed: @escaping @MainActor () -> Void) -> NightOperations.Push {
+        { operation in
+            Task {
+                let ok = await service.attempt(operation)
+                if !ok { failed() }
+            }
+        }
+    }
+
+    /// One write to the account through `push`.
+    func send(_ write: @escaping (any CloudSyncService) async throws -> Void) {
+        push { [service] in try await write(service) }
+    }
+
+    /// Called on every foreground once the phone's files are read. A suspended device may have
+    /// missed incognito being turned on elsewhere, so shared-night writes are held again until
+    /// a fresh pull succeeds (deletes still go out).
+    func refreshOnForeground() {
+        guard session.currentUserId != nil else { return }
+        sharedNight.hasAppliedCloudData = false
+        profileStats.foregrounded()
+        session.refreshQuietly()
+    }
+
+    func retrySync() {
+        session.syncFailed = false
+        sharedNight.resend()
+        Task {
+            apply(await service.pullUserData())
+            var failed = false
+            let fb = service
+            for event in nightStore.events { if await !fb.attempt({ try await fb.pushEvent(event) }) { failed = true } }
+            for entry in nightStore.entries { if await !fb.attempt({ try await fb.pushEntry(entry) }) { failed = true } }
+            for dt in catalog.customDrinkTypes { if await !fb.attempt({ try await fb.pushDrinkType(dt) }) { failed = true } }
+            for ch in challenges.challenges { if await !fb.attempt({ try await fb.pushChallenge(ch) }) { failed = true } }
+            let current = profile.userProfile
+            if await !fb.attempt({ try await fb.pushProfile(current, explicitShareStats: false) }) { failed = true }
+            if failed { session.syncFailed = true }
+        }
+    }
+
+    // Called after sign-in: merges cloud data into local storage without wiping local records.
+    // `full`: after sign-in or launch, the profile stats are published once the account's
+    // nights are merged (the merge releases the hold).
+    func apply(_ data: FirebaseManager.PulledData, full: Bool = false) {
+        if full { profileStats.held = true }
+        guard isReady() else { return }
+        let incognitoChanged = nightStore.mergeCloudEvents(data.events)
+        nightStore.mergeCloudEntries(data.entries)
+
+        catalog.mergeCloud(data.drinkTypes)
+        challenges.mergeCloud(data.challenges)
+
+        let sharedStatsBefore = profile.userProfile.shareStatsWithFriends
+        if let cloud = data.profile {
+            profile.mergeAccountCopy(cloud)
+        } else if data.profileMissing {
+            // Only when the server says the account has no profile yet. A read that
+            // failed (offline right after a restart, say) proves nothing, and pushing
+            // then would merge this phone's values over the account's real ones.
+            send { [profile] in try await $0.pushProfile(profile.userProfile, explicitShareStats: false) }
+        }
+        // The switch changed on another phone: the doc follows it here too, once the
+        // publish below runs.
+        if profile.userProfile.shareStatsWithFriends != sharedStatsBefore { profileStats.held = true }
+
+        coach.mergeCloud(data.coachReports)
+        liveNight.refreshWaterReminder()
+        // Releases any shared-night write held back until now, and deletes the shared
+        // night if the merge just made it incognito. A failed or cache-only pull keeps writes
+        // held (deletes still go out); refreshOnForeground/retrySync try again.
+        if data.succeeded { sharedNight.hasAppliedCloudData = true }
+        sharedNight.sync()
+        if data.succeeded, let end = liveNight.idleEnd(cloudEvents: data.events, idleEndedIds: data.idleEndedIds) {
+            nightOps.endEvent(end.eventId, at: end.at, how: end.how)
+        }
+        // A night another phone just made incognito comes out of the stats too.
+        if incognitoChanged { profileStats.held = true }
+        // A stats publish held for this merge (sign-in, launch, a stale foreground, or a
+        // night ended before it) goes now. A failed pull keeps it held.
+        if profileStats.held { profileStats.publish() }
+    }
+}

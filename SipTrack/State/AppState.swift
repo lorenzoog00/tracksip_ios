@@ -24,21 +24,21 @@ final class AppState: ObservableObject {
             profile: { [weak self] in self?.userProfile ?? UserProfile() },
             uid: { [weak self] in self?.currentUserId },
             failed: { [weak self] in self?.reportErrorMessage = $0 },
-            deleted: { [weak self] id in self?.push { try await FirebaseManager.shared.deleteCoachReport(reportId: id) } }
+            deleted: { [weak self] id in self?.cloudSync.send { try await $0.deleteCoachReport(reportId: id) } }
         ), reminders: SystemCoachReminders())
-    private(set) lazy var challengesStore: ChallengesStore = {
-        let store = ChallengesStore(storage: DataStore.shared)
-        store.onAdd = { [weak self] goal in self?.push { try await FirebaseManager.shared.pushChallenge(goal) } }
-        store.onDelete = { [weak self] id in self?.push { try await FirebaseManager.shared.deleteChallenge(id) } }
-        return store
-    }()
+    /// Goals and the drink catalog send their changes to the account through `cloudSync`.
+    private(set) lazy var challengesStore = ChallengesStore(storage: DataStore.shared)
     private(set) lazy var drinkCatalog: DrinkCatalogStore = {
         let store = DrinkCatalogStore(storage: DataStore.shared, lookup: FirebaseManager.shared)
-        store.onSave = { [weak self] type in self?.push { try await FirebaseManager.shared.pushDrinkType(type) } }
-        store.onDelete = { [weak self] id in self?.push { try await FirebaseManager.shared.deleteDrinkType(id) } }
         store.onFilled = { Haptics.shared.play(.success) }
         return store
     }()
+    /// The account's copy: the push, the merge of a pull, "Retry" and the foreground pull.
+    private(set) lazy var cloudSync = CloudSync(
+        service: cloudService, nights: nightStore, catalog: drinkCatalog, challenges: challengesStore,
+        profile: profileStore, session: session, coach: coach, liveNight: liveNight, sharedNight: sharedNight,
+        profileStats: profileStats, nightOps: nightOps, isReady: { [weak self] in self?.localDataReady ?? false })
+    private let cloudService: any CloudSyncService
     var customDrinkTypes: [DrinkType] { get { drinkCatalog.customDrinkTypes } set { drinkCatalog.customDrinkTypes = newValue } }
     /// The profile and the session, forwarded for the screens that still read them here.
     let profileStore: ProfileStore
@@ -82,11 +82,12 @@ final class AppState: ObservableObject {
         self.init(profile: ProfileStore(storage: DataStore.shared),
                   session: SessionStore(auth: FirebaseAuthService()),
                   reports: ReportsStore(service: FirebaseReportsService(), storage: DataStore.shared),
-                  liveNightSystem: SystemLiveNight(), friendsPublishing: FirebaseFriendsPublishing())
+                  liveNightSystem: SystemLiveNight(), friendsPublishing: FirebaseFriendsPublishing(),
+                  cloud: FirebaseCloudSync())
     }
 
     init(profile: ProfileStore, session: SessionStore, reports: ReportsStore, liveNightSystem: any LiveNightSystem,
-         friendsPublishing: any FriendsPublishing) {
+         friendsPublishing: any FriendsPublishing, cloud: any CloudSyncService) {
         let nights = NightStore(storage: DataStore.shared)
         nightStore = nights
         liveNight = LiveNightController(nights: nights, system: liveNightSystem)
@@ -96,10 +97,10 @@ final class AppState: ObservableObject {
         profileStore = profile
         self.session = session
         self.reports = reports
-        let push = NightOperations.cloudPush { [session] in session.syncFailed = true }
-        self.push = push
+        cloudService = cloud
         nightOps = NightOperations(nights: nights, liveNight: liveNight, sharedNight: sharedNight,
-                                   profileStats: profileStats, photoNudge: photoNudge, reports: reports, push: push)
+                                   profileStats: profileStats, photoNudge: photoNudge, reports: reports,
+                                   push: CloudSync.push(cloud) { [session] in session.syncFailed = true })
         let sources = NightSources(
             uid: { [weak self] in self?.currentUserId },
             profile: { [weak self] in self?.userProfile ?? UserProfile() },
@@ -125,7 +126,7 @@ final class AppState: ObservableObject {
         }
         profileStore.onSave = { [weak self] profile, explicitShareStats in
             Haptics.shared.setEnabled(profile.hapticsEnabled)
-            self?.push { try await FirebaseManager.shared.pushProfile(profile, explicitShareStats: explicitShareStats) }
+            self?.cloudSync.send { try await $0.pushProfile(profile, explicitShareStats: explicitShareStats) }
             self?.liveNight.refreshWaterReminder()
         }
         profileStore.onShareStatsChanged = { [profileStats] in profileStats.shareStatsChanged($0) }
@@ -137,13 +138,9 @@ final class AppState: ObservableObject {
         }
         session.connect(SessionSync(
             isReady: { [weak self] in self?.localDataReady ?? false },
-            pull: { _ in await FirebaseManager.shared.pullUserData() },
-            apply: { [weak self] data, full in
-                // After sign-in or launch: the profile stats are published once the
-                // account's nights are merged (applyCloudData releases the hold).
-                if full { self?.profileStats.held = true }
-                self?.applyCloudData(data)
-            },
+            pull: { [cloudService] _ in await cloudService.pullUserData() },
+            // Builds `cloudSync` here, which connects the goals and drinks to the account.
+            apply: { [weak cloudSync] data, full in cloudSync?.apply(data, full: full) },
             afterFullPull: { [weak self] uid in
                 self?.coach.checkAndGenerateAutoReports()
                 // Old nights' pending briefs only; new nights get a morning plan from the
@@ -177,7 +174,7 @@ final class AppState: ObservableObject {
     /// tick, the cloud pull and reports. Runs once the phone's files are read.
     private func startUp() {
         liveNight.appLaunched()
-        refreshFromFirebase()
+        session.refresh() // the launch's pull of the account
         coach.checkAndGenerateAutoReports()
         reports.syncPendingRecoveries()
         coach.scheduleReminders()
@@ -218,27 +215,6 @@ final class AppState: ObservableObject {
         reports.load()
     }
 
-    /// A launch's or a sign-in's pull of the account (`SessionStore.refresh`).
-    func refreshFromFirebase() {
-        session.refresh()
-    }
-
-    /// Called on every foreground. A suspended device may have missed incognito being
-    /// turned on elsewhere, so shared-night writes are held again until a fresh pull
-    /// succeeds (deletes still go out).
-    func refreshOnForeground() {
-        // In front before the unlock notification reached the app: read the files
-        // now. That load runs the full launch pull itself.
-        if !localDataReady {
-            loadAfterUnlock()
-            return
-        }
-        guard currentUserId != nil else { return }
-        sharedNight.hasAppliedCloudData = false
-        profileStats.foregrounded()
-        session.refreshQuietly()
-    }
-
     // MARK: - Night
 
     /// Every change to a night and its log, with what each one does beyond the store.
@@ -273,70 +249,6 @@ final class AppState: ObservableObject {
     /// account (`pushProfile` sends an on only then; an off always goes).
     func updateUserProfile(_ profile: UserProfile, explicitShareStats: Bool = false) {
         profileStore.update(profile, explicitShareStats: explicitShareStats)
-    }
-
-    // MARK: - Push helper
-
-    /// Sends a change to the account; a failure lights "Sync failed" (`NightOperations.cloudPush`).
-    private let push: NightOperations.Push
-
-    func retrySync() {
-        syncFailed = false
-        sharedNight.resend()
-        Task {
-            let data = await FirebaseManager.shared.pullUserData()
-            applyCloudData(data)
-            var failed = false
-            let fb = FirebaseManager.shared
-            for event in events        { if await !fb.attempt({ try await fb.pushEvent(event) })      { failed = true } }
-            for entry in entries       { if await !fb.attempt({ try await fb.pushEntry(entry) })      { failed = true } }
-            for dt in customDrinkTypes { if await !fb.attempt({ try await fb.pushDrinkType(dt) })    { failed = true } }
-            for ch in challenges       { if await !fb.attempt({ try await fb.pushChallenge(ch) })    { failed = true } }
-            let profile = userProfile
-            if await !fb.attempt({ try await fb.pushProfile(profile) }) { failed = true }
-            if failed { syncFailed = true }
-        }
-    }
-
-    // MARK: - Cloud sync
-
-    // Called after sign-in: merges cloud data into local storage without wiping local records.
-    func applyCloudData(_ data: FirebaseManager.PulledData) {
-        guard localDataReady else { return }
-        let incognitoChanged = nightStore.mergeCloudEvents(data.events)
-        nightStore.mergeCloudEntries(data.entries)
-
-        drinkCatalog.mergeCloud(data.drinkTypes)
-        challengesStore.mergeCloud(data.challenges)
-
-        let sharedStatsBefore = userProfile.shareStatsWithFriends
-        if let cloud = data.profile {
-            profileStore.mergeAccountCopy(cloud)
-        } else if data.profileMissing {
-            // Only when the server says the account has no profile yet. A read that
-            // failed (offline right after a restart, say) proves nothing, and pushing
-            // then would merge this phone's values over the account's real ones.
-            push { try await FirebaseManager.shared.pushProfile(self.userProfile) }
-        }
-        // The switch changed on another phone: the doc follows it here too, once the
-        // publish below runs.
-        if userProfile.shareStatsWithFriends != sharedStatsBefore { profileStats.held = true }
-
-        coach.mergeCloud(data.coachReports)
-        liveNight.refreshWaterReminder()
-        // Releases any shared-night write held back until now, and deletes the shared
-        // night if the merge just made it incognito. A failed or cache-only pull keeps writes
-        // held (deletes still go out); refreshOnForeground/retrySync try again.
-        if data.succeeded { sharedNight.hasAppliedCloudData = true }
-        sharedNight.sync()
-        if data.succeeded, let end = liveNight.idleEnd(cloudEvents: data.events, idleEndedIds: data.idleEndedIds) {
-            nightOps.endEvent(end.eventId, at: end.at, how: end.how)
-        }
-        // A night another phone just made incognito comes out of the stats too.
-        if incognitoChanged { profileStats.held = true }
-        // A stats publish held for this merge (sign-in, launch, a stale foreground, or a
-        // night ended before it) goes now. A failed pull keeps it held.
-        if profileStats.held { profileStats.publish() }
     }
 
     /// Off hides everything about calories (Settings).

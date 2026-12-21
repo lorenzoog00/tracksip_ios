@@ -63,7 +63,7 @@ final class AppContainer {
         self.session = session
         self.profile = profile
         let state = AppState(profile: profile, session: session, reports: reports, liveNightSystem: SystemLiveNight(),
-                             friendsPublishing: FirebaseFriendsPublishing())
+                             friendsPublishing: FirebaseFriendsPublishing(), cloud: FirebaseCloudSync())
         state.monitoring = monitoring
         self.reports = reports
         let friendsStore = FriendsStore(appState: state)
@@ -112,7 +112,7 @@ final class AppContainer {
                                                 incognito: $0.incognito) },
             delete: { state.nightOps.deleteEvent($0) },
             saveNotes: { state.nightOps.updateEventNotes(id: $0, notes: $1) },
-            retrySync: { state.retrySync() }
+            retrySync: { state.cloudSync.retrySync() }
         )
         AppContainer.connectLiveNight(nightActions, to: state.nightOps)
         self.nightActions = nightActions

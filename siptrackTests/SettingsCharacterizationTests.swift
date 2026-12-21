@@ -64,7 +64,7 @@ struct SettingsCharacterizationTests {
             cloud.aiReportsEnabled = true
             cloud.incognitoByDefault = true
             cloud.showBACOnPhotos = false
-            state.applyCloudData(pull(cloud))
+            state.cloudSync.apply(pull(cloud))
 
             let merged = state.userProfile
             #expect(merged.sex == .male)
@@ -89,7 +89,7 @@ struct SettingsCharacterizationTests {
             state.updateUserProfile(local)
 
             // The account's copy always carries the defaults for these.
-            state.applyCloudData(pull(UserProfile()))
+            state.cloudSync.apply(pull(UserProfile()))
 
             let merged = state.userProfile
             #expect(merged.onboardingComplete == true)
@@ -105,7 +105,7 @@ struct SettingsCharacterizationTests {
             var cloud = UserProfile()
             cloud.onboardingComplete = true
             cloud.photoPostsNoticeSeen = true
-            state.applyCloudData(pull(cloud))
+            state.cloudSync.apply(pull(cloud))
             #expect(state.userProfile.onboardingComplete == true)
             #expect(state.userProfile.photoPostsNoticeSeen == true)
         }
@@ -128,7 +128,7 @@ struct SettingsCharacterizationTests {
             local.liveActivityDrinkIds = ["vodka", "gin"]
             state.updateUserProfile(local)
 
-            state.applyCloudData(pull(UserProfile()))
+            state.cloudSync.apply(pull(UserProfile()))
 
             let merged = state.userProfile
             #expect(merged.driverType == .commercial)
@@ -154,7 +154,7 @@ struct SettingsCharacterizationTests {
 
             var cloud = UserProfile()
             cloud.countryCode = "US"
-            state.applyCloudData(pull(cloud))
+            state.cloudSync.apply(pull(cloud))
 
             #expect(state.userProfile.driverType == .commercial)
             #expect(state.userProfile.bacLimit == 0.04)
@@ -172,7 +172,7 @@ struct SettingsCharacterizationTests {
 
             var cloud = UserProfile()
             cloud.countryCode = "US"
-            state.applyCloudData(pull(cloud))
+            state.cloudSync.apply(pull(cloud))
 
             #expect(state.userProfile.driverType == .novice)
             #expect(state.userProfile.bacLimit == 0.05)
@@ -255,7 +255,7 @@ struct SettingsCharacterizationTests {
             #expect(screen(state) == .tabs)
 
             // The account's copy, read before the close reached it.
-            state.applyCloudData(pull(UserProfile()))
+            state.cloudSync.apply(pull(UserProfile()))
 
             #expect(state.userProfile.onboardingComplete == true)
             #expect(screen(state) == .tabs)
