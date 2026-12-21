@@ -47,7 +47,7 @@ enum HapticSpec {
     //     in (0, 0.005) today, so for this term it suppresses exactly the 0.00
     //     tiers; a future non-zero row under 0.005 would be silenced too.
     //   - `targetBAC`: the ceiling slider's lowest notch is exactly 0.005
-    //     (`snap` in CreateEventView, which keeps that notch rather than
+    //     (`snap` in NightCeilingMeter, which keeps that notch rather than
     //     clearing it to nil). It is the lowest ceiling a user can deliberately
     //     set, so it is allowed through and gets its haptic.
     // The country table alone does not justify this boundary; the slider term

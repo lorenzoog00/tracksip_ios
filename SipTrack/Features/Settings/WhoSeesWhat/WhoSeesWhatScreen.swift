@@ -16,17 +16,17 @@ struct WhoSeesWhatScreen: View {
     var body: some View {
         SettingsScrollPage("Who sees what") {
             SettingsSection("Your nights") {
-                SettingsToggleRow("Incognito by default",
+                DSToggleRow("Incognito by default",
                                   subtitle: "New nights are hidden from friends unless you turn it off.",
                                   isOn: profileStore.binding(\.incognitoByDefault))
             }
             SettingsSection("Your photos") {
-                SettingsToggleRow("Show BAC on my photos",
+                DSToggleRow("Show BAC on my photos",
                                   subtitle: "Friends see your BAC on photos you post. Applies to new photos.",
                                   isOn: profileStore.binding(\.showBACOnPhotos))
             }
             SettingsSection("Your stats") {
-                SettingsToggleRow("Show my stats to friends",
+                DSToggleRow("Show my stats to friends",
                                   subtitle: "Nights logged, 90-day averages and your favorite drink. Incognito nights never count.",
                                   isOn: shareStatsBinding)
             }

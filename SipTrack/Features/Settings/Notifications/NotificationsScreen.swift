@@ -53,17 +53,17 @@ struct NotificationsScreen: View {
 
     private var friendsSection: some View {
         SettingsSection("Friends") {
-            SettingsToggleRow("A friend starts a night", isOn: prefBinding("friend_nights", \.friendNights))
-            SettingsToggleRow("Reactions", isOn: prefBinding("reactions", \.reactions))
-            SettingsToggleRow("Comments", isOn: prefBinding("comments", \.comments))
-            SettingsToggleRow("Replies & mentions", isOn: prefBinding("replies", \.replies))
+            DSToggleRow("A friend starts a night", isOn: prefBinding("friend_nights", \.friendNights))
+            DSToggleRow("Reactions", isOn: prefBinding("reactions", \.reactions))
+            DSToggleRow("Comments", isOn: prefBinding("comments", \.comments))
+            DSToggleRow("Replies & mentions", isOn: prefBinding("replies", \.replies))
         }
         .disabled(!prefsLoaded)
     }
 
     private var appNewsSection: some View {
         SettingsSection {
-            SettingsToggleRow("App news", isOn: prefBinding("app_news", \.appNews))
+            DSToggleRow("App news", isOn: prefBinding("app_news", \.appNews))
         } footer: {
             Text("A notification when Tracksip has something new.")
         }
@@ -108,7 +108,7 @@ struct NotificationsScreen: View {
             if guideTarget == .calories {
                 SettingsGuideHint("Turn on safety warnings and set your nightly calorie limit.")
             }
-            SettingsToggleRow("Safety warnings", isOn: profileStore.binding(\.notifications.enabled))
+            DSToggleRow("Safety warnings", isOn: profileStore.binding(\.notifications.enabled))
                 .settingsGuideHighlight(guideTarget == .calories && !warningsOn)
             if warningsOn {
                 stepperRow("Drinks per hour", value: numbers.drinksPerHour, range: 1...10) {
@@ -120,8 +120,8 @@ struct NotificationsScreen: View {
                     }
                     .settingsGuideHighlight(guideTarget == .calories)
                 }
-                SettingsToggleRow("Nearing my limit", isOn: profileStore.binding(\.notifications.bacApproachWarning))
-                SettingsToggleRow("Stage changes", isOn: profileStore.binding(\.notifications.stageChangeWarning))
+                DSToggleRow("Nearing my limit", isOn: profileStore.binding(\.notifications.bacApproachWarning))
+                DSToggleRow("Stage changes", isOn: profileStore.binding(\.notifications.stageChangeWarning))
             }
         } footer: {
             Text("Shown in the app while a night is running.")

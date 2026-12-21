@@ -3,7 +3,7 @@
 //  SipTrack
 //
 //  The end of a night: which one just ended and how, what its "Night over" screen says,
-//  and when each part of the animation plays. `NightOverView` draws it.
+//  and when each part of the animation plays. `NightOverContent` draws it.
 //
 
 import CoreGraphics
@@ -64,6 +64,11 @@ nonisolated enum NightOverTiming {
 
     static func ease(_ x: Double) -> Double {
         x < 0.5 ? 2 * x * x : 1 - pow(-2 * x + 2, 2) / 2
+    }
+
+    /// Returns when the animation that started at `start` has played to its end.
+    static func played(since start: Date) async {
+        try? await Task.sleep(for: .seconds(max(0, length - Date().timeIntervalSince(start))))
     }
 }
 

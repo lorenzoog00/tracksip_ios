@@ -23,7 +23,7 @@ struct CoachScreen: View {
                 if guideTarget == .analysis {
                     SettingsGuideHint("Read what data is shared, then turn on AI reports if you want them.")
                 }
-                SettingsToggleRow("AI reports",
+                DSToggleRow("AI reports",
                                   subtitle: "A short read after each night, a coach every week and month, and a plan for the morning after.",
                                   icon: "sparkles", isOn: reportsBinding)
                     .settingsGuideHighlight(guideTarget == .analysis)

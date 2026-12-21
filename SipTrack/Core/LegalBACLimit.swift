@@ -35,6 +35,8 @@ struct LegalBACLimit: Identifiable, Equatable {
 }
 
 enum LegalBACLimits {
+    /// The limits a person can pick by hand when no country is set, or for one night.
+    static let manualChoices: [Double] = [0.00, 0.02, 0.03, 0.05, 0.08]
 
     // ~55 jurisdictions covering >90% of the SipTrack user base. Ordered
     // alphabetically by display name for the picker.

@@ -3,7 +3,7 @@ import SwiftUI
 /// The end of a night: the glass drains, the moon redraws the night's BAC with a star for
 /// each drink, then "Night over" and the numbers. Once it has played, dragging the graph
 /// replays the night under the finger. A tap skips to the end.
-struct NightOverView: View {
+struct NightOverContent: View {
     let summary: NightOverSummary
     /// Where the night screen's glass is, for this one to start from; nil starts in the middle.
     let glassStart: CGRect?
@@ -11,6 +11,7 @@ struct NightOverView: View {
     let onDone: () -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.playHaptic) private var playHaptic
     @State private var startedAt: Date
     @State private var settled = false
     /// How far through the night the finger is. SwiftUI clears it when the drag ends or is
@@ -25,9 +26,16 @@ struct NightOverView: View {
         let at: Date
     }
 
+    /// The glass at rest, as the night screen draws it.
+    private static let glassSize = CGSize(width: 142, height: 230)
+    /// The glass's number, as a share of the glass's height.
+    private static let glassNumberShare = 0.17
     /// Room around the graph for the moon and the stars.
     private static let inset: CGFloat = 18
-    private static let glassSize = CGSize(width: 142, height: 230)
+    private static let readoutHeight: CGFloat = 66
+    private static let graphHeight: ClosedRange<CGFloat> = 130...220
+    private static let moonDisc: CGFloat = 36
+    private static let readableWidth: CGFloat = 520
 
     init(summary: NightOverSummary, glassStart: CGRect?,
          onSeeNight: @escaping () -> Void, onDone: @escaping () -> Void) {
@@ -52,7 +60,7 @@ struct NightOverView: View {
                 .frame(width: geo.size.width, height: geo.size.height)
             }
         }
-        .background(AppColors.background.ignoresSafeArea())
+        .background(DSColor.background.ignoresSafeArea())
         .contentShape(Rectangle())
         .onTapGesture {
             if !settled { settle() }
@@ -63,8 +71,7 @@ struct NightOverView: View {
                 settled = true
                 return
             }
-            let left = NightOverTiming.length - Date().timeIntervalSince(startedAt)
-            try? await Task.sleep(for: .seconds(max(0, left)))
+            await NightOverTiming.played(since: startedAt)
             guard !Task.isCancelled, !settled else { return }
             settle()
         }
@@ -91,14 +98,14 @@ struct NightOverView: View {
 
     private func settle() {
         withAnimation(.easeOut(duration: 0.25)) { settled = true }
-        Haptics.shared.play(.light)
+        playHaptic(.light)
     }
 
     private func dragged(from old: Double?, to new: Double?) {
         if let old, let new {
             // A tick for each drink the finger passes.
             if summary.moment(at: old).drinks != summary.moment(at: new).drinks {
-                Haptics.shared.play(.selection)
+                playHaptic(.selection)
             }
         } else if let old {
             released = reduceMotion ? nil : Release(from: old, at: Date())
@@ -119,7 +126,7 @@ struct NightOverView: View {
             let level = IntoxicationStage.glassFill(for: summary.glassBAC) * (1 - NightOverTiming.drain(t))
             ZStack {
                 GlassShape()
-                    .fill(Color.white.opacity(0.04))
+                    .fill(DSColor.textPrimary.opacity(0.04))
                 ZStack {
                     NightWave(level: level, phase: 2 - clock * 1.5, swell: 3)
                         .fill(color.opacity(0.4))
@@ -132,7 +139,7 @@ struct NightOverView: View {
                         .opacity(NightOverTiming.number(t))
                 }
                 GlassShape(openTop: true)
-                    .stroke(Color.white.opacity(0.28), style: StrokeStyle(lineWidth: 3, lineCap: .round))
+                    .stroke(DSColor.textPrimary.opacity(0.28), style: StrokeStyle(lineWidth: 3, lineCap: .round))
             }
             .frame(width: rect.width, height: rect.height)
             .position(x: rect.midX, y: rect.midY)
@@ -141,17 +148,18 @@ struct NightOverView: View {
         }
     }
 
-    /// The number as the night screen's glass shows it.
+    /// The number as the night screen's glass shows it, sized with the glass, not the text.
     private func glassNumber(height: CGFloat) -> some View {
         VStack(spacing: 0) {
             Text(BACFormat.text(summary.bacNow, .glance))
-                .font(.system(size: height * 0.17, weight: .bold, design: .rounded))
-                .monospacedDigit()
+                .dsNumber(.display, weight: .bold)
+                .scaleEffect(height * Self.glassNumberShare / DSTextStyle.display.size)
             Text("BAC %")
-                .font(.system(size: 12, weight: .semibold))
+                .dsText(.caption)
                 .opacity(0.75)
         }
-        .foregroundStyle(AppColors.text)
+        .foregroundStyle(DSColor.textPrimary)
+        .dynamicTypeSize(.large)
         .shadow(color: .black.opacity(0.5), radius: 3)
         .offset(y: height * 0.22)
     }
@@ -174,11 +182,11 @@ struct NightOverView: View {
         let sky = NightOverTiming.sky(t)
         let title = NightOverTiming.title(t)
         return VStack(spacing: 0) {
-            Spacer(minLength: 8)
+            Spacer(minLength: DSSpacing.xs)
             readout(moment, t: t)
-                .frame(height: 66)
+                .frame(height: Self.readoutHeight)
             graph(moment, fraction: fraction, clock: clock)
-                .frame(minHeight: 130, maxHeight: 220)
+                .frame(minHeight: Self.graphHeight.lowerBound, maxHeight: Self.graphHeight.upperBound)
                 .layoutPriority(1)
                 .opacity(sky)
             HStack {
@@ -186,24 +194,23 @@ struct NightOverView: View {
                 Spacer()
                 Text(NightReview.time(summary.end))
             }
-            .font(.system(size: 13))
-            .foregroundStyle(AppColors.textSecondary)
+            .dsText(.footnote, color: DSColor.textSecondary)
             .opacity(sky)
             titleBlock
-                .padding(.top, 24)
+                .padding(.top, DSSpacing.l)
                 .opacity(title)
-                .offset(y: 10 * (1 - CGFloat(NightOverTiming.ease(title))))
+                .offset(y: DSSpacing.s * (1 - CGFloat(NightOverTiming.ease(title))))
             stats(moment)
-                .padding(.top, 26)
+                .padding(.top, DSSpacing.l)
                 .opacity(sky)
-            Spacer(minLength: 16)
+            Spacer(minLength: DSSpacing.m)
             buttons
                 .opacity(NightOverTiming.buttons(t))
                 .allowsHitTesting(settled)
         }
-        .frame(maxWidth: 520)
-        .padding(.horizontal, 24)
-        .padding(.bottom, 8)
+        .frame(maxWidth: Self.readableWidth)
+        .padding(.horizontal, DSSpacing.l)
+        .padding(.bottom, DSSpacing.xs)
     }
 
     /// The BAC under the finger. Before the first drag, the invitation to.
@@ -211,40 +218,33 @@ struct NightOverView: View {
         ZStack {
             if scrub != nil {
                 let stage = IntoxicationStage.stage(for: moment.bac)
-                VStack(spacing: 2) {
+                VStack(spacing: DSSpacing.xxs) {
                     Text(BACFormat.text(moment.bac))
-                        .font(.system(size: 36, weight: .bold, design: .rounded))
-                        .monospacedDigit()
-                        .foregroundStyle(stage.color)
+                        .dsNumber(.largeTitle, color: stage.color)
                     Text("\(stage.name) · \(NightReview.time(moment.time))")
-                        .font(.system(size: 14, weight: .medium))
+                        .dsText(.footnote, weight: .medium, color: DSColor.textSecondary)
                         .monospacedDigit()
-                        .foregroundStyle(AppColors.textSecondary)
                 }
             } else if summary.hasCurve, !hasDragged {
                 Label("Drag to replay your night", systemImage: "hand.draw")
-                    .font(.system(size: 14))
-                    .foregroundStyle(AppColors.textSecondary)
+                    .dsText(.footnote, color: DSColor.textSecondary)
                     .opacity(NightOverTiming.buttons(t))
             }
         }
     }
 
     private var titleBlock: some View {
-        VStack(spacing: 8) {
+        VStack(spacing: DSSpacing.xs) {
             Text("Night over")
-                .font(.system(size: 34, weight: .bold, design: .serif))
-                .foregroundStyle(AppColors.text)
+                .dsText(.largeTitle, color: DSColor.textPrimary)
                 .accessibilityAddTraits(.isHeader)
             if let reason = summary.reason {
                 Text(reason)
-                    .font(.system(size: 15))
-                    .foregroundStyle(AppColors.textSecondary)
+                    .dsText(.body, color: DSColor.textSecondary)
             }
             if let still = summary.stillDrunk {
                 Text(still)
-                    .font(.system(size: 15, weight: .medium))
-                    .foregroundStyle(AppColors.accent)
+                    .dsText(.body, weight: .medium, color: DSColor.accent)
             }
         }
         .multilineTextAlignment(.center)
@@ -252,7 +252,7 @@ struct NightOverView: View {
 
     private func stats(_ moment: NightOverSummary.Moment) -> some View {
         let minutes = Int(moment.time.timeIntervalSince(summary.start) / 60)
-        return HStack(spacing: 8) {
+        return HStack(spacing: DSSpacing.xs) {
             stat("\(moment.drinks)", moment.drinks == 1 ? "drink" : "drinks")
             stat(BACFormat.text(moment.peak), "peak BAC")
             stat(NightReview.duration(minutes), "out")
@@ -260,40 +260,30 @@ struct NightOverView: View {
     }
 
     private func stat(_ value: String, _ label: String) -> some View {
-        VStack(spacing: 3) {
+        VStack(spacing: DSSpacing.xxs) {
             Text(value)
-                .font(.system(size: 24, weight: .bold, design: .rounded))
-                .monospacedDigit()
-                .foregroundStyle(AppColors.text)
+                .dsNumber(.title, color: DSColor.textPrimary)
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
             Text(label)
-                .font(.system(size: 13))
-                .foregroundStyle(AppColors.textSecondary)
+                .dsText(.footnote, color: DSColor.textSecondary)
         }
         .frame(maxWidth: .infinity)
         .accessibilityElement(children: .combine)
     }
 
     private var buttons: some View {
-        VStack(spacing: 4) {
-            Button(action: onSeeNight) {
-                Text("See the whole night")
-                    .font(.system(size: 17, weight: .semibold))
-                    .foregroundStyle(.black)
-                    .frame(maxWidth: .infinity, minHeight: 52)
-                    .background(AppColors.accent, in: Capsule())
-                    .contentShape(Capsule())
-            }
+        VStack(spacing: DSSpacing.xxs) {
+            Button("See the whole night", action: onSeeNight)
+                .buttonStyle(.dsPrimary)
             Button(action: onDone) {
                 Text("Done")
-                    .font(.system(size: 17, weight: .medium))
-                    .foregroundStyle(AppColors.textSecondary)
-                    .frame(maxWidth: .infinity, minHeight: 48)
+                    .dsText(.headline, weight: .medium, color: DSColor.textSecondary)
+                    .frame(maxWidth: .infinity, minHeight: DSSize.button)
                     .contentShape(Rectangle())
             }
+            .buttonStyle(DSPlainButtonStyle())
         }
-        .buttonStyle(.plain)
     }
 
     // MARK: - The graph
@@ -340,7 +330,7 @@ struct NightOverView: View {
             path.move(to: CGPoint(x: Self.inset, y: Self.inset + plot.height))
             path.addLine(to: CGPoint(x: Self.inset + plot.width, y: Self.inset + plot.height))
         }
-        .stroke(AppColors.border, lineWidth: 1)
+        .stroke(DSColor.separator, lineWidth: DSSize.hairline)
     }
 
     /// The night's BAC, bright up to `x` and dim past it.
@@ -349,10 +339,10 @@ struct NightOverView: View {
         let style = StrokeStyle(lineWidth: 3, lineCap: .round, lineJoin: .round)
         return ZStack {
             line
-                .stroke(AppColors.accent.opacity(0.25), style: style)
+                .stroke(DSColor.accent.opacity(0.25), style: style)
                 .opacity(settled ? 1 : 0)
             line
-                .stroke(AppColors.accent, style: style)
+                .stroke(DSColor.accent, style: style)
                 .mask(alignment: .leading) {
                     Rectangle().frame(width: max(0, x))
                 }
@@ -364,7 +354,7 @@ struct NightOverView: View {
             path.move(to: moon)
             path.addLine(to: CGPoint(x: moon.x, y: Self.inset + plot.height))
         }
-        .stroke(Color.white.opacity(0.18), lineWidth: 1)
+        .stroke(DSColor.textPrimary.opacity(0.18), lineWidth: DSSize.hairline)
     }
 
     /// One drink: pops in as the moon passes, and dims while the finger is before it.
@@ -376,8 +366,8 @@ struct NightOverView: View {
         let twinkle = 0.85 + 0.15 * sin(clock * 2 + Double(index))
         let opacity: Double = reached ? twinkle : (settled ? 0.25 : 0)
         return Image(systemName: "sparkle")
-            .font(.system(size: 14, weight: .bold))
-            .foregroundStyle(.white)
+            .dsText(.footnote, weight: .bold, color: DSColor.textPrimary)
+            .dynamicTypeSize(.large)
             .scaleEffect(scale)
             .opacity(opacity)
             .position(place(summary.moment(at: at), in: plot))
@@ -385,13 +375,13 @@ struct NightOverView: View {
 
     private var moonMark: some View {
         Image(systemName: "moon.fill")
-            .font(.system(size: 26))
-            .foregroundStyle(AppColors.accentWarm)
-            .shadow(color: AppColors.accentGlow, radius: 10)
+            .dsText(.largeTitle, weight: .regular, color: DSColor.accent)
+            .dynamicTypeSize(.large)
+            .shadow(color: DSColor.accent.opacity(0.5), radius: 10)
             .background {
                 Circle()
-                    .fill(AppColors.background)
-                    .frame(width: 36, height: 36)
+                    .fill(DSColor.background)
+                    .frame(width: Self.moonDisc, height: Self.moonDisc)
             }
             .scaleEffect(scrub == nil ? 1 : 1.2)
             .animation(.spring(response: 0.3, dampingFraction: 0.7), value: scrub == nil)
@@ -402,105 +392,5 @@ extension NightOverSummary {
     /// The night's BAC curve, drawn in `size`.
     func curve(in size: CGSize) -> Path {
         Path(path.cgPath(in: size, yMax: path.yMax(ceiling: nil)))
-    }
-}
-
-// MARK: - Over the app
-
-/// Plays the "Night over" screen over the app when a night ends, wherever that happens: End,
-/// the Watch, or a quiet night the app ended itself. It waits until the app is open with
-/// its launch logo gone.
-struct NightOverHost: ViewModifier {
-    /// The Nights stack, which the screen's buttons move.
-    @Binding var path: NavigationPath
-    /// The tabs are on screen.
-    let isReady: Bool
-
-    @EnvironmentObject private var appState: AppState
-    @Environment(Router.self) private var router
-    @ObservedObject private var launch = LaunchFeedState.shared
-    @Environment(\.scenePhase) private var scenePhase
-    @State private var shown: Shown?
-
-    private struct Shown {
-        let summary: NightOverSummary
-        let glassStart: CGRect?
-    }
-
-    private var canStart: Bool {
-        appState.nightEnding != nil && shown == nil && isReady && !launch.isCovered
-            && scenePhase == .active
-            // A tapped morning notification: its check-in is a sheet over this.
-            && router.pendingCheckIn == nil
-    }
-
-    func body(content: Content) -> some View {
-        content
-            .accessibilityHidden(shown != nil)
-            .overlay {
-                if let shown {
-                    NightOverView(
-                        summary: shown.summary,
-                        glassStart: shown.glassStart,
-                        onSeeNight: { seeNight(shown.summary) },
-                        onDone: { done(shown.summary) }
-                    )
-                    .transition(.opacity)
-                }
-            }
-            .onChange(of: canStart, initial: true) { _, ready in
-                if ready { start() }
-            }
-            // A new night, or a sign-out.
-            .onChange(of: appState.nightEnding) { _, ending in
-                if ending == nil, shown != nil { hide() }
-            }
-    }
-
-    private func start() {
-        guard let ending = appState.nightEnding else { return }
-        guard let night = appState.events.first(where: { $0.id == ending.eventId }), !night.isActive else {
-            appState.nightEndingClosed()
-            return
-        }
-        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
-        let summary = NightOverSummary(how: ending.how, review: appState.nightStore.nightReview(for: night),
-                                       bacNow: appState.nightStore.currentBAC(for: night.id))
-        let onNightScreen = ending.how == .you && router.selectedTab == .home
-        appState.nightEndingPlayed()
-        withAnimation(.easeOut(duration: 0.3)) {
-            shown = Shown(summary: summary, glassStart: onNightScreen ? NightGlass.frameOnScreen : nil)
-        }
-    }
-
-    /// The full summary, on Nights. A night screen already there has turned into it.
-    private func seeNight(_ summary: NightOverSummary) {
-        router.selectedTab = .home
-        if path != stack(.event(summary.eventId)) { setPath(stack(.summary(summary.eventId))) }
-        appState.nightEndingClosed()
-    }
-
-    /// Off the night that ended, back to Nights' own page. A night that ended by itself
-    /// leaves any other page where it is.
-    private func done(_ summary: NightOverSummary) {
-        if summary.how == .you || path == stack(.event(summary.eventId)) { setPath(NavigationPath()) }
-        appState.nightEndingClosed()
-    }
-
-    private func stack(_ route: Route) -> NavigationPath {
-        var stack = NavigationPath()
-        stack.append(route)
-        return stack
-    }
-
-    /// Under the screen, so nothing slides about as it fades.
-    private func setPath(_ new: NavigationPath) {
-        var still = Transaction()
-        still.disablesAnimations = true
-        withTransaction(still) { path = new }
-    }
-
-    private func hide() {
-        withAnimation(.easeOut(duration: 0.3)) { shown = nil }
     }
 }

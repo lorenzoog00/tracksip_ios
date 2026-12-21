@@ -83,7 +83,7 @@ struct GettingStartedView: View {
             if expandedStep == .calories && !profile.showsCalories { expandedStep = remaining.first }
         }
         .sheet(item: $newNightGuide) { target in
-            CreateEventView(guideTarget: target)
+            NewNightScreen(guideTarget: target)
         }
     }
 

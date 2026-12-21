@@ -104,7 +104,7 @@ struct HapticSpecTests {
 
     @Test func crossingFires_firesForTheSliderLowestNotch() {
         // The ceiling slider's lowest notch is exactly 0.005 (`snap` in
-        // CreateEventView) and `targetBAC` keeps it, so it is a ceiling a user
+        // NightCeilingMeter) and `targetBAC` keeps it, so it is a ceiling a user
         // deliberately chose. The zero-tolerance guard suppresses ceilings below
         // 0.005, not this one.
         #expect(HapticSpec.crossingFires(previousBAC: 0.004, currentBAC: 0.006, ceiling: 0.005, alreadyFired: false) == true)
