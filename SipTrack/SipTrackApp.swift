@@ -25,6 +25,7 @@ struct SipTrackApp: App {
     private var invites: InviteEnvironment { AppContainer.shared.invites }
     private var settings: SettingsEnvironment { AppContainer.shared.settings }
     private var profileReads: FriendProfileReads { AppContainer.shared.profileReads }
+    private var monitoring: any Monitoring { AppContainer.shared.monitoring }
 
     /// The autoclosures run when SwiftUI first builds the state objects, which
     /// configures Firebase and builds `AppContainer` (see `FirebaseSetup`).
@@ -54,16 +55,13 @@ struct SipTrackApp: App {
                 .environment(profileReads)
                 .preferredColorScheme(.dark)
                 .task {
-                    PostTrace.log("launch", "build=\(AppVersion.current)")
-                    PostTrace.removeLeftovers()
+                    monitoring.step("launch", "build=\(AppVersion.current)")
                     firebase.startListening()
                     // Photos still queued from the last run.
                     PhotoPostCenter.shared.resume()
                 }
                 .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
-                    PostTrace.log("active")
-                    // What the post trace holds that the server hasn't had yet.
-                    firebase.sendPostTrace()
+                    monitoring.step("active")
                     Haptics.shared.prepare()
                     appState.refreshWaterReminder()
                     appState.refreshLiveState()
@@ -81,14 +79,14 @@ struct SipTrackApp: App {
                     }
                 }
                 .onReceive(NotificationCenter.default.publisher(for: UIApplication.willTerminateNotification)) { _ in
-                    PostTrace.log("terminate")
+                    monitoring.step("terminate")
                 }
                 // Killed for memory leaves no "background" line, like a crash; this tells them apart.
                 .onReceive(NotificationCenter.default.publisher(for: UIApplication.didReceiveMemoryWarningNotification)) { _ in
-                    PostTrace.log("memory")
+                    monitoring.step("memory")
                 }
                 .onReceive(NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification)) { _ in
-                    PostTrace.log("background")
+                    monitoring.step("background")
                     Haptics.shared.stop()
                     appState.refreshLiveState()
                     LiveActivityRefresh.schedule(active: appState.activeEvent != nil)

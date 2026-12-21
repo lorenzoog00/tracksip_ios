@@ -10,7 +10,7 @@ struct ActivityView: View {
     /// A request push's sender: their request is brought into view and pulses once.
     let highlightRequestFrom: String?
     /// Handed to the photos opened from here; the list itself never reads it.
-    let photoFeed: PhotoFeedStore
+    let photoFeed: FeedStore
 
     @EnvironmentObject private var activity: ActivityStore
     @EnvironmentObject private var friends: FriendsStore
@@ -29,7 +29,7 @@ struct ActivityView: View {
     /// Where a row's words start: its 16 of margin, the 40 pt avatar and the 12 after it.
     private static let textInset: CGFloat = 68
 
-    init(highlightRequestFrom: String? = nil, photoFeed: PhotoFeedStore) {
+    init(highlightRequestFrom: String? = nil, photoFeed: FeedStore) {
         self.highlightRequestFrom = highlightRequestFrom
         self.photoFeed = photoFeed
     }

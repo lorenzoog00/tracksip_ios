@@ -8,6 +8,18 @@
 - Apple rejects an upload on a version it has already approved or received for review (errors 90062 and 90186). The rejection only comes at the last step, after the whole CI run and the archive.
 - CI sets the build number (`CURRENT_PROJECT_VERSION`) to a UTC timestamp, so the marketing version is the only number to bump.
 
+## Building on the owner's Mac
+
+The owner's Mac is a self-hosted GitHub Actions runner with the label `tracksip`. The repository variable `MAC_RUNNER` decides whether it is used:
+
+- `MAC_RUNNER=self-hosted`: a merge to `main` archives, signs and uploads on that Mac (the `upload` job of `testflight.yml`), and Build Hub's `check` job is skipped, so Build Hub does not upload too. The macOS job of `ci.yml` also runs there, except for pull requests from forks: the repository is public, so a fork's code never runs on that Mac.
+- Unset: everything is as before, Build Hub uploads and `ci.yml` runs on GitHub's `xcode-27` image. Unset it whenever the Mac is off or away, or every job waits for it.
+- The upload job imports the certificates from the secrets into a keychain of its own and, at the end, deletes it and puts back the owner's keychain search list.
+- When a simulator hangs, `scripts/run-simulator-tests.sh` shuts down every simulator on the Mac and kills CoreSimulator. A simulator the owner has open during a CI run can close.
+- The runner lives in `~/actions-runner`, runs as a launchd service (`./svc.sh status`), and takes Xcode from `DEVELOPER_DIR` in `~/actions-runner/.env`.
+
+`scripts/release-local.sh` ships what is checked out to TestFlight by hand, without a merge: archive, export and upload, with the API key from `~/.appstoreconnect/private_keys/AuthKey_<id>.p8` and its IDs in `~/.tracksip/asc.env`. `--no-upload` stops at the `.ipa`. It never bumps `MARKETING_VERSION`.
+
 ## Adding files
 
 `SipTrack/`, `Firebase/`, `siptrackTests/` and `siptrackUITests/` are synchronized folders in the Xcode project: a file there joins its target by being on disk. Do not register it in `siptrack.xcodeproj/project.pbxproj`.

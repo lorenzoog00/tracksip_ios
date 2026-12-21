@@ -20,7 +20,11 @@ struct PendingCheckIn: Identifiable, Equatable {
 @Observable
 final class Router {
     /// The tab on screen, switched by the bottom bar (`AppTabBar`).
-    var selectedTab: AppTab = .launch
+    var selectedTab: AppTab = .launch {
+        didSet { if selectedTab != oldValue { onTabChange?(selectedTab) } }
+    }
+    /// Told of each switch: `AppContainer` keeps the tab with every crash (`Monitoring`).
+    @ObservationIgnored var onTabChange: ((AppTab) -> Void)?
     /// Bumped each time Social is tapped in the bar while it is already showing; the hub
     /// feed answers by popping what it pushed and going back to its top.
     var socialReselect = 0

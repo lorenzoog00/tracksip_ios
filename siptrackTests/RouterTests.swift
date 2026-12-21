@@ -163,6 +163,16 @@ struct RouterTests {
                night: { asked.commands.append($0) })
     }
 
+    /// What Crashlytics keeps as the tab on screen (`AppContainer` connects it).
+    @Test func eachTabSwitchIsReported() {
+        let router = Router()
+        var tabs: [AppTab] = []
+        router.onTabChange = { tabs.append($0) }
+        router.selectedTab = .home
+        router.showFriendsAtTop()
+        #expect(tabs == [.home, .search])
+    }
+
     @Test func aRouterStartsOnTheLaunchTabWithNothingToOpen() {
         let router = Router()
         #expect(router.selectedTab == .launch)

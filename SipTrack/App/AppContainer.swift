@@ -1,3 +1,4 @@
+import Combine
 import Foundation
 import MessageUI
 import UIKit
@@ -15,6 +16,11 @@ final class AppContainer {
     let friends: FriendsStore
     let activity: ActivityStore
     let router: Router
+    /// Crashlytics, Analytics (off until `MonitoringSwitch.analytics`) and the phone's log.
+    /// Another backend is one more `Monitoring` type, built on this line instead.
+    let monitoring: any Monitoring
+    /// Keeps the Crashlytics key "night_active" in step with the nights.
+    private var nightWatch: AnyCancellable?
 
     // The services: every call to the network or the system that a new feature makes goes
     // through one of these, so its store can be built on fakes in a test.
@@ -36,8 +42,15 @@ final class AppContainer {
         // Normally a no-op: didFinishLaunching configured Firebase already. Kept so
         // nothing can reach the stores before Firebase exists.
         FirebaseSetup.configureIfNeeded()
+        let monitoring: any Monitoring = FirebaseMonitoring(analytics: MonitoringSwitch.analytics)
+        self.monitoring = monitoring
+        monitoring.set(.appVersion(AppVersion.current))
+        // Before anything calls the backend: every call reports its failures through it.
+        FirebaseManager.shared.monitoring = monitoring
+        FirebaseMonitoring.removeOldPostTrace()
         let reports = ReportsStore(service: FirebaseReportsService(), storage: DataStore.shared)
         let state = AppState(reports: reports)
+        state.monitoring = monitoring
         self.reports = reports
         let friendsStore = FriendsStore(appState: state)
         appState = state
@@ -51,6 +64,8 @@ final class AppContainer {
         self.contacts = contacts
         self.auth = auth
         self.friendsLocal = friendsLocal
+        // Reactions and comments: every `ThreadStore` made from here on goes through it.
+        ThreadStore.service = FirebaseThreadService()
         findFriends = FindFriendsStore(social: social, contacts: contacts, auth: auth, local: friendsLocal,
                                        uid: { friendsStore.currentUid })
         invites = InviteEnvironment(
@@ -80,6 +95,20 @@ final class AppContainer {
         )
         let router = AppContainer.router(for: state)
         self.router = router
+        monitoring.set(.tab(router.selectedTab))
+        router.onTabChange = { monitoring.set(.tab($0)) }
+        monitoring.set(.nightActive(state.activeEvent != nil))
+        // `$events` sends before the new nights are stored: read them a moment later.
+        nightWatch = state.$events
+            .receive(on: RunLoop.main)
+            .map { [weak state] _ in state?.activeEvent != nil }
+            .removeDuplicates()
+            .sink { monitoring.set(.nightActive($0)) }
+        PhotoPostCenter.shared.monitoring = monitoring
+        // The photo feed: every `FeedStore` made from here on listens through it and follows
+        // the app's posting queue.
+        FeedStore.service = FirebasePhotoService()
+        FeedStore.posting = PhotoPostCenter.shared
         WatchBridge.shared.appState = state
         // Everything that arrives from outside the screen goes through the Router's one door
         // (`DeepLink`). A URL is the fifth way in: `SipTrackApp` hands it over in `onOpenURL`.

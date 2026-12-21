@@ -236,9 +236,9 @@ struct NightThreadTests {
 
     @Test func noUserGivesAnInertUncachedStore() async {
         let key = NightKey(owner: "abc", startedAt: 1_700_000_000_000)
-        let store = NightThreadStore.store(for: key, myUid: "")
+        let store = ThreadStore.store(for: key, myUid: "")
         #expect(!store.hasUser)
-        #expect(NightThreadStore.cache[key] == nil)
+        #expect(ThreadStore.cache[key] == nil)
         // Nothing reaches Firestore or a callable: these all return at once.
         store.hold()
         await store.refresh()

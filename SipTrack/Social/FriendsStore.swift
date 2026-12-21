@@ -60,6 +60,8 @@ final class FriendsStore: ObservableObject {
     }
 
     private weak var appState: AppState?
+    /// The app's, through its state: breadcrumbs only.
+    private var monitoring: any Monitoring { appState?.monitoring ?? SilentMonitoring() }
     private var uid: String?
     /// Bumped by every start/stop so a late Firestore callback from an old account is dropped.
     private var session = 0
@@ -368,7 +370,7 @@ final class FriendsStore: ObservableObject {
         myEndedListener = nil
         myEndedNights = []
         // Thread listeners belong to this account; the next one starts clean.
-        NightThreadStore.clearCache()
+        ThreadStore.clearCache()
         friendUids = []
         incomingUids = []
         incomingDates = [:]
@@ -646,7 +648,7 @@ final class FriendsStore: ObservableObject {
                     } else {
                         self.mySharedNight = nil
                     }
-                    PostTrace.log("mynight", "start=\(self.mySharedNight?.startedAtMs ?? 0) doc=\(data != nil) failed=\(failed)")
+                    self.monitoring.step("mynight", "start=\(self.mySharedNight?.startedAtMs ?? 0) doc=\(data != nil) failed=\(failed)")
                     if failed {
                         // Dead listener; the next foreground attaches it again.
                         self.myNightListener?.remove()
@@ -687,7 +689,7 @@ final class FriendsStore: ObservableObject {
             return
         }
         myNights = FeedOrdering.merge(profile: profile, main: mySharedNight, ended: myEndedNights)
-        PostTrace.log("mynights", myNights.map { "\($0.night.startedAtMs)" }.joined(separator: ","))
+        monitoring.step("mynights", myNights.map { "\($0.night.startedAtMs)" }.joined(separator: ","))
     }
 
     /// Back to the foreground: try every dead listener now instead of waiting out its back-off.

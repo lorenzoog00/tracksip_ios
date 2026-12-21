@@ -20,6 +20,7 @@
 		B15DA98E2FAB9EED00345F64 /* GoogleSignInSwift in Frameworks */ = {isa = PBXBuildFile; productRef = B15DA98D2FAB9EED00345F64 /* GoogleSignInSwift */; };
 		B15DA9A82FABAC1600345F64 /* GoogleService-Info.plist in Resources */ = {isa = PBXBuildFile; fileRef = B15DA9A72FABAC1600345F64 /* GoogleService-Info.plist */; };
 		B15DA9B02FAC443C00345F64 /* FirebaseCrashlytics in Frameworks */ = {isa = PBXBuildFile; productRef = B15DA9AF2FAC443C00345F64 /* FirebaseCrashlytics */; };
+		7E1E00000000000000000005 /* FirebaseAnalyticsCore in Frameworks */ = {isa = PBXBuildFile; productRef = 7E1E00000000000000000006 /* FirebaseAnalyticsCore */; };
 		B164CFD72FA2C98100AA682B /* SipTrack Watch Watch App.app in Embed Watch Content */ = {isa = PBXBuildFile; fileRef = B164CFB72FA2C98000AA682B /* SipTrack Watch Watch App.app */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		B164CFE92FA2CA5B00AA682B /* WatchConnectivity.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = B164CFE82FA2CA5B00AA682B /* WatchConnectivity.framework */; };
 		B1AE99082F9F37E7001DD5F8 /* StoreKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = B1AE99072F9F37E7001DD5F8 /* StoreKit.framework */; };
@@ -254,6 +255,7 @@
 				B15DA9642FAB947B00345F64 /* FirebaseAuth in Frameworks */,
 				C0DE00012FAB947B00345F64 /* FirebaseAppCheck in Frameworks */,
 				B15DA9B02FAC443C00345F64 /* FirebaseCrashlytics in Frameworks */,
+				7E1E00000000000000000005 /* FirebaseAnalyticsCore in Frameworks */,
 				B1CC00072FA00001000CCCCC /* SipTrackActivityKit in Frameworks */,
 				B164CFE92FA2CA5B00AA682B /* WatchConnectivity.framework in Frameworks */,
 				2C30CB93320000000000000B /* PhoneNumberKit in Frameworks */,
@@ -399,6 +401,7 @@
 				B15DA98B2FAB9EED00345F64 /* GoogleSignIn */,
 				B15DA98D2FAB9EED00345F64 /* GoogleSignInSwift */,
 				B15DA9AF2FAC443C00345F64 /* FirebaseCrashlytics */,
+				7E1E00000000000000000006 /* FirebaseAnalyticsCore */,
 				2C30CB93320000000000000A /* PhoneNumberKit */,
 			);
 			productName = siptrack;
@@ -1423,6 +1426,11 @@
 			isa = XCSwiftPackageProductDependency;
 			package = B15DA9542FAB940400345F64 /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */;
 			productName = FirebaseCrashlytics;
+		};
+		7E1E00000000000000000006 /* FirebaseAnalyticsCore */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = B15DA9542FAB940400345F64 /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */;
+			productName = FirebaseAnalyticsCore;
 		};
 		B1CC00052FA00001000CCCCC /* SipTrackActivityKit */ = {
 			isa = XCSwiftPackageProductDependency;

@@ -7,7 +7,7 @@ import FirebaseFirestore
 /// blocked), it says so instead, and nothing of it shows.
 struct ActivityPhotoView: View {
     let target: ActivityPhotoTarget
-    @ObservedObject private var photoFeed: PhotoFeedStore
+    private let photoFeed: FeedStore
 
     @EnvironmentObject private var friends: FriendsStore
     @EnvironmentObject private var appState: AppState
@@ -36,9 +36,9 @@ struct ActivityPhotoView: View {
     /// On screen, and not under a night or profile pushed from here.
     @State private var onScreen = false
 
-    init(target: ActivityPhotoTarget, photoFeed: PhotoFeedStore) {
+    init(target: ActivityPhotoTarget, photoFeed: FeedStore) {
         self.target = target
-        self._photoFeed = ObservedObject(wrappedValue: photoFeed)
+        self.photoFeed = photoFeed
     }
 
     /// What the screen shows.
@@ -219,7 +219,7 @@ struct ActivityPhotoView: View {
 
     /// "Delete photo?", as on the feed.
     private func confirmDelete(_ post: PhotoPost) {
-        let isLocal = PhotoPostCenter.shared.isOnThisPhone(post)
+        let isLocal = photoFeed.isOnThisPhone(post)
         NoticeCenter.shared.show(Notice(
             icon: "trash.fill",
             tone: .danger,
@@ -238,7 +238,7 @@ struct ActivityPhotoView: View {
         deletingId = post.id
         let appState = self.appState
         Task {
-            await PhotoPostCenter.shared.deletePost(post)
+            await photoFeed.deletePost(post)
             appState.nightPhotoRevision += 1
             if onScreen { dismiss() }
         }
