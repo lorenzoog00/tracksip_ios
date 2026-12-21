@@ -1,6 +1,13 @@
 import SwiftUI
 import Combine
 
+/// What went wrong with a remove, block or report: what failed and why.
+struct FriendActionFailure: Equatable, Identifiable {
+    let id = UUID()
+    let title: String
+    let message: String
+}
+
 /// State and helpers shared by every screen that can remove, block or report someone.
 @MainActor
 final class FriendActionCoordinator: ObservableObject {
@@ -9,29 +16,26 @@ final class FriendActionCoordinator: ObservableObject {
     @Published var reportTarget: FriendProfile?
     @Published var thanksTarget: FriendProfile?
     @Published private(set) var busy: Set<String> = []
-    /// Screens presented as sheets set this, since a notice would render beneath them.
-    var errorHandler: ((String, String) -> Void)?
-
-    private func fail(_ title: String, _ message: String) {
-        if let errorHandler {
-            errorHandler(title, message)
-        } else {
-            showSocialNotice(title: title, message: message)
-        }
-    }
+    /// The last action that failed, until `friendActionDialogs` has shown it.
+    @Published var failure: FriendActionFailure?
 
     func isBusy(_ profile: FriendProfile) -> Bool { busy.contains(profile.uid) }
 
-    func run(_ profile: FriendProfile, failure: String, _ action: @escaping () async throws -> Void) {
-        guard !busy.contains(profile.uid) else { return }
-        busy.insert(profile.uid)
+    /// Runs `action` on `profile` unless one is still out for `key` (their uid by default);
+    /// `failure` titles the notice if it throws.
+    func run(_ profile: FriendProfile, key: String? = nil, failure title: String,
+             _ action: @escaping () async throws -> Void, then succeeded: @escaping () -> Void = {}) {
+        let busyKey = key ?? profile.uid
+        guard !busy.contains(busyKey) else { return }
+        busy.insert(busyKey)
         Task {
             do {
                 try await action()
+                succeeded()
             } catch {
-                fail(failure, error.localizedDescription)
+                failure = FriendActionFailure(title: title, message: error.localizedDescription)
             }
-            busy.remove(profile.uid)
+            busy.remove(busyKey)
         }
     }
 
@@ -48,9 +52,9 @@ final class FriendActionCoordinator: ObservableObject {
     /// Reports one photo `profile` posted (the feed has already hidden it); then, like any
     /// report, thanks and offers to block them. Keyed by the photo, so reporting a second
     /// photo of theirs while the first report is still out sends it too.
-    func reportPost(_ post: PhotoPost, by profile: FriendProfile) {
+    func reportPost(_ post: PhotoPost, by profile: FriendProfile, store: FriendsStore) {
         submitReport(profile, key: Self.reportKey(uid: profile.uid, postId: post.id)) {
-            try await FirebaseManager.shared.reportPost(post)
+            try await store.reportPost(post)
         }
     }
 
@@ -64,24 +68,16 @@ final class FriendActionCoordinator: ObservableObject {
     /// Sends a report unless one with the same key (the person's uid by default) is still
     /// out; then thanks and offers to block `profile`.
     func submitReport(_ profile: FriendProfile, key: String? = nil, _ send: @escaping () async throws -> Void) {
-        let busyKey = key ?? profile.uid
-        guard !busy.contains(busyKey) else { return }
-        busy.insert(busyKey)
-        Task {
-            do {
-                try await send()
-                thanksTarget = profile
-            } catch {
-                fail("Couldn't send report", error.localizedDescription)
-            }
-            busy.remove(busyKey)
-        }
+        run(profile, key: key, failure: "Couldn't send report", send) { self.thanksTarget = profile }
     }
 }
 
 private struct FriendActionDialogs: ViewModifier {
     @EnvironmentObject var friends: FriendsStore
     @ObservedObject var coordinator: FriendActionCoordinator
+    /// Shows a failure in place of the notice; nil shows the notice.
+    let onFailure: ((FriendActionFailure) -> Void)?
+    @Environment(\.showNotice) private var showNotice
 
     private func flag(_ keyPath: ReferenceWritableKeyPath<FriendActionCoordinator, FriendProfile?>) -> Binding<Bool> {
         Binding(
@@ -134,12 +130,23 @@ private struct FriendActionDialogs: ViewModifier {
                 }
                 Button("Done", role: .cancel) {}
             }
+            .onChange(of: coordinator.failure) { _, failure in
+                guard let failure else { return }
+                coordinator.failure = nil
+                if let onFailure {
+                    onFailure(failure)
+                } else {
+                    showNotice(.failure(failure.title, message: failure.message))
+                }
+            }
     }
 }
 
 extension View {
-    /// Remove / Block / Report confirmations, driven by the coordinator.
-    func friendActionDialogs(_ coordinator: FriendActionCoordinator) -> some View {
-        modifier(FriendActionDialogs(coordinator: coordinator))
+    /// Remove / Block / Report confirmations, driven by the coordinator, and a notice when one
+    /// fails. A sheet passes `onFailure`, since a notice would draw beneath it.
+    func friendActionDialogs(_ coordinator: FriendActionCoordinator,
+                             onFailure: ((FriendActionFailure) -> Void)? = nil) -> some View {
+        modifier(FriendActionDialogs(coordinator: coordinator, onFailure: onFailure))
     }
 }

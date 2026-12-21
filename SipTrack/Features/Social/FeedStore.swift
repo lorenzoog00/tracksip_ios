@@ -195,7 +195,7 @@ private nonisolated final class PhotoListenerBag {
 /// The photos of every night FriendsStore shows, friends' and mine, newest first, with my
 /// own posts on their way. One listener per night (the newest 50, through `PhotoService`);
 /// the rules allow it only while that night is visible, so the nights come from
-/// FriendsStore and a listener goes when its night leaves. Owned by `SocialRootView`,
+/// FriendsStore and a listener goes when its night leaves. Owned by `SocialRootScreen`,
 /// which calls `start(friends:)`; from then on FriendsStore's `$feed`, `$myNights`,
 /// `$myProfile` and `$nightsKnown` drive it through Combine, and the posting queue
 /// (`PhotoPostCenter`) brings my posts. The feed's screens act on my posts through it.

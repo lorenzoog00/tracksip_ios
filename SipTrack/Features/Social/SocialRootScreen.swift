@@ -22,17 +22,40 @@ nonisolated enum SocialRootStage: Equatable {
     }
 }
 
+/// What the Social tab takes from the app around it: the tab bar lives in Views and the
+/// night in `AppState`, which Features never name, so `AppTabsView` hands them in.
+struct SocialTabHost {
+    /// The bar's New Night sheet and camera, presented outside the tab.
+    let barCovers: AppTabBarCovers
+    /// The night running now, if any.
+    let activeNight: NightEvent?
+    /// My account may post photos (`PostingIdentity.mayPost`).
+    let mayPost: Bool
+    /// One of my photos was deleted: an open night screen recounts its photos.
+    let photosChanged: () -> Void
+    /// Whether the feed has had its first answer: the launch logo waits for it.
+    let friendPhotosLoaded: (Bool) -> Void
+
+    /// I'm out on a night that posts photos: it isn't incognito, and I may post.
+    var canPost: Bool {
+        guard let activeNight, !activeNight.isIncognito else { return false }
+        return mayPost
+    }
+}
+
 /// The Social tab: pick a username first, then the friends feed.
-struct SocialRootView: View {
+struct SocialRootScreen: View {
+    let host: SocialTabHost
     @EnvironmentObject var friends: FriendsStore
-    @EnvironmentObject var appState: AppState
     @Environment(Router.self) private var router
     @EnvironmentObject var firebase: FirebaseManager
     @EnvironmentObject var activity: ActivityStore
+    /// Waits out dismissals before a push lands (`openPendingActivity`).
+    @Environment(\.clock) private var clock
     /// The bar's New Night sheet or camera, presented outside this stack, so resetting
     /// `stackID` doesn't close them: counted as covering the feed, and closed for a tapped
     /// activity push (`openPendingActivity`). The bar closes them itself for a friend link.
-    @ObservedObject private var barCovers = AppTabBarCovers.shared
+    @ObservedObject private var barCovers: AppTabBarCovers
     /// The one-time "Add your number" ask (see `promptForPhoneIfNeeded`).
     @State private var showPhonePrompt = false
     /// The bell's list (`ActivityView`) is pushed.
@@ -68,6 +91,11 @@ struct SocialRootView: View {
     }
 
     private var stage: SocialRootStage { deletionHeldStage ?? liveStage }
+
+    init(host: SocialTabHost) {
+        self.host = host
+        _barCovers = ObservedObject(wrappedValue: host.barCovers)
+    }
 
     var body: some View {
         NavigationStack {
@@ -164,7 +192,7 @@ struct SocialRootView: View {
         .onAppear { photoFeed.start(friends: friends) }
         // For the launch logo, which waits for the feed's first answer.
         .onChange(of: photoFeed.friendPhotosLoaded, initial: true) { _, loaded in
-            LaunchFeedState.shared.report(friendPhotosLoaded: loaded)
+            host.friendPhotosLoaded(loaded)
         }
         .modifier(PhotoRejectionNotice(feed: photoFeed))
     }
@@ -241,11 +269,11 @@ struct SocialRootView: View {
         barCovers.closeAll()
         pushOpenTask = Task {
             // Let the dismissals finish, or the new screen is dropped.
-            try? await Task.sleep(for: .milliseconds(650))
+            try? await clock.sleep(for: .milliseconds(650))
             // The bar's camera can take longer to go: wait for its onDismiss, within reason.
             var waits = 0
             while barCovers.up, waits < 20, !Task.isCancelled {
-                try? await Task.sleep(for: .milliseconds(100))
+                try? await clock.sleep(for: .milliseconds(100))
                 waits += 1
             }
             // A newer push owns `pushOpenTask` now; otherwise this one is done with it.
@@ -276,7 +304,7 @@ struct SocialRootView: View {
             pushOpenTask = Task {
                 var waits = 0
                 while friend(named: username) == nil, waits < 20, !Task.isCancelled {
-                    try? await Task.sleep(for: .milliseconds(100))
+                    try? await clock.sleep(for: .milliseconds(100))
                     waits += 1
                 }
                 guard !Task.isCancelled else { return }
@@ -324,7 +352,7 @@ struct SocialRootView: View {
         friendLinkTask?.cancel()
         friendLinkTask = Task {
             // Let the dismissal finish, or the new sheet is dropped.
-            try? await Task.sleep(for: .milliseconds(650))
+            try? await clock.sleep(for: .milliseconds(650))
             guard !Task.isCancelled else { return }
             friendLinkTask = nil
         }
@@ -341,9 +369,9 @@ struct SocialRootView: View {
 
     private var feed: some View {
         // Requests is at the top of Friends, on Search.
-        FeedView(photoFeed: photoFeed, isCovered: $feedCovered, barCoverUp: barCovers.up,
-                 onAddFriend: { router.selectedTab = .search },
-                 onOpenRequests: { router.showFriendsAtTop() })
+        SocialFeedScreen(photoFeed: photoFeed, host: host, isCovered: $feedCovered, barCoverUp: barCovers.up,
+                         onAddFriend: { router.selectedTab = .search },
+                         onOpenRequests: { router.showFriendsAtTop() })
         // State-driven rather than value-less NavigationLinks, so a tapped push can
         // pop every one of them (and whatever they pushed) by clearing these.
         // The bell's list keeps clear of the tab bar itself.
@@ -375,9 +403,10 @@ struct SocialRootView: View {
 /// this night." or "This night is over." in the server's words, "That photo can't be
 /// posted." for anything else (SafeSearch, say), then clears it. A toast, never a notice,
 /// so it can't take the place of a notice already up (a safety warning above all). A
-/// modifier of its own so SocialRootView isn't rebuilt whenever the photo queue changes.
+/// modifier of its own so SocialRootScreen isn't rebuilt whenever the photo queue changes.
 private struct PhotoRejectionNotice: ViewModifier {
     let feed: FeedStore
+    @Environment(\.showToast) private var showToast
 
     func body(content: Content) -> some View {
         content
@@ -390,7 +419,7 @@ private struct PhotoRejectionNotice: ViewModifier {
         guard let rejection = feed.lastRejection else { return }
         feed.clearRejection()
         let title = rejection.title.hasSuffix(".") ? rejection.title : rejection.title + "."
-        ToastCenter.shared.show(Toast(
+        showToast(Toast(
             icon: "exclamationmark.triangle.fill",
             tone: .danger,
             message: "\(title) It's still saved in your night."

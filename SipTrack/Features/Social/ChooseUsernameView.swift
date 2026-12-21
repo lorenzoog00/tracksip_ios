@@ -16,6 +16,7 @@ struct ChooseUsernameView: View {
 
     @EnvironmentObject var friends: FriendsStore
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.showNotice) private var showNotice
 
     @State private var username = ""
     @State private var errorMessage: String?
@@ -81,7 +82,7 @@ struct ChooseUsernameView: View {
                    let image = UIImage(data: data) {
                     pickedImage = image
                 } else {
-                    showSocialNotice(title: "Photo unavailable", message: "That photo couldn't be loaded. Try another one.")
+                    showNotice(.failure("Photo unavailable", message: "That photo couldn't be loaded. Try another one."))
                 }
                 pickerItem = nil
             }
@@ -128,15 +129,15 @@ struct ChooseUsernameView: View {
                     do {
                         try await friends.setAvatar(image)
                     } catch {
-                        showSocialNotice(
-                            title: "Photo not uploaded",
+                        showNotice(.failure(
+                            "Photo not uploaded",
                             message: "Username saved, but the photo couldn't be uploaded. Add it from your profile."
-                        )
+                        ))
                     }
                 }
                 isSubmitting = false
                 if mode == .rename { dismiss() }
-                // In create mode the profile listener flips SocialRootView to the feed;
+                // In create mode the profile listener flips SocialRootScreen to the feed;
                 // the guided sign-up moves on.
                 if mode == .create { onClaimed?() }
             } catch {

@@ -3,17 +3,20 @@ import SwiftUI
 /// The feed's host: reads the stores and hands `SocialFeedContent` what to draw, then does
 /// what is tapped in it. Friends' nights open from the out-tonight row or a post's "Live"; a
 /// photo's comments come up in a sheet over the feed; a fresh ¡Salud! comes up full screen once.
-struct FeedView: View {
+struct SocialFeedScreen: View {
     @EnvironmentObject var friends: FriendsStore
-    @EnvironmentObject var appState: AppState
     @Environment(Router.self) private var router
-    /// The photos, owned by SocialRootView.
+    @Environment(\.socialServices) private var services
+    @Environment(\.showNotice) private var showNotice
+    /// The photos, owned by SocialRootScreen.
     let photoFeed: FeedStore
+    /// The night I'm out on, and what to tell the app when I delete a photo.
+    let host: SocialTabHost
     /// Opens user search.
     let onAddFriend: () -> Void
     /// Opens the friend requests.
     let onOpenRequests: () -> Void
-    /// True while this feed has its own sheet, alert or pushed screen up, so SocialRootView
+    /// True while this feed has its own sheet, alert or pushed screen up, so SocialRootScreen
     /// resets its stack before a tapped activity push lands (`openPendingActivity`).
     @Binding var isCovered: Bool
     /// The camera or the new-night sheet of the bar is up, or on its way down.
@@ -41,9 +44,10 @@ struct FeedView: View {
     /// The photos' width, so photos loaded ahead are loaded at the size their cards ask for.
     @State private var photoWidth: CGFloat = 0
 
-    init(photoFeed: FeedStore, isCovered: Binding<Bool>, barCoverUp: Bool,
+    init(photoFeed: FeedStore, host: SocialTabHost, isCovered: Binding<Bool>, barCoverUp: Bool,
          onAddFriend: @escaping () -> Void, onOpenRequests: @escaping () -> Void) {
         self.photoFeed = photoFeed
+        self.host = host
         self._isCovered = isCovered
         self.barCoverUp = barCoverUp
         self.onAddFriend = onAddFriend
@@ -63,9 +67,9 @@ struct FeedView: View {
             let liveRow = PhotoFeedOrdering.liveRow(nights: friends.feed, now: now)
             let tonight: [CheersPair] = pairs.filter { now.timeIntervalSince($0.at) < Self.tonight }
             let paired: Set<String> = Set(tonight.map { $0.friend.profile.uid })
-            let outToo: FriendProfile? = Cheers.outTooFriend(liveRow, iCanPost: canPost, paired: paired, now: now)
+            let outToo: FriendProfile? = Cheers.outTooFriend(liveRow, iCanPost: host.canPost, paired: paired, now: now)
             let split = PhotoFeedOrdering.splitPending(Array(photoFeed.myPending.reversed()),
-                                                       activeEventId: appState.activeEvent?.id, now: now)
+                                                       activeEventId: host.activeNight?.id, now: now)
             SocialFeedContent(
                 now: now,
                 requestCount: friends.incoming.count,
@@ -98,7 +102,7 @@ struct FeedView: View {
             if let openedProfile { FriendProfileScreen(profile: openedProfile).endsAboveAppTabBar() }
         }
         .sheet(item: $thread) { key in
-            NightThreadSheet(key: key, ownerName: threadOwnerName, typing: threadTyping)
+            CommentsSheet(key: key, ownerName: threadOwnerName, typing: threadTyping)
         }
         .fullScreenCover(item: $cheersUp, onDismiss: showNextCheers) { pair in
             CheersCover(pair: pair, myUid: friends.currentUid ?? "")
@@ -163,7 +167,7 @@ struct FeedView: View {
             },
             widthChanged: { photoWidth = $0 },
             openCamera: {
-                guard let id = appState.activeEvent?.id else { return }
+                guard let id = host.activeNight?.id else { return }
                 router.open(.camera(eventId: id))
             },
             openCheers: { open($0.friend) }
@@ -175,12 +179,6 @@ struct FeedView: View {
         threadOwnerName = item.profile.username
         threadTyping = typing
         thread = item.threadKey
-    }
-
-    /// "leo is out too" only while I'm out on a night that posts.
-    private var canPost: Bool {
-        guard let night = appState.activeEvent, !night.isIncognito else { return false }
-        return appState.postingIdentity.mayPost
     }
 
     /// A ¡Salud! from earlier tonight still counts: no second invite to the same friend.
@@ -201,23 +199,21 @@ struct FeedView: View {
     /// `item`, the photo on show of the card `cardId`: comments and reactions are that photo's,
     /// and a pinch lifts the whole card.
     private func postCard(_ item: PhotoFeedItem, now: Date, pager: PhotoPager?, cardId: String) -> some View {
-        PhotoPostCard(
-            item: item,
-            now: now,
-            pager: pager,
-            onOpenThread: { open(item, typing: $0) },
-            onOpenNight: { openedNight = FeedItem(profile: item.profile, night: item.night) },
-            onOpenProfile: item.isMine ? nil : { openedProfile = item.profile },
-            onDelete: { confirmDelete(item.post) },
-            onReport: {
+        PhotoPostCard(item: item, now: now, pager: pager, actions: PostActions(
+            openThread: { open(item, typing: true) },
+            readThread: { open(item) },
+            openNight: { openedNight = FeedItem(profile: item.profile, night: item.night) },
+            openProfile: item.isMine ? nil : { openedProfile = item.profile },
+            delete: { confirmDelete(item.post) },
+            report: {
                 // Hidden for me at once, and still hidden if the report fails (its notice
                 // says so); then the thanks and the offer to block.
                 photoFeed.hide(item.post.id)
-                actions.reportPost(item.post, by: item.profile)
+                actions.reportPost(item.post, by: item.profile, store: friends)
             },
-            onBlock: { actions.blockTarget = item.profile },
-            onZoom: { zoom.set(cardId, zooming: $0) }
-        )
+            block: { actions.blockTarget = item.profile },
+            zoom: { zoom.set(cardId, zooming: $0) }
+        ))
     }
 
     /// A photo shows exactly as long as its night does.
@@ -234,7 +230,7 @@ struct FeedView: View {
 
     private func loadPhotos(of posts: [PhotoPost]) {
         guard !posts.isEmpty else { return }
-        FeedPhotoLoader.shared.prefetch(posts, pixels: FeedPhotoLoader.pixels(forWidth: photoWidth, scale: displayScale))
+        services.prefetch(posts, FeedPhotoLoader.pixels(forWidth: photoWidth, scale: displayScale))
     }
 
     /// The feed's own sheet, a pushed night or profile, or a report or block alert is up.
@@ -252,8 +248,7 @@ struct FeedView: View {
             deleting.insert(post.id)
             Task {
                 await photoFeed.deletePost(post)
-                // An open night screen recounts its photos.
-                appState.nightPhotoRevision += 1
+                host.photosChanged()
             }
         }
     }
@@ -265,13 +260,13 @@ struct FeedView: View {
         askToDelete(message: PhotoDeleteCopy.message(isLocal: true, isPending: !alreadyPosted)) {
             Task {
                 await photoFeed.delete(localAssetId: localAssetId)
-                appState.nightPhotoRevision += 1
+                host.photosChanged()
             }
         }
     }
 
     private func askToDelete(message: String, _ perform: @escaping () -> Void) {
-        NoticeCenter.shared.show(Notice(
+        showNotice(Notice(
             icon: "trash.fill",
             tone: .danger,
             title: "Delete photo?",

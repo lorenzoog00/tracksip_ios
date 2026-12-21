@@ -25,7 +25,10 @@ struct AppTabsView: View {
             nights
                 .tabLayer(.home, selected: router.selectedTab)
             if built(.social) {
-                SocialRootView()
+                SocialRootScreen(host: SocialTabHost(
+                    barCovers: .shared, activeNight: appState.activeEvent, mayPost: appState.postingIdentity.mayPost,
+                    photosChanged: { appState.nightPhotoRevision += 1 },
+                    friendPhotosLoaded: { LaunchFeedState.shared.report(friendPhotosLoaded: $0) }))
                     .tabLayer(.social, selected: router.selectedTab)
             }
             if built(.search) {

@@ -863,6 +863,11 @@ final class FriendsStore: ObservableObject {
         try await FirebaseManager.shared.reportComment(key, commentId: commentId, authorUid: authorUid)
     }
 
+    /// Reports one photo `post.owner` posted.
+    func reportPost(_ post: PhotoPost) async throws {
+        try await FirebaseManager.shared.reportPost(post)
+    }
+
     /// nil removes the photo.
     func setAvatar(_ image: UIImage?) async throws {
         var payload: Any = NSNull()
