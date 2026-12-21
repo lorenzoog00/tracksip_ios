@@ -73,7 +73,7 @@ struct CoachGoalsDrinksScreenshotTests {
 
     private static func goals(_ rows: [GoalRow]) -> AnyView {
         AnyView(GoalsContent(active: rows.filter { $0.tone == .active }, history: rows.filter { $0.tone != .active },
-                             suggestions: GoalFormat.suggestions(showsCalories: true), onCreate: {}, onDelete: { _ in }))
+                             suggestions: GoalFormat.suggestions(showsCalories: true), onCreate: {}, onPick: { _ in }, onDelete: { _ in }))
     }
 
     private static func drinks(highlights: Bool = false) -> AnyView {
