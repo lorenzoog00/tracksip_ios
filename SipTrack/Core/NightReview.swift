@@ -279,11 +279,3 @@ struct BACPath {
         return (seconds, firstCrossing, lastReturn)
     }
 }
-
-extension AppState {
-    /// A night's review as of `now`: a night in progress ends there.
-    func nightReview(for event: NightEvent, now: Date = .now) -> NightReview {
-        NightReview(event: event, entries: entries, waters: waterEntries, foods: foodEntries,
-                    drinkTypes: allDrinkTypes, profile: userProfile, previousEvents: visibleEvents, now: now)
-    }
-}

@@ -4,6 +4,11 @@ import Observation
 /// Where the night's logs are kept on the phone: `DataStore` in the app, a store over a
 /// test's own folder in the tests.
 protocol NightStorage: AnyObject {
+    func loadEvents() -> [NightEvent]
+    func saveEvents(_ events: [NightEvent])
+    func createEvent(name: String?, drivingMode: Bool, bacLimit: Double?, userId: String?, startTime: Date) -> NightEvent
+    func updateEvent(_ event: NightEvent)
+    func deleteEvent(_ id: String)
     func loadEntries() -> [DrinkEntry]
     func saveEntries(_ entries: [DrinkEntry])
     func addEntry(_ entry: DrinkEntry)
@@ -19,13 +24,24 @@ protocol NightStorage: AnyObject {
 
 extension DataStore: NightStorage {}
 
-/// Every night's drinks, water and food, and the "Undo" offered for 5 seconds after a drink
-/// or a glass of water. It keeps the logs in memory and on the phone, and nothing else: the
-/// effects of a change (haptics, warnings, the lock screen, the cloud, the Watch, friends,
-/// reminders) are `AppState`'s, which calls in here for the data and then runs them in order.
+/// What the nights are read with, from the stores that own it: who is signed in, their
+/// profile and the drinks they can log. Read when asked, so a change there shows at once.
+struct NightSources {
+    var uid: () -> String? = { nil }
+    var profile: () -> UserProfile = { UserProfile() }
+    var drinkTypes: () -> [DrinkType] = { DrinkType.presets }
+}
+
+/// Every night, its drinks, water and food, and the "Undo" offered for 5 seconds after a
+/// drink or a glass of water. It keeps them in memory and on the phone and answers what they
+/// add up to (`NightStore+Reading`), and nothing else: the effects of a change (haptics,
+/// warnings, the lock screen, the cloud, the Watch, friends, reminders) are `AppState`'s,
+/// which calls in here for the data and then runs them in order.
 @MainActor
 @Observable
 final class NightStore {
+    /// Every night on this phone, of every account that used it since the last sign-out.
+    var events: [NightEvent] = []
     var entries: [DrinkEntry] = []
     var waterEntries: [WaterEntry] = []
     var foodEntries: [FoodEntry] = []
@@ -34,6 +50,7 @@ final class NightStore {
     /// The last glass of water logged, while its "Undo" is up.
     let waterUndo: UndoOffer<WaterEntry>
 
+    @ObservationIgnored var sources = NightSources()
     private let storage: NightStorage
 
     init(storage: NightStorage) {
@@ -44,23 +61,48 @@ final class NightStore {
 
     // MARK: - Loading
 
-    /// Reads every night's logs from the phone.
+    /// Reads every night and its logs from the phone.
     func load() {
+        events       = storage.loadEvents()
         entries      = storage.loadEntries()
         waterEntries = storage.loadWaterEntries()
         foodEntries  = storage.loadFoodEntries()
     }
 
-    /// Forgets every log in memory. The files are the caller's to clear.
+    /// Forgets every night and log in memory. The files are the caller's to clear.
     func clear() {
-        entries = []; waterEntries = []; foodEntries = []
+        events = []; entries = []; waterEntries = []; foodEntries = []
     }
 
-    /// Forgets a removed night's logs in memory. The files are the caller's to clear.
-    func removeLogs(ofEvent id: String) {
-        entries.removeAll { $0.eventId == id }
-        waterEntries.removeAll { $0.eventId == id }
-        foodEntries.removeAll { $0.eventId == id }
+    /// Adds the nights another device started that this phone does not have yet. A night
+    /// already here keeps this phone's copy, except incognito: once another device turned it
+    /// on, this one stops sharing that night too. True when a night here became incognito.
+    @discardableResult
+    func mergeCloudEvents(_ cloud: [NightEvent]) -> Bool {
+        let localIds = Set(events.map(\.id))
+        let new = cloud.filter { !localIds.contains($0.id) }
+        let cloudIncognito = Dictionary(cloud.map { ($0.id, $0.incognito) }, uniquingKeysWith: { first, _ in first })
+        var merged = events
+        var incognitoChanged = false
+        for i in merged.indices {
+            guard let cloud = cloudIncognito[merged[i].id] else { continue }
+            let incognito = Self.mergedIncognito(local: merged[i].incognito, cloud: cloud)
+            if incognito != merged[i].incognito {
+                merged[i].incognito = incognito
+                incognitoChanged = true
+            }
+        }
+        if incognitoChanged || !new.isEmpty {
+            events = merged + new
+            storage.saveEvents(events)
+        }
+        return incognitoChanged
+    }
+
+    /// Incognito is sticky across devices: a night incognito in the cloud stays
+    /// incognito locally, whatever this device last knew.
+    nonisolated static func mergedIncognito(local: Bool?, cloud: Bool?) -> Bool? {
+        cloud == true ? true : local
     }
 
     /// Adds the drinks another device logged that this phone does not have yet.
@@ -70,6 +112,39 @@ final class NightStore {
         guard !new.isEmpty else { return }
         entries.append(contentsOf: new)
         storage.saveEntries(entries)
+    }
+
+    // MARK: - Nights
+
+    /// Starts a night and saves it, with what `configure` sets on it before it is saved again.
+    func createEvent(
+        name: String?, drivingMode: Bool, bacLimit: Double?, userId: String?, startTime: Date,
+        configure: (inout NightEvent) -> Void
+    ) -> NightEvent {
+        var event = storage.createEvent(name: name, drivingMode: drivingMode, bacLimit: bacLimit,
+                                        userId: userId, startTime: startTime)
+        configure(&event)
+        storage.updateEvent(event)
+        events.append(event)
+        return event
+    }
+
+    /// Changes a night and saves it. The night as it is now, or nil when there is no such night.
+    func updateEvent(id: String, mutate: (inout NightEvent) -> Void) -> NightEvent? {
+        guard let idx = events.firstIndex(where: { $0.id == id }) else { return nil }
+        mutate(&events[idx])
+        storage.updateEvent(events[idx])
+        return events[idx]
+    }
+
+    /// Removes a night with its logs, in memory and on the phone (the storage removes the
+    /// night's logs, story and photos with it).
+    func deleteEvent(_ id: String) {
+        storage.deleteEvent(id)
+        events.removeAll { $0.id == id }
+        entries.removeAll { $0.eventId == id }
+        waterEntries.removeAll { $0.eventId == id }
+        foodEntries.removeAll { $0.eventId == id }
     }
 
     // MARK: - One night

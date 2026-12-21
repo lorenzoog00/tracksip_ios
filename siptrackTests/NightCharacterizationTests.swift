@@ -426,14 +426,14 @@ struct NightCharacterizationTests {
         let n = night(start: now.addingTimeInterval(-3600))
         let state = app(nights: [n], entries: [drink(on: n.id, at: now.addingTimeInterval(-50 * 60))])
 
-        let without = state.projectedPeakBAC(forEventId: n.id, now: now)
-        let with = state.projectedPeakBAC(forEventId: n.id, addingDrinkTypeId: "beer", now: now)
+        let without = state.nightStore.projectedPeakBAC(forEventId: n.id, now: now)
+        let with = state.nightStore.projectedPeakBAC(forEventId: n.id, addingDrinkTypeId: "beer", now: now)
 
         #expect(without > 0)
         #expect(with > without)
-        #expect(state.projectedPeakBAC(forEventId: newId(), addingDrinkTypeId: "beer") == 0)
-        #expect(state.projectedBAC(forEventId: newId(), addingDrinkTypeId: "beer") == 0)
-        #expect(state.projectedBAC(forEventId: n.id, addingDrinkTypeId: "beer")
+        #expect(state.nightStore.projectedPeakBAC(forEventId: newId(), addingDrinkTypeId: "beer") == 0)
+        #expect(state.nightStore.projectedBAC(forEventId: newId(), addingDrinkTypeId: "beer") == 0)
+        #expect(state.nightStore.projectedBAC(forEventId: n.id, addingDrinkTypeId: "beer")
                 >= state.currentBAC(for: n.id) - 1e-6)
     }
 

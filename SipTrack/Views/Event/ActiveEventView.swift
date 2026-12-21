@@ -438,20 +438,6 @@ private extension View {
     }
 }
 
-// MARK: - Pending warning model
-
-struct PendingDrinkWarning: Identifiable {
-    let drinkType: DrinkType
-    let size: ServingSizeOption?
-    let currentBAC: Double
-    let projectedBAC: Double
-    let threshold: Double
-    let thresholdLabel: String
-    let waitMinutes: Int
-
-    var id: String { drinkType.id }
-}
-
 // MARK: - DO NOT DRIVE
 
 /// How long until the BAC is below the driving limit, in whole hours and minutes
