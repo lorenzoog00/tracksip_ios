@@ -71,12 +71,15 @@ struct DrinkFormValues: Equatable {
         return lines.joined(separator: " ")
     }
 
-    /// The icons a drink can take, each with the name the drink stores for it.
-    static let iconNames: [(symbol: String, stored: String)] = [
-        ("mug.fill", "beer-outline"), ("wineglass.fill", "wine"), ("wineglass", "wine-sharp"),
-        ("sparkles", "sparkles"), ("flask.fill", "flask-outline"), ("flask", "flask"),
-        ("drop.fill", "water"), ("leaf.fill", "leaf"), ("snowflake", "snow"),
-        ("sun.max.fill", "sunny"), ("cup.and.saucer.fill", "cup"), ("fork.knife", "restaurant"),
+    /// The icons a drink can take, each with the name the drink stores for it and the one
+    /// VoiceOver reads.
+    static let iconNames: [(symbol: String, stored: String, name: String)] = [
+        ("mug.fill", "beer-outline", "Beer mug"), ("wineglass.fill", "wine", "Wine glass"),
+        ("wineglass", "wine-sharp", "Empty wine glass"), ("sparkles", "sparkles", "Sparkling"),
+        ("flask.fill", "flask-outline", "Shot"), ("flask", "flask", "Empty shot"),
+        ("drop.fill", "water", "Drop"), ("leaf.fill", "leaf", "Leaf"), ("snowflake", "snow", "Ice"),
+        ("sun.max.fill", "sunny", "Sun"), ("cup.and.saucer.fill", "cup", "Cup"),
+        ("fork.knife", "restaurant", "Food"),
     ]
 
     static var icons: [String] { iconNames.map(\.symbol) }

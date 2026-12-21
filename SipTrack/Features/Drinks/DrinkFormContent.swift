@@ -175,9 +175,10 @@ struct DrinkFormContent: View {
     // MARK: - Icon and colour
 
     private var icons: some View {
-        choiceGrid(DrinkFormValues.icons, id: \.self) { symbol in
+        choiceGrid(DrinkFormValues.iconNames, id: \.symbol) { icon in
+            let symbol = icon.symbol
             let isOn = values.icon == symbol
-            choice(symbol, isOn: isOn, action: { values.icon = symbol }) {
+            choice(icon.name, isOn: isOn, action: { values.icon = symbol }) {
                 Image(systemName: symbol)
                     .dsText(.title, weight: .regular)
                     .dynamicTypeSize(.large)
