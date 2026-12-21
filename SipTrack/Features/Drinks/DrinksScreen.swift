@@ -1,14 +1,11 @@
 import SwiftUI
 
 /// The Drinks screen: the catalog and its favourites, and what the rows open (the drink form,
-/// the Delete or Reset question). The favourites and the calories switch come from
-/// `DrinksView`, until the profile has a store of its own.
+/// the Delete or Reset question). The favourites and the calories switch are the profile's.
 struct DrinksScreen: View {
-    let favorites: Set<String>
-    let showsCalories: Bool
     var highlightsCalories = false
-    let onFavorite: (String) -> Void
     @Environment(DrinkCatalogStore.self) private var catalog
+    @Environment(ProfileStore.self) private var profile
     @Environment(SettingsEnvironment.self) private var settings
     @State private var editingDrink: DrinkType? = nil
     @State private var showCreate = false
@@ -17,13 +14,14 @@ struct DrinksScreen: View {
 
     var body: some View {
         DrinksContent(
-            rows: DrinkRowItem.rows(catalog.allDrinkTypes, filter: filter, favorites: favorites,
-                                    showsCalories: showsCalories),
+            rows: DrinkRowItem.rows(catalog.allDrinkTypes, filter: filter,
+                                    favorites: Set(profile.userProfile.favoriteDrinkIds),
+                                    showsCalories: profile.showsCalories),
             filter: $filter,
             highlightsCalories: highlightsCalories,
             actions: DrinksActions(
                 edit: { id in editingDrink = drink(id) },
-                favorite: onFavorite,
+                favorite: { profile.toggleFavorite(id: $0) },
                 delete: { deleteConfirm = drink($0) },
                 create: { showCreate = true }
             )
@@ -39,7 +37,7 @@ struct DrinksScreen: View {
     }
 
     private func form(_ existing: DrinkType?) -> some View {
-        DrinkFormScreen(existing: existing, showsCalories: showsCalories, highlightsCalories: highlightsCalories)
+        DrinkFormScreen(existing: existing, highlightsCalories: highlightsCalories)
     }
 
     private func drink(_ id: String) -> DrinkType? {
@@ -66,12 +64,13 @@ struct DrinksScreen: View {
 }
 
 /// The drink form: holds what is typed, runs the lookup that fills it in, and saves the drink.
+/// Calories show as the profile's switch says.
 struct DrinkFormScreen: View {
     let existing: DrinkType?
-    private let showsCalories: Bool
     private let highlightsCalories: Bool
     private let onSave: (DrinkType) -> Void
     @Environment(DrinkCatalogStore.self) private var catalog
+    @Environment(ProfileStore.self) private var profile
     @Environment(\.dismiss) private var dismiss
 
     @State private var values: DrinkFormValues
@@ -81,11 +80,10 @@ struct DrinkFormScreen: View {
     @State private var lookupsLeft: Int?
 
     init(
-        existing: DrinkType?, showsCalories: Bool, highlightsCalories: Bool = false,
+        existing: DrinkType?, highlightsCalories: Bool = false,
         suggestedName: String = "", onSave: @escaping (DrinkType) -> Void = { _ in }
     ) {
         self.existing = existing
-        self.showsCalories = showsCalories
         self.highlightsCalories = highlightsCalories
         self.onSave = onSave
         _values = State(initialValue: DrinkFormValues(existing: existing, suggestedName: suggestedName))
@@ -98,7 +96,7 @@ struct DrinkFormScreen: View {
         NavigationStack {
             DrinkFormContent(
                 values: $values, query: $lookupQuery, lookup: lookupState, note: lookupNote,
-                isNew: existing == nil, showsCalories: showsCalories,
+                isNew: existing == nil, showsCalories: profile.showsCalories,
                 highlightsCalories: highlightsCalories,
                 onAutofill: autofill, onCancel: { dismiss() }, onSave: save
             )

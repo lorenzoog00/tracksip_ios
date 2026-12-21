@@ -779,7 +779,7 @@ struct NightDrinkDrawer: View {
                 }
             }
             .sheet(isPresented: $showNewDrink) {
-                EditDrinkView(existing: nil)
+                DrinkFormScreen(existing: nil)
             }
         }
         // "How many milliliters?" is a notice: it has to show over this sheet.

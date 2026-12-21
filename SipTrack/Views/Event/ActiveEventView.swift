@@ -103,7 +103,7 @@ struct ActiveEventView: View {
             ToolbarItem(placement: .navigationBarTrailing) { statsButton }
         }
         .onAppear { Haptics.shared.prepare() }
-        .navigationDestination(isPresented: $showDrinksScreen) { DrinksView().endsAboveAppTabBar() }
+        .navigationDestination(isPresented: $showDrinksScreen) { DrinksScreen().endsAboveAppTabBar() }
         .sheet(isPresented: $showDrawer, onDismiss: { afterDrawer(event: event, bacLimit: bacLimit) }) {
             NightDrinkDrawer(
                 event: event,
