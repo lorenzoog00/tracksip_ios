@@ -1981,6 +1981,18 @@ struct PhotoPostsTests {
         #expect(FriendActionCoordinator.reportKey(uid: "a") == "a")
         #expect(FriendActionCoordinator.reportKey(uid: "a", postId: "p1") != "a")
     }
+
+    @Test func aFailedReportIsKeptForTheDialogsToShowAndThanksNobody() async {
+        let coordinator = FriendActionCoordinator()
+        let friend = FriendProfile(uid: "a", username: "a", photoURL: nil, avatarColor: "#fff")
+        coordinator.submitReport(friend) { throw URLError(.notConnectedToInternet) }
+        for _ in 0..<200 where !coordinator.busy.isEmpty {
+            try? await Task.sleep(for: .milliseconds(5))
+        }
+        #expect(coordinator.failure?.title == "Couldn't send report")
+        #expect(coordinator.failure?.message == URLError(.notConnectedToInternet).localizedDescription)
+        #expect(coordinator.thanksTarget == nil)
+    }
 }
 
 /// What the reports in a test sent.

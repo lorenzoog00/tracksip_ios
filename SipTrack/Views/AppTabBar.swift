@@ -792,7 +792,7 @@ struct AppTabBar: View {
     private func tabIcon(_ tab: AppTab, selected isSelected: Bool) -> some View {
         if tab == .settings, let profile {
             // The size of the other tabs' icons, so it sits in the bar like them.
-            AvatarView(profile: profile, size: 24)
+            DSAvatar(name: profile.username, colorHex: profile.avatarColor, photoURL: profile.photoURL, size: .small)
                 .overlay {
                     Circle().strokeBorder(Color.white.opacity(isSelected ? 1 : 0.15),
                                           lineWidth: isSelected ? 2 : 1)

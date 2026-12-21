@@ -367,7 +367,7 @@ struct RootView: View {
 
     /// A friend link. Kept on the phone while it can't show (signed out, onboarding, the
     /// update wall) and brought back by `resumeHeldFriendLink`; otherwise left set for
-    /// SocialRootView to present and clear.
+    /// SocialRootScreen to present and clear.
     private func handleFriendLink() {
         guard let name = router.pendingFriendLink else { return }
         switch pendingLinkGate {

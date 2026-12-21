@@ -70,11 +70,8 @@ struct AddFriendSheet: View {
         }
         .background(DSColor.background)
         .preferredColorScheme(.dark)
-        .friendActionDialogs(coordinator)
-        .onAppear {
-            // A notice would show under the sheet: the error goes under the button instead.
-            coordinator.errorHandler = { title, message in errorText = "\(title): \(message)" }
-        }
+        // A notice would show under the sheet: the error goes under the button instead.
+        .friendActionDialogs(coordinator) { errorText = "\($0.title): \($0.message)" }
         .task(id: username) { await resolve() }
         .onChange(of: friends.blocked.map(\.uid)) { _, ids in
             if case .found(let profile) = lookup, ids.contains(profile.uid) { dismiss() }

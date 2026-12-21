@@ -8,7 +8,6 @@ struct CheersCover: View {
     @Environment(\.socialServices) private var services
     @Environment(\.dismiss) private var dismiss
     private let store: ThreadStore
-    @State private var holdsStore = false
 
     init(pair: CheersPair, myUid: String) {
         self.pair = pair
@@ -19,19 +18,8 @@ struct CheersCover: View {
         CheersScreen(pair: pair, cheered: store.myReaction == PhotoDoubleTap.reaction,
                      onCheers: cheers, onContinue: { dismiss() })
             .preferredColorScheme(.dark)
-            .onAppear {
-                services.haptic(.success)
-                if !holdsStore {
-                    store.hold()
-                    holdsStore = true
-                }
-            }
-            .onDisappear {
-                if holdsStore {
-                    store.release()
-                    holdsStore = false
-                }
-            }
+            .holdsThread(store)
+            .onAppear { services.haptic(.success) }
     }
 
     private func cheers() {

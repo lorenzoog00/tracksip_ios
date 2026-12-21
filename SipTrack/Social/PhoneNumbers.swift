@@ -71,6 +71,23 @@ enum PhoneNumbers {
     /// Every country PhoneNumberKit knows, sorted by name in the user's language.
     static var countries: [PhoneCountry] { allCountries }
 
+    /// The countries a search in the country picker finds: by dial code when it is only
+    /// digits (and a "+"), matching the code's leading digits ("52", "+52"); else by name
+    /// ("mex", "México"). Every country for an empty search.
+    static func countries(matching query: String) -> [PhoneCountry] {
+        let trimmed = query.trimmingCharacters(in: .whitespaces)
+        guard !trimmed.isEmpty else { return countries }
+        let isDialCode = trimmed.allSatisfy { character in
+            (character.isASCII && character.isWholeNumber) || character == "+" || character == " "
+        }
+        guard isDialCode else {
+            return countries.filter { country in country.name.localizedStandardContains(trimmed) }
+        }
+        let digits = trimmed.filter { character in character.isASCII && character.isWholeNumber }
+        guard !digits.isEmpty else { return countries }
+        return countries.filter { country in String(country.dialCode).hasPrefix(digits) }
+    }
+
     /// The device's region when PhoneNumberKit knows it, else Mexico.
     static var defaultRegion: String {
         if let region = Locale.current.region?.identifier.uppercased(), isCountryCode(region) {

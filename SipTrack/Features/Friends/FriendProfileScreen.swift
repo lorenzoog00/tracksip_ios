@@ -66,9 +66,9 @@ struct FriendProfileScreen: View {
             Button("Cancel request", role: .destructive) { cancel() }
             Button("Keep request", role: .cancel) {}
         }
-        .navigationDestination(isPresented: openedNightBinding) {
+        .navigationDestination(isPresented: $openedNight.isPresent()) {
             if let openedNight {
-                FriendNightView(item: openedNight)
+                FriendNightScreen(item: openedNight)
                     .endsAboveAppTabBar()
             }
         }
@@ -101,13 +101,6 @@ struct FriendProfileScreen: View {
             Label("More options", systemImage: "ellipsis")
         }
         .disabled(coordinator.isBusy(profile))
-    }
-
-    private var openedNightBinding: Binding<Bool> {
-        Binding(
-            get: { openedNight != nil },
-            set: { if !$0 { openedNight = nil } }
-        )
     }
 
     // MARK: - Actions
@@ -311,7 +304,7 @@ struct FriendProfileContent: View {
     private func cards(_ items: [FeedItem]) -> some View {
         VStack(spacing: DSSpacing.s) {
             ForEach(items) { item in
-                FeedPostCard(item: item, now: now, isMine: false, onOpenNight: { onOpenNight(item) })
+                FriendNightCard(night: FriendNightSummary(item, now: now), open: { onOpenNight(item) })
             }
         }
     }

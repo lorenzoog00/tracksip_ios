@@ -80,7 +80,7 @@ struct ActivityPhotoView: View {
         .toolbar(.visible, for: .navigationBar)
         .navigationDestination(isPresented: openedNightBinding) {
             if let openedNight {
-                FriendNightView(item: openedNight)
+                FriendNightScreen(item: openedNight)
                     .endsAboveAppTabBar()
             }
         }
@@ -91,7 +91,7 @@ struct ActivityPhotoView: View {
             }
         }
         .sheet(item: $thread) { sheet in
-            NightThreadSheet(
+            CommentsSheet(
                 key: sheet.key,
                 ownerName: ActivityPhotoResolve.ownerName(target: sheet, nights: nights),
                 highlightCommentId: sheet.commentId,
@@ -158,18 +158,17 @@ struct ActivityPhotoView: View {
 
     private func card(_ item: PhotoFeedItem, now: Date) -> some View {
         ScrollView {
-            PhotoPostCard(
-                item: item,
-                now: now,
-                onOpenThread: { openThread(typing: $0) },
-                onOpenNight: { openedNight = FeedItem(profile: item.profile, night: item.night) },
+            PhotoPostCard(item: item, now: now, actions: PostActions(
+                openThread: { openThread(typing: true) },
+                readThread: { openThread(typing: false) },
+                openNight: { openedNight = FeedItem(profile: item.profile, night: item.night) },
                 // No profile of mine to open from here.
-                onOpenProfile: item.isMine ? nil : { openedProfile = item.profile },
-                onDelete: { confirmDelete(item.post) },
-                onReport: { report(item) },
-                onBlock: { actions.blockTarget = item.profile },
-                onZoom: { zoom.set(item.id, zooming: $0) }
-            )
+                openProfile: item.isMine ? nil : { openedProfile = item.profile },
+                delete: { confirmDelete(item.post) },
+                report: { report(item) },
+                block: { actions.blockTarget = item.profile },
+                zoom: { zoom.set(item.id, zooming: $0) }
+            ))
             .padding(.horizontal, DSSpacing.m)
             .padding(.vertical, DSSpacing.s)
         }
@@ -213,22 +212,15 @@ struct ActivityPhotoView: View {
     private func report(_ item: PhotoFeedItem) {
         reportedId = item.post.id
         photoFeed.hide(item.post.id)
-        actions.reportPost(item.post, by: item.profile)
+        actions.reportPost(item.post, by: item.profile, store: friends)
     }
 
     /// "Delete photo?", as on the feed.
     private func confirmDelete(_ post: PhotoPost) {
         let isLocal = photoFeed.isOnThisPhone(post)
-        NoticeCenter.shared.show(Notice(
-            icon: "trash.fill",
-            tone: .danger,
-            title: "Delete photo?",
-            message: PhotoDeleteCopy.message(isLocal: isLocal, isPending: false),
-            actions: [
-                NoticeAction("Delete photo", kind: .destructive, handler: { deletePost(post) }),
-                NoticeAction("Cancel", kind: .quiet)
-            ]
-        ))
+        NoticeCenter.shared.show(.deletePhoto(message: PhotoDeleteCopy.message(isLocal: isLocal, isPending: false)) {
+            deletePost(post)
+        })
     }
 
     /// Once it's deleted, an open night screen recounts its photos and this screen goes

@@ -735,6 +735,11 @@ final class FriendsStore: ObservableObject {
         try await service.reportComment(commentId, by: authorUid, on: key)
     }
 
+    /// Reports one photo `post.owner` posted.
+    func reportPost(_ post: PhotoPost) async throws {
+        try await service.reportPost(post)
+    }
+
     /// nil removes the photo.
     func setAvatar(_ image: UIImage?) async throws {
         var jpeg: Data?

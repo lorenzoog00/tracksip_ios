@@ -25,7 +25,8 @@ struct AppTabsView: View {
             nights
                 .tabLayer(.home, selected: router.selectedTab)
             if built(.social) {
-                SocialRootView()
+                SocialRootScreen(host: SocialTabHost(
+                    barCovers: .shared, friendPhotosLoaded: { LaunchFeedState.shared.report(friendPhotosLoaded: $0) }))
                     .tabLayer(.social, selected: router.selectedTab)
             }
             if built(.search) {
@@ -481,7 +482,7 @@ private struct AppTabBarSlot: View {
     /// would post.
     private var nudgesPhoto: Bool {
         guard let night = appState.activeEvent, let nudge = appState.photoNudge else { return false }
-        return nudge.shows(on: night.id, at: Date()) && !night.isIncognito && appState.postingIdentity.mayPost
+        return nudge.shows(on: night.id, at: Date()) && appState.postingIdentity.canPost(during: night)
     }
 
     private var centerHint: String {

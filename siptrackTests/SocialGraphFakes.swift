@@ -112,6 +112,7 @@ final class FakeFriendsService: FriendsService {
     func reportComment(_ commentId: String, by authorUid: String, on key: NightKey) async throws {
         try record("reportComment \(commentId)")
     }
+    func reportPost(_ post: PhotoPost) async throws { try record("reportPost \(post.id)") }
     func setAvatar(jpeg: Data?) async throws { try record("setAvatar") }
 }
 

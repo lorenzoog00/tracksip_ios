@@ -3,7 +3,7 @@ import SwiftUI
 /// A photo's comments, as a sheet: holds the photo's `ThreadStore` while it is up, asks
 /// it again every few seconds, and hands `CommentsSheetContent` what it shows, blocked people
 /// left out.
-struct NightThreadSheet: View {
+struct CommentsSheet: View {
     let key: NightKey
     let ownerName: String
     /// The comment to mark; nil marks nothing.
@@ -13,13 +13,12 @@ struct NightThreadSheet: View {
 
     @EnvironmentObject private var friends: FriendsStore
     @Environment(\.socialServices) private var services
+    @Environment(\.clock) private var clock
     private let store: ThreadStore
     @StateObject private var actions = FriendActionCoordinator()
     @State private var draft = ""
     @State private var picked: [String] = []
     @State private var reportTarget: ThreadComment?
-    /// This sheet holds its store (`ThreadStore.hold()`) while it is up.
-    @State private var holdsStore = false
 
     init(key: NightKey, ownerName: String, highlightCommentId: String? = nil, typing: Bool = false) {
         self.key = key
@@ -69,7 +68,7 @@ struct NightThreadSheet: View {
         .presentationBackground(DSColor.background)
         .friendActionDialogs(actions)
         .confirmationDialog("Report @\(reportTarget.map(displayName) ?? "")?",
-                            isPresented: Binding(get: { reportTarget != nil }, set: { if !$0 { reportTarget = nil } }),
+                            isPresented: $reportTarget.isPresent(),
                             titleVisibility: .visible, presenting: reportTarget) { comment in
             Button("Report", role: .destructive) {
                 // The server keeps a copy of the text with the author's username; the
@@ -83,24 +82,13 @@ struct NightThreadSheet: View {
         }
         // The app's notices are hosted under the sheet; show them on it too.
         .noticeHost()
-        .onAppear {
-            syncUsername()
-            if !holdsStore {
-                store.hold()
-                holdsStore = true
-            }
-        }
-        .onDisappear {
-            if holdsStore {
-                store.release()
-                holdsStore = false
-            }
-        }
+        .holdsThread(store)
+        .onAppear(perform: syncUsername)
         .onChange(of: friends.myProfile?.username) { _, _ in syncUsername() }
         .task {
             await store.refresh()
             while !Task.isCancelled {
-                do { try await Task.sleep(for: .seconds(5)) } catch { break }
+                do { try await clock.sleep(for: .seconds(5)) } catch { break }
                 await store.refresh()
             }
         }

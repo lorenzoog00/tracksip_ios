@@ -177,19 +177,23 @@ struct ActivityView: View {
         let faces = people(row)
         if faces.count >= 2 {
             ZStack(alignment: .topLeading) {
-                AvatarView(profile: faces[0], size: 28)
-                AvatarView(profile: faces[1], size: 28)
+                avatar(faces[0], size: .small)
+                avatar(faces[1], size: .small)
                     .padding(2)
                     .background(Circle().fill(AppColors.background))
                     .offset(x: 8, y: 8)
             }
             .frame(width: Self.avatarSize, height: Self.avatarSize, alignment: .topLeading)
         } else if let face = faces.first {
-            AvatarView(profile: face, size: Self.avatarSize)
+            avatar(face, size: .regular)
         } else {
             Color.clear
                 .frame(width: Self.avatarSize, height: Self.avatarSize)
         }
+    }
+
+    private func avatar(_ profile: FriendProfile, size: DSAvatar.Size) -> some View {
+        DSAvatar(name: profile.username, colorHex: profile.avatarColor, photoURL: profile.photoURL, size: size)
     }
 
     /// Who a row shows: the request's sender, up to the two newest reactors with a name, or
