@@ -370,7 +370,7 @@ final class FriendsStore: ObservableObject {
         myEndedListener = nil
         myEndedNights = []
         // Thread listeners belong to this account; the next one starts clean.
-        NightThreadStore.clearCache()
+        ThreadStore.clearCache()
         friendUids = []
         incomingUids = []
         incomingDates = [:]

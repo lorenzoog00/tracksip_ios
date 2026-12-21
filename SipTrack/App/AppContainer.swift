@@ -60,6 +60,8 @@ final class AppContainer {
         self.contacts = contacts
         self.auth = auth
         self.friendsLocal = friendsLocal
+        // Reactions and comments: every `ThreadStore` made from here on goes through it.
+        ThreadStore.service = FirebaseThreadService()
         findFriends = FindFriendsStore(social: social, contacts: contacts, auth: auth, local: friendsLocal,
                                        uid: { friendsStore.currentUid })
         invites = InviteEnvironment(
