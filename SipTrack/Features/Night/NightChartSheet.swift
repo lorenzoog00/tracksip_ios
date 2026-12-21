@@ -26,7 +26,8 @@ struct NightChartSheet: View {
                             relatedTime = nil
                         }
                     ),
-                    relatedTime: relatedTime
+                    relatedTime: relatedTime,
+                    showsTitle: false
                 )
                 .padding(.horizontal, DSSpacing.m)
                 .padding(.vertical, DSSpacing.s)
