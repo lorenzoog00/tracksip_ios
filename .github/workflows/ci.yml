@@ -66,7 +66,10 @@ jobs:
     name: Build & test (iOS Simulator)
     # Not macos-latest: that is still Xcode 26, and Apple requires the iOS 27 SDK for
     # every upload from April 2027 (ITMS-90725). testflight.yml must match.
-    runs-on: xcode-27
+    # When the repository variable MAC_RUNNER is 'self-hosted', the owner's Mac (label
+    # `tracksip`) builds instead. Never for a pull request from a fork: the repository
+    # is public, and a fork's code would then run on that Mac. Those stay on GitHub.
+    runs-on: ${{ (vars.MAC_RUNNER == 'self-hosted' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON('["self-hosted", "macOS", "tracksip"]') || 'xcode-27' }}
     # Room for the build (about 10 min), the Test step (at most 90 min, see there),
     # the app walkthrough (at most 35 min, and only after the tests passed), the
     # uploads (at most 13 min) and the device archive (at most 30 min) on a pull
