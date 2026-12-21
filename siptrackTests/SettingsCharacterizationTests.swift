@@ -188,14 +188,14 @@ struct SettingsCharacterizationTests {
             profile.driverType = .general
             state.updateUserProfile(profile)
 
-            state.updateSetting { $0.driverType = .novice }
+            state.profileStore.updateSetting { $0.driverType = .novice }
             #expect(state.userProfile.bacLimit == 0.02)
-            state.updateSetting { $0.driverType = .commercial }
+            state.profileStore.updateSetting { $0.driverType = .commercial }
             #expect(state.userProfile.bacLimit == 0.04)
-            state.updateSetting { $0.countryCode = "DE" }
+            state.profileStore.updateSetting { $0.countryCode = "DE" }
             #expect(state.userProfile.bacLimit == 0.00)
             // With a country set, a limit typed in by hand gives way to the country's.
-            state.updateSetting { $0.bacLimit = 0.08 }
+            state.profileStore.updateSetting { $0.bacLimit = 0.08 }
             #expect(state.userProfile.bacLimit == 0.00)
         }
     }
@@ -206,11 +206,11 @@ struct SettingsCharacterizationTests {
             profile.countryCode = nil
             state.updateUserProfile(profile)
 
-            state.updateSetting { $0.bacLimit = 0.05 }
+            state.profileStore.updateSetting { $0.bacLimit = 0.05 }
             #expect(state.userProfile.bacLimit == 0.05)
-            state.updateSetting { $0.driverType = .novice }
+            state.profileStore.updateSetting { $0.driverType = .novice }
             #expect(state.userProfile.bacLimit == 0.05)
-            state.updateSetting { $0.countryCode = nil }
+            state.profileStore.updateSetting { $0.countryCode = nil }
             #expect(state.userProfile.bacLimit == 0.05)
         }
     }
@@ -224,7 +224,7 @@ struct SettingsCharacterizationTests {
             profile.incognitoByDefault = false
             state.updateUserProfile(profile)
 
-            let incognito = state.settingBinding(\.incognitoByDefault)
+            let incognito = state.profileStore.binding(\.incognitoByDefault)
             #expect(incognito.wrappedValue == false)
             incognito.wrappedValue = true
             #expect(state.userProfile.incognitoByDefault == true)

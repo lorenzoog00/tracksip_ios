@@ -6,21 +6,21 @@ import SwiftUI
 /// no country is set, and whether to look for the country on launch. Each choice saves at
 /// once.
 struct DrinkDriveLimitScreen: View {
-    @EnvironmentObject private var appState: AppState
+    @Environment(ProfileStore.self) private var profileStore
 
-    private var profile: UserProfile { appState.userProfile }
+    private var profile: UserProfile { profileStore.userProfile }
 
     var body: some View {
         SettingsScrollPage("Drink-drive limit") {
             SettingsSection {
                 countryRow
-                SettingsPickerRow("Driver type", selection: appState.settingBinding(\.driverType),
+                SettingsPickerRow("Driver type", selection: profileStore.binding(\.driverType),
                                   segments: DriverType.allCases.map { (value: $0, title: $0.displayName) },
                                   note: profile.driverType.sub)
                 if let country = LegalBACLimits.find(profile.countryCode) {
                     resolvedLimitRow(country)
                 } else {
-                    SettingsPickerRow("BAC limit", selection: appState.settingBinding(\.bacLimit),
+                    SettingsPickerRow("BAC limit", selection: profileStore.binding(\.bacLimit),
                                       segments: Self.manualLimits.map { (value: $0, title: String(format: "%.2f%%", $0)) })
                 }
             } footer: {
@@ -41,14 +41,14 @@ struct DrinkDriveLimitScreen: View {
     private var countryRow: some View {
         Menu {
             Button {
-                appState.updateSetting { $0.countryCode = nil }
+                profileStore.updateSetting { $0.countryCode = nil }
             } label: {
                 Label("Not set", systemImage: "globe")
             }
             Divider()
             ForEach(LegalBACLimits.all) { c in
                 Button {
-                    appState.updateSetting { $0.countryCode = c.countryCode }
+                    profileStore.updateSetting { $0.countryCode = c.countryCode }
                 } label: {
                     Text("\(c.flagEmoji)  \(c.name)   \(String(format: "%.2f%%", c.general))")
                 }
@@ -81,6 +81,6 @@ struct DrinkDriveLimitScreen: View {
     /// detected-country sheet sets.
     private var detectCountryBinding: Binding<Bool> {
         Binding(get: { !profile.countryDetectionDisabled },
-                set: { on in appState.updateSetting { $0.countryDetectionDisabled = !on } })
+                set: { on in profileStore.updateSetting { $0.countryDetectionDisabled = !on } })
     }
 }

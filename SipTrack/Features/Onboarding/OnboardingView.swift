@@ -6,7 +6,8 @@ import SwiftUI
 /// phone number, with "Not now". Steps already done are skipped (`GuidedSetup.steps`), and
 /// it ends on Social.
 struct OnboardingView: View {
-    @EnvironmentObject private var appState: AppState
+    @Environment(ProfileStore.self) private var profileStore
+    @Environment(SessionStore.self) private var session
     @Environment(Router.self) private var router
     @EnvironmentObject private var friends: FriendsStore
     @EnvironmentObject private var firebase: FirebaseManager
@@ -81,11 +82,11 @@ struct OnboardingView: View {
     private func preparePlan() async {
         guard plan == nil else { return }
         let stillHere = await GuidedSetup.waitForPlan {
-            (friends.profileLoaded || friends.profileFailed) && !appState.isRestoringCloudProfile
+            (friends.profileLoaded || friends.profileFailed) && !session.isRestoringCloudProfile
         }
         guard stillHere, plan == nil else { return }
         let uid = firebase.currentUserId() ?? ""
-        let profile = appState.userProfile
+        let profile = profileStore.userProfile
         let steps = GuidedSetup.steps(
             profileKnown: friends.profileLoaded,
             hasUsername: friends.myProfile != nil,
@@ -111,7 +112,7 @@ struct OnboardingView: View {
     private func saveBody() {
         let year = Calendar.current.component(.year, from: Date())
         guard entry.isValid(currentYear: year) else { return }
-        appState.updateSetting { entry.write(to: &$0, currentYear: year) }
+        profileStore.updateSetting { entry.write(to: &$0, currentYear: year) }
         savedBody = true
         if let uid = firebase.currentUserId() { GuidedSetupProgress.markBodyDone(uid: uid) }
         advance()
@@ -122,11 +123,11 @@ struct OnboardingView: View {
         coachOn = on
         disclaimerAcceptedAt = acceptedAt
         // Chosen on the disclaimer, next to what Coach shares with Anthropic.
-        appState.updateSetting { profile in
+        profileStore.updateSetting { profile in
             profile.disclaimerAcceptedAt = acceptedAt
             profile.aiReportsEnabled = on
         }
-        if let uid = appState.currentUserId { CoachIntro.markAnswered(uid: uid) }
+        if let uid = session.currentUserId { CoachIntro.markAnswered(uid: uid) }
         advance()
     }
 
@@ -136,7 +137,7 @@ struct OnboardingView: View {
     private func finish() {
         guard !finished else { return }
         finished = true
-        var profile = appState.userProfile
+        var profile = profileStore.userProfile
         if savedBody {
             entry.write(to: &profile, currentYear: Calendar.current.component(.year, from: Date()))
         }
@@ -146,6 +147,6 @@ struct OnboardingView: View {
         }
         profile.onboardingComplete = true
         router.selectedTab = .social
-        appState.updateUserProfile(profile)
+        profileStore.update(profile)
     }
 }
