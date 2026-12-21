@@ -1,13 +1,5 @@
 import SwiftUI
 
-extension Notice {
-    /// A failure that has no place on the screen: what failed, why, and OK.
-    static func failure(_ title: String, message: String) -> Notice {
-        Notice(icon: "exclamationmark.triangle.fill", tone: .danger, title: title, message: message,
-               actions: [NoticeAction("OK")])
-    }
-}
-
 extension NoticeCenter {
     /// Shows `Notice.failure`. The default of a store that is made outside any view, and so
     /// can't read `showNotice` from the environment (`ThreadStore`).

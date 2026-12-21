@@ -36,7 +36,7 @@ struct LiveBubblesScreenshotTests {
                     .padding(.top, 24)
                 Spacer()
             }
-            .background(AppColors.background)
+            .background(DSColor.background)
             .environment(\.dynamicTypeSize, text)
             .preferredColorScheme(.dark)
             try ScreenshotRig.save(try await ScreenshotRig.draw(row, height: 260, in: scene, settle: .milliseconds(1200)),

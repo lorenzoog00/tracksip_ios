@@ -31,7 +31,7 @@ private struct OpenOnNights: View {
     let route: Route
 
     var body: some View {
-        AppColors.background
+        DSColor.background
             .ignoresSafeArea()
             .task {
                 router.pendingEventRoute = route

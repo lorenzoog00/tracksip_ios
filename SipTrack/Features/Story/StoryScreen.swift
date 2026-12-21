@@ -298,7 +298,7 @@ struct StoryScreen: View {
             }
             .padding(StoryLayout.exportPadding)
             .frame(maxWidth: StoryLayout.exportWidth)
-            .premiumCard(radius: 18)
+            .background(DSColor.surface, in: RoundedRectangle(cornerRadius: DSRadius.card, style: .continuous))
         }
     }
 
@@ -515,7 +515,7 @@ struct StoryMoviePreview: View {
                     .frame(maxWidth: .infinity)
             }
             .buttonStyle(.borderedProminent)
-            .tint(AppColors.accent)
+            .tint(DSColor.accent)
         }
         .padding()
         .background(DSColor.background.ignoresSafeArea())
