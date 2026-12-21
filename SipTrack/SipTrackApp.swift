@@ -22,6 +22,7 @@ struct SipTrackApp: App {
     private var nightStories: NightStoryStore { AppContainer.shared.nightStories }
     private var nightCamera: NightCameraStore { AppContainer.shared.nightCamera }
     private var monitoring: any Monitoring { AppContainer.shared.monitoring }
+    private var container: AppContainer { AppContainer.shared }
 
     /// The autoclosures run when SwiftUI first builds the state objects, which
     /// configures Firebase and builds `AppContainer` (see `FirebaseSetup`).
@@ -36,8 +37,14 @@ struct SipTrackApp: App {
 
     var body: some Scene {
         WindowGroup {
-            RootView()
+            RootView(effects: container.rootEffects)
                 .appStores(app)
+                .environmentObject(container.tabBarCovers)
+                .environmentObject(container.tabBarVisibility)
+                .environmentObject(container.keyboard)
+                .environmentObject(container.launchFeed)
+                .environmentObject(NoticeCenter.shared)
+                .environment(\.appTabBarClaimer, container.tabBarVisibility.claimer)
                 .environmentObject(friends)
                 .environmentObject(activity)
                 .environmentObject(firebase)

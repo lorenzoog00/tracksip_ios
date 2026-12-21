@@ -59,7 +59,10 @@ struct PostingScreenshotTests {
                 let content = ZStack {
                     AppColors.background.ignoresSafeArea()
                 }
-                .appTabBar(onReselect: { _ in }, onCreateAccount: {})
+                .modifier(AppTabBarHost(onReselect: { _ in }, onCreateAccount: {}))
+                .environmentObject(AppTabBarVisibility())
+                .environmentObject(KeyboardPresence())
+                .environmentObject(AppTabBarCovers())
                 .toastHost()
                 .environment(\.dynamicTypeSize, size.text)
                 .appStores(state)

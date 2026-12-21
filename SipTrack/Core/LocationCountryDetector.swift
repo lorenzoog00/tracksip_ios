@@ -15,6 +15,14 @@ enum CountryDetectionResult: Equatable, Identifiable {
         case .unknownCountry(let c, _): return "u-\(c)"
         }
     }
+
+    /// The country's ISO code, matched or not.
+    var countryCode: String {
+        switch self {
+        case .matched(let c):           return c.countryCode
+        case .unknownCountry(let c, _): return c
+        }
+    }
 }
 
 // One-shot location → reverse-geocode → country lookup, so we can offer the

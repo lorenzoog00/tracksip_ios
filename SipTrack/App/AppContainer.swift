@@ -42,6 +42,32 @@ final class AppContainer {
     let nightStories = NightStoryStore(storage: DataStore.shared, photos: { NightPhotoStore.assets(eventId: $0) },
                                        deletePhoto: { await PhotoPostCenter.shared.delete(localAssetId: $0) })
 
+    // The app's shell: what the tab bar, the launch logo and the root read and report.
+    /// The centre's sheet and camera, up or on their way down.
+    let tabBarCovers = AppTabBarCovers()
+    /// The screens hiding the bar.
+    let tabBarVisibility = AppTabBarVisibility()
+    let keyboard = KeyboardPresence()
+    /// Social's first answer, and whether the launch logo still covers the app.
+    let launchFeed = LaunchFeedState()
+    /// What the root sets off beyond its stores.
+    let rootEffects = RootEffects(
+        noticeShowing: { NoticeCenter.shared.current != nil },
+        dismissToasts: { ToastCenter.shared.dismissAll() },
+        wallToasts: { ToastCenter.shared.setWalled($0) },
+        allowTrackingPrompt: { await TrackingPermission.shared.setPromptsAllowed($0) },
+        turnOnAppNews: {
+            if await WaterReminderManager.shared.requestPermissionIfNeeded() {
+                await PushRegistration.registerIfAuthorized()
+            }
+            try? await FirebaseManager.shared.setNotificationPref("app_news", on: true)
+        },
+        appIsActive: { UIApplication.shared.applicationState == .active },
+        endEditing: {
+            UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+        }
+    )
+
     private init() {
         // Normally a no-op: didFinishLaunching configured Firebase already. Kept so
         // nothing can reach the stores before Firebase exists.

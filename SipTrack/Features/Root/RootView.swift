@@ -1,144 +1,12 @@
-import Combine
 import SwiftUI
 
-/// Shown for the second or two between signing in and the cloud profile
-/// landing. Deliberately says nothing about setting anything up: for the
-/// returning user this is the common case, and it is about to disappear.
-struct RestoringProfileView: View {
-    var body: some View {
-        ZStack {
-            AppColors.background.ignoresSafeArea()
-            VStack(spacing: 16) {
-                ProgressView()
-                    .tint(AppColors.accent)
-                    .scaleEffect(1.2)
-                Text("Getting your account")
-                    .font(.system(size: 17))
-                    .foregroundStyle(AppColors.textSecondary)
-            }
-        }
-    }
-}
-
-/// The tabs of the bottom bar (`AppTabBar`).
-nonisolated enum AppTab: Hashable {
-    /// The Nights screen (the old Home); the case name stays `home`.
-    case home, social, search, settings
-}
-
-extension AppTab {
-    /// The screen the app opens on, and returns to after a sign-out.
-    static let launch: AppTab = .social
-}
-
-/// The full-screen state RootView shows. Pure, so the order of the checks is tested.
-nonisolated enum RootScreen: Equatable {
-    case loadingLocalData, welcome, restoringProfile, onboarding, tabs
-
-    /// `welcomeDismissed`: "Not now" on the welcome (`SessionStore.shouldShowAuth` false).
-    static func pick(localDataReady: Bool, sessionKnown: Bool, signedIn: Bool, welcomeDismissed: Bool,
-                     onboardingComplete: Bool, restoringProfile: Bool) -> RootScreen {
-        // Started before the phone's first unlock after a restart: the profile on the
-        // phone is unread, so "has this account been set up?" has no answer yet.
-        // Deciding anyway is what asked people for their weight again after a dead
-        // battery.
-        guard localDataReady else { return .loadingLocalData }
-        // Firebase hasn't said yet whether anyone is signed in: not "signed out" yet.
-        guard sessionKnown else { return .loadingLocalData }
-        // Signed out: the welcome (Apple, Google or email) at every cold start and after
-        // a sign-out, until "Not now" leaves the tabs' signed-out screens for this run.
-        // Never the tabs straight away: Social had nothing to connect to and said
-        // "Connecting…" for good.
-        guard signedIn else { return welcomeDismissed ? .tabs : .welcome }
-        // Signing out wipes the local profile, so the instant someone signs back in
-        // a returning user is indistinguishable from a new one. Wait for the cloud
-        // to say which, instead of asking a long-standing customer for their weight
-        // again, and worse, overwriting the real measurements when they answer.
-        guard onboardingComplete else { return restoringProfile ? .restoringProfile : .onboarding }
-        return .tabs
-    }
-}
-
-/// When the tracking prompt may show: over the tabs only, once the launch logo has gone.
-/// Never over the welcome, sign-up or the update wall, so a new account meets it when
-/// sign-up finishes. Pure, so it is tested.
-nonisolated enum ConsentTiming {
-    static func mayPrompt(screen: RootScreen, updateRequired: Bool, covered: Bool) -> Bool {
-        screen == .tabs && !updateRequired && !covered
-    }
-}
-
-/// Opens `TrackingPermission`'s prompt when `ConsentTiming` allows, and closes it again
-/// when the tabs go (a sign-out). A modifier of its own so RootView isn't rebuilt
-/// whenever the launch feed state changes.
-private struct ConsentPromptHost: ViewModifier {
-    let screen: RootScreen
-    let updateRequired: Bool
-
-    @ObservedObject private var launch = LaunchFeedState.shared
-
-    func body(content: Content) -> some View {
-        content.onChange(of: ConsentTiming.mayPrompt(screen: screen, updateRequired: updateRequired,
-                                                     covered: launch.isCovered),
-                         initial: true) { _, may in
-            Task { await TrackingPermission.shared.setPromptsAllowed(may) }
-        }
-    }
-}
-
-/// Covers the whole app when this version is below `RequiredUpdate`'s
-/// minimum. No close button: the only way out is the App Store.
-struct UpdateRequiredView: View {
-    var body: some View {
-        ZStack {
-            AppColors.background.ignoresSafeArea()
-            VStack(spacing: 20) {
-                Image(systemName: "arrow.down.app.fill")
-                    .font(.system(size: 56))
-                    .foregroundStyle(AppColors.accent)
-                    .accessibilityHidden(true)
-                VStack(spacing: 8) {
-                    Text("Update required")
-                        .font(.system(size: 24, weight: .bold))
-                        .foregroundStyle(AppColors.text)
-                    Text("This version of Tracksip is no longer supported. Update to keep tracking your nights.")
-                        .font(.system(size: 17))
-                        .foregroundStyle(AppColors.textSecondary)
-                        .multilineTextAlignment(.center)
-                }
-                .padding(.horizontal, 32)
-                Link(destination: AppStoreUpdate.productURL) {
-                    Text("Update on the App Store")
-                        .font(.system(size: 18, weight: .semibold))
-                        .foregroundStyle(.black)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 16)
-                        .background(AppColors.accent)
-                        .cornerRadius(14)
-                }
-                .padding(.horizontal, 24)
-            }
-        }
-    }
-}
-
-/// Opens the App Store for a tapped update announcement. Waits for the app to be active:
-/// the tap can arrive before a cold launch or an unlock finishes, when opening a link
-/// may do nothing.
-private struct AppStoreTapHost: ViewModifier {
-    @Environment(Router.self) private var router
-    @Environment(\.scenePhase) private var scenePhase
-
-    func body(content: Content) -> some View {
-        content.onChange(of: router.pendingAppStore && scenePhase == .active, initial: true) { _, ready in
-            guard ready else { return }
-            router.pendingAppStore = false
-            UIApplication.shared.open(AppStoreUpdate.productURL)
-        }
-    }
-}
-
+/// The app's one window: the launch logo, the welcome, onboarding or the tabs, and what plays
+/// over them wherever the person is (notices after a drink, Night over, the lock-screen camera,
+/// the update wall).
 struct RootView: View {
+    /// The notices, toasts, prompts and UIKit state, from `AppContainer`.
+    let effects: RootEffects
+
     @Environment(AppLifecycle.self) private var app
     @Environment(SessionStore.self) private var session
     @Environment(ProfileStore.self) private var profileStore
@@ -149,8 +17,10 @@ struct RootView: View {
     @Environment(Router.self) private var router
     @EnvironmentObject var firebase: FirebaseManager
     @EnvironmentObject var countryDetector: LocationCountryDetector
-    @EnvironmentObject var friends: FriendsStore
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.showNotice) private var showNotice
+    /// What the camera, What's new and Coach's intro wait on.
+    @Environment(\.clock) private var clock
     @State private var path = NavigationPath()
     @State private var updateRequired = false
     /// A lock-screen camera tap waiting for the app to finish coming to the front.
@@ -210,14 +80,14 @@ struct RootView: View {
         // and only a second tap (app already active) opened the camera.
         for _ in 0..<150 {
             if Task.isCancelled { return }
-            if Self.appIsActive, showsTabs, firebase.isSignedIn,
+            if effects.appIsActive(), showsTabs, firebase.isSignedIn,
                !session.isRestoringCloudProfile { break }
-            try? await Task.sleep(for: .milliseconds(200))
+            try? await clock.sleep(for: .milliseconds(200))
         }
-        guard !Task.isCancelled, Self.appIsActive, showsTabs else { return }
+        guard !Task.isCancelled, effects.appIsActive(), showsTabs else { return }
 
         guard let night = nightStore.activeEvent else {
-            NoticeCenter.shared.show(Notice(
+            showNotice(Notice(
                 icon: "moon.zzz.fill",
                 title: "This night has ended",
                 message: "Photos can only be added while the night is running.",
@@ -232,16 +102,14 @@ struct RootView: View {
 
         // The night screen underneath, so closing the camera lands there.
         router.selectedTab = .home
-        var nightOnly = NavigationPath()
-        nightOnly.append(Route.event(night.id))
-        if path != nightOnly { path = nightOnly }
-        try? await Task.sleep(for: .milliseconds(450))
+        if path != NavigationPath(.event(night.id)) { path = NavigationPath(.event(night.id)) }
+        try? await clock.sleep(for: .milliseconds(450))
 
         // Up to about 6 s of attempts.
         for _ in 0..<12 {
             if Task.isCancelled || LockScreenCamera.isShowing { return }
             let presented = LockScreenCamera.present(event: night)
-            try? await Task.sleep(for: .milliseconds(presented ? 700 : 300))
+            try? await clock.sleep(for: .milliseconds(presented ? 700 : 300))
         }
     }
 
@@ -250,7 +118,7 @@ struct RootView: View {
     /// the night screen, the Social hub, the lock screen or the watch.
     private func presentDrinkWarnings(count: Int) {
         guard count > 0 else { return }
-        NoticeCenter.shared.show(Notice(
+        showNotice(Notice(
             icon: "exclamationmark.triangle.fill",
             tone: .danger,
             title: "Heads up",
@@ -268,7 +136,7 @@ struct RootView: View {
     /// which then stays undismissed. "Got it" brings the nudge instead.
     private func presentWaterNudge(_ nudging: Bool) {
         guard nudging, WarningQueue.shouldShowWaterNudge(activeWarnings: liveNight.activeWarnings) else { return }
-        NoticeCenter.shared.show(Notice(
+        showNotice(Notice(
             icon: "drop.fill",
             tone: .water,
             title: "Water break",
@@ -292,7 +160,7 @@ struct RootView: View {
         guard WarningQueue.shouldRepresentWaterNudge(
             showWaterNudge: liveNight.showWaterNudge,
             activeWarnings: liveNight.activeWarnings,
-            noticeShowing: NoticeCenter.shared.current != nil
+            noticeShowing: effects.noticeShowing()
         ) else { return }
         presentWaterNudge(true)
     }
@@ -305,29 +173,23 @@ struct RootView: View {
         representWaterNudgeIfNeeded()
     }
 
-    /// Read live from UIKit, unlike `scenePhase` inside a running task.
     /// What's new, once per update, and only over a quiet screen: anything the user
     /// tapped to get here comes first, and it waits for the next launch instead.
     private func presentWhatsNew() async {
         guard WhatsNew.isUnseen else { return }
-        try? await Task.sleep(for: .seconds(2))
+        try? await clock.sleep(for: .seconds(2))
         guard !Task.isCancelled, showsTabs, firebase.isSignedIn,
-              NoticeCenter.shared.current == nil, nightStore.activeEvent == nil, nightOps.nightEnding == nil,
+              !effects.noticeShowing(), nightStore.activeEvent == nil, nightOps.nightEnding == nil,
               router.pendingCheckIn == nil, router.pendingFriendLink == nil,
               router.pendingActivity == nil, pendingCamera == nil else { return }
-        NoticeCenter.shared.show(Notice(
+        showNotice(Notice(
             icon: "sparkles",
             title: WhatsNew.title,
             message: WhatsNew.message,
             actions: [
                 NoticeAction("Notify me") {
                     WhatsNew.markSeen()
-                    Task {
-                        if await WaterReminderManager.shared.requestPermissionIfNeeded() {
-                            await PushRegistration.registerIfAuthorized()
-                        }
-                        try? await FirebaseManager.shared.setNotificationPref("app_news", on: true)
-                    }
+                    Task { await effects.turnOnAppNews() }
                 },
                 NoticeAction("Not now", kind: .quiet) { WhatsNew.markSeen() }
             ]
@@ -339,17 +201,17 @@ struct RootView: View {
     /// profile and that screen, else at the next launch.
     private func presentCoachIntro() async {
         guard firebase.isSignedIn else { return }
-        try? await Task.sleep(for: .seconds(4))
+        try? await clock.sleep(for: .seconds(4))
         for _ in 0..<60 {
             guard !Task.isCancelled, firebase.isSignedIn, let uid = session.currentUserId else { return }
             let profile = profileStore.userProfile
             if profile.aiReportsEnabled == true || CoachIntro.isAnswered(uid: uid) { return }
-            let quiet = showsTabs && NoticeCenter.shared.current == nil && nightOps.nightEnding == nil
+            let quiet = showsTabs && !effects.noticeShowing() && nightOps.nightEnding == nil
                 && router.pendingCheckIn == nil && router.pendingFriendLink == nil
                 && router.pendingActivity == nil && pendingCamera == nil
             if quiet, CoachIntro.shouldAsk(coachOn: false, onboardingComplete: profile.onboardingComplete,
                                            cloudMerged: app.sharedNight.hasAppliedCloudData, answered: false) {
-                NoticeCenter.shared.show(Notice(
+                showNotice(Notice(
                     icon: "sparkles",
                     title: CoachIntro.title,
                     message: CoachIntro.message,
@@ -363,12 +225,8 @@ struct RootView: View {
                 ))
                 return
             }
-            try? await Task.sleep(for: .seconds(1))
+            try? await clock.sleep(for: .seconds(1))
         }
-    }
-
-    private static var appIsActive: Bool {
-        UIApplication.shared.applicationState == .active
     }
 
     /// A friend link. Kept on the phone while it can't show (signed out, onboarding, the
@@ -455,7 +313,7 @@ struct RootView: View {
         }
         .preferredColorScheme(.dark)
         // "Night over", over the tabs and their bars. Under the notices: a warning covers it.
-        .modifier(NightOverHost(path: $path, isReady: showsTabs))
+        .modifier(NightOverHost(path: $path, isReady: showsTabs, endEditing: effects.endEditing))
         .modifier(AppStoreTapHost())
         // Toasts ("Posted" with Undo) at the bottom, in a window of their own over the app,
         // so one shows over any sheet or cover. None draws while a notice (a safety warning
@@ -473,9 +331,10 @@ struct RootView: View {
         }
         // Over everything, the wall included: the launch screen until there's content.
         // It also keeps toasts, which draw in a window over this one, off the wall.
-        .modifier(LaunchCoverHost(updateRequired: updateRequired))
+        .modifier(LaunchCoverHost(updateRequired: updateRequired, wallToasts: effects.wallToasts))
         // The tracking prompt waits for the tabs.
-        .modifier(ConsentPromptHost(screen: screen, updateRequired: updateRequired))
+        .modifier(ConsentPromptHost(screen: screen, updateRequired: updateRequired,
+                                       allowPrompt: effects.allowTrackingPrompt))
         .task(id: firebase.isSignedIn) { await presentWhatsNew() }
         .task(id: firebase.isSignedIn) { await presentCoachIntro() }
         .task(id: scenePhase) {
@@ -520,7 +379,7 @@ struct RootView: View {
         .onReceive(firebase.userDidSignOut) { _ in HeldFriendLink().clear() }
         .onChange(of: app.reportErrorMessage) { _, message in
             guard let message else { return }
-            NoticeCenter.shared.show(Notice(
+            showNotice(Notice(
                 icon: "sparkles",
                 title: "Report unavailable",
                 message: message,
@@ -536,20 +395,19 @@ struct RootView: View {
         }
         .modifier(OnNoticeCleared { noticeCleared() })
         .onChange(of: firebase.isSignedIn) { _, signedIn in
-            // Re-check the country on every fresh login. Sign-out → sign-in
-            // re-arms the one-shot detector; the next HomeView.task fires it.
-            if signedIn { countryDetector.resetSession() }
             path = NavigationPath()
             if signedIn {
+                // Re-check the country on every fresh login. Sign-out → sign-in
+                // re-arms the one-shot detector; Nights' root fires it.
+                countryDetector.resetSession()
                 handleFriendLink()
                 handlePendingActivity()
-            }
-            if !signedIn {
+            } else {
                 router.selectedTab = .launch
                 router.pendingFriendLink = nil
                 router.pendingActivity = nil
                 // A "Posted" toast's Undo belongs to the account that posted.
-                ToastCenter.shared.dismissAll()
+                effects.dismissToasts()
             }
         }
         // `path` is state on RootView, so it outlives the NavigationStack that
@@ -574,22 +432,10 @@ struct RootView: View {
                 // the one the user explicitly dismissed last time.
                 // A sheet would present above the update overlay.
                 guard !updateRequired, let r = countryDetector.result else { return nil }
-                let code: String = {
-                    switch r {
-                    case .matched(let c):           return c.countryCode
-                    case .unknownCountry(let c, _): return c
-                    }
-                }()
-                return profileStore.shouldPromptForDetectedCountry(code) ? r : nil
+                return profileStore.shouldPromptForDetectedCountry(r.countryCode) ? r : nil
             },
             set: { _ in countryDetector.dismissResult() }
         )) { result in
-            let dismissCode: String = {
-                switch result {
-                case .matched(let c):           return c.countryCode
-                case .unknownCountry(let c, _): return c
-                }
-            }()
             CountryDetectedSheet(
                 result: result,
                 currentCountry: profileStore.userProfile.legalBACLimit,
@@ -599,7 +445,7 @@ struct RootView: View {
                     countryDetector.dismissResult()
                 },
                 onKeepMine: {
-                    profileStore.dismissDetectedCountry(dismissCode)
+                    profileStore.dismissDetectedCountry(result.countryCode)
                     countryDetector.dismissResult()
                 },
                 onDontAskAgain: {
@@ -612,19 +458,3 @@ struct RootView: View {
         }
     }
 }
-
-/// Calls `action` each time the notice on screen goes away, in the view update after
-/// it, so the dismissed notice's own handler has already run. A modifier of its own so
-/// RootView's body isn't rebuilt for every notice.
-private struct OnNoticeCleared: ViewModifier {
-    let action: () -> Void
-
-    @ObservedObject private var notices = NoticeCenter.shared
-
-    func body(content: Content) -> some View {
-        content.onChange(of: notices.current?.id) { _, id in
-            if id == nil { action() }
-        }
-    }
-}
-

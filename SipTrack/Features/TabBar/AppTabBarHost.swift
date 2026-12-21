@@ -1,251 +1,6 @@
 import Combine
 import SwiftUI
 
-/// The four tabs, each with its own navigation stack, kept alive side by side so each keeps
-/// its place, over the bottom bar (`AppTabBarHost`). Social, Search and Settings are built the
-/// first time they are chosen and kept after, so Social's listeners don't start for people
-/// who never open it.
-struct AppTabsView: View {
-    @Environment(SessionStore.self) private var session
-    @Environment(ProfileStore.self) private var profileStore
-    @Environment(Router.self) private var router
-    @EnvironmentObject var countryDetector: LocationCountryDetector
-    /// Nights' stack. RootView holds it: it resets it when sign-in changes and puts the
-    /// lock-screen camera's night on it.
-    @Binding var path: NavigationPath
-    /// The tabs built so far.
-    @State private var visited: Set<AppTab> = []
-    /// Changing one rebuilds that tab's stack, popping every screen pushed on it.
-    @State private var searchStackID = UUID()
-    @State private var settingsStackID = UUID()
-    /// Search's and Settings' roots with nothing pushed over them.
-    @State private var rootsShowing: Set<AppTab> = []
-
-    var body: some View {
-        ZStack {
-            nights
-                .tabLayer(.home, selected: router.selectedTab)
-            if built(.social) {
-                SocialRootScreen(host: SocialTabHost(
-                    barCovers: .shared, friendPhotosLoaded: { LaunchFeedState.shared.report(friendPhotosLoaded: $0) }))
-                    .tabLayer(.social, selected: router.selectedTab)
-            }
-            if built(.search) {
-                search
-                    .tabLayer(.search, selected: router.selectedTab)
-            }
-            if built(.settings) {
-                settings
-                    .tabLayer(.settings, selected: router.selectedTab)
-            }
-        }
-        .appTabBar(onReselect: reselect, onCreateAccount: openCreateAccount)
-        .onChange(of: router.selectedTab, initial: true) { _, tab in
-            _ = visited.insert(tab)
-        }
-        // A tapped friends push: Search, where Friends pushes the full list (`FriendsScreen`).
-        // The Router chose the tab already; again on the way in, for a tap that came before
-        // the tabs were on screen.
-        .onChange(of: router.pendingOpenFriends, initial: true) { _, open in
-            if open { router.selectedTab = .search }
-        }
-        // The feed's requests banner: Friends itself at its top, whatever Search had pushed.
-        .onChange(of: router.friendsToTop) { _, _ in
-            searchStackID = UUID()
-        }
-    }
-
-    private func built(_ tab: AppTab) -> Bool {
-        visited.contains(tab) || router.selectedTab == tab
-    }
-
-    private var nights: some View {
-        NavigationStack(path: $path) {
-            NightsScreen()
-                .endsAboveAppTabBar()
-                .task {
-                    if profileStore.shouldAttemptCountryDetection(signedIn: session.currentUserId != nil) {
-                        countryDetector.requestOnce()
-                    }
-                }
-                .navigationDestination(for: Route.self) { route in
-                    RouteDestinationView(route: route)
-                }
-        }
-        .onChange(of: router.pendingEventRoute) { _, route in
-            guard let route else { return }
-            // Read before switching: whether the link came from another tab.
-            let fromAnotherTab = router.selectedTab != .home
-            router.selectedTab = .home
-            if RouteHost.replacesNightsStack(with: route, fromAnotherTab: fromAnotherTab) {
-                var nightOnly = NavigationPath()
-                nightOnly.append(route)
-                if path != nightOnly { path = nightOnly }
-            } else {
-                path.append(route)
-            }
-            router.pendingEventRoute = nil
-        }
-    }
-
-    private var search: some View {
-        NavigationStack {
-            SearchTabRoot()
-                .endsAboveAppTabBar()
-                .onAppear { _ = rootsShowing.insert(.search) }
-                .onDisappear { _ = rootsShowing.remove(.search) }
-        }
-        .id(searchStackID)
-    }
-
-    private var settings: some View {
-        NavigationStack {
-            // Brings the Route table this stack has no other way to get; the night routes in
-            // it open on Nights (`RouteHost`).
-            SettingsView(registersRoutes: true)
-                .liveNightPill()
-                .endsAboveAppTabBar()
-                .onAppear { _ = rootsShowing.insert(.settings) }
-                .onDisappear { _ = rootsShowing.remove(.settings) }
-        }
-        .id(settingsStackID)
-    }
-
-    /// The tab on screen tapped again in the bar.
-    private func reselect(_ tab: AppTab) {
-        let atRoot: Bool
-        switch tab {
-        case .home: atRoot = path.isEmpty
-        case .social: atRoot = true
-        case .search, .settings: atRoot = rootsShowing.contains(tab)
-        }
-        switch AppTabReselect.action(for: tab, atRoot: atRoot) {
-        case .feedToTop:
-            router.socialReselect &+= 1
-        case .popToRoot:
-            popToRoot(tab)
-        case .scrollToTop:
-            // Search's and Settings' roots stay where they are.
-            if tab == .home { router.nightsReselect &+= 1 }
-        }
-    }
-
-    /// Signed out, the centre leads here: Create Account on Nights, whose signed-out root
-    /// offers the same. Left alone when sign-up or sign-in is already up there.
-    private func openCreateAccount() {
-        router.selectedTab = .home
-        if let next = AppTabBarAccountRoute.path(from: path) { path = next }
-    }
-
-    private func popToRoot(_ tab: AppTab) {
-        switch tab {
-        case .home: path = NavigationPath()
-        case .social: router.socialReselect &+= 1
-        case .search: searchStackID = UUID()
-        case .settings: settingsStackID = UUID()
-        }
-    }
-}
-
-private extension View {
-    /// One tab in the stack of tabs: seen, touched and read by VoiceOver only while chosen.
-    func tabLayer(_ tab: AppTab, selected: AppTab) -> some View {
-        opacity(selected == tab ? 1 : 0)
-            .allowsHitTesting(selected == tab)
-            .accessibilityHidden(selected != tab)
-    }
-}
-
-// MARK: - Search tab
-
-/// The Search tab's root: Friends, once there is an account with a username.
-private struct SearchTabRoot: View {
-    @Environment(SessionStore.self) private var session
-    @EnvironmentObject var friends: FriendsStore
-    @EnvironmentObject var firebase: FirebaseManager
-
-    private var stage: SearchTabStage {
-        SearchTabStage.stage(signedIn: firebase.isSignedIn,
-                             restoringSession: !firebase.isSignedIn && session.currentUserId != nil,
-                             profileLoaded: friends.profileLoaded,
-                             hasUsername: friends.myProfile != nil)
-    }
-
-    var body: some View {
-        Group {
-            switch stage {
-            case .search:
-                FriendsScreen()
-            case .createAccount:
-                SearchNeedsAccount()
-            case .chooseUsername:
-                // As on Social: a username first, then the search.
-                ChooseUsernameView(mode: .create)
-            }
-        }
-        .background(AppColors.background.ignoresSafeArea())
-        .liveNightPill()
-        .modifier(RouteDestinations(isEnabled: true))
-    }
-}
-
-/// Search signed out: what it is for and the way to an account, the buttons Nights' signed-out
-/// screen has, pushed on Search's own stack (sign-in pops itself when done).
-private struct SearchNeedsAccount: View {
-    var body: some View {
-        VStack(spacing: 24) {
-            Spacer(minLength: 24)
-            Image(systemName: "person.2.fill")
-                .font(.system(size: 48))
-                .foregroundStyle(AppColors.accent)
-                .accessibilityHidden(true)
-            VStack(spacing: 8) {
-                Text("Find your friends")
-                    .font(.system(size: 22, weight: .bold))
-                    .foregroundStyle(AppColors.text)
-                Text("Create an account to search for friends and see their nights.")
-                    .font(.system(size: 17))
-                    .foregroundStyle(AppColors.textSecondary)
-            }
-            .multilineTextAlignment(.center)
-            .padding(.horizontal, 32)
-            VStack(spacing: 12) {
-                NavigationLink(value: Route.auth(signUp: true)) {
-                    Text("Create Account")
-                        .font(.system(size: 18, weight: .semibold))
-                        .foregroundStyle(.black)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 16)
-                        .background(AppColors.accent, in: RoundedRectangle(cornerRadius: 14))
-                }
-                .buttonStyle(.plain)
-                NavigationLink(value: Route.auth(signUp: false)) {
-                    Text("Sign In")
-                        .font(.system(size: 18, weight: .semibold))
-                        .foregroundStyle(AppColors.accent)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 16)
-                        .background(AppColors.surface, in: RoundedRectangle(cornerRadius: 14))
-                }
-                .buttonStyle(.plain)
-            }
-            .padding(.horizontal, 24)
-            Spacer(minLength: 24)
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-    }
-}
-
-// MARK: - Host
-
-extension View {
-    /// The tab bar along the bottom of the tabs, and what its centre button opens.
-    func appTabBar(onReselect: @escaping (AppTab) -> Void,
-                   onCreateAccount: @escaping () -> Void) -> some View {
-        modifier(AppTabBarHost(onReselect: onReselect, onCreateAccount: onCreateAccount))
-    }
-}
-
 private extension AppTabBarCenterTap {
     /// What the bar's centre does now, with RootView's test for a session still being
     /// restored at launch.
@@ -269,10 +24,13 @@ struct AppTabBarHost: ViewModifier {
     @Environment(SessionStore.self) private var session
     @Environment(Router.self) private var router
     @EnvironmentObject private var firebase: FirebaseManager
-    @ObservedObject private var visibility = AppTabBarVisibility.shared
-    @ObservedObject private var keyboard = KeyboardPresence.shared
-    @ObservedObject private var covers = AppTabBarCovers.shared
+    @EnvironmentObject private var visibility: AppTabBarVisibility
+    @EnvironmentObject private var keyboard: KeyboardPresence
+    @EnvironmentObject private var covers: AppTabBarCovers
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.playHaptic) private var playHaptic
+    /// Waits out a close SwiftUI never reports (`unclosed`).
+    @Environment(\.clock) private var clock
 
     @State private var shown = true
     /// Between the bar and the bottom of the safe area (`AppTabBarLayout.bottomMargin`).
@@ -316,20 +74,20 @@ struct AppTabBarHost: ViewModifier {
                 updateShown(wants)
             }
             // Each counts from appearing until its onDismiss (`unclosed`).
-            .sheet(isPresented: $showCreateEvent, onDismiss: { closed(.newNight) }) {
+            .sheet(isPresented: $showCreateEvent, onDismiss: { unclosed.remove(.newNight) }) {
                 // Started here, the night opens on Nights like anywhere else.
                 NewNightScreen()
-                    .onAppear { opened(.newNight) }
+                    .onAppear { unclosed.insert(.newNight) }
             }
-            .fullScreenCover(item: $cameraRequest, onDismiss: { closed(.camera) }) { request in
+            .fullScreenCover(item: $cameraRequest, onDismiss: { unclosed.remove(.camera) }) { request in
                 AppTabBarCamera(request: request, onClose: { cameraRequest = nil })
-                    .onAppear { opened(.camera) }
+                    .onAppear { unclosed.insert(.camera) }
             }
             // A close SwiftUI never reports mustn't block the centre for good: well past any
             // dismissal, let go.
             .task(id: isCovering) {
                 guard !isCovering, !unclosed.isEmpty else { return }
-                try? await Task.sleep(for: .seconds(2))
+                try? await clock.sleep(for: .seconds(2))
                 guard !Task.isCancelled, !isCovering else { return }
                 unclosed.removeAll()
             }
@@ -387,10 +145,10 @@ struct AppTabBarHost: ViewModifier {
     private func tap(_ tab: AppTab) {
         switch AppTabTap.action(tapped: tab, selected: router.selectedTab) {
         case .select:
-            Haptics.shared.play(.selection)
+            playHaptic(.selection)
             router.selectedTab = tab
         case .reselect:
-            Haptics.shared.play(.light)
+            playHaptic(.light)
             onReselect(tab)
         }
     }
@@ -401,26 +159,17 @@ struct AppTabBarHost: ViewModifier {
         switch AppTabBarCenterTap.now(signedIn: firebase.isSignedIn, session: session, nights: nightStore) {
         case .camera:
             guard let night = nightStore.activeEvent else { return }
-            Haptics.shared.play(.light)
+            playHaptic(.light)
             cameraRequest = CameraRequest(eventId: night.id)
         case .newNight:
-            Haptics.shared.play(.light)
+            playHaptic(.light)
             showCreateEvent = true
         case .createAccount:
-            Haptics.shared.play(.light)
+            playHaptic(.light)
             onCreateAccount()
         case .waitForSession:
             return
         }
-    }
-
-    private func opened(_ cover: AppTabBarCover) {
-        unclosed.insert(cover)
-    }
-
-    /// The sheet or the camera has fully gone.
-    private func closed(_ cover: AppTabBarCover) {
-        unclosed.remove(cover)
     }
 }
 
@@ -467,7 +216,7 @@ private struct AppTabBarSlot: View {
         // Pages scroll under the bar. They fade out just above it and only the background
         // shows through its glass, so a row half under the bar never reads as a second
         // bar. The fade counts as safe area too, so a page's end scrolls clear of it.
-        .padding(.top, shown ? AppTabBarLayout.fadeHeight : 0)
+        .padding(.top, shown ? AppTabBarLayout.fadeHeight : .zero)
         .background {
             if shown {
                 AppTabBarBackdrop()
@@ -505,10 +254,10 @@ private struct AppTabBarSlot: View {
 private struct AppTabBarBackdrop: View {
     var body: some View {
         VStack(spacing: 0) {
-            LinearGradient(colors: [AppColors.background.opacity(0), AppColors.background],
+            LinearGradient(colors: [DSColor.background.opacity(0), DSColor.background],
                            startPoint: .top, endPoint: .bottom)
                 .frame(height: AppTabBarLayout.fadeHeight)
-            AppColors.background
+            DSColor.background
         }
         .ignoresSafeArea(edges: .bottom)
         .allowsHitTesting(false)
@@ -530,6 +279,92 @@ private struct AppTabBarCamera: View {
         } else {
             // The night is over or gone: nothing to take a photo for.
             NightGoneCover()
+        }
+    }
+}
+
+// MARK: - Pages that end above the bar
+
+private nonisolated struct AppTabBarTopKey: EnvironmentKey {
+    static let defaultValue: CGFloat? = nil
+}
+
+private nonisolated struct AppTabBarClaimerKey: EnvironmentKey {
+    static let defaultValue = AppTabBarClaimer()
+}
+
+extension EnvironmentValues {
+    /// Where the bar and the fade over it start, down the screen; nil while it is hidden.
+    nonisolated var appTabBarTop: CGFloat? {
+        get { self[AppTabBarTopKey.self] }
+        set { self[AppTabBarTopKey.self] = newValue }
+    }
+
+    /// Where `hidesAppTabBar` hides the bar (`AppTabBarVisibility.claimer`).
+    nonisolated var appTabBarClaimer: AppTabBarClaimer {
+        get { self[AppTabBarClaimerKey.self] }
+        set { self[AppTabBarClaimerKey.self] = newValue }
+    }
+}
+
+extension View {
+    /// Ends this page where the bar starts, so its last row scrolls clear of it. The bar is a
+    /// safe area inset round the tabs (`AppTabBarHost`), but that doesn't reach the pages
+    /// inside their navigation stacks: every page in one asks for the room itself.
+    func endsAboveAppTabBar() -> some View {
+        modifier(AboveAppTabBar())
+    }
+}
+
+private struct AboveAppTabBar: ViewModifier {
+    @Environment(\.appTabBarTop) private var barTop
+    /// Where the page's safe area ends, down the screen.
+    @State private var pageBottom: CGFloat?
+
+    func body(content: Content) -> some View {
+        content
+            .safeAreaPadding(.bottom, AppTabBarLayout.missingRoom(pageBottom: pageBottom, barTop: barTop))
+            // Outside the padding, so the room given never counts as room missing.
+            .onGeometryChange(for: CGFloat.self, of: { $0.frame(in: .global).maxY }) { pageBottom = $0 }
+    }
+}
+
+extension View {
+    /// Hides the tab bar while this screen is on screen and `active`, as the full-screen
+    /// story pages do. A night camera over the screen keeps the bar hidden
+    /// (`AppTabBarRelease`).
+    func hidesAppTabBar(active: Bool = true) -> some View {
+        modifier(AppTabBarHider(active: active))
+    }
+}
+
+private struct AppTabBarHider: ViewModifier {
+    let active: Bool
+    @Environment(\.appTabBarClaimer) private var claimer
+    @State private var key = UUID().uuidString
+    @State private var onScreen = false
+
+    func body(content: Content) -> some View {
+        content
+            .onAppear {
+                onScreen = true
+                claim(active: active, onScreen: true)
+            }
+            .onChange(of: active) { _, now in
+                claim(active: now, onScreen: onScreen)
+            }
+            .onDisappear {
+                onScreen = false
+                claimer.leave(key)
+            }
+    }
+
+    private func claim(active: Bool, onScreen: Bool) {
+        guard onScreen else { return }
+        if active {
+            claimer.hide(key)
+        } else {
+            claimer.show(key)
         }
     }
 }
