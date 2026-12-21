@@ -4,7 +4,7 @@
 //
 //  A running night with nothing logged: after 2 hours the phone asks whether it is still
 //  on, and 5 hours later with no answer the night ends. A local notification can't run
-//  code, so the night is ended the next time the app runs (`AppState.endIdleNight`).
+//  code, so the night is ended the next time the app runs (`LiveNightController.idleEnd`).
 //
 
 import Foundation

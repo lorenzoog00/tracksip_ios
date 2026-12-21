@@ -45,7 +45,7 @@ struct ActiveEventView: View {
                 DrinkTime(startedAt: entry.timestamp, minutes: max(1, minutes)))
     }
 
-    /// The lock screen's three drinks, in the same places (`AppState.quickPicks`).
+    /// The lock screen's three drinks, in the same places (`LiveNightController.quickPicks`).
     private var dialDrinks: [DrinkType] {
         appState.quickPicks(for: eventId, among: appState.allDrinkTypes)
     }
