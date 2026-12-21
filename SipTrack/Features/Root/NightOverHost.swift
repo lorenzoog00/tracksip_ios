@@ -8,11 +8,13 @@ struct NightOverHost: ViewModifier {
     @Binding var path: NavigationPath
     /// The tabs are on screen.
     let isReady: Bool
+    /// Puts the keyboard away under the screen (`RootEffects.endEditing`).
+    let endEditing: () -> Void
 
     @Environment(NightStore.self) private var nightStore
     @Environment(NightOperations.self) private var nightOps
     @Environment(Router.self) private var router
-    @ObservedObject private var launch = LaunchFeedState.shared
+    @EnvironmentObject private var launch: LaunchFeedState
     @Environment(\.scenePhase) private var scenePhase
     @State private var shown: Shown?
 
@@ -57,7 +59,7 @@ struct NightOverHost: ViewModifier {
             nightOps.nightEndingClosed()
             return
         }
-        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+        endEditing()
         let summary = NightOverSummary(how: ending.how, review: nightStore.nightReview(for: night),
                                        bacNow: nightStore.currentBAC(for: night.id))
         let onNightScreen = ending.how == .you && router.selectedTab == .home
@@ -70,21 +72,15 @@ struct NightOverHost: ViewModifier {
     /// The full summary, on Nights. A night screen already there has turned into it.
     private func seeNight(_ summary: NightOverSummary) {
         router.selectedTab = .home
-        if path != stack(.event(summary.eventId)) { setPath(stack(.summary(summary.eventId))) }
+        if path != NavigationPath(.event(summary.eventId)) { setPath(NavigationPath(.summary(summary.eventId))) }
         nightOps.nightEndingClosed()
     }
 
     /// Off the night that ended, back to Nights' own page. A night that ended by itself
     /// leaves any other page where it is.
     private func done(_ summary: NightOverSummary) {
-        if summary.how == .you || path == stack(.event(summary.eventId)) { setPath(NavigationPath()) }
+        if summary.how == .you || path == NavigationPath(.event(summary.eventId)) { setPath(NavigationPath()) }
         nightOps.nightEndingClosed()
-    }
-
-    private func stack(_ route: Route) -> NavigationPath {
-        var stack = NavigationPath()
-        stack.append(route)
-        return stack
     }
 
     /// Under the screen, so nothing slides about as it fades.

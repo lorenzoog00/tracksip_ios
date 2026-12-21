@@ -56,7 +56,7 @@ struct NightsContent<Header: View, Notices: View, Hero: View, Card: View>: View 
                 NightsShortcuts(coachHasNews: coachHasNews)
                     .padding(.top, DSSpacing.xs)
             } else {
-                NightsAccountPrompt()
+                AccountPrompt()
             }
         }
         .dsScreenColumn()
@@ -157,14 +157,16 @@ struct NightsContent<Header: View, Notices: View, Hero: View, Card: View>: View 
     }
 }
 
-/// Nights for someone signed out: nights are saved to an account, so the screen offers one.
-struct NightsAccountPrompt: View {
-    init() {}
+/// A tab for someone signed out: what an account brings there, Create Account and Sign In,
+/// pushed on the tab's own stack (sign-in pops itself when done). Nights by default: nights
+/// are saved to an account.
+struct AccountPrompt: View {
+    var systemImage = "person.crop.circle.badge.exclamationmark"
+    var title = "Create an account to get started"
+    var message = "Your nights are saved to your account and stay private to you."
 
     var body: some View {
-        DSEmptyState(systemImage: "person.crop.circle.badge.exclamationmark",
-                     title: "Create an account to get started",
-                     message: "Your nights are saved to your account and stay private to you.") {
+        DSEmptyState(systemImage: systemImage, title: title, message: message) {
             VStack(spacing: DSSpacing.s) {
                 NavigationLink(value: Route.auth(signUp: true)) {
                     Text("Create Account")

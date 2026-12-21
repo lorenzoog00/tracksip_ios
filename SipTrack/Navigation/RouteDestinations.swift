@@ -42,3 +42,11 @@ private struct OpenOnNights: View {
             }
     }
 }
+
+extension NavigationPath {
+    /// A stack with this one route on it.
+    init(_ route: Route) {
+        self.init()
+        append(route)
+    }
+}

@@ -1,5 +1,5 @@
-import SwiftUI
 import Combine
+import SwiftUI
 
 /// The logo kept over the app at a cold launch, from the system launch screen (the same
 /// logo on the same background, in the same place) until the screen under it shows real
@@ -55,10 +55,8 @@ nonisolated struct LaunchReadiness: Equatable {
 
 /// Social's feed reports its first answer here for the launch logo: the feed belongs to
 /// Social, out of RootView's sight. The logo in turn reports when it has gone, for what
-/// plays over the app (`NightOverHost`).
+/// plays over the app (`NightOverHost`). One for the app, made by `AppContainer`.
 final class LaunchFeedState: ObservableObject {
-    static let shared = LaunchFeedState()
-
     @Published private(set) var friendPhotosLoaded = false
     /// The launch logo or the update wall covers the app.
     @Published private(set) var isCovered = true
@@ -77,6 +75,8 @@ final class LaunchFeedState: ObservableObject {
 /// update wall.
 struct LaunchCoverHost: ViewModifier {
     let updateRequired: Bool
+    /// Keeps toasts off the logo and the wall (`RootEffects.wallToasts`).
+    let wallToasts: (Bool) -> Void
 
     @Environment(AppLifecycle.self) private var app
     @Environment(SessionStore.self) private var session
@@ -84,7 +84,8 @@ struct LaunchCoverHost: ViewModifier {
     @Environment(Router.self) private var router
     @EnvironmentObject private var firebase: FirebaseManager
     @EnvironmentObject private var friends: FriendsStore
-    @ObservedObject private var feed = LaunchFeedState.shared
+    @EnvironmentObject private var feed: LaunchFeedState
+    @Environment(\.clock) private var clock
     @State private var shown = true
 
     private var readiness: LaunchReadiness {
@@ -115,14 +116,14 @@ struct LaunchCoverHost: ViewModifier {
                 if ready { end() }
             }
             .onChange(of: updateRequired || shown, initial: true) { _, walled in
-                ToastCenter.shared.setWalled(walled)
-                LaunchFeedState.shared.report(isCovered: walled)
+                wallToasts(walled)
+                feed.report(isCovered: walled)
             }
     }
 
     /// Gone by `maxWait` whatever has loaded.
     private func hold() async {
-        try? await Task.sleep(for: LaunchCover.maxWait)
+        try? await clock.sleep(for: LaunchCover.maxWait)
         guard !Task.isCancelled else { return }
         end()
     }
