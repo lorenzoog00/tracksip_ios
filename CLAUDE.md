@@ -1,24 +1,32 @@
 # TrackSip iOS
 
-## Releasing to TestFlight
+## Workflow: dev is local, main is TestFlight
 
-**Every release to TestFlight bumps the version.** Each `dev` → `main` release PR must raise `MARKETING_VERSION` to a number that was never uploaded, in all 14 entries of `siptrack.xcodeproj/project.pbxproj`. Put the bump in `dev` before you open the release PR.
+The whole flow, step by step, is `docs/WORKFLOW.md`; `make` lists the commands.
 
-- A merge to `main` triggers `.github/workflows/testflight.yml`.
-- Apple rejects an upload on a version it has already approved or received for review (errors 90062 and 90186). The rejection only comes at the last step, after the whole CI run and the archive.
-- CI sets the build number (`CURRENT_PROJECT_VERSION`) to a UTC timestamp, so the marketing version is the only number to bump.
+1. A branch from `dev` for each change (`feature/…`, `fix/…`, `refactor/…`).
+2. Try it locally: `make sim` (simulator), `make device` (an iPhone, cable or Wi-Fi), `make test`, `make check` (what CI checks).
+3. Pull request into `dev`. CI builds the app and its tests on the owner's Mac; merge when green. `dev` never ships.
+4. When `dev` is good to ship: `make release VERSION=x.y.z`. It makes `release/x.y.z` from `dev`, sets `MARKETING_VERSION` in all 14 entries and opens the pull request into `main`, whose CI runs every test.
+5. Merging it uploads to TestFlight (`testflight.yml`) from the owner's Mac. `sync-dev.yml` then merges `main` back into `dev`, so `dev` carries the released version.
+
+### Versions
+
+- Every release raises `MARKETING_VERSION` to a number never uploaded. Apple rejects a version it has already approved or received for review (errors 90062 and 90186), and only at the last step. `make release` refuses a version that is not higher than `main`'s.
+- The build number (`CURRENT_PROJECT_VERSION`) is a UTC timestamp, set by the upload: never bump it.
+- Never change `MARKETING_VERSION` on a feature branch.
 
 ## Building on the owner's Mac
 
 The owner's Mac is a self-hosted GitHub Actions runner with the label `tracksip`. The repository variable `MAC_RUNNER` decides whether it is used:
 
-- `MAC_RUNNER=self-hosted`: a merge to `main` archives, signs and uploads on that Mac (the `upload` job of `testflight.yml`), and Build Hub's `check` job is skipped, so Build Hub does not upload too. The macOS job of `ci.yml` also runs there, except for pull requests from forks: the repository is public, so a fork's code never runs on that Mac.
-- Unset: everything is as before, Build Hub uploads and `ci.yml` runs on GitHub's `xcode-27` image. Unset it whenever the Mac is off or away, or every job waits for it.
+- `MAC_RUNNER=self-hosted` (normal): the macOS job of `ci.yml` and the upload of `testflight.yml` run on that Mac. Pull requests from forks never do: the repository is public, so a fork's code stays on GitHub's runners.
+- Unset: both run on GitHub's `xcode-27` image. Unset it whenever the Mac is off or away, or every job waits for it. Build Hub is no longer used.
 - The upload job imports the certificates from the secrets into a keychain of its own and, at the end, deletes it and puts back the owner's keychain search list.
 - When a simulator hangs, `scripts/run-simulator-tests.sh` shuts down every simulator on the Mac and kills CoreSimulator. A simulator the owner has open during a CI run can close.
-- The runner lives in `~/actions-runner`, runs as a launchd service (`./svc.sh status`), and takes Xcode from `DEVELOPER_DIR` in `~/actions-runner/.env`.
+- The runner lives in `~/actions-runner`, runs as a launchd service (`./svc.sh status`), and takes Xcode from `DEVELOPER_DIR` and tools from `PATH` (Homebrew first, for Python 3.10+) in `~/actions-runner/.env`.
 
-`scripts/release-local.sh` ships what is checked out to TestFlight by hand, without a merge: archive, export and upload, with the API key from `~/.appstoreconnect/private_keys/AuthKey_<id>.p8` and its IDs in `~/.tracksip/asc.env`. `--no-upload` stops at the `.ipa`. It never bumps `MARKETING_VERSION`.
+`scripts/release-local.sh` (`make testflight`) ships what is checked out to TestFlight by hand, without a merge: archive, export and upload, with the API key from `~/.appstoreconnect/private_keys/AuthKey_<id>.p8` and its IDs in `~/.tracksip/asc.env`. `--no-upload` stops at the `.ipa`. It never bumps `MARKETING_VERSION`.
 
 ## Adding files
 
@@ -34,7 +42,7 @@ A pull request into `dev` only builds the app and its tests: a green check there
 
 - A screen pull request: add the label `screenshots` and push again. Only the screenshot suites run (about 26 tests instead of over 1,000, no walkthrough), and their PNGs land in the `screenshots` artifact as before.
 - A screenshot suite is a test file that writes to `build/screenshots` and whose suite is named after the file, like `SettingsScreenshotTests` in `SettingsScreenshotTests.swift`. A new one is picked up without touching `ci.yml`.
-- A change to logic the tests cover, such as BAC, nights or sync: add the label `run-tests` and push again, to run everything. It wins over `screenshots`.
+- A change to logic the tests cover, such as BAC, nights or sync: run `make test` locally before the pull request. The label `run-tests` runs everything in CI too, at the cost of holding the owner's Mac for up to an hour; it wins over `screenshots`.
 - A test that fails on the release pull request may come from any pull request merged since the last release. Fix it in `dev` before the release merges.
 - Setting the repository variable `RUN_IOS_TESTS` to `true` runs them on every pull request again.
 
