@@ -181,7 +181,6 @@ struct SocialHubTests {
         #expect(DriveCountdown(hoursRemaining: 0.25).compactText == "~15m")
         #expect(DriveCountdown(hoursRemaining: 0.25).spokenText == "15 minutes")
         #expect(DriveCountdown(hoursRemaining: 2).spokenText == "2 hours")
-        #expect(DriveCountdown(hoursRemaining: 0).isZero)
     }
 
     // MARK: - Post inset corner

@@ -17,7 +17,7 @@ struct PhotoReviewTests {
         return all
     }
 
-    private func item(status: String, url: String? = "https://example.com/a.jpg",
+    private func item(status: PendingPhotoStatus, url: String? = "https://example.com/a.jpg",
                       kind: String = "breakfast", countries: [String] = ["MX"]) -> PendingPhoto {
         PendingPhoto(id: "i", name: "Item", kind: kind, countries: countries,
                      photoUrl: url.flatMap { URL(string: $0) }, photoStatus: status)
@@ -47,7 +47,7 @@ struct PhotoReviewTests {
         #expect(items.map(\.id) == ["chilaquiles-mx", "walk"])
         #expect(items[0] == PendingPhoto(id: "chilaquiles-mx", name: "Chilaquiles verdes", kind: "breakfast",
                                          countries: ["MX"], photoUrl: URL(string: "https://example.com/a.jpg"),
-                                         photoStatus: "ready"))
+                                         photoStatus: .ready))
         #expect(items[1].kind == "activity")
         #expect(items[1].countries == ["*"])
     }
@@ -63,7 +63,8 @@ struct PhotoReviewTests {
         #expect(parsed?.photoUrl == nil)
         #expect(parsed?.name == "chilaquiles-mx")
         #expect(parsed?.countries.isEmpty == true)
-        #expect(parsed?.photoStatus == "generating")
+        #expect(parsed?.photoStatus == .generating)
+        #expect(PendingPhoto(row: row(["photoStatus": "new-status"]))?.photoStatus == .unknown)
         #expect(PendingPhoto(row: row(["photoUrl": ""]))?.photoUrl == nil)
     }
 
@@ -77,58 +78,65 @@ struct PhotoReviewTests {
     @Test func regenerationReadsTheNewPhoto() {
         let done = PhotoRegeneration(result: ["ok": true, "photoStatus": "ready",
                                               "photoUrl": "https://example.com/v2.jpg"])
-        #expect(done == PhotoRegeneration(photoStatus: "ready", photoUrl: URL(string: "https://example.com/v2.jpg")))
+        #expect(done == PhotoRegeneration(photoStatus: .ready, photoUrl: URL(string: "https://example.com/v2.jpg")))
     }
 
     @Test func aFailedRegenerationIsReportedNotThrown() {
         let failed = PhotoRegeneration(result: ["ok": true, "photoStatus": "failed", "photoUrl": NSNull()])
-        #expect(failed == PhotoRegeneration(photoStatus: "failed", photoUrl: nil))
+        #expect(failed == PhotoRegeneration(photoStatus: .failed, photoUrl: nil))
     }
 
     @Test func anAnswerWithoutAStatusCountsAsFailed() {
-        #expect(PhotoRegeneration(result: ["ok": true]).photoStatus == "failed")
-        #expect(PhotoRegeneration(result: ["ok": true, "photoStatus": ""]).photoStatus == "failed")
+        #expect(PhotoRegeneration(result: ["ok": true]).photoStatus == .failed)
+        #expect(PhotoRegeneration(result: ["ok": true, "photoStatus": ""]).photoStatus == .failed)
     }
 
     @Test func aRegeneratedRowKeepsItsPlaceWithTheNewPhotoOrTheFailure() {
-        let before = item(status: "ready")
-        let after = before.updated(with: PhotoRegeneration(photoStatus: "ready",
+        let before = item(status: .ready)
+        let after = before.updated(with: PhotoRegeneration(photoStatus: .ready,
                                                            photoUrl: URL(string: "https://example.com/v2.jpg")))
         #expect(after.id == before.id)
         #expect(after.name == before.name)
         #expect(after.photoUrl == URL(string: "https://example.com/v2.jpg"))
-        let failed = before.updated(with: PhotoRegeneration(photoStatus: "failed", photoUrl: nil))
-        #expect(failed.photoStatus == "failed")
-        #expect(PhotoReview.badge(failed) == "Photo failed")
+        let failed = before.updated(with: PhotoRegeneration(photoStatus: .failed, photoUrl: nil))
+        #expect(failed.photoStatus == .failed)
+        #expect(PhotoReviewRow(item: failed).badge == .init(text: "Photo failed", isFailure: true))
     }
 
     // MARK: - What a row shows
 
     @Test func countryAndKindLine() {
-        #expect(PhotoReview.countryLabel(["MX"]) == "MX")
-        #expect(PhotoReview.countryLabel(["US", "MX"]) == "US, MX")
-        #expect(PhotoReview.countryLabel(["*"]) == "Everywhere")
-        #expect(PhotoReview.countryLabel([]) == "No country")
-        #expect(PhotoReview.detailLine(item(status: "ready")) == "Breakfast · MX")
-        #expect(PhotoReview.detailLine(item(status: "ready", kind: "activity", countries: ["*"]))
+        #expect(PhotoReviewRow.countryLabel(["MX"]) == "MX")
+        #expect(PhotoReviewRow.countryLabel(["US", "MX"]) == "US, MX")
+        #expect(PhotoReviewRow.countryLabel(["*"]) == "Everywhere")
+        #expect(PhotoReviewRow.countryLabel([]) == "No country")
+        #expect(PhotoReviewRow(item: item(status: .ready)).detail == "Breakfast · MX")
+        #expect(PhotoReviewRow(item: item(status: .ready, kind: "activity", countries: ["*"])).detail
                 == "Activity · Everywhere")
-        #expect(PhotoReview.detailLine(item(status: "ready", kind: "")) == "Item · MX")
+        #expect(PhotoReviewRow(item: item(status: .ready, kind: "")).detail == "Item · MX")
+    }
+
+    @Test func anActivityStandsInWithAWalkerAndAnythingElseWithCutlery() {
+        #expect(PhotoReviewRow(item: item(status: .ready, kind: "activity")).placeholderSymbol == "figure.walk")
+        #expect(PhotoReviewRow(item: item(status: .ready)).placeholderSymbol == "fork.knife")
     }
 
     @Test func badgeNamesEveryStateButAReadyPhoto() {
-        #expect(PhotoReview.badge(item(status: "ready")) == nil)
-        #expect(PhotoReview.badge(item(status: "ready", url: nil)) == "No photo")
-        #expect(PhotoReview.badge(item(status: "generating", url: nil)) == "Generating")
-        #expect(PhotoReview.badge(item(status: "failed")) == "Photo failed")
-        #expect(PhotoReview.badge(item(status: "capped", url: nil)) == "No photo · daily cap")
+        #expect(PhotoReviewRow(item: item(status: .ready)).badge == nil)
+        #expect(PhotoReviewRow(item: item(status: .ready, url: nil)).badge?.text == "No photo")
+        #expect(PhotoReviewRow(item: item(status: .unknown, url: nil)).badge?.text == "No photo")
+        #expect(PhotoReviewRow(item: item(status: .generating, url: nil)).badge?.text == "Generating")
+        #expect(PhotoReviewRow(item: item(status: .failed)).badge == .init(text: "Photo failed", isFailure: true))
+        #expect(PhotoReviewRow(item: item(status: .capped, url: nil)).badge?.text == "No photo · daily cap")
+        #expect(PhotoReviewRow(item: item(status: .capped, url: nil)).badge?.isFailure == false)
     }
 
     @Test func onlyAReadyPhotoCanBeApproved() {
-        #expect(PhotoReview.canApprove(item(status: "ready")))
-        #expect(!PhotoReview.canApprove(item(status: "ready", url: nil)))
-        #expect(!PhotoReview.canApprove(item(status: "failed")))
-        #expect(!PhotoReview.canApprove(item(status: "generating")))
-        #expect(!PhotoReview.canApprove(item(status: "capped", url: nil)))
+        #expect(item(status: .ready).canBeApproved)
+        #expect(!item(status: .ready, url: nil).canBeApproved)
+        #expect(!item(status: .failed).canBeApproved)
+        #expect(!item(status: .generating).canBeApproved)
+        #expect(!item(status: .capped, url: nil).canBeApproved)
     }
 
     // MARK: - Errors
@@ -140,18 +148,19 @@ struct PhotoReviewTests {
     }
 
     @Test func aRefusalFromTheAdminCheckIsExplained() {
-        let expected = "This account is not on the server's admin list (ADMIN_UIDS)."
-        #expect(PhotoReview.errorMessage(callableError("PERMISSION_DENIED")) == expected)
-        #expect(PhotoReview.errorMessage(callableError("permission-denied")) == expected)
+        #expect(PhotoReviewFailure(callableError("PERMISSION_DENIED")) == .notAdmin)
+        #expect(PhotoReviewFailure(callableError("permission-denied")) == .notAdmin)
+        #expect(PhotoReviewFailure.notAdmin.message
+                == "This account is not on the server's admin list (ADMIN_UIDS).")
     }
 
     @Test func aGoneItemSaysSo() {
-        #expect(PhotoReview.errorMessage(callableError("NOT_FOUND", message: "No such item."))
-                == "This item no longer exists. Pull to refresh.")
+        #expect(PhotoReviewFailure(callableError("NOT_FOUND", message: "No such item.")) == .itemGone)
+        #expect(PhotoReviewFailure.itemGone.message == "This item no longer exists. Pull to refresh.")
     }
 
     @Test func otherErrorsKeepTheirOwnMessage() {
-        #expect(PhotoReview.errorMessage(callableError("INTERNAL", message: "Boom.")) == "Boom.")
-        #expect(PhotoReview.errorMessage(callableError(nil, message: "Server down.")) == "Server down.")
+        #expect(PhotoReviewFailure(callableError("INTERNAL", message: "Boom.")).message == "Boom.")
+        #expect(PhotoReviewFailure(callableError(nil, message: "Server down.")).message == "Server down.")
     }
 }

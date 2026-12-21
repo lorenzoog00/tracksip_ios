@@ -54,11 +54,6 @@ nonisolated enum PostStatusLabel {
         return minutes < 1 ? age : "\(age) ago"
     }
 
-    /// The live `text` without its dot ("Live · 4m"), for a header that draws `LiveDot`.
-    static func liveText(takenAt: Date, now: Date) -> String {
-        String(text(takenAt: takenAt, nightIsLive: true, now: now).dropFirst("● ".count))
-    }
-
     /// The same for VoiceOver, which reads "4m" letter by letter: "live, 4 minutes ago".
     static func spokenText(takenAt: Date, nightIsLive: Bool, now: Date) -> String {
         let minutes = FriendNightFormat.wholeMinutes(now.timeIntervalSince(takenAt))

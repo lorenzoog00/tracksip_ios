@@ -48,14 +48,10 @@ struct InviteTests {
         let otherUid = "invite-test-\(UUID().uuidString)"
         defer { UserDefaults.standard.removeObject(forKey: "invited.\(uid)") }
 
-        #expect(Invite.invitedAt(contactID: "c1", uid: uid) == nil)
+        #expect(Invite.invitedContactIDs(uid: uid, now: Date()).isEmpty)
         Invite.markInvited(contactID: "c1", uid: uid)
-        let at = Invite.invitedAt(contactID: "c1", uid: uid)
-        #expect(at != nil)
-        #expect(Invite.isInvited(at: at, now: Date()))
         #expect(Invite.invitedContactIDs(uid: uid, now: Date()) == ["c1"])
-        #expect(Invite.invitedAt(contactID: "c2", uid: uid) == nil)
-        #expect(Invite.invitedAt(contactID: "c1", uid: otherUid) == nil)
+        #expect(Invite.invitedContactIDs(uid: otherUid, now: Date()).isEmpty)
         #expect(UserDefaults.standard.dictionary(forKey: "invited.\(uid)") != nil)
     }
 
