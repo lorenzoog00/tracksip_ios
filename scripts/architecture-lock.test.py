@@ -135,11 +135,11 @@ class Layers(unittest.TestCase):
     def test_firebase_imports_count_outside_the_services(self):
         imports = 'import FirebaseFirestore\nimport FirebaseAuth\n@preconcurrency import FirebaseStorage'
         files = {'SipTrack/Social/FriendsStore.swift': imports,
-                 'SipTrack/Views/Social/ActivityPhotoView.swift': 'import struct FirebaseFirestore.Timestamp',
+                 'SipTrack/SipTrackApp.swift': 'import struct FirebaseFirestore.Timestamp',
                  'SipTrack/Services/Friends/FriendsService.swift': 'import FirebaseFirestore',
                  'Firebase/FirebaseManager.swift': 'import Firebase'}
         self.assertEqual(self.files('firebase_imports_outside_services', files),
-                         ['SipTrack/Social/FriendsStore.swift', 'SipTrack/Views/Social/ActivityPhotoView.swift'])
+                         ['SipTrack/SipTrackApp.swift', 'SipTrack/Social/FriendsStore.swift'])
         self.assertEqual(lock.measure(files)[0]['firebase_imports_outside_services'], 2)
 
     def test_what_only_looks_like_a_firebase_import_does_not_count(self):

@@ -705,8 +705,7 @@ final class AppState: ObservableObject {
 
     /// When the lock screen's camera stops saying "Add photo", or nil when it doesn't.
     private func photoNudgeUntil(for event: NightEvent) -> Date? {
-        guard let nudge = photoNudge, nudge.shows(on: event.id, at: Date()),
-              !event.isIncognito, postingIdentity.mayPost
+        guard let nudge = photoNudge, nudge.shows(on: event.id, at: Date()), postingIdentity.canPost(during: event)
         else { return nil }
         return nudge.until
     }
