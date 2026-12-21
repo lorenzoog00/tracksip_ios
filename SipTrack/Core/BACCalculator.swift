@@ -20,9 +20,9 @@ nonisolated struct BACRemovalImpact: Equatable, Sendable {
     /// Confirmation text. The peak line only shows while BAC is still heading up,
     /// which is when a just-logged drink matters more ahead than now.
     var message: String {
-        var lines = [String(format: "BAC now: %.3f → %.3f", nowBefore, nowAfter)]
+        var lines = ["BAC now: \(BACFormat.text(nowBefore)) → \(BACFormat.text(nowAfter))"]
         if peakAheadBefore - nowBefore >= 0.001 {
-            lines.append(String(format: "Peak ahead: %.3f → %.3f", peakAheadBefore, peakAheadAfter))
+            lines.append("Peak ahead: \(BACFormat.text(peakAheadBefore)) → \(BACFormat.text(peakAheadAfter))")
         }
         return lines.joined(separator: "\n")
     }
@@ -209,27 +209,6 @@ struct BACCalculator {
         return 1.0 - residualAtFinish * exp(-kA * (deltaHours - T))
     }
 
-    private static func bacAt(
-        _ time: Date,
-        entries: [DrinkEntry],
-        drinkTypes: [DrinkType],
-        weightKg: Double,
-        r: Double,
-        beta: Double,
-        sex: Sex,
-        stomachState: StomachState,
-        stomachStateTimestamp: Date,
-        foodEntries: [FoodEntry]
-    ) -> Double {
-        let points = integrateBAC(
-            entries: entries, drinkTypes: drinkTypes, weightKg: weightKg, r: r,
-            beta: beta, sex: sex, stomachState: stomachState,
-            stomachStateTimestamp: stomachStateTimestamp, foodEntries: foodEntries,
-            until: time, sampleSeconds: 60
-        )
-        return points.last?.bac ?? 0
-    }
-
     // MARK: - Forward integration
 
     // Per-drink static data prepared once before the integration loop.
@@ -258,10 +237,7 @@ struct BACCalculator {
     private static func integrateBAC(
         entries: [DrinkEntry],
         drinkTypes: [DrinkType],
-        weightKg: Double,
-        r: Double,
-        beta: Double,
-        sex: Sex,
+        profile: UserProfile,
         stomachState: StomachState,
         stomachStateTimestamp: Date,
         foodEntries: [FoodEntry],
@@ -269,6 +245,7 @@ struct BACCalculator {
         sampleSeconds: TimeInterval = 300,
         excludingId: String? = nil
     ) -> [BACDataPoint] {
+        let weightKg = profile.weightKg, r = profileR(profile: profile)
         guard weightKg > 0, r > 0 else { return [] }
         let sorted = entries.sorted { $0.timestamp < $1.timestamp }
         guard let firstTs = sorted.first?.timestamp else { return [] }
@@ -276,7 +253,7 @@ struct BACCalculator {
         // Female gastric ADH activity ≈ 25% lower than male → less first-pass metabolism
         // → higher peak BAC for same dose. (Frezza NEJM 1990.)
         let fpmSexMultiplier: Double
-        switch sex {
+        switch profile.sex {
         case .female:         fpmSexMultiplier = 0.75
         case .preferNotToSay: fpmSexMultiplier = 0.875
         case .male:           fpmSexMultiplier = 1.0
@@ -320,7 +297,7 @@ struct BACCalculator {
         }
         guard !prepared.isEmpty else { return [] }
 
-        let vMax = vmax(beta: beta)
+        let vMax = vmax(beta: eliminationRate(profile: profile))
         let lastStart = prepared.map(\.startHours).max() ?? 0
         let untilHours = until.map { max(0, $0.timeIntervalSince(firstTs) / 3600) }
         let endHours = untilHours ?? (lastStart + 24)
@@ -386,11 +363,8 @@ struct BACCalculator {
         stomachStateTimestamp: Date? = nil,
         foodEntries: [FoodEntry] = []
     ) -> [BACDataPoint] {
-        guard !entries.isEmpty, profile.weightKg > 0 else { return [] }
-        return integrateBAC(
-            entries: entries, drinkTypes: drinkTypes,
-            weightKg: profile.weightKg, r: profileR(profile: profile),
-            beta: eliminationRate(profile: profile), sex: profile.sex,
+        integrateBAC(
+            entries: entries, drinkTypes: drinkTypes, profile: profile,
             stomachState: stomachState,
             stomachStateTimestamp: stomachStateTimestamp ?? eventStart,
             foodEntries: foodEntries, until: nil, sampleSeconds: 300
@@ -414,9 +388,7 @@ struct BACCalculator {
         guard !entries.isEmpty, profile.weightKg > 0 else { return [:] }
         func curve(excluding id: String?) -> [Double] {
             integrateBAC(
-                entries: entries, drinkTypes: drinkTypes,
-                weightKg: profile.weightKg, r: profileR(profile: profile),
-                beta: eliminationRate(profile: profile), sex: profile.sex,
+                entries: entries, drinkTypes: drinkTypes, profile: profile,
                 stomachState: stomachState,
                 stomachStateTimestamp: stomachStateTimestamp ?? eventStart,
                 foodEntries: foodEntries, until: nil, sampleSeconds: 60,
@@ -489,9 +461,7 @@ struct BACCalculator {
     ) -> Double {
         guard !entries.isEmpty, eventEnd > eventStart else { return 0 }
         let points = integrateBAC(
-            entries: entries, drinkTypes: drinkTypes,
-            weightKg: profile.weightKg, r: profileR(profile: profile),
-            beta: eliminationRate(profile: profile), sex: profile.sex,
+            entries: entries, drinkTypes: drinkTypes, profile: profile,
             stomachState: stomachState,
             stomachStateTimestamp: stomachStateTimestamp ?? eventStart,
             foodEntries: foodEntries, until: eventEnd, sampleSeconds: 60
@@ -565,16 +535,11 @@ struct BACCalculator {
         foodEntries: [FoodEntry] = [],
         asOf time: Date = .now
     ) -> Double {
-        let r           = profileR(profile: profile)
-        let beta        = eliminationRate(profile: profile)
-        let stTimestamp = stomachStateTimestamp ?? eventStart
-        return bacAt(
-            time,
-            entries: entries, drinkTypes: drinkTypes,
-            weightKg: profile.weightKg, r: r, beta: beta, sex: profile.sex,
-            stomachState: stomachState, stomachStateTimestamp: stTimestamp,
-            foodEntries: foodEntries
-        )
+        integrateBAC(
+            entries: entries, drinkTypes: drinkTypes, profile: profile,
+            stomachState: stomachState, stomachStateTimestamp: stomachStateTimestamp ?? eventStart,
+            foodEntries: foodEntries, until: time, sampleSeconds: 60
+        ).last?.bac ?? 0
     }
 
     static func interpolatedBAC(at time: Date, sorted points: [BACDataPoint]) -> Double {

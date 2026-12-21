@@ -115,7 +115,7 @@ enum CompareTable {
             row("average", "Drinks per night", { StatsFormat.perNight($0) }, { $0.avgDrinksPerNight }),
             showsCalories ? row("calories", "Calories", { "\(Int($0.totalCalories))" }, { $0.totalCalories }) : nil,
             row("alcohol", "Alcohol", { "\(Int($0.totalAlcoholG))g" }, { $0.totalAlcoholG }),
-            row("bac", "Avg mean BAC", { $0.avgMeanBAC > 0 ? StatsFormat.bac($0.avgMeanBAC) : "—" }, { $0.avgMeanBAC }),
+            row("bac", "Avg mean BAC", { $0.avgMeanBAC > 0 ? BACFormat.percent($0.avgMeanBAC) : "—" }, { $0.avgMeanBAC }),
         ]
         return rows.compactMap { $0 }
     }
@@ -130,19 +130,9 @@ enum CompareTable {
 
 /// How Stats writes its numbers.
 enum StatsFormat {
-    /// "0.082%".
-    static func bac(_ value: Double) -> String {
-        String(format: "%.3f%%", value)
-    }
-
-    /// "5.6".
-    static func decimal(_ value: Double) -> String {
-        String(format: "%.1f", value)
-    }
-
     /// A period's drinks per night, or a dash when it has no nights.
     static func perNight(_ stats: PeriodStats) -> String {
-        stats.totalEvents == 0 ? "—" : decimal(stats.avgDrinksPerNight)
+        stats.totalEvents == 0 ? "—" : NightFormat.decimal(stats.avgDrinksPerNight)
     }
 
     /// "46,613": whole, with the thousands marked.
@@ -186,7 +176,7 @@ enum StatsFormat {
         let size = abs(delta)
         let arrow = delta < 0 ? "↓" : "↑"
         if size == Double(Int(size)) { return "\(arrow) \(Int(size))" }
-        return "\(arrow) \(String(format: "%.1f", size))"
+        return "\(arrow) \(NightFormat.decimal(size))"
     }
 
     /// The line under Compare's number: "18% lighter than Last Month", "Same pace both

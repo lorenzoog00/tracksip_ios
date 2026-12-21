@@ -27,6 +27,14 @@ struct NightLog {
     }
 }
 
+extension NightLog {
+    /// The night's own logs, picked out of everyone's.
+    init(_ event: NightEvent, from entries: [DrinkEntry], water: [WaterEntry] = [], food: [FoodEntry] = []) {
+        self.init(event: event, entries: entries.filter { $0.eventId == event.id },
+                  water: water.filter { $0.eventId == event.id }, food: food.filter { $0.eventId == event.id })
+    }
+}
+
 /// The night's numbers, worked out from its logs alone: the BAC now and ahead, the peak, the
 /// totals. Nothing here reads the phone, the clock aside, or changes anything.
 enum NightStats {
@@ -99,15 +107,28 @@ enum NightStats {
         removing id: String, _ log: NightLog, drinkTypes: [DrinkType], profile: UserProfile, now: Date
     ) -> BACRemovalImpact {
         BACCalculator.removalImpact(
-            removing: id,
-            entries: log.entries,
-            drinkTypes: drinkTypes,
-            profile: profile,
-            eventStart: log.event.startTime,
-            stomachState: log.stomachState,
-            stomachStateTimestamp: log.stomachStateTimestamp,
-            foodEntries: log.food,
-            asOf: now
+            removing: id, entries: log.entries, drinkTypes: drinkTypes, profile: profile,
+            eventStart: log.event.startTime, stomachState: log.stomachState,
+            stomachStateTimestamp: log.stomachStateTimestamp, foodEntries: log.food, asOf: now
+        )
+    }
+
+    /// What each drink adds to the night's curve, by drink id.
+    static func drinkContributions(_ log: NightLog, drinkTypes: [DrinkType], profile: UserProfile) -> [String: Double] {
+        BACCalculator.drinkContributions(
+            entries: log.entries, drinkTypes: drinkTypes, profile: profile, eventStart: log.event.startTime,
+            stomachState: log.stomachState, stomachStateTimestamp: log.stomachStateTimestamp, foodEntries: log.food
+        )
+    }
+
+    /// The night's average BAC from its start to its end, food and stomach included; 0 while
+    /// it has no end.
+    static func meanBAC(_ log: NightLog, drinkTypes: [DrinkType], profile: UserProfile) -> Double {
+        guard let end = log.event.endTime else { return 0 }
+        return BACCalculator.meanBACForEvent(
+            entries: log.entries, drinkTypes: drinkTypes, profile: profile, eventStart: log.event.startTime,
+            eventEnd: end, stomachState: log.stomachState, stomachStateTimestamp: log.stomachStateTimestamp,
+            foodEntries: log.food
         )
     }
 

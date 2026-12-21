@@ -14,11 +14,6 @@ nonisolated enum PostStampFormat {
         return "\(minutes / 60):" + String(format: "%02d", minutes % 60)
     }
 
-    /// "0.05": floored, so it never reads the next level early (0.049 is 0.04, Buzzed).
-    static func bac(_ value: Double) -> String {
-        BACText.friendly(value)
-    }
-
     /// "Margarita"; "Drink" for a drink type since deleted; "No drinks yet" before the first.
     static func drinkName(_ name: String?, number: Int) -> String {
         guard number > 0 else { return "No drinks yet" }
@@ -36,7 +31,7 @@ nonisolated enum PostStampFormat {
     @MainActor static func spoken(name: String?, number: Int, out: TimeInterval?, bac: Double?) -> String {
         var parts = [number > 0 ? "\(drinkName(name, number: number)), drink \(number)" : drinkName(name, number: number)]
         if let out { parts.append("out " + spokenDuration(out)) }
-        if let bac { parts.append("\(self.bac(bac)) BAC, \(IntoxicationStage.stage(for: bac).name)") }
+        if let bac { parts.append("\(BACFormat.text(bac, .glance)) BAC, \(IntoxicationStage.stage(for: bac).name)") }
         return parts.joined(separator: ", ")
     }
 
@@ -184,7 +179,7 @@ struct PostStamp: View {
             DSStatInline("Out", value: PostStampFormat.out(out))
         }
         if let bac = row.bac {
-            DSStatInline("BAC", value: PostStampFormat.bac(bac), order: .valueFirst)
+            DSStatInline("BAC", value: BACFormat.text(bac, .glance), order: .valueFirst)
         }
     }
 

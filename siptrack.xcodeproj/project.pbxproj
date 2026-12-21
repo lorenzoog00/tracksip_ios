@@ -135,6 +135,7 @@
 			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
 			membershipExceptions = (
 				Core/BACCalculator.swift,
+				Core/BACFormat.swift,
 				Core/IntoxicationStage.swift,
 				"DesignSystem/IntoxicationStage+Color.swift",
 				DesignSystem/Tokens/DSColor.swift,
@@ -160,6 +161,7 @@
 		0A0A00012FF0000000000014 /* Exceptions for "SipTrack" folder in "SipTrackWidgetsExtension" target */ = {
 			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
 			membershipExceptions = (
+				Core/BACFormat.swift,
 				Glance/GlanceTokens.swift,
 			);
 			target = B1AE99102FA02308001DD5F8 /* SipTrackWidgetsExtension */;

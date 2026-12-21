@@ -282,7 +282,7 @@ private struct GoalCeilingMeter: View {
                             .padding(.vertical, 3)
                             .background(s.color.opacity(0.14))
                             .cornerRadius(4)
-                        Text(String(format: "%.2f%%", t))
+                        Text(BACFormat.percent(t, .limit))
                             .font(.system(size: 16, weight: .bold, design: .monospaced))
                             .foregroundStyle(AppColors.text)
                     }
@@ -436,7 +436,7 @@ private struct LocationBanner: View {
                         .foregroundStyle(AppColors.textSecondary)
                     Text("·")
                         .foregroundStyle(AppColors.textTertiary)
-                    Text("drive limit \(formatPct(limit))")
+                    Text("drive limit \(BACFormat.percent(limit, .limit))")
                         .font(.system(size: 14, weight: .medium, design: .monospaced))
                         .foregroundStyle(limit == 0 ? AppColors.danger : AppColors.textSecondary)
                 }
@@ -464,9 +464,6 @@ private struct LocationBanner: View {
         .clipShape(RoundedRectangle(cornerRadius: 12))
     }
 
-    private func formatPct(_ v: Double) -> String {
-        v == 0 ? "0.00%" : String(format: "%.2f%%", v)
-    }
 }
 
 // MARK: - Driving limit section
@@ -496,7 +493,7 @@ private struct DrivingLimitSection: View {
                             .font(.system(size: 16))
                             .foregroundStyle(AppColors.text)
                         Spacer()
-                        Text(auto == 0 ? "0.00%" : String(format: "%.2f%%", auto))
+                        Text(BACFormat.percent(auto, .limit))
                             .font(.system(size: 15, weight: .semibold, design: .monospaced))
                             .foregroundStyle(auto == 0 ? AppColors.danger : AppColors.accent)
                     }

@@ -202,13 +202,7 @@ struct SummaryView: View {
     // MARK: Share
 
     private func shareCard(event: NightEvent, review: NightReview) {
-        let meanBAC = event.endTime.map {
-            BACCalculator.meanBACForEvent(
-                entries: review.entries, drinkTypes: appState.allDrinkTypes, profile: appState.userProfile,
-                eventStart: event.startTime, eventEnd: $0, stomachState: event.stomachState ?? .empty,
-                stomachStateTimestamp: event.stomachStateTimestamp, foodEntries: review.foods
-            )
-        } ?? 0
+        let meanBAC = NightStats.meanBAC(review.log, drinkTypes: appState.allDrinkTypes, profile: appState.userProfile)
         let card = SummaryShareCard(
             event: event,
             meanBAC: meanBAC,
@@ -375,7 +369,7 @@ private struct SummaryShareCard: View {
                         .blur(radius: 28)
 
                     VStack(spacing: 5) {
-                        Text(String(format: "%.3f%%", meanBAC))
+                        Text(BACFormat.percent(meanBAC))
                             .font(.system(size: 60, weight: .black, design: .monospaced))
                             .foregroundStyle(stage.color)
                             .shadow(color: stage.color.opacity(0.8), radius: 24, x: 0, y: 0)
@@ -414,7 +408,7 @@ private struct SummaryShareCard: View {
                     }
                     ShareMiniStat(emoji: "💧", value: "\(waterCount)", label: "water")
                     Rectangle().fill(.white.opacity(0.08)).frame(width: 1, height: 36)
-                    ShareMiniStat(emoji: "🥃", value: String(format: "%.1f", standardDrinks), label: "std")
+                    ShareMiniStat(emoji: "🥃", value: NightFormat.decimal(standardDrinks), label: "std")
                 }
                 .padding(.vertical, 16)
                 .background(.white.opacity(0.05))
@@ -489,7 +483,7 @@ private struct ShareHourlyChart: View {
                             .frame(width: barW, height: barH)
                             .overlay(alignment: .top) {
                                 if i == peakIdx && item.bac > 0 {
-                                    Text(String(format: "%.3f", item.bac))
+                                    Text(BACFormat.text(item.bac))
                                         .font(.system(size: 10.5, weight: .bold))
                                         .foregroundStyle(stg.color)
                                         .offset(y: -13)

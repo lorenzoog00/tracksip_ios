@@ -16,7 +16,7 @@ nonisolated struct PhotoStamp: Equatable {
     /// ("0.061%", nil when not shown). Before the first drink: "Night just started", "", nil.
     var parts: (name: String, count: String, bac: String?) {
         guard drinkNumber > 0 else { return ("Night just started", "", nil) }
-        return (drinkName ?? "Drink", " · drink \(drinkNumber)", bac.map { String(format: "%.3f%%", $0) })
+        return (drinkName ?? "Drink", " · drink \(drinkNumber)", bac.map { BACFormat.percent($0) })
     }
 
     /// The emoji in front of the stamp ("🍸 Margarita · drink 3"), nil before the first
@@ -51,7 +51,7 @@ nonisolated struct PhotoStamp: Equatable {
         guard drinkNumber > 0 else { return "Night just started" }
         var line = "\(drinkName ?? "Drink") · drink \(drinkNumber)"
         if let bac {
-            line += " · " + String(format: "%.3f%%", bac)
+            line += " · " + BACFormat.percent(bac)
         }
         return line
     }
@@ -62,7 +62,7 @@ nonisolated struct PhotoStamp: Equatable {
         guard drinkNumber > 0 else { return "Night just started" }
         var line = "\(drinkName ?? "Drink"), drink \(drinkNumber)"
         if let bac {
-            line += ", BAC " + String(format: "%.3f", bac) + " percent"
+            line += ", BAC " + BACFormat.spoken(bac)
         }
         return line
     }

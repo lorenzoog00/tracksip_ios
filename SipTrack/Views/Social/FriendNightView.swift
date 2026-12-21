@@ -74,7 +74,7 @@ struct FriendNightView: View {
             Spacer()
             if live {
                 let value = item.night.bac(at: now)
-                Text(FriendNightFormat.bac(value))
+                Text(BACFormat.text(value))
                     .font(.title.weight(.bold).monospacedDigit())
                     .foregroundStyle(IntoxicationStage.stage(for: value).color)
             }
@@ -115,7 +115,7 @@ struct FriendNightView: View {
     private func stats(_ night: SharedNight, now: Date, live: Bool) -> some View {
         let endpoint = night.endedAt ?? (live ? now : night.lastDrinkAt)
         return HStack(spacing: 10) {
-            stat("Peak", FriendNightFormat.bac(night.peakBAC),
+            stat("Peak", BACFormat.text(night.peakBAC),
                  color: IntoxicationStage.stage(for: night.peakBAC).color)
             stat("Drinks", "\(night.drinkCount)", color: AppColors.text)
             stat("Duration", FriendNightFormat.duration(endpoint.timeIntervalSince(night.startedAt)),
@@ -155,7 +155,7 @@ struct FriendNightView: View {
                     Text(drink.name)
                         .foregroundStyle(AppColors.text)
                     Spacer()
-                    Text(drink.at, format: .dateTime.hour().minute())
+                    Text(NightReview.time(drink.at))
                         .font(.subheadline.monospacedDigit())
                         .foregroundStyle(AppColors.textSecondary)
                 }

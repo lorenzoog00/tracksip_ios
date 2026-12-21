@@ -85,7 +85,7 @@ struct CountryDetectedSheet: View {
             DSIconTile(systemName: type.icon)
         }, trailing: {
             // A zero limit is zero tolerance: the one value drawn in red.
-            Text(String(format: "%.2f%%", value))
+            Text(BACFormat.percent(value, .limit))
                 .dsText(.body, weight: .semibold)
                 .monospacedDigit()
                 .foregroundStyle(value == 0 ? DSColor.danger : DSColor.textPrimary)

@@ -2,35 +2,49 @@ import SwiftUI
 import Testing
 @testable import siptrack
 
-/// The friendly BAC and the stages' colours (R1).
+/// How a BAC is written, and the stages' colours (R1).
 // @MainActor: see CeilingCrossingTests.
 @MainActor
-struct BACTextTests {
+struct BACFormatTests {
     @Test func writesTwoDecimalsRoundedDown() {
-        #expect(BACText.friendly(0) == "0.00")
-        #expect(BACText.friendly(0.009) == "0.00")
-        #expect(BACText.friendly(0.0351) == "0.03")
-        #expect(BACText.friendly(0.049) == "0.04")
-        #expect(BACText.friendly(0.0499) == "0.04")
-        #expect(BACText.friendly(0.05) == "0.05")
-        #expect(BACText.friendly(0.0999) == "0.09")
+        #expect(BACFormat.text(0, .glance) == "0.00")
+        #expect(BACFormat.text(0.009, .glance) == "0.00")
+        #expect(BACFormat.text(0.0351, .glance) == "0.03")
+        #expect(BACFormat.text(0.049, .glance) == "0.04")
+        #expect(BACFormat.text(0.0499, .glance) == "0.04")
+        #expect(BACFormat.text(0.05, .glance) == "0.05")
+        #expect(BACFormat.text(0.0999, .glance) == "0.09")
         // 0.29 * 100 is 28.999…: it still reads 0.29.
-        #expect(BACText.friendly(0.29) == "0.29")
-        #expect(BACText.friendly(0.35) == "0.35")
-        #expect(BACText.friendly(0.5) == "0.50")
+        #expect(BACFormat.text(0.29, .glance) == "0.29")
+        #expect(BACFormat.text(0.35, .glance) == "0.35")
+        #expect(BACFormat.text(0.5, .glance) == "0.50")
     }
 
     @Test func writesNothingSensibleAsZero() {
-        #expect(BACText.friendly(-0.01) == "0.00")
-        #expect(BACText.friendly(.nan) == "0.00")
-        #expect(BACText.friendly(.infinity) == "0.00")
+        #expect(BACFormat.text(-0.01, .glance) == "0.00")
+        #expect(BACFormat.text(.nan, .glance) == "0.00")
+        #expect(BACFormat.text(.infinity, .glance) == "0.00")
+    }
+
+    /// The night's level to three places, a limit to two, with or without the sign, and aloud.
+    @Test func writesEachStyleWithAndWithoutTheSign() {
+        #expect(BACFormat.text(0.0941) == "0.094")
+        #expect(BACFormat.percent(0.0941) == "0.094%")
+        #expect(BACFormat.spoken(0.0941) == "0.094 percent")
+        #expect(BACFormat.text(0.08, .limit) == "0.08")
+        #expect(BACFormat.percent(0.05, .limit) == "0.05%")
+        #expect(BACFormat.percent(0, .limit) == "0.00%")
+        #expect(BACFormat.percent(0.049, .glance) == "0.04%")
+        #expect(BACFormat.spoken(0.035, .glance) == "0.03 percent")
+        #expect(BACFormat.text(-0.0004) == "0.000")
+        #expect(BACFormat.percent(.nan) == "0.000%")
     }
 
     /// The number never shows the next stage's bound before the stage changes.
     @Test func neverRunsAheadOfTheStage() {
         for stage in IntoxicationStage.all.dropFirst() {
             let justUnder = stage.minBAC - 0.0001
-            let shown = Double(BACText.friendly(justUnder)) ?? -1
+            let shown = Double(BACFormat.text(justUnder, .glance)) ?? -1
             #expect(shown < stage.minBAC, "\(stage.name)")
             #expect(IntoxicationStage.stage(for: shown).name == IntoxicationStage.stage(for: justUnder).name)
         }

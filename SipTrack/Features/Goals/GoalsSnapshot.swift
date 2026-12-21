@@ -89,7 +89,7 @@ enum GoalFormat {
         case .maxDrinksPerNight: "Cap any single night at \(Int(target)) drinks."
         case .maxCaloriesPerWeek: "Keep drink calories under \(Int(target)) this week."
         case .maxMonthlyAvgBAC:
-            String(format: "Your avg BAC across all events this month stays under %.3f%%.", target)
+            "Your avg BAC across all events this month stays under \(BACFormat.percent(target))."
         }
     }
 
@@ -138,7 +138,7 @@ enum GoalFormat {
     static func value(_ value: Double, for type: ChallengeType) -> String {
         switch type {
         case .maxCaloriesPerWeek: "\(Int(value)) cal"
-        case .maxMonthlyAvgBAC: String(format: "%.3f%%", value)
+        case .maxMonthlyAvgBAC: BACFormat.percent(value)
         default: "\(Int(value))"
         }
     }

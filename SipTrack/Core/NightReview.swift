@@ -39,6 +39,8 @@ struct NightReview {
     var standardDrinks: Double { BACCalculator.standardDrinks(alcoholGrams: alcoholGrams) }
     var peak: BACDataPoint? { NightStats.peak(timeline) }
     var path: BACPath { BACPath(timeline: timeline, start: event.startTime, end: end) }
+    /// The logs the review reads, up to its end.
+    var log: NightLog { NightLog(event: event, entries: entries, water: waters, food: foods) }
 
     init(event: NightEvent, entries: [DrinkEntry], waters: [WaterEntry], foods: [FoodEntry],
          drinkTypes: [DrinkType], profile: UserProfile, previousEvents: [NightEvent], now: Date = .now) {
@@ -100,7 +102,7 @@ struct NightReview {
             let note = minutes > 0 ? " · \(minutes) min after the last drink logged" : ""
             let title = peak.date > end ? "Projected peak after close" : "Estimated peak"
             result.append(Highlight(id: "peak", icon: "waveform.path.ecg", title: title,
-                detail: String(format: "%.3f%% at %@", peak.bac, Self.time(peak.date)) + note,
+                detail: "\(BACFormat.percent(peak.bac)) at \(Self.time(peak.date))" + note,
                 time: peak.date, relatedTime: last == peak.date ? nil : last))
         }
         if let first = dose.first?.time, let last = dose.last?.time, last > first {
@@ -276,4 +278,9 @@ struct BACPath {
         }
         return (seconds, firstCrossing, lastReturn)
     }
+}
+
+extension String {
+    /// The text closed with one period: a time that ends in "a.m." gets no second one.
+    var sentence: String { hasSuffix(".") ? self : self + "." }
 }

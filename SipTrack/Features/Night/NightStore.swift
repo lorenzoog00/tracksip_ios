@@ -154,7 +154,7 @@ final class NightStore {
 
     /// The night's own logs, for its calculations.
     func log(for event: NightEvent) -> NightLog {
-        NightLog(event: event, entries: drinks(on: event.id), water: water(on: event.id), food: food(on: event.id))
+        NightLog(event, from: entries, water: waterEntries, food: foodEntries)
     }
 
     func drinks(on eventId: String) -> [DrinkEntry] { entries.filter { $0.eventId == eventId } }

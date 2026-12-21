@@ -22,8 +22,7 @@ final class AppState: ObservableObject {
     private(set) lazy var coach: CoachStore = CoachStore(
         storage: DataStore.shared, service: FirebaseManager.shared, sources: CoachSources(
             nights: { [weak self] in self?.events ?? [] },
-            entries: { [weak self] in self?.entries ?? [] },
-            water: { [weak self] in self?.waterEntries ?? [] },
+            log: { [nightStore] in nightStore.log(for: $0) },
             drinkTypes: { [weak self] in self?.allDrinkTypes ?? DrinkType.presets },
             profile: { [weak self] in self?.userProfile ?? UserProfile() },
             uid: { [weak self] in self?.currentUserId },
@@ -107,8 +106,8 @@ final class AppState: ObservableObject {
             drinkTypes: { [weak self] in self?.allDrinkTypes ?? DrinkType.presets })
         nights.sources = sources
         reports.nights = ReportsNights(
-            uid: sources.uid, profile: sources.profile, nights: { nights.events }, drinks: { nights.entries },
-            waters: { nights.waterEntries }, foods: { nights.foodEntries }, drinkTypes: sources.drinkTypes)
+            uid: sources.uid, profile: sources.profile, nights: { nights.events }, log: { nights.log(for: $0) },
+            drinkTypes: sources.drinkTypes)
         liveNight.isReady = { [weak self] in self?.localDataReady ?? false }
         liveNight.photoNudgeUntil = { [weak self] in self?.photoNudgeUntil(for: $0) }
         if Self.protectedDataAvailable {

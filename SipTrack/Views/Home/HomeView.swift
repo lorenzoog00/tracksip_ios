@@ -344,7 +344,7 @@ private struct NightTile: View {
         let peak = appState.nightStore.peakBAC(for: event)
         var lines = [
             NightCardStat(value: "\(drinks)", label: drinks == 1 ? "drink" : "drinks"),
-            NightCardStat(value: peak > 0 ? String(format: "%.3f", peak) : "–", label: "peak BAC"),
+            NightCardStat(value: peak > 0 ? BACFormat.text(peak) : "–", label: "peak BAC"),
         ]
         if appState.showsCalories {
             let calories = Int(appState.nightStore.totalCalories(for: event.id).rounded())

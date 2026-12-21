@@ -123,7 +123,7 @@ struct FeedPostCard: View {
                 Spacer(minLength: 8)
             }
             VStack(alignment: isStacked ? .leading : .trailing, spacing: 1) {
-                Text(FriendNightFormat.bac(bac))
+                Text(BACFormat.text(bac))
                     .font(.system(size: 22, weight: .bold, design: .rounded).monospacedDigit())
                     .foregroundStyle(color)
                     .contentTransition(.numericText(value: bac))
@@ -221,7 +221,7 @@ struct FeedPostCard: View {
     private func accessibilityText(live: Bool, bac: Double) -> String {
         let night = item.night
         let who = isMine ? "Your night" : "@\(item.profile.username)"
-        let value = FriendNightFormat.bac(bac)
+        let value = BACFormat.text(bac)
         let drinks = FriendNightFormat.drinkLabel(night.drinkCount)
         if live {
             return "\(who), live, BAC \(value), \(drinks), \(FriendNightFormat.duration(now.timeIntervalSince(night.startedAt)))"

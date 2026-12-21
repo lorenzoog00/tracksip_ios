@@ -294,7 +294,7 @@ struct NightReportPDFPage: View {
 
             HStack(spacing: 1) {
                 statCell(
-                    value: String(format: "%.3f%%", data.peakBAC),
+                    value: BACFormat.percent(data.peakBAC),
                     label: "PEAK BAC",
                     icon: "waveform.path.ecg",
                     highlight: data.peakBAC > 0.08
@@ -302,7 +302,7 @@ struct NightReportPDFPage: View {
                 Rectangle().fill(NightReportPDFPage.rule).frame(width: 1)
                 statCell(value: "\(data.drinkCount)", label: "DRINKS", icon: "wineglass.fill", highlight: false)
                 Rectangle().fill(NightReportPDFPage.rule).frame(width: 1)
-                statCell(value: String(format: "%.1f", data.standardDrinks), label: "STD DRINKS", icon: "drop.fill", highlight: false)
+                statCell(value: NightFormat.decimal(data.standardDrinks), label: "STD DRINKS", icon: "drop.fill", highlight: false)
                 Rectangle().fill(NightReportPDFPage.rule).frame(width: 1)
                 if let calories = data.calories {
                     statCell(value: "\(Int(calories))", label: "CALORIES", icon: "flame.fill", highlight: false)

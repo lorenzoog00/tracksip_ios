@@ -41,7 +41,7 @@ struct LiveActivityScreenshotTests {
     }
 
     @Test func glancesWordANightAsTheAppDoes() {
-        #expect(Glance.bac(0.0644) == "0.064")
+        #expect(BACFormat.text(0.0644) == "0.064")
         #expect(Glance.drinks(1) == "1 drink")
         #expect(Glance.drinks(3) == "3 drinks")
         #expect(Glance.hydration(2) == "+2")

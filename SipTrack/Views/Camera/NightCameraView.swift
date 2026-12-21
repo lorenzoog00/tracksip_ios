@@ -543,7 +543,7 @@ struct NightCameraView: View {
         var plain = AttributedString(full)
         plain.foregroundColor = AppColors.text
         guard let bac = stamp.bac else { return plain }
-        let value = String(format: "%.3f%%", bac)
+        let value = BACFormat.percent(bac)
         guard full.hasSuffix(value) else { return plain }
         var result = AttributedString(String(full.dropLast(value.count)))
         result.foregroundColor = AppColors.text

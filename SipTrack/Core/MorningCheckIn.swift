@@ -280,36 +280,25 @@ enum MorningCheckIn {
         return nil
     }
 
-    /// The `morning` request payload for one night.
+    /// The `morning` request payload for one night, from its own logs.
     ///
     /// `symptoms` must not be empty (the check-in button is disabled until a
     /// tile is picked). If `fine` arrives alongside others it is dropped,
     /// because the server only accepts `fine` alone. `country` is omitted
     /// when neither the profile nor the device region gives a valid code.
-    static func payload(event: NightEvent, entries: [DrinkEntry], waters: [WaterEntry], foods: [FoodEntry],
-                        drinkTypes: [DrinkType], profile: UserProfile, symptoms: Set<Symptom>, now: Date,
-                        calendar: Calendar = .current,
+    static func payload(night: NightLog, drinkTypes: [DrinkType], profile: UserProfile, symptoms: Set<Symptom>,
+                        now: Date, calendar: Calendar = .current,
                         region: String? = Locale.current.region?.identifier) -> [String: Any] {
-        let nightEntries = entries.filter { $0.eventId == event.id }
-        let nightWaters = waters.filter { $0.eventId == event.id }
-        let nightFoods = foods.filter { $0.eventId == event.id }
+        let event = night.event
         let end = event.endTime ?? now
-        let stomach = event.stomachState ?? .empty
 
         let picked = symptoms.count > 1 ? symptoms.subtracting([Symptom.fine]) : symptoms
         let names = Symptom.allCases.filter { picked.contains($0) }.map(\.rawValue)
 
-        let dose = ReportAlcoholDose(entries: nightEntries, drinkTypes: drinkTypes)
-        let timeline = BACCalculator.bacTimeline(
-            entries: nightEntries, drinkTypes: drinkTypes, profile: profile, eventStart: event.startTime,
-            stomachState: stomach, stomachStateTimestamp: event.stomachStateTimestamp, foodEntries: nightFoods
-        )
-        let peakBac = timeline.map(\.bac).max() ?? 0
-        let bacNow = nightEntries.isEmpty ? 0 : BACCalculator.currentBAC(
-            entries: nightEntries, waterEntries: nightWaters, drinkTypes: drinkTypes, profile: profile,
-            eventStart: event.startTime, stomachState: stomach,
-            stomachStateTimestamp: event.stomachStateTimestamp, foodEntries: nightFoods, asOf: now
-        )
+        let dose = ReportAlcoholDose(entries: night.entries, drinkTypes: drinkTypes)
+        let peakBac = NightStats.peakBAC(night, drinkTypes: drinkTypes, profile: profile)
+        let bacNow = night.entries.isEmpty ? 0
+            : NightStats.currentBAC(night, drinkTypes: drinkTypes, profile: profile, asOf: now)
 
         var payload: [String: Any] = [
             "symptoms": names,
@@ -319,9 +308,9 @@ enum MorningCheckIn {
             "durationMinutes": Int(max(0, end.timeIntervalSince(event.startTime)) / 60),
             "peakBac": finite(peakBac),
             "estimatedBacNow": safeBacNow(bacNow),
-            "waterMl": finite(nightWaters.reduce(0) { $0 + $1.volumeMl }),
-            "foodEntryCount": nightFoods.count,
-            "stomachState": stomach.rawValue,
+            "waterMl": finite(night.water.reduce(0) { $0 + $1.volumeMl }),
+            "foodEntryCount": night.food.count,
+            "stomachState": night.stomachState.rawValue,
             "userSex": profile.sex.rawValue,
         ]
         payload.merge(dose.fields(start: event.startTime, end: end)) { _, new in new }

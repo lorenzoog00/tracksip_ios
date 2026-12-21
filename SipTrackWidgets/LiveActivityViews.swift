@@ -55,7 +55,7 @@ struct LiveActivityLockScreen: View {
                     // Row 2 — BAC (hero) with stage, drinks and hydration beside it.
                     HStack(alignment: .center, spacing: 0) {
                         HStack(alignment: .lastTextBaseline, spacing: 1) {
-                            Text(Glance.bac(state.bac))
+                            Text(BACFormat.text(state.bac))
                                 .font(.liveNumber(46))
                                 .foregroundStyle(stageColor)
                                 .minimumScaleFactor(0.8)
