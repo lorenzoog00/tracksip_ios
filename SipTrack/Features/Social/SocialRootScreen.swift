@@ -46,7 +46,7 @@ struct SocialRootScreen: View {
     @ObservedObject private var barCovers: AppTabBarCovers
     /// The one-time "Add your number" ask (see `promptForPhoneIfNeeded`).
     @State private var showPhonePrompt = false
-    /// The bell's list (`ActivityView`) is pushed.
+    /// The bell's list (`ActivityScreen`) is pushed.
     @State private var showsActivity = false
     /// A request push's sender, for the list to bring their request into view.
     @State private var highlightRequest: String?
@@ -360,10 +360,10 @@ struct SocialRootScreen: View {
         // pop every one of them (and whatever they pushed) by clearing these.
         // The bell's list keeps clear of the tab bar itself.
         .navigationDestination(isPresented: $showsActivity) {
-            ActivityView(highlightRequestFrom: highlightRequest, photoFeed: photoFeed)
+            ActivityScreen(highlightRequestFrom: highlightRequest, photoFeed: photoFeed)
         }
         // A tapped push's photo, which keeps clear of the tab bar itself, or new friend.
-        .navigationDestination(item: $openedPhoto) { ActivityPhotoView(target: $0, photoFeed: photoFeed) }
+        .navigationDestination(item: $openedPhoto) { ActivityPhotoScreen(target: $0, photoFeed: photoFeed) }
         .navigationDestination(isPresented: $openedProfile.isPresent()) {
             if let openedProfile {
                 FriendProfileScreen(profile: openedProfile)

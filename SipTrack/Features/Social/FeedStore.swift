@@ -343,10 +343,34 @@ final class FeedStore {
         rebuild()
     }
 
+    /// What reading one photo's doc found.
+    enum PhotoRead: Equatable {
+        case found(PhotoPost)
+        /// Deleted, not a post, or no longer mine to see: the ids can't name a doc, it
+        /// doesn't exist or parse, or the read was denied (no longer a friend's, a block).
+        case gone
+    }
+
     /// One photo's doc, for a screen showing a photo this feed doesn't hold (one opened
-    /// from the bell): `PhotoService.photo`.
-    func readPhoto(owner: String, startedAt: Int64, photoId: String) async throws -> PhotoPost? {
-        try await service.photo(owner: owner, startedAt: startedAt, photoId: photoId)
+    /// from the bell). A read that fails otherwise (offline, a timeout) says nothing about
+    /// the photo: it is tried again after 2, 4 and 8 s, then every 10 s, until it answers.
+    /// Nil once the task is cancelled.
+    func readPhoto(_ key: NightKey) async -> PhotoRead? {
+        guard let photoId = key.photoId else { return .gone }
+        var failures = 0
+        while !Task.isCancelled {
+            do {
+                let post = try await service.photo(owner: key.owner, startedAt: key.startedAt, photoId: photoId)
+                return post.map(PhotoRead.found) ?? .gone
+            } catch PhotoServiceError.notVisible {
+                return .gone
+            } catch {
+                let seconds = failures < 3 ? 2 << failures : 10
+                failures += 1
+                do { try await Task.sleep(for: .seconds(seconds)) } catch { return nil }
+            }
+        }
+        return nil
     }
 
     /// Whether this post was reported from this phone, for this account (`hide`): opening it

@@ -1,15 +1,19 @@
 import SwiftUI
 
 /// A photo opened from the bell, from its row or its push: its card as the feed shows it,
-/// then, once, its comment sheet on its own, on the comment the row was about (marked). The feed's copy when it has one; else its doc is read and shown on its night.
-/// Gone (deleted, its night over or no longer a friend's, reported from here, or its owner
+/// then, once, its comment sheet on its own, on the comment the row was about (marked). The
+/// feed's copy when it has one; else its doc is read and shown on its night. Gone (deleted, its night over or no longer a friend's, reported from here, or its owner
 /// blocked), it says so instead, and nothing of it shows.
-struct ActivityPhotoView: View {
+struct ActivityPhotoScreen: View {
     let target: ActivityPhotoTarget
     private let photoFeed: FeedStore
 
     @EnvironmentObject private var friends: FriendsStore
-    @EnvironmentObject private var appState: AppState
+    /// Recounts an open night's photos when I delete one from here.
+    @Environment(NightStore.self) private var nights
+    @Environment(\.showNotice) private var showNotice
+    /// Waits out the push before the comment sheet comes up.
+    @Environment(\.clock) private var clock
     @Environment(\.dismiss) private var dismiss
     /// Report and block, with the existing thanks and offer to block.
     @StateObject private var actions = FriendActionCoordinator()
@@ -46,19 +50,10 @@ struct ActivityPhotoView: View {
     }
 
     /// The photo's doc as read: no post when it's gone (deleted, not a post, or no longer
-    /// mine to see). A read that failed stores nothing; it is tried again.
+    /// mine to see).
     private struct PostRead {
         let key: NightKey
         let post: PhotoPost?
-    }
-
-    /// What one read of the photo's doc found.
-    private enum ReadOutcome {
-        case found(PhotoPost)
-        /// Deleted, not a post, or no longer mine to see: "no longer available".
-        case gone
-        /// Offline, timed out or any other error: nothing known about the photo yet.
-        case failed
     }
 
     var body: some View {
@@ -75,16 +70,16 @@ struct ActivityPhotoView: View {
             }
         }
         .background(DSColor.background.ignoresSafeArea())
-        .navigationTitle(ActivityPhotoResolve.title(target: target, nights: nights, myUid: myUid))
+        .navigationTitle(ActivityPhotoResolve.title(target: target, nights: shownNights, myUid: myUid))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.visible, for: .navigationBar)
-        .navigationDestination(isPresented: openedNightBinding) {
+        .navigationDestination(isPresented: $openedNight.isPresent()) {
             if let openedNight {
                 FriendNightScreen(item: openedNight)
                     .endsAboveAppTabBar()
             }
         }
-        .navigationDestination(isPresented: openedProfileBinding) {
+        .navigationDestination(isPresented: $openedProfile.isPresent()) {
             if let openedProfile {
                 FriendProfileScreen(profile: openedProfile)
                     .endsAboveAppTabBar()
@@ -93,7 +88,7 @@ struct ActivityPhotoView: View {
         .sheet(item: $thread) { sheet in
             CommentsSheet(
                 key: sheet.key,
-                ownerName: ActivityPhotoResolve.ownerName(target: sheet, nights: nights),
+                ownerName: ActivityPhotoResolve.ownerName(target: sheet, nights: shownNights),
                 highlightCommentId: sheet.commentId,
                 typing: threadTyping
             )
@@ -110,10 +105,10 @@ struct ActivityPhotoView: View {
 
     // MARK: - What shows
 
-    private var myUid: String { FirebaseManager.shared.currentUserId() ?? "" }
+    private var myUid: String { friends.currentUid ?? "" }
 
     /// The nights a photo can show on: mine and friends', never anyone blocked.
-    private var nights: [FeedItem] {
+    private var shownNights: [FeedItem] {
         let blocked = friends.blockedUidSet
         return (friends.feed + friends.myNights).filter { !blocked.contains($0.profile.uid) }
     }
@@ -142,7 +137,7 @@ struct ActivityPhotoView: View {
               !friends.blockedUidSet.contains(target.key.owner)
         else { return .gone }
         let doc = read?.key == target.key ? read : nil
-        if let item = ActivityPhotoResolve.item(target: target, feedItems: photoFeed.items, nights: nights,
+        if let item = ActivityPhotoResolve.item(target: target, feedItems: photoFeed.items, nights: shownNights,
                                                 post: doc?.post, myUid: myUid) {
             // A photo shows exactly as long as its night does, as on the feed.
             return item.night.expiresAt > now ? .photo(item) : .gone
@@ -190,8 +185,8 @@ struct ActivityPhotoView: View {
     /// after the sheet was opened from the card.
     private func openSheetOnce() async {
         guard showsPhoto, sheetShownFor != target.id else { return }
-        try? await Task.sleep(for: .milliseconds(650))
-        guard !Task.isCancelled, showsPhoto, onScreen, thread == nil, sheetShownFor != target.id else { return }
+        do { try await clock.sleep(for: .milliseconds(650)) } catch { return }
+        guard showsPhoto, onScreen, thread == nil, sheetShownFor != target.id else { return }
         sheetShownFor = target.id
         threadTyping = false
         thread = target
@@ -218,7 +213,7 @@ struct ActivityPhotoView: View {
     /// "Delete photo?", as on the feed.
     private func confirmDelete(_ post: PhotoPost) {
         let isLocal = photoFeed.isOnThisPhone(post)
-        NoticeCenter.shared.show(.deletePhoto(message: PhotoDeleteCopy.message(isLocal: isLocal, isPending: false)) {
+        showNotice(.deletePhoto(message: PhotoDeleteCopy.message(isLocal: isLocal, isPending: false)) {
             deletePost(post)
         })
     }
@@ -227,29 +222,19 @@ struct ActivityPhotoView: View {
     /// back, unless it was left meanwhile.
     private func deletePost(_ post: PhotoPost) {
         deletingId = post.id
-        let appState = self.appState
         Task {
             await photoFeed.deletePost(post)
-            appState.nightStore.photoRevision += 1
+            nights.photoRevision += 1
             if onScreen { dismiss() }
         }
-    }
-
-    private var openedNightBinding: Binding<Bool> {
-        Binding(get: { openedNight != nil }, set: { if !$0 { openedNight = nil } })
-    }
-
-    private var openedProfileBinding: Binding<Bool> {
-        Binding(get: { openedProfile != nil }, set: { if !$0 { openedProfile = nil } })
     }
 
     // MARK: - Reading
 
     /// Reads the photo's doc while the feed hasn't got it: when opened, and again each time
     /// it leaves the feed (deleted, or pushed out of its night's page). Nothing is read for
-    /// a photo that's gone anyway. A read that fails (offline, a timeout) keeps the spinner
-    /// and is tried again after 2, 4 and 8 s, then every 10 s, for as long as the screen
-    /// wants the doc: a failed read never says "no longer available".
+    /// a photo that's gone anyway. A read that fails keeps the spinner and is tried again
+    /// (`FeedStore.readPhoto`): a failed read never says "no longer available".
     private func syncRead() async {
         let key = target.key
         guard !inFeed else {
@@ -261,41 +246,11 @@ struct ActivityPhotoView: View {
               reportedId != photoId, !photoFeed.isHidden(photoId),
               !friends.blockedUidSet.contains(key.owner)
         else { return }
-        var failures = 0
-        while !Task.isCancelled {
-            let outcome = await readPost(key)
-            // The screen left, or wants another doc: this read is dropped.
-            guard !Task.isCancelled else { return }
-            switch outcome {
-            case .found(let post):
-                read = PostRead(key: key, post: post)
-                return
-            case .gone:
-                read = PostRead(key: key, post: nil)
-                return
-            case .failed:
-                // 2, 4 and 8 s, then every 10 s. Cancelled, the wait throws and nothing more
-                // is read.
-                let seconds = failures < 3 ? 2 << failures : 10
-                failures += 1
-                do { try await Task.sleep(for: .seconds(seconds)) } catch { return }
-            }
-        }
-    }
-
-    /// The photo's doc, where the feed reads its photos. Gone when the ids can't name a
-    /// doc, the doc doesn't exist or doesn't parse, or the read is denied (no longer a
-    /// friend's photo, or a block either way). Failed on any other error (offline, a
-    /// timeout), which says nothing about the photo.
-    private func readPost(_ key: NightKey) async -> ReadOutcome {
-        guard let photoId = key.photoId else { return .gone }
-        do {
-            let post = try await photoFeed.readPhoto(owner: key.owner, startedAt: key.startedAt, photoId: photoId)
-            return post.map(ReadOutcome.found) ?? .gone
-        } catch PhotoServiceError.notVisible {
-            return .gone
-        } catch {
-            return .failed
+        // The screen left, or wants another doc: this read is dropped.
+        guard let found = await photoFeed.readPhoto(key), !Task.isCancelled else { return }
+        switch found {
+        case .found(let post): read = PostRead(key: key, post: post)
+        case .gone: read = PostRead(key: key, post: nil)
         }
     }
 }

@@ -33,6 +33,8 @@ nonisolated enum DSSize {
     static let shortcut: CGFloat = 48
     /// The dot that says something is live, or new.
     static let dot: CGFloat = 8
+    /// The smallest a red count is, round with one digit.
+    static let badge: CGFloat = 17
     /// One of the dots under a carousel, the current page bright (`DSPageDots`).
     static let pageDot: CGFloat = 6
     /// A thin bar of progress, such as which photo of several is on show.

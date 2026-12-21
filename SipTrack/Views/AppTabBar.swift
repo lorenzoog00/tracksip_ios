@@ -622,7 +622,7 @@ struct AppTabBar: View {
         .padding(.horizontal, AppTabBarLayout.rowPadding)
         .frame(height: AppTabBarLayout.height)
         .background(alignment: .leading) { pill }
-        .modifier(AppTabBarMaterial())
+        .dsGlass()
         .overlay(alignment: .leading) { lens }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { barWidth = $0 }
         .contentShape(Rectangle())
@@ -934,23 +934,6 @@ struct AppTabBarLens: ViewModifier {
     }
 }
 
-/// The bar's capsule: Liquid Glass on iOS 26, the system bar material before it. The live
-/// night pill and the activity bell wear it too.
-struct AppTabBarMaterial: ViewModifier {
-    @ViewBuilder
-    func body(content: Content) -> some View {
-        if #available(iOS 26.0, *) {
-            content
-                .glassEffect(.regular, in: .capsule)
-        } else {
-            content
-                .background(Material.bar, in: Capsule())
-                .overlay(Capsule().strokeBorder(Color.white.opacity(0.08), lineWidth: 1))
-                .shadow(color: Color.black.opacity(0.35), radius: 12, x: 0, y: 6)
-        }
-    }
-}
-
 // MARK: - Live night pill
 
 /// What the live night pill says.
@@ -1038,7 +1021,7 @@ struct LiveNightPill: View {
         .padding(.leading, 14)
         .padding(.trailing, 12)
         .frame(minHeight: 44)
-        .modifier(AppTabBarMaterial())
+        .dsGlass()
         .contentShape(Capsule())
     }
 

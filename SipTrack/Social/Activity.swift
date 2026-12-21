@@ -449,7 +449,7 @@ nonisolated enum ActivityOpen: Equatable, Sendable {
     case profile(username: String, itemId: String?)
 }
 
-/// What `ActivityPhotoView` shows: which post, which comment is marked, and its title.
+/// What `ActivityPhotoScreen` shows: which post, which comment is marked, and its title.
 nonisolated enum ActivityPhotoResolve {
     /// The feed's own item if loaded; else the post read from its doc on its night; nil when gone.
     static func item(target: ActivityPhotoTarget, feedItems: [PhotoFeedItem], nights: [FeedItem],
