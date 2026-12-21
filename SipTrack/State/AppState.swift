@@ -123,8 +123,14 @@ final class AppState: ObservableObject {
 
     // MARK: - Init
 
-    init(profile: ProfileStore = ProfileStore(storage: DataStore.shared),
-         session: SessionStore = SessionStore(auth: FirebaseAuthService())) {
+    /// The stores are built here, not as default arguments: a default argument is
+    /// evaluated outside the main actor, and both stores are main-actor types.
+    convenience init() {
+        self.init(profile: ProfileStore(storage: DataStore.shared),
+                  session: SessionStore(auth: FirebaseAuthService()))
+    }
+
+    init(profile: ProfileStore, session: SessionStore) {
         profileStore = profile
         self.session = session
         if Self.protectedDataAvailable {

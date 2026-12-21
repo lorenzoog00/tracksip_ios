@@ -15,9 +15,9 @@ struct SessionStoreTests {
     @MainActor
     final class Pulls {
         private(set) var asked: [String] = []
-        private(set) var applied: [(uid: String?, full: Bool)] = []
-        private(set) var afterFull: [String] = []
-        private(set) var signedOut = 0
+        var applied: [(uid: String?, full: Bool)] = []
+        var afterFull: [String] = []
+        var signedOut = 0
         var ready = true
         /// False: each pull waits for `land()`.
         var instant = true

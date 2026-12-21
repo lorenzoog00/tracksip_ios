@@ -21,9 +21,10 @@ struct ProfileStoreTests {
         }
     }
 
-    private func store(_ file: FakeProfileFile = FakeProfileFile(),
+    /// `file` is optional because a default argument is evaluated off the main actor.
+    private func store(_ file: FakeProfileFile? = nil,
                        locale: LegalBACLimit? = nil) -> ProfileStore {
-        ProfileStore(storage: file, localeCountry: { locale })
+        ProfileStore(storage: file ?? FakeProfileFile(), localeCountry: { locale })
     }
 
     private var us: LegalBACLimit { LegalBACLimits.find("US")! }
