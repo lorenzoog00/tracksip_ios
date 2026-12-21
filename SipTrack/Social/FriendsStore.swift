@@ -57,6 +57,9 @@ final class FriendsStore: ObservableObject {
         guard profileLoaded else { return .unknown }
         return myProfile == nil ? .noUsername : .username
     }
+    /// Told `postingIdentity` each time my profile answers, and `.unknown` on sign-out, for
+    /// the cameras and the "Add photo" nudge. Connected by `AppContainer`.
+    var postingIdentityChanged: (PostingIdentity) -> Void = { _ in }
 
     private weak var appState: AppState?
     /// The app's, through its state: breadcrumbs only.
@@ -244,7 +247,7 @@ final class FriendsStore: ObservableObject {
             store.profileTimeout = nil
             store.profileRetry?.cancel()
             store.profileRetry = nil
-            store.appState?.postingIdentity = store.postingIdentity
+            store.postingIdentityChanged(store.postingIdentity)
             // Now it is known whether there is a username: without one, photos
             // still queued are dropped (kept on the phone) before they can post.
             PhotoPostCenter.shared.resume()
@@ -357,7 +360,7 @@ final class FriendsStore: ObservableObject {
         // No night sync here: signed out, there is nothing to write or delete.
         applyMyProfile(nil, syncNight: false)
         profileLoaded = false
-        appState?.postingIdentity = .unknown
+        postingIdentityChanged(.unknown)
         friends = []
         incoming = []
         incomingRequests = []

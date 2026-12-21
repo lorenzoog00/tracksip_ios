@@ -481,8 +481,7 @@ private struct AppTabBarSlot: View {
     /// A gold ring round the camera for a while after a drink (`PhotoNudge`), where the photo
     /// would post.
     private var nudgesPhoto: Bool {
-        guard let night = appState.activeEvent, let nudge = appState.photoNudge else { return false }
-        return nudge.shows(on: night.id, at: Date()) && appState.postingIdentity.canPost(during: night)
+        appState.activeEvent.map(appState.photoNudge.shows(on:)) ?? false
     }
 
     private var centerHint: String {
@@ -490,7 +489,7 @@ private struct AppTabBarSlot: View {
         case .camera:
             guard let night = appState.activeEvent else { return "" }
             return AppTabBarCenter.cameraHint(isIncognito: night.isIncognito,
-                                              hasUsername: appState.postingIdentity.mayPost)
+                                              hasUsername: friends.postingIdentity.mayPost)
         case .createAccount:
             return AppTabBarCenterTap.createAccountHint
         case .newNight, .waitForSession:
