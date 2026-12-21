@@ -6,7 +6,7 @@ import SwiftUI
 struct WaterRemindersSection: View {
     let numbers: NotificationNumbers
     let guideTarget: ProfileGuideTarget?
-    @EnvironmentObject private var appState: AppState
+    @Environment(ProfileStore.self) private var profileStore
     @Environment(SettingsEnvironment.self) private var settings
     @Environment(\.openURL) private var openURL
 
@@ -15,7 +15,7 @@ struct WaterRemindersSection: View {
 
     /// On while the permission question is up, so the switch doesn't jump back mid-ask.
     private var pushRemindersOn: Bool {
-        checkingPermission || appState.userProfile.waterReminderIntervalMinutes != nil
+        checkingPermission || profileStore.userProfile.waterReminderIntervalMinutes != nil
     }
 
     var body: some View {
@@ -23,7 +23,7 @@ struct WaterRemindersSection: View {
             SettingsToggleRow("In the app",
                               subtitle: "Nudges to drink water between alcoholic drinks",
                               icon: "drop.fill",
-                              isOn: appState.settingBinding(\.waterSuggestions))
+                              isOn: profileStore.binding(\.waterSuggestions))
             if guideTarget == .water {
                 SettingsGuideHint("Turn on push reminders and choose the interval.")
             }
@@ -46,7 +46,7 @@ struct WaterRemindersSection: View {
     /// On asks for notification permission first and saves only once it's granted.
     private func setPushReminders(_ on: Bool) {
         guard on else {
-            appState.updateSetting { $0.waterReminderIntervalMinutes = nil }
+            profileStore.updateSetting { $0.waterReminderIntervalMinutes = nil }
             return
         }
         checkingPermission = true
@@ -57,7 +57,7 @@ struct WaterRemindersSection: View {
             permissionDenied = !granted
             if granted {
                 let minutes = numbers.waterInterval
-                appState.updateSetting { $0.waterReminderIntervalMinutes = minutes }
+                profileStore.updateSetting { $0.waterReminderIntervalMinutes = minutes }
             }
         }
     }

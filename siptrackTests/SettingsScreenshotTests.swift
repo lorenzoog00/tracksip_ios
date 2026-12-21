@@ -52,6 +52,7 @@ struct SettingsScreenshotTests {
                     .environment(router)
                     .environment(state.session)
                     .environment(state.profileStore)
+                    .environment(state.drinkCatalog)
                     .environment(SettingsEnvironment.inert)
                     .preferredColorScheme(.dark)
                 let image = try await Self.render(AnyView(content), category: size.category, in: scene)

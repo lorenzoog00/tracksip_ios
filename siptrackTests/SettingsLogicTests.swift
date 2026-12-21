@@ -91,12 +91,12 @@ struct SettingsLogicTests {
             state.updateUserProfile(profile)
 
             let numbers = NotificationNumbers(settle: .seconds(60))
-            numbers.load(from: state)
+            numbers.load(from: state.profileStore)
             #expect(numbers.waterInterval == 25)
             numbers.set(.drinksPerHour, to: 4)
             numbers.set(.waterInterval, to: 40)
             // Changed on the other tab meanwhile: not written back by this page.
-            state.updateSetting { $0.notifications.caloriesPerNight = 900 }
+            state.profileStore.updateSetting { $0.notifications.caloriesPerNight = 900 }
             numbers.flush()
 
             #expect(state.userProfile.notifications.drinksPerHour == 4)

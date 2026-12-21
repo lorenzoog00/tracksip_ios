@@ -5,7 +5,7 @@ import SwiftUI
 /// One switch for every written report, what it includes, and what it sends where. All the
 /// "Enable AI reports" links and Getting Started's AI step land here.
 struct CoachScreen: View {
-    @EnvironmentObject private var appState: AppState
+    @Environment(ProfileStore.self) private var profileStore
     private let guideTarget: ProfileGuideTarget?
 
     init(guideTarget: ProfileGuideTarget? = nil) {
@@ -14,7 +14,7 @@ struct CoachScreen: View {
 
     /// Saved at once: on generates the reports due, off cancels morning notifications.
     private var reportsBinding: Binding<Bool> {
-        Binding(get: { appState.userProfile.aiReportsEnabled == true }, set: { appState.setAIReportsEnabled($0) })
+        Binding(get: { profileStore.userProfile.aiReportsEnabled == true }, set: { profileStore.setAIReportsEnabled($0) })
     }
 
     var body: some View {

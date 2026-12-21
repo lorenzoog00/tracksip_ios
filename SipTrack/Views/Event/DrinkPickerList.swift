@@ -63,7 +63,7 @@ struct DrinkPickerList: View {
     }
 
     private var filteredDrinks: [DrinkType] {
-        let base = drinkTypes.filter { filter.matches($0, isFav: appState.isFavorite($0.id)) }
+        let base = drinkTypes.filter { filter.matches($0, isFav: appState.profileStore.isFavorite($0.id)) }
         guard !searchQuery.isEmpty else { return base }
         // Every word has to appear, in any order, ignoring case and accents:
         // "gin tonic" finds "Gin & Tonic" and "jager" finds "Jägermeister".
@@ -171,7 +171,7 @@ struct DrinkPickerList: View {
             .animation(.default, value: searchText)
         }
         .sheet(isPresented: $showNewDrink) {
-            EditDrinkView(existing: nil, suggestedName: searchQuery) { drink in
+            DrinkFormScreen(existing: nil, suggestedName: searchQuery) { drink in
                 filter = .all
                 searchText = drink.name
             }

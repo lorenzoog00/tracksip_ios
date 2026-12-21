@@ -350,7 +350,7 @@ struct RootView: View {
                     actions: [
                         NoticeAction("Turn on Coach") {
                             CoachIntro.markAnswered(uid: uid)
-                            appState.setAIReportsEnabled(true)
+                            appState.profileStore.setAIReportsEnabled(true)
                         },
                         NoticeAction("Not now", kind: .quiet) { CoachIntro.markAnswered(uid: uid) }
                     ]
@@ -574,7 +574,7 @@ struct RootView: View {
                     case .unknownCountry(let c, _): return c
                     }
                 }()
-                return appState.shouldPromptForDetectedCountry(code) ? r : nil
+                return appState.profileStore.shouldPromptForDetectedCountry(code) ? r : nil
             },
             set: { _ in countryDetector.dismissResult() }
         )) { result in
@@ -589,15 +589,15 @@ struct RootView: View {
                 currentCountry: appState.userProfile.legalBACLimit,
                 driverType: appState.userProfile.driverType,
                 onApply: { country in
-                    appState.applyDetectedCountry(country)
+                    appState.profileStore.applyDetectedCountry(country)
                     countryDetector.dismissResult()
                 },
                 onKeepMine: {
-                    appState.dismissDetectedCountry(dismissCode)
+                    appState.profileStore.dismissDetectedCountry(dismissCode)
                     countryDetector.dismissResult()
                 },
                 onDontAskAgain: {
-                    appState.disableCountryDetection()
+                    appState.profileStore.disableCountryDetection()
                     countryDetector.disable()
                 }
             )

@@ -1,5 +1,5 @@
-import Foundation
 import Observation
+import SwiftUI
 
 /// Where the profile is kept on this phone.
 @MainActor
@@ -24,6 +24,12 @@ final class ProfileStore {
     /// to the account and the water reminder. `explicitShareStats`: only the stats switch
     /// passes true, so its "on" reaches the account. Connected by `AppState`.
     @ObservationIgnored var onSave: (_ profile: UserProfile, _ explicitShareStats: Bool) -> Void = { _, _ in }
+    /// After "Show my stats to friends" is saved: on publishes the stats friends read, off
+    /// deletes them. Connected by `AppState`, which publishes them.
+    @ObservationIgnored var onShareStatsChanged: (_ on: Bool) -> Void = { _ in }
+    /// After the AI reports switch is saved: on generates the reports due, off cancels the
+    /// morning notifications. Connected by `AppState`.
+    @ObservationIgnored var onAIReportsChanged: (_ on: Bool) -> Void = { _ in }
 
     @ObservationIgnored private let storage: any ProfileStorage
     /// The country the phone's region says, for a profile that has none yet.
@@ -73,6 +79,39 @@ final class ProfileStore {
             profile.bacLimit = country.limit(for: profile.driverType)
         }
         update(profile)
+    }
+
+    /// A control bound to one profile setting, saved through `updateSetting` as it changes.
+    func binding<Value>(_ keyPath: WritableKeyPath<UserProfile, Value>) -> Binding<Value> {
+        Binding(
+            get: { self.userProfile[keyPath: keyPath] },
+            set: { value in self.updateSetting { $0[keyPath: keyPath] = value } }
+        )
+    }
+
+    /// Off hides everything about calories (Settings).
+    var showsCalories: Bool { userProfile.showCalories }
+
+    /// "Show my stats to friends", saved to the profile, which pushes it to the account so a
+    /// reinstall or another phone follows it. Signed out there are no stats to share, so
+    /// nothing changes.
+    func setShareStatsWithFriends(_ on: Bool, signedIn: Bool) {
+        guard signedIn, on != userProfile.shareStatsWithFriends else { return }
+        var profile = userProfile
+        profile.shareStatsWithFriends = on
+        // The one save allowed to send share_stats_with_friends: true (`pushProfile` leaves
+        // an "on" out otherwise, so a stale one can't overwrite the account's off).
+        update(profile, explicitShareStats: true)
+        onShareStatsChanged(on)
+    }
+
+    /// The whole profile, not `updateSetting`: the limit is left as it is.
+    func setAIReportsEnabled(_ enabled: Bool) {
+        guard userProfile.aiReportsEnabled != enabled else { return }
+        var profile = userProfile
+        profile.aiReportsEnabled = enabled
+        update(profile)
+        onAIReportsChanged(enabled)
     }
 
     func isFavorite(_ drinkId: String) -> Bool {

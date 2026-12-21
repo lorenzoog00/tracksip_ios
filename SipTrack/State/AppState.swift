@@ -159,6 +159,8 @@ final class AppState: ObservableObject {
             self?.push { try await FirebaseManager.shared.pushProfile(profile, explicitShareStats: explicitShareStats) }
             self?.refreshWaterReminder()
         }
+        profileStore.onShareStatsChanged = { [weak self] in self?.shareStatsChanged($0) }
+        profileStore.onAIReportsChanged = { [weak self] in self?.aiReportsChanged($0) }
         session.connect(SessionSync(
             isReady: { [weak self] in self?.localDataReady ?? false },
             pull: { _ in await FirebaseManager.shared.pullUserData() },
@@ -672,20 +674,11 @@ final class AppState: ObservableObject {
     /// A publish waiting for a server pull to be merged. Released in applyCloudData.
     private var profileStatsHeld = false
 
-    /// "Show my stats to friends", synced with the account through the profile. On by
-    /// default.
-    var shareStatsWithFriends: Bool { userProfile.shareStatsWithFriends }
-
-    /// Saves the switch to the profile, which pushes it to the account, so a reinstall
-    /// or another phone follows it. Off deletes `profile_stats/{uid}` and stops
-    /// publishing; on publishes now. Either way the network work runs in the background.
-    func setShareStatsWithFriends(_ on: Bool) {
-        guard let uid = currentUserId, on != userProfile.shareStatsWithFriends else { return }
-        var profile = userProfile
-        profile.shareStatsWithFriends = on
-        // The one push allowed to write share_stats_with_friends: true (pushProfile omits
-        // an "on" otherwise, so a stale one can't overwrite the account's off).
-        updateUserProfile(profile, explicitShareStats: true)
+    /// "Show my stats to friends" was just saved (`ProfileStore.setShareStatsWithFriends`).
+    /// Off deletes `profile_stats/{uid}` and stops publishing; on publishes now. Either way
+    /// the network work runs in the background.
+    private func shareStatsChanged(_ on: Bool) {
+        guard let uid = currentUserId else { return }
         if on {
             publishProfileStats()
         } else {
@@ -880,11 +873,8 @@ final class AppState: ObservableObject {
 
     // MARK: - Coach
 
-    func setAIReportsEnabled(_ enabled: Bool) {
-        guard userProfile.aiReportsEnabled != enabled else { return }
-        var profile = userProfile
-        profile.aiReportsEnabled = enabled
-        updateUserProfile(profile)
+    /// The AI reports switch was just saved (`ProfileStore.setAIReportsEnabled`).
+    private func aiReportsChanged(_ enabled: Bool) {
         if enabled {
             checkAndGenerateAutoReports()
         } else {
@@ -1249,19 +1239,6 @@ final class AppState: ObservableObject {
         return ids.compactMap { byId[$0] }
     }
 
-    func isFavorite(_ drinkId: String) -> Bool { profileStore.isFavorite(drinkId) }
-    func toggleFavoriteDrink(id: String) { profileStore.toggleFavorite(id: id) }
-
-    // MARK: - Country detection (`ProfileStore`)
-
-    var shouldAttemptCountryDetection: Bool {
-        profileStore.shouldAttemptCountryDetection(signedIn: currentUserId != nil)
-    }
-    func shouldPromptForDetectedCountry(_ code: String) -> Bool { profileStore.shouldPromptForDetectedCountry(code) }
-    func applyDetectedCountry(_ country: LegalBACLimit) { profileStore.applyDetectedCountry(country) }
-    func dismissDetectedCountry(_ code: String) { profileStore.dismissDetectedCountry(code) }
-    func disableCountryDetection() { profileStore.disableCountryDetection() }
-
     // MARK: - Warnings
 
     private func checkWarnings(afterDrinkOn eventId: String) {
@@ -1405,7 +1382,7 @@ final class AppState: ObservableObject {
     }
 
     /// Off hides everything about calories (Settings).
-    var showsCalories: Bool { userProfile.showCalories }
+    var showsCalories: Bool { profileStore.showsCalories }
 
     /// A report's text as it is shown: without its calories once they are turned off.
     func shownReport(_ text: String) -> String {
