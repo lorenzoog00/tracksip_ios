@@ -2,8 +2,8 @@ import SwiftUI
 
 /// The app's colours, named for what they mean. The app is dark only, so each is one value.
 ///
-/// Amber (`accent`) is for the alcohol level and for something new the person has not seen
-/// yet, and nothing else: not buttons, not decoration. "Live" is `success`. The colours of
+/// Amber (`accent`) is for the alcohol level, for something new the person has not seen
+/// yet, and for the one main action of a screen (`brand`), and nothing else: not decoration. "Live" is `success`. The colours of
 /// the alcohol stages are information, in `Stage`, and reach screens through
 /// `IntoxicationStage`.
 nonisolated enum DSColor {
@@ -26,9 +26,13 @@ nonisolated enum DSColor {
     static let danger = Glance.danger
     static let water = Glance.water
 
-    /// The primary button is white, with its label in the background colour.
+    /// A selected chip, check or row is white, with its content in the background colour.
     static let primaryFill = textPrimary
     static let onPrimary = background
+    /// The brand's amber on a screen's main action (`.dsPrimary`, `.dsPill(.primary)`), with
+    /// its label in black: Start Night, Post, Accept.
+    static let brand = accent
+    static let onBrand = background
 
     /// A drink's colour when it has none of its own, by its icon (`DrinkType.color`).
     nonisolated enum Drink {
