@@ -238,7 +238,7 @@ struct ActivityPhotoView: View {
         let appState = self.appState
         Task {
             await photoFeed.deletePost(post)
-            appState.nightPhotoRevision += 1
+            appState.nightStore.photoRevision += 1
             if onScreen { dismiss() }
         }
     }

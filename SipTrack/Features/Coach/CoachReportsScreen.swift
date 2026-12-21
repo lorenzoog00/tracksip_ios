@@ -1,23 +1,22 @@
 import SwiftUI
 
-/// The Coach screen: builds its snapshot, turns its taps into the store's calls, and owns what
-/// it opens (an earlier report, the new comparison sheet). The nights and the profile's
-/// switches come from `CoachView`, until they have a store of their own.
+/// The Coach screen: builds its snapshot from the reports, the nights and the profile's
+/// switches, turns its taps into the store's calls, and owns what it opens (an earlier report,
+/// the new comparison sheet).
 struct CoachReportsScreen: View {
-    let nights: [NightEvent]
-    let showsCalories: Bool
-    let reportsEnabled: Bool
-    let facts: (NightEvent) -> CoachSnapshot.NightFacts
     @Environment(CoachStore.self) private var coach
+    @Environment(NightStore.self) private var nights
+    @Environment(ProfileStore.self) private var profile
     @State private var tab: CoachTab = .weekly
     @State private var showNewComparison = false
     @State private var openedId: String?
 
     var body: some View {
         let snapshot = CoachSnapshot.make(
-            reports: coach.coachReports, events: nights,
+            reports: coach.coachReports, events: nights.events,
             generatingId: coach.generatingCoachReportId, failedIds: coach.failedCoachReportIds,
-            showsCalories: showsCalories, reportsEnabled: reportsEnabled, facts: facts
+            showsCalories: profile.showsCalories, reportsEnabled: profile.userProfile.aiReportsEnabled == true,
+            facts: { CoachSnapshot.NightFacts(drinks: nights.totalDrinks(for: $0.id), peak: nights.peakBAC(for: $0)) }
         )
         CoachContent(snapshot: snapshot, tab: $tab, actions: actions)
             .navigationDestination(item: $openedId) { id in
@@ -27,7 +26,7 @@ struct CoachReportsScreen: View {
                 }
             }
             .sheet(isPresented: $showNewComparison) {
-                NewComparisonSheet(nights: nights)
+                NewComparisonSheet(nights: nights.events)
             }
     }
 

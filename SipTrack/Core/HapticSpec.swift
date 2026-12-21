@@ -37,7 +37,7 @@ enum HapticSpec {
 
     // A ceiling BELOW this is treated as no ceiling for the crossing beat; a
     // ceiling of exactly this value is honoured (the guards use `>=`).
-    // `AppState.ceiling(for:)` is `event.targetBAC ?? event.bacLimit`, and the
+    // `LiveNightController.ceiling(for:)` is `event.targetBAC ?? event.bacLimit`, and the
     // boundary has to answer for both terms:
     //   - `bacLimit`: `LegalBACLimit` carries plenty of exact 0.00 entries —
     //     novice tiers in Australia, Brazil, Canada and Chile, commercial in

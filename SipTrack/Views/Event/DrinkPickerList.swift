@@ -59,7 +59,7 @@ struct DrinkPickerList: View {
 
     /// The same drinks, in the same order, as the lock-screen buttons.
     private var quickPicks: [DrinkType] {
-        appState.quickPicks(for: event.id, among: drinkTypes)
+        appState.liveNight.quickPicks(for: event.id, among: drinkTypes)
     }
 
     private var filteredDrinks: [DrinkType] {

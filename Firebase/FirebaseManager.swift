@@ -552,7 +552,7 @@ final class FirebaseManager: ObservableObject {
         try await col.document(event.id).setData(data, merge: true)
     }
 
-    /// The running night's last activity (`AppState.idleSince`), which the server's
+    /// The running night's last activity (`LiveNightController.idleSince`), which the server's
     /// `endIdleNights` reads to end a night after 7 quiet hours when this phone never
     /// opens the app again. `updateData`: it never creates a night document by itself.
     /// Callers ignore its errors: it is its own write, so a server whose rules don't

@@ -253,7 +253,7 @@ struct FeedView: View {
             Task {
                 await photoFeed.deletePost(post)
                 // An open night screen recounts its photos.
-                appState.nightPhotoRevision += 1
+                appState.nightStore.photoRevision += 1
             }
         }
     }
@@ -265,7 +265,7 @@ struct FeedView: View {
         askToDelete(message: PhotoDeleteCopy.message(isLocal: true, isPending: !alreadyPosted)) {
             Task {
                 await photoFeed.delete(localAssetId: localAssetId)
-                appState.nightPhotoRevision += 1
+                appState.nightStore.photoRevision += 1
             }
         }
     }

@@ -49,6 +49,9 @@ final class NightStore {
     let drinkUndo: UndoOffer<DrinkEntry>
     /// The last glass of water logged, while its "Undo" is up.
     let waterUndo: UndoOffer<WaterEntry>
+    /// Bumped when a photo is saved from outside the night screen (the lock-screen
+    /// camera), so an open night screen recounts its photos.
+    var photoRevision = 0
 
     @ObservationIgnored var sources = NightSources()
     private let storage: NightStorage

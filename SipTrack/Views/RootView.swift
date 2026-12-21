@@ -155,7 +155,7 @@ struct RootView: View {
             localDataReady: appState.localDataReady,
             sessionKnown: firebase.sessionKnown,
             signedIn: firebase.isSignedIn,
-            welcomeDismissed: !appState.shouldShowAuth,
+            welcomeDismissed: !appState.session.shouldShowAuth,
             onboardingComplete: appState.userProfile.onboardingComplete,
             restoringProfile: appState.isRestoringCloudProfile
         )
@@ -248,11 +248,11 @@ struct RootView: View {
             icon: "exclamationmark.triangle.fill",
             tone: .danger,
             title: "Heads up",
-            message: appState.activeWarnings.map(\.message).joined(separator: "\n\n"),
+            message: appState.liveNight.activeWarnings.map(\.message).joined(separator: "\n\n"),
             actions: [NoticeAction("Got it") {
-                appState.dismissWarnings()
+                appState.liveNight.dismissWarnings()
                 // The same drink's water nudge waited behind this.
-                presentWaterNudge(appState.showWaterNudge)
+                presentWaterNudge(appState.liveNight.showWaterNudge)
             }]
         ))
     }
@@ -261,7 +261,7 @@ struct RootView: View {
     /// "Heads up": one notice shows at a time, and the nudge would replace the warning,
     /// which then stays undismissed. "Got it" brings the nudge instead.
     private func presentWaterNudge(_ nudging: Bool) {
-        guard nudging, WarningQueue.shouldShowWaterNudge(activeWarnings: appState.activeWarnings) else { return }
+        guard nudging, WarningQueue.shouldShowWaterNudge(activeWarnings: appState.liveNight.activeWarnings) else { return }
         NoticeCenter.shared.show(Notice(
             icon: "drop.fill",
             tone: .water,
@@ -272,9 +272,9 @@ struct RootView: View {
                     if let eventId = appState.activeEvent?.id {
                         appState.addWater(eventId: eventId)
                     }
-                    appState.dismissWaterNudge()
+                    appState.liveNight.dismissWaterNudge()
                 },
-                NoticeAction("Not now", kind: .quiet) { appState.dismissWaterNudge() }
+                NoticeAction("Not now", kind: .quiet) { appState.liveNight.dismissWaterNudge() }
             ]
         ))
     }
@@ -284,8 +284,8 @@ struct RootView: View {
     /// pending "Heads up" or any other notice.
     private func representWaterNudgeIfNeeded() {
         guard WarningQueue.shouldRepresentWaterNudge(
-            showWaterNudge: appState.showWaterNudge,
-            activeWarnings: appState.activeWarnings,
+            showWaterNudge: appState.liveNight.showWaterNudge,
+            activeWarnings: appState.liveNight.activeWarnings,
             noticeShowing: NoticeCenter.shared.current != nil
         ) else { return }
         presentWaterNudge(true)
@@ -295,7 +295,7 @@ struct RootView: View {
     /// clears the warnings, so warnings still pending here mean another notice pushed it
     /// off: it comes back first. Otherwise a nudge still owed.
     private func noticeCleared() {
-        presentDrinkWarnings(count: appState.activeWarnings.count)
+        presentDrinkWarnings(count: appState.liveNight.activeWarnings.count)
         representWaterNudgeIfNeeded()
     }
 
@@ -492,7 +492,7 @@ struct RootView: View {
             handlePendingActivity()
             // A warning or nudge raised before this view existed (a watch or lock-screen
             // drink during launch) would otherwise wait for the next drink.
-            presentDrinkWarnings(count: appState.activeWarnings.count)
+            presentDrinkWarnings(count: appState.liveNight.activeWarnings.count)
             representWaterNudgeIfNeeded()
         }
         .onChange(of: router.pendingFriendLink) { _, _ in handleFriendLink() }
@@ -521,11 +521,11 @@ struct RootView: View {
                 actions: [NoticeAction("OK") { appState.reportErrorMessage = nil }]
             ))
         }
-        .onChange(of: appState.activeWarnings.count) { _, count in presentDrinkWarnings(count: count) }
-        .onChange(of: appState.showWaterNudge) { _, nudging in presentWaterNudge(nudging) }
+        .onChange(of: appState.liveNight.activeWarnings.count) { _, count in presentDrinkWarnings(count: count) }
+        .onChange(of: appState.liveNight.showWaterNudge) { _, nudging in presentWaterNudge(nudging) }
         // A nudge held back by a warning, or pushed off screen by another notice, comes
         // back once nothing is in front of it.
-        .onChange(of: appState.activeWarnings.isEmpty) { _, empty in
+        .onChange(of: appState.liveNight.activeWarnings.isEmpty) { _, empty in
             if empty { representWaterNudgeIfNeeded() }
         }
         .modifier(OnNoticeCleared { noticeCleared() })

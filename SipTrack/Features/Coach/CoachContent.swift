@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// What the Coach screen asks for when it is touched. `CoachView` answers with app state; a
+/// What the Coach screen asks for when it is touched. `CoachReportsScreen` answers with the store; a
 /// picture of the screen answers with nothing.
 struct CoachActions {
     var open: (String) -> Void

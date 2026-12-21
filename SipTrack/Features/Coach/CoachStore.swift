@@ -57,6 +57,12 @@ final class CoachStore {
     private var currentUserId: String? { sources.uid() }
     private var showsCalories: Bool { userProfile.showCalories }
 
+    /// The night's BAC curve from its drinks alone: the coach is not handed the food logs.
+    private func drinksCurve(_ event: NightEvent, _ drinks: [DrinkEntry]) -> [BACDataPoint] {
+        BACCalculator.bacTimeline(entries: drinks, drinkTypes: allDrinkTypes, profile: userProfile,
+                                  eventStart: event.startTime)
+    }
+
     private func totalCalories(for eventId: String) -> Double {
         NightStats.totalCalories(entries.filter { $0.eventId == eventId }, drinkTypes: allDrinkTypes)
     }
@@ -338,12 +344,7 @@ final class CoachStore {
             totalCals   += totalCalories(for: event.id)
             totalWater  += evWater.count
 
-            let timeline = BACCalculator.bacTimeline(
-                entries: evEntries,
-                drinkTypes: allDrinkTypes,
-                profile: userProfile,
-                eventStart: event.startTime
-            )
+            let timeline = drinksCurve(event, evEntries)
             let nightPeak = timeline.max(by: { $0.bac < $1.bac })?.bac ?? 0
             bacValues.append(nightPeak)
             if nightPeak > peakBac { peakBac = nightPeak; peakBacNight = event.displayName }
@@ -443,12 +444,7 @@ final class CoachStore {
             totalWater  += evWater.count
             nightDates.insert(cal.startOfDay(for: event.startTime))
 
-            let timeline = BACCalculator.bacTimeline(
-                entries: evEntries,
-                drinkTypes: allDrinkTypes,
-                profile: userProfile,
-                eventStart: event.startTime
-            )
+            let timeline = drinksCurve(event, evEntries)
             let nightPeak = timeline.max(by: { $0.bac < $1.bac })?.bac ?? 0
             bacValues.append(nightPeak)
             if nightPeak > peakBac { peakBac = nightPeak; peakBacNight = event.displayName }
@@ -514,10 +510,7 @@ final class CoachStore {
             let weekDose = ReportAlcoholDose(entries: wEntries, drinkTypes: allDrinkTypes)
             let wPeakBac = wNights.reduce(0.0) { (acc, event) -> Double in
                 let evEntries = entries.filter { $0.eventId == event.id }
-                let timeline = BACCalculator.bacTimeline(
-                    entries: evEntries, drinkTypes: allDrinkTypes,
-                    profile: userProfile, eventStart: event.startTime
-                )
+                let timeline = drinksCurve(event, evEntries)
                 return max(acc, timeline.max(by: { $0.bac < $1.bac })?.bac ?? 0)
             }
             weekBreakdowns.append(["nights": wNights.count, "standardDrinks": weekDose.standardDrinks,
@@ -573,10 +566,7 @@ final class CoachStore {
         let evWater = waterEntries.filter { $0.eventId == event.id }
         let dose = ReportAlcoholDose(entries: evEntries, drinkTypes: allDrinkTypes)
 
-        let timeline = BACCalculator.bacTimeline(
-            entries: evEntries, drinkTypes: allDrinkTypes,
-            profile: userProfile, eventStart: event.startTime
-        )
+        let timeline = drinksCurve(event, evEntries)
         let peakPoint  = timeline.max(by: { $0.bac < $1.bac })
         let peakBAC    = peakPoint?.bac ?? 0
         let peakBacTime: String = {

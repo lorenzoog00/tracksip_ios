@@ -24,7 +24,7 @@ struct ActiveEventView: View {
     var eventFood: [FoodEntry] { appState.foodEntries.filter { $0.eventId == eventId } }
     private var eventWater: [WaterEntry] { appState.waterEntries.filter { $0.eventId == eventId } }
     private var currentBAC: Double {
-        _ = appState.bacTick
+        _ = appState.liveNight.bacTick
         return appState.nightStore.currentBAC(for: eventId)
     }
 
@@ -45,9 +45,9 @@ struct ActiveEventView: View {
                 DrinkTime(startedAt: entry.timestamp, minutes: max(1, minutes)))
     }
 
-    /// The lock screen's three drinks, in the same places (`AppState.quickPicks`).
+    /// The lock screen's three drinks, in the same places (`LiveNightController.quickPicks`).
     private var dialDrinks: [DrinkType] {
-        appState.quickPicks(for: eventId, among: appState.allDrinkTypes)
+        appState.liveNight.quickPicks(for: eventId, among: appState.allDrinkTypes)
     }
 
     var body: some View {
@@ -95,7 +95,7 @@ struct ActiveEventView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .principal) {
-                Text("\(event.displayName) · \(NightFormat.duration(appState.bacTick.timeIntervalSince(event.startTime)))")
+                Text("\(event.displayName) · \(NightFormat.duration(appState.liveNight.bacTick.timeIntervalSince(event.startTime)))")
                     .font(.system(size: 16, weight: .semibold))
                     .foregroundStyle(AppColors.textSecondary)
                     .lineLimit(1)
@@ -119,7 +119,8 @@ struct ActiveEventView: View {
             .environmentObject(appState)
         }
         .sheet(item: $showEditEntry) { entry in
-            EditEntryView(entry: entry, onDelete: { NightLogRemoval.remove(.drink(entry), from: appState) })
+            EditEntryScreen(entry: entry, onSave: appState.updateEntry,
+                            onDelete: { NightLogRemoval.remove(.drink(entry), from: appState) })
         }
         .sheet(isPresented: $showFoodSheet) {
             VStack(spacing: 20) {
@@ -355,7 +356,7 @@ struct ActiveEventView: View {
 
     private var addedToast: some View {
         VStack {
-            if let undoEntry = appState.undoEntry, undoEntry.eventId == eventId {
+            if let undoEntry = appState.nightStore.drinkUndo.entry, undoEntry.eventId == eventId {
                 let dt = appState.allDrinkTypes.first { $0.id == undoEntry.drinkTypeId }
                 DrinkToast(
                     drinkName: dt?.name ?? "Drink",
@@ -363,12 +364,12 @@ struct ActiveEventView: View {
                     onUndo: { appState.undoLastEntry() }
                 )
                 .transition(.move(edge: .top).combined(with: .opacity))
-            } else if let waterEntry = appState.undoWaterEntry, waterEntry.eventId == eventId {
+            } else if let waterEntry = appState.nightStore.waterUndo.entry, waterEntry.eventId == eventId {
                 WaterToast(volumeMl: Int(waterEntry.volumeMl), onUndo: { appState.undoLastWaterEntry() })
                     .transition(.move(edge: .top).combined(with: .opacity))
             }
         }
-        .animation(.spring(response: 0.45, dampingFraction: 0.72), value: appState.undoEntry?.id ?? appState.undoWaterEntry?.id)
+        .animation(.spring(response: 0.45, dampingFraction: 0.72), value: appState.nightStore.drinkUndo.entry?.id ?? appState.nightStore.waterUndo.entry?.id)
     }
 
     private var statsButton: some View {

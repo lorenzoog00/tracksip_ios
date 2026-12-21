@@ -8,10 +8,12 @@ enum StatsTab: String, CaseIterable {
 }
 
 /// Stats: every night, one month, or two periods side by side. It reads the nights from
-/// app state, works the numbers out with `AnalyticsEngine` and `StatsTrends`, and hands
+/// `NightStore`, works the numbers out with `AnalyticsEngine` and `StatsTrends`, and hands
 /// them to the section of the chosen tab.
 struct StatsScreen: View {
-    @EnvironmentObject private var appState: AppState
+    @Environment(NightStore.self) private var nights
+    @Environment(DrinkCatalogStore.self) private var catalog
+    @Environment(ProfileStore.self) private var profile
     @State private var tab: StatsTab
     @State private var monthOffset = 0
     @State private var periodA: ComparePeriod
@@ -31,21 +33,21 @@ struct StatsScreen: View {
                 switch tab {
                 case .allTime:
                     AllTimeSection(
-                        stats: AnalyticsEngine.allTime(events: appState.events, entries: appState.entries,
-                                                       drinkTypes: appState.allDrinkTypes, profile: appState.userProfile),
-                        weeks: StatsTrends.weekly(events: appState.events, entries: appState.entries),
-                        weekdays: StatsTrends.dayOfWeek(events: appState.events, entries: appState.entries),
-                        showsCalories: appState.showsCalories
+                        stats: AnalyticsEngine.allTime(events: nights.events, entries: nights.entries,
+                                                       drinkTypes: catalog.allDrinkTypes, profile: profile.userProfile),
+                        weeks: StatsTrends.weekly(events: nights.events, entries: nights.entries),
+                        weekdays: StatsTrends.dayOfWeek(events: nights.events, entries: nights.entries),
+                        showsCalories: profile.showsCalories
                     )
                 case .monthly:
                     MonthlySection(title: monthTitle, stats: monthly, canGoForward: monthOffset < 0,
-                                   showsCalories: appState.showsCalories) { step in
+                                   showsCalories: profile.showsCalories) { step in
                         monthOffset = min(monthOffset + step, 0)
                     }
                 case .compare:
                     CompareSection(a: period(periodA), b: period(periodB),
                                    periodA: $periodA, periodB: $periodB,
-                                   showsCalories: appState.showsCalories)
+                                   showsCalories: profile.showsCalories)
                 }
             }
             .padding(.horizontal, DSSpacing.m)
@@ -68,8 +70,8 @@ struct StatsScreen: View {
     private var monthly: MonthlyStats {
         let month = Calendar.current.dateComponents([.year, .month], from: shownMonth)
         return AnalyticsEngine.monthly(
-            year: month.year ?? 0, month: month.month ?? 0, events: appState.events, entries: appState.entries,
-            drinkTypes: appState.allDrinkTypes, profile: appState.userProfile
+            year: month.year ?? 0, month: month.month ?? 0, events: nights.events, entries: nights.entries,
+            drinkTypes: catalog.allDrinkTypes, profile: profile.userProfile
         )
     }
 
@@ -77,8 +79,8 @@ struct StatsScreen: View {
         let range = period.dateRange()
         return AnalyticsEngine.period(
             from: range.from, to: range.to, label: period.rawValue,
-            events: appState.events, entries: appState.entries,
-            drinkTypes: appState.allDrinkTypes, profile: appState.userProfile
+            events: nights.events, entries: nights.entries,
+            drinkTypes: catalog.allDrinkTypes, profile: profile.userProfile
         )
     }
 }

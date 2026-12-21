@@ -2,7 +2,7 @@ import Foundation
 
 /// The drinks offered for one-tap logging. The night screen's three buttons, the drink
 /// picker's QUICK PICKS row (once titled "RECENTLY ADDED") and the lock-screen / Dynamic
-/// Island buttons show this same list in the same order (`AppState.quickPicks`), so a
+/// Island buttons show this same list in the same order (`LiveNightController.quickPicks`), so a
 /// drink seen in one is the drink offered by the others.
 ///
 /// Works on ids only, so it is pure and testable without any drink catalogue.
