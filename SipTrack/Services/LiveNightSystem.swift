@@ -71,15 +71,7 @@ final class SystemLiveNight: LiveNightSystem {
         LiveActivityManager.shared.start(eventName: eventName, eventId: eventId, quickDrinks: quickDrinks)
     }
 
-    func updateLiveActivity(_ night: LockScreenNight) {
-        LiveActivityManager.shared.update(
-            bac: night.bac, drinkCount: night.drinkCount, stageName: night.stage.name,
-            stageColorHex: night.stage.colorHex, elapsedMinutes: night.elapsedMinutes,
-            safeToDriveAt: night.safeToDriveAt, soberAt: night.soberAt, startedAt: night.startedAt,
-            hydrationBalance: night.hydrationBalance, currentDrink: night.currentDrink,
-            quickDrinks: night.quickDrinks, photoNudgeUntil: night.photoNudgeUntil, pushSamples: night.pushSamples
-        )
-    }
+    func updateLiveActivity(_ night: LockScreenNight) { LiveActivityManager.shared.update(night) }
 
     func endLiveActivity() { LiveActivityManager.shared.end() }
 
