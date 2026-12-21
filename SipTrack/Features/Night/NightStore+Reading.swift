@@ -56,10 +56,7 @@ extension NightStore {
 
     // MARK: - Totals
 
-    func totalDrinks(for eventId: String) -> Int {
-        NightStats.totalDrinks(drinks(on: eventId))
-    }
-
+    func totalDrinks(for eventId: String) -> Int { NightStats.totalDrinks(drinks(on: eventId)) }
     func totalCalories(for eventId: String) -> Double {
         NightStats.totalCalories(drinks(on: eventId), drinkTypes: sources.drinkTypes())
     }

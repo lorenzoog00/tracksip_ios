@@ -124,18 +124,15 @@ final class AppState: ObservableObject {
         profileStore = profile
         self.session = session
         self.reports = reports
-        nightStore.sources = NightSources(
+        let sources = NightSources(
             uid: { [weak self] in self?.currentUserId },
             profile: { [weak self] in self?.userProfile ?? UserProfile() },
             drinkTypes: { [weak self] in self?.allDrinkTypes ?? DrinkType.presets })
+        nightStore.sources = sources
+        let nights = nightStore
         reports.nights = ReportsNights(
-            uid: { [weak self] in self?.currentUserId },
-            profile: { [weak self] in self?.userProfile ?? UserProfile() },
-            nights: { [weak self] in self?.events ?? [] },
-            drinks: { [weak self] in self?.entries ?? [] },
-            waters: { [weak self] in self?.waterEntries ?? [] },
-            foods: { [weak self] in self?.foodEntries ?? [] },
-            drinkTypes: { [weak self] in self?.allDrinkTypes ?? DrinkType.presets })
+            uid: sources.uid, profile: sources.profile, nights: { nights.events }, drinks: { nights.entries },
+            waters: { nights.waterEntries }, foods: { nights.foodEntries }, drinkTypes: sources.drinkTypes)
         if Self.protectedDataAvailable {
             loadAll()
             localDataReady = true
