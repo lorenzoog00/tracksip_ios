@@ -48,6 +48,7 @@ struct SipTrackApp: App {
                 .environment(appState.coach)
                 .environment(appState.challengesStore)
                 .environment(appState.drinkCatalog)
+                .environment(appState.nightStore)
                 .environmentObject(friends)
                 .environmentObject(activity)
                 .environmentObject(firebase)
@@ -70,8 +71,8 @@ struct SipTrackApp: App {
                 .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
                     monitoring.step("active")
                     Haptics.shared.prepare()
-                    appState.refreshWaterReminder()
-                    appState.refreshLiveState()
+                    appState.liveNight.refreshWaterReminder()
+                    appState.liveNight.refreshLiveState()
                     appState.refreshOnForeground()
                     // Back in front with a night running, a photo is likely next: wake the
                     // posting function now, as the camera does, so the post doesn't wait on
@@ -95,7 +96,7 @@ struct SipTrackApp: App {
                 .onReceive(NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification)) { _ in
                     monitoring.step("background")
                     Haptics.shared.stop()
-                    appState.refreshLiveState()
+                    appState.liveNight.refreshLiveState()
                     LiveActivityRefresh.schedule(active: appState.activeEvent != nil)
                 }
                 // A post the server has just confirmed, from wherever it was taken.
@@ -116,7 +117,7 @@ struct SipTrackApp: App {
         // low battery), so this narrows the gap rather than closing it.
         .backgroundTask(.appRefresh(LiveActivityRefresh.identifier)) {
             await MainActor.run {
-                appState.refreshLiveState()
+                appState.liveNight.refreshLiveState()
                 // Before the first unlock after a restart the night isn't read yet:
                 // keep the refreshes coming rather than take that for "no night".
                 LiveActivityRefresh.schedule(active: appState.activeEvent != nil || !appState.localDataReady)

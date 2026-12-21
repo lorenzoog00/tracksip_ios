@@ -6,7 +6,6 @@ import Combine
 import AuthenticationServices
 import GoogleSignIn
 import FirebaseCore
-import FirebaseAppCheck
 
 @MainActor
 final class FirebaseManager: ObservableObject {
@@ -19,6 +18,8 @@ final class FirebaseManager: ObservableObject {
 
     private let auth = Auth.auth()
     private let db = Firestore.firestore()
+    /// The project and App Check token every callable is made with.
+    private let appCheck: any AppCheckTokenProvider = FirebaseAppCheckTokenProvider()
 
     @Published var isSignedIn = false
     /// Firebase has said whether someone is signed in: false until the auth listener's
@@ -209,6 +210,33 @@ final class FirebaseManager: ObservableObject {
         isSignedIn = true
         userEmail = result.user.email
         monitoring.setUser(result.user.uid)
+    }
+
+    /// "Continue with Google": Google's sheet over the top-most screen, then that account
+    /// in Firebase. Backing out of the sheet throws Google's cancel error
+    /// (`googleSignInErrorDomain`, code -5).
+    func signInWithGoogle() async throws {
+        // The top-most controller, once anything mid-dismissal has gone: the root alone is
+        // wrong whenever the button is itself inside a sheet.
+        let anchor = try await Self.presentationAnchor()
+        try await signInWithCredential(Self.googleCredential(presenting: anchor))
+    }
+
+    /// Google's sheet over `anchor`, and the Firebase credential of the account picked in it.
+    private static func googleCredential(presenting anchor: UIViewController) async throws -> AuthCredential {
+        let plistPath = Bundle.main.path(forResource: "GoogleService-Info", ofType: "plist")
+        let plistDict = plistPath.flatMap { NSDictionary(contentsOfFile: $0) }
+        guard let clientID = plistDict?["CLIENT_ID"] as? String else {
+            throw NSError(domain: "FirebaseManager", code: 500,
+                          userInfo: [NSLocalizedDescriptionKey: "Google sign-in is not configured in this build."])
+        }
+        GIDSignIn.sharedInstance.configuration = GIDConfiguration(clientID: clientID)
+        let result = try await GIDSignIn.sharedInstance.signIn(withPresenting: anchor)
+        guard let idToken = result.user.idToken?.tokenString else {
+            throw NSError(domain: "FirebaseManager", code: 400,
+                          userInfo: [NSLocalizedDescriptionKey: "Google did not return an ID token. Please try again."])
+        }
+        return GoogleAuthProvider.credential(withIDToken: idToken, accessToken: result.user.accessToken.tokenString)
     }
 
     // MARK: - Phone number (finding friends)
@@ -524,7 +552,7 @@ final class FirebaseManager: ObservableObject {
         try await col.document(event.id).setData(data, merge: true)
     }
 
-    /// The running night's last activity (`AppState.idleSince`), which the server's
+    /// The running night's last activity (`LiveNightController.idleSince`), which the server's
     /// `endIdleNights` reads to end a night after 7 quiet hours when this phone never
     /// opens the app again. `updateData`: it never creates a night document by itself.
     /// Callers ignore its errors: it is its own write, so a server whose rules don't
@@ -547,7 +575,7 @@ final class FirebaseManager: ObservableObject {
     func writeSharedNight(_ night: SharedNight) async throws {
         guard let uid = currentUserId() else { return }
         let main = db.collection("shared_nights").document(uid)
-        let data = night.firestoreData()
+        let data = FirestoreValues.encoded(night.firestoreData())
         let batch = db.batch()
         batch.setData(data, forDocument: main)
         if night.endedAt != nil {
@@ -572,7 +600,7 @@ final class FirebaseManager: ObservableObject {
     /// doc. An open night has no copy.
     func writeEndedSharedNight(_ night: SharedNight) async throws {
         guard let uid = currentUserId(), night.endedAt != nil else { return }
-        try await endedSharedNight(uid: uid, startedAtMs: night.startedAtMs).setData(night.firestoreData())
+        try await endedSharedNight(uid: uid, startedAtMs: night.startedAtMs).setData(FirestoreValues.encoded(night.firestoreData()))
     }
 
     /// Takes one earlier night's ended copy off friends' feeds (that night was deleted or
@@ -1109,7 +1137,7 @@ final class FirebaseManager: ObservableObject {
         _ name: String, data: [String: Any], idToken: String?,
         forcingTokenRefresh: Bool
     ) async throws -> [String: Any] {
-        guard let project = FirebaseApp.app()?.options.projectID,
+        guard let project = appCheck.projectID,
               let url = URL(string: "https://us-central1-\(project).cloudfunctions.net/\(name)") else {
             throw NSError(domain: "FirebaseManager", code: 500,
                           userInfo: [NSLocalizedDescriptionKey: "This build is misconfigured. Please reinstall the app."])
@@ -1124,12 +1152,12 @@ final class FirebaseManager: ObservableObject {
             }
             token = try await user.getIDToken(forcingRefresh: forcingTokenRefresh)
         }
-        let appCheck = try await appCheckToken()
+        let appCheckHeader = try await appCheckToken()
         var request = URLRequest(url: url, timeoutInterval: 130)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-        request.setValue(appCheck, forHTTPHeaderField: "X-Firebase-AppCheck")
+        request.setValue(appCheckHeader, forHTTPHeaderField: "X-Firebase-AppCheck")
         request.httpBody = try JSONSerialization.data(withJSONObject: ["data": data])
         let (body, response) = try await URLSession.shared.data(for: request)
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
@@ -1174,7 +1202,7 @@ final class FirebaseManager: ObservableObject {
     /// in this Firebase project fails here rather than at the server.
     private func appCheckToken() async throws -> String {
         do {
-            return try await AppCheck.appCheck().token(forcingRefresh: false).token
+            return try await appCheck.token()
         } catch {
             throw NSError(domain: "FirebaseManager", code: 419,
                           userInfo: [NSLocalizedDescriptionKey: Self.appCheckFailureMessage])
@@ -1293,23 +1321,7 @@ final class FirebaseManager: ObservableObject {
             }
             return code
         } else if providerIDs.contains("google.com") {
-            let plistPath = Bundle.main.path(forResource: "GoogleService-Info", ofType: "plist")
-            let plistDict = plistPath.flatMap { NSDictionary(contentsOfFile: $0) }
-            guard let clientID = plistDict?["CLIENT_ID"] as? String else {
-                throw NSError(domain: "FirebaseManager", code: 500,
-                              userInfo: [NSLocalizedDescriptionKey: "Google sign-in is not configured in this build."])
-            }
-            GIDSignIn.sharedInstance.configuration = GIDConfiguration(clientID: clientID)
-            let result = try await GIDSignIn.sharedInstance.signIn(withPresenting: anchor)
-            guard let idToken = result.user.idToken?.tokenString else {
-                throw NSError(domain: "FirebaseManager", code: 400,
-                              userInfo: [NSLocalizedDescriptionKey: "Google did not return an ID token. Please try again."])
-            }
-            let credential = GoogleAuthProvider.credential(
-                withIDToken: idToken,
-                accessToken: result.user.accessToken.tokenString
-            )
-            try await user.reauthenticate(with: credential)
+            try await user.reauthenticate(with: Self.googleCredential(presenting: anchor))
         } else if providerIDs.contains("password") {
             guard let email = user.email, let password, !password.isEmpty else {
                 throw NSError(domain: "FirebaseManager", code: 401,
@@ -1644,7 +1656,7 @@ extension FirebaseManager {
             .collection("photos").document(photoId)
             .getDocument(source: .server)
         guard let data = snapshot.data() else { return nil }
-        return PhotoPost.parse(data, id: photoId, owner: uid, startedAt: startedAt)
+        return PhotoPost.parse(FirestoreValues.decoded(data), id: photoId, owner: uid, startedAt: startedAt)
     }
 
     /// Deletes one of my posts. Deleting one that is already gone is fine.

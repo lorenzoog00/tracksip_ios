@@ -18,11 +18,11 @@ struct NightStatsSheet: View {
     /// The night as of now; app state's clock redraws it.
     private var snapshot: NightProgressSnapshot? {
         guard let event else { return nil }
-        _ = appState.bacTick
+        _ = appState.liveNight.bacTick
         let now = Date.now
         return NightProgressSnapshot.make(
-            review: appState.nightReview(for: event, now: now),
-            currentBAC: appState.currentBAC(for: eventId),
+            review: appState.nightStore.nightReview(for: event, now: now),
+            currentBAC: appState.nightStore.currentBAC(for: eventId),
             drinkTypes: appState.allDrinkTypes,
             profile: appState.userProfile,
             now: now

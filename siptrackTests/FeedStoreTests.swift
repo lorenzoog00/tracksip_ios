@@ -23,6 +23,10 @@ final class FakePhotoService: PhotoService {
         nil
     }
 
+    func photo(owner: String, startedAt: Int64, photoId: String) async throws -> PhotoPost? {
+        nil
+    }
+
     func watchPhotos(owner: String, startedAt: Int64, limit: Int,
                      _ update: @escaping (ListenerUpdate<[PhotoPost]>) -> Void) -> ListenerWatch {
         let key = "\(owner)_\(startedAt)"

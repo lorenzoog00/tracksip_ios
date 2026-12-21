@@ -51,10 +51,8 @@ struct NightReview {
         self.waters = water
         let food = foods.filter { $0.eventId == event.id && $0.timestamp <= end }
         self.foods = food
-        self.timeline = BACCalculator.bacTimeline(
-            entries: logged, drinkTypes: drinkTypes, profile: profile, eventStart: event.startTime,
-            stomachState: event.stomachState ?? .empty, stomachStateTimestamp: event.stomachStateTimestamp, foodEntries: food
-        )
+        self.timeline = NightStats.timeline(NightLog(event: event, entries: logged, water: water, food: food),
+                                            drinkTypes: drinkTypes, profile: profile)
         let doses = logged.map { (time: $0.timestamp, grams: Self.grams($0, drinkTypes: drinkTypes)) }.filter { $0.grams > 0 }
         self.dose = doses
         self.calories = NightStats.totalCalories(logged, drinkTypes: drinkTypes)
@@ -277,13 +275,5 @@ struct BACPath {
             }
         }
         return (seconds, firstCrossing, lastReturn)
-    }
-}
-
-extension AppState {
-    /// A night's review as of `now`: a night in progress ends there.
-    func nightReview(for event: NightEvent, now: Date = .now) -> NightReview {
-        NightReview(event: event, entries: entries, waters: waterEntries, foods: foodEntries,
-                    drinkTypes: allDrinkTypes, profile: userProfile, previousEvents: visibleEvents, now: now)
     }
 }

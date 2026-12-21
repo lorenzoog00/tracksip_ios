@@ -21,3 +21,33 @@ nonisolated final class ListenerWatch {
         onCancel = nil
     }
 }
+
+/// The listeners a store runs, by key. Setting one under a key stops the one it replaces,
+/// and whatever still runs stops when the bag goes (with its store), so a store dropped
+/// with its view never leaves a listener running.
+nonisolated final class ListenerBag<Key: Hashable> {
+    private var watches: [Key: ListenerWatch] = [:]
+
+    var keys: [Key] { Array(watches.keys) }
+
+    func contains(_ key: Key) -> Bool { watches[key] != nil }
+
+    func set(_ watch: ListenerWatch, for key: Key) {
+        watches[key]?.cancel()
+        watches[key] = watch
+    }
+
+    func remove(_ key: Key) {
+        watches[key]?.cancel()
+        watches[key] = nil
+    }
+
+    func removeAll() {
+        watches.values.forEach { $0.cancel() }
+        watches = [:]
+    }
+
+    deinit {
+        watches.values.forEach { $0.cancel() }
+    }
+}

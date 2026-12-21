@@ -1,9 +1,10 @@
 import SwiftUI
 
-/// The Calendar. It keeps the month shown and the open day, reads the nights from app
-/// state and hands them to `CalendarContent` as a `CalendarSnapshot`.
+/// The Calendar. It keeps the month shown and the open day, reads the nights from
+/// `NightStore` and hands them to `CalendarContent` as a `CalendarSnapshot`.
 struct CalendarScreen: View {
-    @EnvironmentObject private var appState: AppState
+    @Environment(NightStore.self) private var nights
+    @Environment(ProfileStore.self) private var profile
     @State private var month: Date
     @State private var selectedDay: Date?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -27,14 +28,14 @@ struct CalendarScreen: View {
 
     private var snapshot: CalendarSnapshot {
         CalendarSnapshot.make(
-            month: month, selectedDay: selectedDay, events: appState.visibleEvents,
+            month: month, selectedDay: selectedDay, events: nights.visibleEvents,
             facts: CalendarNightFacts(
-                drinks: appState.totalDrinks(for:),
-                calories: appState.totalCalories(for:),
-                peakBAC: appState.peakBAC(for:),
+                drinks: nights.totalDrinks(for:),
+                calories: nights.totalCalories(for:),
+                peakBAC: nights.peakBAC(for:),
                 hasMedia: { NightPhotoStore.hasMedia(eventId: $0) }
             ),
-            showsCalories: appState.showsCalories
+            showsCalories: profile.showsCalories
         )
     }
 

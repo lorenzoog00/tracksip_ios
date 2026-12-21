@@ -166,16 +166,16 @@ struct CeilingCrossingTests {
     }
 
     @Test func ceiling_prefersThePersonalTarget() {
-        #expect(AppState.ceiling(for: night(targetBAC: 0.05, bacLimit: 0.08)) == 0.05)
+        #expect(LiveNightController.ceiling(for: night(targetBAC: 0.05, bacLimit: 0.08)) == 0.05)
     }
 
     @Test func ceiling_fallsBackToTheDrivingLimit() {
-        #expect(AppState.ceiling(for: night(targetBAC: nil, bacLimit: 0.08)) == 0.08)
+        #expect(LiveNightController.ceiling(for: night(targetBAC: nil, bacLimit: 0.08)) == 0.08)
     }
 
     @Test func ceiling_isNilWhenTheNightSetsNeither() {
         // Most nights. No legal-limit fallback: the haptic only ever fires for a
         // ceiling the user chose, so a night with none must fire nothing.
-        #expect(AppState.ceiling(for: night(targetBAC: nil, bacLimit: nil)) == nil)
+        #expect(LiveNightController.ceiling(for: night(targetBAC: nil, bacLimit: nil)) == nil)
     }
 }

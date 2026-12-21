@@ -5,7 +5,8 @@ import SwiftUI
 /// Getting started, the guide, the photos kept on this phone, the legal pages and which
 /// build this is. The admin's photo review sits here too, for the accounts in `AdminAccess`.
 struct HelpScreen: View {
-    @EnvironmentObject private var appState: AppState
+    @Environment(NightStore.self) private var nights
+    @Environment(SessionStore.self) private var session
     @Environment(SettingsEnvironment.self) private var settings
     /// What the night photos folder holds, read each time the page opens.
     @State private var photoSurvey: NightPhotoSurvey.Result?
@@ -13,7 +14,7 @@ struct HelpScreen: View {
     var body: some View {
         SettingsScrollPage("Help") {
             SettingsSection("Learn") {
-                if appState.currentUserId != nil {
+                if session.currentUserId != nil {
                     // A Route, so its own "Show me" links stay on the same stack.
                     NavigationLink(value: Route.gettingStarted) {
                         SettingsRowLabel("Getting started", icon: "flag.fill")
@@ -37,7 +38,7 @@ struct HelpScreen: View {
             }
             // Hidden admin tools, shown only to `AdminAccess.uids`. The server checks its own
             // admin list on every call, so this only hides the row.
-            if AdminAccess.canReviewPhotos(uid: appState.currentUserId) {
+            if AdminAccess.canReviewPhotos(uid: session.currentUserId) {
                 SettingsSection("Admin") {
                     SettingsLinkRow("Review photos", icon: "photo.badge.checkmark") {
                         PhotoReviewScreen(service: FirebasePhotoReviewService())
@@ -46,13 +47,13 @@ struct HelpScreen: View {
             }
             versionRow
         }
-        .task(id: appState.nightPhotoRevision) {
-            let nights = appState.events.map {
+        .task(id: nights.photoRevision) {
+            let known = nights.events.map {
                 NightPhotoRecovery.Night(id: $0.id, start: $0.startTime, end: $0.endTime)
             }
             let root = NightPhotoStore.rootFolder
             photoSurvey = await Task.detached(priority: .utility) {
-                NightPhotoSurvey.survey(root: root, nights: nights)
+                NightPhotoSurvey.survey(root: root, nights: known)
             }.value
         }
     }

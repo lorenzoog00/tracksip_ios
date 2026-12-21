@@ -39,28 +39,16 @@ struct FirebaseThreadService: ThreadService {
     }
 
     func watchSummary(_ key: NightKey, _ update: @escaping (ListenerUpdate<ThreadSummary>) -> Void) -> ListenerWatch {
-        let registration = document(key).addSnapshotListener { snap, error in
-            guard error == nil, let snap else {
-                update(.ended)
-                return
-            }
-            update(.value(snap.data().flatMap { ThreadSummary.parse($0) } ?? ThreadSummary()))
+        document(key).watch(update) { snap in
+            snap.data().flatMap { ThreadSummary.parse(FirestoreValues.decoded($0)) } ?? ThreadSummary()
         }
-        return ListenerWatch { registration.remove() }
     }
 
     func watchReaction(_ key: NightKey, uid: String,
                        _ update: @escaping (ListenerUpdate<Reaction?>) -> Void) -> ListenerWatch {
-        let registration = document(key).collection("reactions").document(uid)
-            .addSnapshotListener { snap, error in
-                guard error == nil else {
-                    update(.ended)
-                    return
-                }
-                let raw = snap?.data()?["emoji"] as? String
-                update(.value(raw.flatMap { Reaction(rawValue: $0) }))
-            }
-        return ListenerWatch { registration.remove() }
+        document(key).collection("reactions").document(uid).watch(update) { snap in
+            (snap.data()?["emoji"] as? String).flatMap { Reaction(rawValue: $0) }
+        }
     }
 
     func react(_ key: NightKey, reaction: Reaction?) async throws -> Reaction? {

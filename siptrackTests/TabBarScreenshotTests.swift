@@ -316,7 +316,7 @@ struct TabBarScreenshotTests {
         state.waterEntries = []
         state.foodEntries = []
         state.events = night.map { [$0] } ?? []
-        state.bacTick = now
+        state.liveNight.bacTick = now
         return state
     }
 

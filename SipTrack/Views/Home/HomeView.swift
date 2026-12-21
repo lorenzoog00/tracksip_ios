@@ -31,7 +31,7 @@ struct HomeView: View {
                     nights: firebase.isSignedIn ? pastNights : [],
                     hasActiveNight: appState.activeEvent != nil,
                     cardMode: cardMode,
-                    coachHasNews: appState.latestWeeklyReport != nil || appState.latestMonthlyReport != nil,
+                    coachHasNews: appState.coach.latestWeeklyReport != nil || appState.coach.latestMonthlyReport != nil,
                     header: { HomeHeader(date: today) },
                     notices: { notices },
                     hero: { PeriodRing() },
@@ -125,7 +125,7 @@ struct HomeView: View {
 
     /// The running night has its own card above.
     private var pastNights: [NightEvent] {
-        appState.visibleEvents.filter { $0.id != appState.activeEvent?.id }
+        appState.nightStore.visibleEvents.filter { $0.id != appState.activeEvent?.id }
     }
 
     private var cardMode: Binding<NightCardMode> {
@@ -164,15 +164,15 @@ private struct ActiveNight: View {
 
     var body: some View {
         // Read so the level and the time redraw on every tick.
-        let _ = appState.bacTick
-        let bac = appState.currentBAC(for: event.id)
+        let _ = appState.liveNight.bacTick
+        let bac = appState.nightStore.currentBAC(for: event.id)
         let stage = IntoxicationStage.stage(for: bac)
         NightsActiveNightCard(night: NightsActiveNight(
             name: event.displayName,
             bac: bac,
             stageName: stage.name,
             stageColor: stage.color,
-            drinks: appState.totalDrinks(for: event.id),
+            drinks: appState.nightStore.totalDrinks(for: event.id),
             elapsed: FriendNightFormat.duration(-event.startTime.timeIntervalSinceNow)
         ))
     }
@@ -211,16 +211,16 @@ private struct PeriodRing: View {
         let calendar = Calendar.current
         let range = range
         let metric = metric
-        let nights = appState.visibleEvents.filter {
+        let nights = appState.nightStore.visibleEvents.filter {
             let day = calendar.startOfDay(for: $0.startTime)
             return day >= range.from && day <= range.to
         }
         // Only what the chosen number needs: the peak is worked out night by night.
         let numbers = nights.map { night in
             NightNumbers(
-                drinks: appState.totalDrinks(for: night.id),
-                calories: metric == .calories ? appState.totalCalories(for: night.id) : 0,
-                peakBAC: metric == .peakBAC ? appState.peakBAC(for: night) : 0
+                drinks: appState.nightStore.totalDrinks(for: night.id),
+                calories: metric == .calories ? appState.nightStore.totalCalories(for: night.id) : 0,
+                peakBAC: metric == .peakBAC ? appState.nightStore.peakBAC(for: night) : 0
             )
         }
         let out = Set(nights.map { calendar.startOfDay(for: $0.startTime) }).count
@@ -328,7 +328,7 @@ private struct NightTile: View {
             }
         }
         .buttonStyle(DSPlainButtonStyle())
-        .task(id: appState.nightPhotoRevision) {
+        .task(id: appState.nightStore.photoRevision) {
             photos = NightPhotoStore.assets(eventId: event.id)
         }
     }
@@ -336,18 +336,18 @@ private struct NightTile: View {
     private var face: NightCardFace {
         if showsPhotos { return .photos(count: photos.count, showing: photoIndex) }
         if mode == .stats { return .stats(stats) }
-        return .drinks(appState.totalDrinks(for: event.id))
+        return .drinks(appState.nightStore.totalDrinks(for: event.id))
     }
 
     private var stats: [NightCardStat] {
-        let drinks = appState.totalDrinks(for: event.id)
-        let peak = appState.peakBAC(for: event)
+        let drinks = appState.nightStore.totalDrinks(for: event.id)
+        let peak = appState.nightStore.peakBAC(for: event)
         var lines = [
             NightCardStat(value: "\(drinks)", label: drinks == 1 ? "drink" : "drinks"),
             NightCardStat(value: peak > 0 ? String(format: "%.3f", peak) : "–", label: "peak BAC"),
         ]
         if appState.showsCalories {
-            let calories = Int(appState.totalCalories(for: event.id).rounded())
+            let calories = Int(appState.nightStore.totalCalories(for: event.id).rounded())
             lines.append(NightCardStat(value: calories.formatted(), label: "cal"))
         }
         lines.append(NightCardStat(value: FriendNightFormat.duration(event.duration), label: "out"))

@@ -464,8 +464,8 @@ struct NightOverHost: ViewModifier {
             return
         }
         UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
-        let summary = NightOverSummary(how: ending.how, review: appState.nightReview(for: night),
-                                       bacNow: appState.currentBAC(for: night.id))
+        let summary = NightOverSummary(how: ending.how, review: appState.nightStore.nightReview(for: night),
+                                       bacNow: appState.nightStore.currentBAC(for: night.id))
         let onNightScreen = ending.how == .you && router.selectedTab == .home
         appState.nightEndingPlayed()
         withAnimation(.easeOut(duration: 0.3)) {

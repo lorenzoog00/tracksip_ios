@@ -42,7 +42,7 @@ struct NightProgressSnapshot {
 
 extension NightProgressSnapshot {
     /// - Parameters:
-    ///   - review: The night up to `now` (`AppState.nightReview(for:now:)`).
+    ///   - review: The night up to `now` (`NightStore.nightReview(for:now:)`).
     ///   - currentBAC: The level now, water included (`NightStats.currentBAC`).
     static func make(review: NightReview, currentBAC: Double, drinkTypes: [DrinkType],
                      profile: UserProfile, now: Date) -> NightProgressSnapshot {

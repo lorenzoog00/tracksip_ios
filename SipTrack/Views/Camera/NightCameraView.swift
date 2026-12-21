@@ -533,8 +533,8 @@ struct NightCameraView: View {
     }
 
     private var currentBAC: Double {
-        _ = appState.bacTick
-        return appState.currentBAC(for: event.id)
+        _ = appState.liveNight.bacTick
+        return appState.nightStore.currentBAC(for: event.id)
     }
 
     /// The stamp's text in white, its BAC part in the stage colour.
@@ -799,7 +799,7 @@ enum NightPhotoCapture {
         do {
             let outcome = await PhotoPostCenter.shared.postCapture(main: main, inset: inset, event: night, stamp: stamp)
             // An open night screen recounts its photos.
-            appState.nightPhotoRevision += 1
+            appState.nightStore.photoRevision += 1
             // The camera buttons stop saying "Add photo" once the night has its photo.
             if case .notSaved = outcome {} else { appState.photoTaken(on: night.id) }
             switch outcome {
@@ -882,7 +882,7 @@ enum NightPhotoCapture {
                 Task { @MainActor in
                     // Takes the photo off the night and the post off the feed.
                     await PhotoPostCenter.shared.delete(localAssetId: notice.localAssetId)
-                    appState.nightPhotoRevision += 1
+                    appState.nightStore.photoRevision += 1
                 }
             }
         )

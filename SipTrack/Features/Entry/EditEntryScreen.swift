@@ -1,17 +1,20 @@
 import SwiftUI
 
 /// The sheet that edits one logged drink. It reads the drink's type and its night from the
-/// app's state for `EditEntryContent`, keeps the draft, and saves it.
+/// stores for `EditEntryContent`, keeps the draft, and hands the edited drink to `onSave`.
 struct EditEntryScreen: View {
     let entry: DrinkEntry
+    let onSave: (DrinkEntry) -> Void
     /// Shows a Delete button that closes the sheet and runs this.
     var onDelete: (() -> Void)? = nil
-    @EnvironmentObject private var appState: AppState
+    @Environment(NightStore.self) private var nights
+    @Environment(DrinkCatalogStore.self) private var catalog
     @Environment(\.dismiss) private var dismiss
     @State private var draft: EditEntryContent.Draft
 
-    init(entry: DrinkEntry, onDelete: (() -> Void)? = nil) {
+    init(entry: DrinkEntry, onSave: @escaping (DrinkEntry) -> Void, onDelete: (() -> Void)? = nil) {
         self.entry = entry
+        self.onSave = onSave
         self.onDelete = onDelete
         _draft = State(initialValue: EditEntryContent.Draft(entry))
     }
@@ -34,9 +37,9 @@ struct EditEntryScreen: View {
     }
 
     private var model: EditEntryContent.Model {
-        let drink = appState.allDrinkTypes.first { $0.id == entry.drinkTypeId }
+        let drink = catalog.allDrinkTypes.first { $0.id == entry.drinkTypeId }
         // From the night's start until now, widened to hold the time it already has.
-        let start = appState.events.first { $0.id == entry.eventId }?.startTime ?? entry.timestamp
+        let start = nights.events.first { $0.id == entry.eventId }?.startTime ?? entry.timestamp
         return EditEntryContent.Model(
             drinkName: drink?.name ?? "Drink",
             systemImage: drink?.sfSymbol ?? "wineglass",
@@ -52,7 +55,7 @@ struct EditEntryScreen: View {
         EditEntryContent.Actions(
             save: {
                 guard draft.isValid else { return }
-                appState.updateEntry(draft.applied(to: entry, sizes: model.sizes))
+                onSave(draft.applied(to: entry, sizes: model.sizes))
                 dismiss()
             },
             delete: {
@@ -61,7 +64,3 @@ struct EditEntryScreen: View {
             })
     }
 }
-
-/// The old name, still written by `ActiveEventView`, which the night-in-progress rebuild is
-/// changing. Delete it once that pull request lands and calls `EditEntryScreen`.
-typealias EditEntryView = EditEntryScreen

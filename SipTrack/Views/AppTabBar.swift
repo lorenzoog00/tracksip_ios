@@ -1119,8 +1119,8 @@ struct LiveNightPillSlot: View {
     }
 
     private func currentBAC(_ night: NightEvent) -> Double {
-        _ = appState.bacTick
-        return appState.currentBAC(for: night.id)
+        _ = appState.liveNight.bacTick
+        return appState.nightStore.currentBAC(for: night.id)
     }
 }
 

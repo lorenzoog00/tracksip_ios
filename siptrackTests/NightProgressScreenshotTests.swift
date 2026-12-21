@@ -171,7 +171,7 @@ struct NightProgressScreenshotTests {
         state.currentUserId = nil
         state.customDrinkTypes = []
         state.userProfile = profile
-        state.activeWarnings = []
+        state.liveNight.activeWarnings = []
         state.events = [NightEvent(
             id: liveId, userId: nil, name: "Rooftop", startTime: ago(160), endTime: nil,
             drivingMode: true, bacLimit: nil, targetBAC: nil, notes: nil, aiReport: nil,
@@ -181,9 +181,9 @@ struct NightProgressScreenshotTests {
                          logged("d4", "tequila", 25)]
         state.waterEntries = [WaterEntry(id: prefix + "w1", eventId: liveId, timestamp: ago(90), volumeMl: 250)]
         state.foodEntries = [FoodEntry(id: prefix + "s1", eventId: liveId, type: .snack, timestamp: ago(100))]
-        state.undoEntry = nil
-        state.undoWaterEntry = nil
-        state.bacTick = now
+        state.nightStore.drinkUndo.entry = nil
+        state.nightStore.waterUndo.entry = nil
+        state.liveNight.bacTick = now
         return state
     }
 
