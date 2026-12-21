@@ -30,10 +30,10 @@ Too many taps at exactly the moment dexterity and patience are lowest.
 
 **Direction.**
 - A dominant **"Same again"** action that repeats the last drink in one tap.
-  The data is already known — [DrinkToast](../SipTrack/Views/Event/ActiveEventView.swift#L825)
+  The data is already known — [NightAddedToast](../SipTrack/Features/Night/NightBanners.swift)
   and the entry history both carry the last drink type/size.
 - Surface it everywhere the user already is:
-  - Top of [ActiveEventView](../SipTrack/Views/Event/ActiveEventView.swift) as a large primary button.
+  - Top of [NightScreen](../SipTrack/Features/Night/NightScreen.swift) as a large primary button.
   - Live Activity quick action (already has quick drinks — make "repeat last" the first slot).
   - Watch complication / quick add.
   - Optional: lock-screen / Control Center surface so a drink can be logged without opening the app.
@@ -49,7 +49,7 @@ Too many taps at exactly the moment dexterity and patience are lowest.
 
 **Problem.** All proactive intelligence is currently gated behind
 `event.drivingMode` or a `targetBAC`
-([ActiveEventView.swift#L235-L269](../SipTrack/Views/Event/ActiveEventView.swift#L235-L269)).
+([NightScreen.swift](../SipTrack/Features/Night/NightScreen.swift), `nightList`).
 The median user sets neither, so the companion shows a number and says nothing.
 The phone is also in a pocket all night — guidance that only appears in-app is invisible.
 
@@ -105,11 +105,11 @@ itself. Both should use the user's profile elimination rate (β).
 
 1. **Live Activity hardcodes β = 0.015**
    ([AppState.swift#L233](../SipTrack/State/AppState.swift#L233)) while the
-   in-app [DriveWarningBanner](../SipTrack/Views/Event/ActiveEventView.swift#L308)
+   in-app [DriveWarningBanner](../SipTrack/Features/Night/NightBanners.swift)
    uses the profile β → "safe to drive at" differs between lock screen and app.
 
 2. **Hero "time to sober"** calls `hoursToZeroBAC(bac)` with the default neutral
-   sex ([ActiveEventView.swift#L472](../SipTrack/Views/Event/ActiveEventView.swift#L472))
+   sex ([NightGlass.swift](../SipTrack/Features/Night/NightGlass.swift))
    instead of the user's profile.
 
 **Fix.** Route both through the profile-aware overloads

@@ -45,7 +45,7 @@ struct NightScreen: View {
                     // Ended while open (End, the Watch, a quiet night ended on its own, another
                     // phone) or opened from a lock screen that outlived the night: its summary,
                     // right here, so a night that is over never shows as still running.
-                    SummaryView(eventId: eventId)
+                    SummaryScreen(eventId: eventId)
                         .transition(.opacity)
                 }
             } else {

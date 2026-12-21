@@ -56,7 +56,7 @@ struct OverLimitWarningSheet: View {
                 option("Add a glass of water", detail: "Doesn't lower BAC, but paces the night",
                        icon: "drop.fill", tint: DSColor.water, action: onAddWater)
                 option("Grab a snack", detail: "Slows absorption of any drink you have next",
-                       icon: "fork.knife", tint: DSColor.textPrimary, action: onAddSnack)
+                       icon: "fork.knife", tint: DSColor.food, action: onAddSnack)
                 Button("Drink anyway", action: onDrinkAnyway)
                     .buttonStyle(.dsDestructive)
                     .padding(.top, DSSpacing.xs)
