@@ -57,7 +57,7 @@ struct PostingScreenshotTests {
         for phone in [simulator] {
             for size in sizes {
                 let content = ZStack {
-                    AppColors.background.ignoresSafeArea()
+                    DSColor.background.ignoresSafeArea()
                 }
                 .modifier(AppTabBarHost(onReselect: { _ in }, onCreateAccount: {}))
                 .environmentObject(AppTabBarVisibility())
@@ -129,7 +129,7 @@ struct PostingScreenshotTests {
                         .padding(.horizontal, 16)
                         .padding(.top, 24)
                 }
-                .background(AppColors.background)
+                .background(DSColor.background)
                 .environment(\.dynamicTypeSize, text)
                 .appStores(state)
                 .environmentObject(friends)

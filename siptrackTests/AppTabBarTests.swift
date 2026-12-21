@@ -234,7 +234,7 @@ struct AppTabBarTests {
     }
 
     @Test func startNightGoldIsTheAccent() {
-        #expect(AppTabBar.startNightColor == AppColors.accent)
+        #expect(AppTabBar.startNightColor == DSColor.accent)
     }
 
     // MARK: - Tabs

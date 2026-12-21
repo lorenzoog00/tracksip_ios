@@ -64,4 +64,7 @@ nonisolated enum DSSize {
     /// A slider's track and its thumb, such as the night's ceiling.
     static let sliderTrack: CGFloat = 12
     static let sliderThumb: CGFloat = 20
+    /// A notice's card at its widest, and the circle of its icon.
+    static let notice: CGFloat = 340
+    static let noticeIcon: CGFloat = 60
 }

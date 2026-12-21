@@ -199,7 +199,7 @@ struct TabBarScreenshotTests {
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(AppColors.background)
+            .background(DSColor.background)
             .dynamicTypeSize(size.text)
             let image = try await Self.render(bars, phone: phone, in: scene)
             try ScreenshotRig.save(image, as: "drink-bar-\(size.name).png", in: directory)
@@ -231,7 +231,7 @@ struct TabBarScreenshotTests {
         // The real slot with no night running: nothing.
         let empty = Self.appState(night: nil)
         let none = ZStack(alignment: .top) {
-            AppColors.background.ignoresSafeArea()
+            DSColor.background.ignoresSafeArea()
         }
         .liveNightPill()
         let noneImage = try await Self.render(Self.underStatusBar(none, state: empty, text: .large),
@@ -264,7 +264,7 @@ struct TabBarScreenshotTests {
     private static func overBackdrop(_ bar: some View, margin: CGFloat, text: DynamicTypeSize) -> some View {
         ZStack(alignment: .bottom) {
             ZStack(alignment: .top) {
-                AppColors.background
+                DSColor.background
                 RoundedRectangle(cornerRadius: 20, style: .continuous)
                     .fill(LinearGradient(
                         colors: [Color(red: 0.36, green: 0.30, blue: 0.78), Color(red: 0.96, green: 0.55, blue: 0.20)],
@@ -286,7 +286,7 @@ struct TabBarScreenshotTests {
     private static func underStatusBar(_ content: some View, state: AppLifecycle,
                                        text: DynamicTypeSize) -> some View {
         ZStack(alignment: .top) {
-            AppColors.background.ignoresSafeArea()
+            DSColor.background.ignoresSafeArea()
             content
         }
         .environment(\.dynamicTypeSize, text)
