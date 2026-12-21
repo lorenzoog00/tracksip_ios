@@ -526,11 +526,6 @@ struct BACCalculator {
     }
 
     // Time until "sober" (BAC falls to the display floor; true zero is an M-M asymptote).
-    static func hoursToZeroBAC(_ bac: Double, sex: Sex = .preferNotToSay) -> Double {
-        guard bac > bacFloor else { return 0 }
-        return hoursToReduceBAC(from: bac, to: bacFloor, beta: eliminationRate(sex: sex))
-    }
-
     static func hoursToZeroBAC(_ bac: Double, profile: UserProfile) -> Double {
         guard bac > bacFloor else { return 0 }
         return hoursToReduceBAC(from: bac, to: bacFloor, beta: eliminationRate(profile: profile))
