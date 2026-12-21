@@ -201,21 +201,6 @@
 			path = siptrackUITests;
 			sourceTree = "<group>";
 		};
-		B164CF892FA2C8AC00AA682B /* SipTrack Watch Watch App */ = {
-			isa = PBXFileSystemSynchronizedRootGroup;
-			path = "SipTrack Watch Watch App";
-			sourceTree = "<group>";
-		};
-		B164CF972FA2C8AE00AA682B /* SipTrack Watch Watch AppTests */ = {
-			isa = PBXFileSystemSynchronizedRootGroup;
-			path = "SipTrack Watch Watch AppTests";
-			sourceTree = "<group>";
-		};
-		B164CFA12FA2C8AE00AA682B /* SipTrack Watch Watch AppUITests */ = {
-			isa = PBXFileSystemSynchronizedRootGroup;
-			path = "SipTrack Watch Watch AppUITests";
-			sourceTree = "<group>";
-		};
 		B164CFB82FA2C98000AA682B /* SipTrack Watch Watch App */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
 			path = "SipTrack Watch Watch App";
@@ -323,9 +308,6 @@
 				0A0A00012FF0000000000003 /* siptrackTests */,
 				0A0A00012FF0000000000004 /* siptrackUITests */,
 				B1AE99162FA02308001DD5F8 /* SipTrackWidgets */,
-				B164CF892FA2C8AC00AA682B /* SipTrack Watch Watch App */,
-				B164CF972FA2C8AE00AA682B /* SipTrack Watch Watch AppTests */,
-				B164CFA12FA2C8AE00AA682B /* SipTrack Watch Watch AppUITests */,
 				B164CFB82FA2C98000AA682B /* SipTrack Watch Watch App */,
 				B164CFC62FA2C98100AA682B /* SipTrack Watch Watch AppTests */,
 				B164CFD02FA2C98100AA682B /* SipTrack Watch Watch AppUITests */,
@@ -468,7 +450,6 @@
 			dependencies = (
 			);
 			fileSystemSynchronizedGroups = (
-				B164CF892FA2C8AC00AA682B /* SipTrack Watch Watch App */,
 				B164CFB82FA2C98000AA682B /* SipTrack Watch Watch App */,
 			);
 			name = "SipTrack Watch Watch App";
@@ -891,7 +872,7 @@
 				CODE_SIGN_ENTITLEMENTS = SipTrack/SipTrack.entitlements;
 				"CODE_SIGN_IDENTITY[sdk=iphonesimulator*]" = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 10;
+				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = 6T5DB8M42N;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = NO;
@@ -932,7 +913,7 @@
 				CODE_SIGN_ENTITLEMENTS = SipTrack/SipTrack.entitlements;
 				"CODE_SIGN_IDENTITY[sdk=iphonesimulator*]" = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 10;
+				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = 6T5DB8M42N;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = NO;
