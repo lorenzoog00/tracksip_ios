@@ -10,13 +10,13 @@ protocol CoachReportStorage: AnyObject {
 extension DataStore: CoachReportStorage {}
 
 /// What the coach reads from the rest of the app, which `AppState` still owns (the nights,
-/// their logs, the profile, the account), and what it sets off there: the notification for a
+/// each night's logs, the profile, the account), and what it sets off there: the notification for a
 /// report that is in, the error shown for one that failed, and a deletion reaching the account.
 @MainActor
 struct CoachSources {
     var nights: () -> [NightEvent]
-    var entries: () -> [DrinkEntry]
-    var water: () -> [WaterEntry]
+    /// The night's own drinks, water and food (`NightStore.log(for:)`).
+    var log: (NightEvent) -> NightLog
     var drinkTypes: () -> [DrinkType]
     var profile: () -> UserProfile
     var uid: () -> String?
@@ -50,21 +50,14 @@ final class CoachStore {
     }
 
     private var events: [NightEvent] { sources.nights() }
-    private var entries: [DrinkEntry] { sources.entries() }
-    private var waterEntries: [WaterEntry] { sources.water() }
     private var allDrinkTypes: [DrinkType] { sources.drinkTypes() }
     private var userProfile: UserProfile { sources.profile() }
     private var currentUserId: String? { sources.uid() }
     private var showsCalories: Bool { userProfile.showCalories }
 
-    /// The night's BAC curve from its drinks alone: the coach is not handed the food logs.
-    private func drinksCurve(_ event: NightEvent, _ drinks: [DrinkEntry]) -> [BACDataPoint] {
-        BACCalculator.bacTimeline(entries: drinks, drinkTypes: allDrinkTypes, profile: userProfile,
-                                  eventStart: event.startTime)
-    }
-
-    private func totalCalories(for eventId: String) -> Double {
-        NightStats.totalCalories(entries.filter { $0.eventId == eventId }, drinkTypes: allDrinkTypes)
+    /// The top of the night's curve, food and stomach included: the peak the night shows.
+    private func peak(_ log: NightLog) -> BACDataPoint? {
+        NightStats.peak(NightStats.timeline(log, drinkTypes: allDrinkTypes, profile: userProfile))
     }
 
     var latestWeeklyReport: CoachReport? {
@@ -338,14 +331,14 @@ final class CoachStore {
         var bestBACNight = ""; var bestBACValue = Double.infinity
 
         for event in weekNights {
-            let evEntries = entries.filter { $0.eventId == event.id }
-            let evWater   = waterEntries.filter { $0.eventId == event.id }
+            let log = sources.log(event)
+            let evEntries = log.entries
+            let evWater   = log.water
             let nightDose = ReportAlcoholDose(entries: evEntries, drinkTypes: allDrinkTypes)
-            totalCals   += totalCalories(for: event.id)
+            totalCals   += NightStats.totalCalories(evEntries, drinkTypes: allDrinkTypes)
             totalWater  += evWater.count
 
-            let timeline = drinksCurve(event, evEntries)
-            let nightPeak = timeline.max(by: { $0.bac < $1.bac })?.bac ?? 0
+            let nightPeak = peak(log)?.bac ?? 0
             bacValues.append(nightPeak)
             if nightPeak > peakBac { peakBac = nightPeak; peakBacNight = event.displayName }
 
@@ -390,7 +383,7 @@ final class CoachStore {
         let dateFmt = AppDates.formatter("MMM d")
         let currentYear = cal.component(.year, from: now)
 
-        let weekEntries = weekNights.flatMap { event in entries.filter { $0.eventId == event.id } }
+        let weekEntries = weekNights.flatMap { sources.log($0).entries }
         let dose = ReportAlcoholDose(entries: weekEntries, drinkTypes: allDrinkTypes)
 
         var d: [String: Any] = [
@@ -437,15 +430,15 @@ final class CoachStore {
         var frontLoadedNights = 0; var lateDrinkNights = 0; var mixingNights = 0
 
         for event in monthNights {
-            let evEntries = entries.filter { $0.eventId == event.id }
-            let evWater   = waterEntries.filter { $0.eventId == event.id }
+            let log = sources.log(event)
+            let evEntries = log.entries
+            let evWater   = log.water
             let nightDose = ReportAlcoholDose(entries: evEntries, drinkTypes: allDrinkTypes)
-            totalCals   += totalCalories(for: event.id)
+            totalCals   += NightStats.totalCalories(evEntries, drinkTypes: allDrinkTypes)
             totalWater  += evWater.count
             nightDates.insert(cal.startOfDay(for: event.startTime))
 
-            let timeline = drinksCurve(event, evEntries)
-            let nightPeak = timeline.max(by: { $0.bac < $1.bac })?.bac ?? 0
+            let nightPeak = peak(log)?.bac ?? 0
             bacValues.append(nightPeak)
             if nightPeak > peakBac { peakBac = nightPeak; peakBacNight = event.displayName }
 
@@ -506,13 +499,9 @@ final class CoachStore {
         while weekStart < monthEnd {
             let weekEnd = min(cal.date(byAdding: .day, value: 7, to: weekStart) ?? monthEnd, monthEnd)
             let wNights = monthNights.filter { $0.startTime >= weekStart && $0.startTime < weekEnd }
-            let wEntries = wNights.flatMap { night in entries.filter { $0.eventId == night.id } }
+            let wEntries = wNights.flatMap { sources.log($0).entries }
             let weekDose = ReportAlcoholDose(entries: wEntries, drinkTypes: allDrinkTypes)
-            let wPeakBac = wNights.reduce(0.0) { (acc, event) -> Double in
-                let evEntries = entries.filter { $0.eventId == event.id }
-                let timeline = drinksCurve(event, evEntries)
-                return max(acc, timeline.max(by: { $0.bac < $1.bac })?.bac ?? 0)
-            }
+            let wPeakBac = wNights.map { peak(sources.log($0))?.bac ?? 0 }.max() ?? 0
             weekBreakdowns.append(["nights": wNights.count, "standardDrinks": weekDose.standardDrinks,
                                    "missingServings": weekDose.missingServings, "peakBac": wPeakBac])
             weekStart = weekEnd
@@ -528,7 +517,7 @@ final class CoachStore {
         let yearFmt  = DateFormatter(); yearFmt.dateFormat  = "yyyy"
         let currentYear = cal.component(.year, from: Date())
 
-        let monthEntries = monthNights.flatMap { event in entries.filter { $0.eventId == event.id } }
+        let monthEntries = monthNights.flatMap { sources.log($0).entries }
         let dose = ReportAlcoholDose(entries: monthEntries, drinkTypes: allDrinkTypes)
 
         var d: [String: Any] = [
@@ -561,13 +550,13 @@ final class CoachStore {
 
     private func buildEventSummaryData(event: NightEvent) -> [String: Any] {
         guard let endTime = event.endTime else { return [:] }
-        let evEntries = entries.filter { $0.eventId == event.id }
+        let log = sources.log(event)
+        let evEntries = log.entries
         guard !evEntries.isEmpty else { return [:] }
-        let evWater = waterEntries.filter { $0.eventId == event.id }
+        let evWater = log.water
         let dose = ReportAlcoholDose(entries: evEntries, drinkTypes: allDrinkTypes)
 
-        let timeline = drinksCurve(event, evEntries)
-        let peakPoint  = timeline.max(by: { $0.bac < $1.bac })
+        let peakPoint  = peak(log)
         let peakBAC    = peakPoint?.bac ?? 0
         let peakBacTime: String = {
             guard let date = peakPoint?.date else { return "" }
@@ -575,7 +564,7 @@ final class CoachStore {
             return f.string(from: date)
         }()
         let durationMinutes = Int(event.duration / 60)
-        let cals = totalCalories(for: event.id)
+        let cals = NightStats.totalCalories(evEntries, drinkTypes: allDrinkTypes)
 
         var result: [String: Any] = [
             "name": event.displayName,

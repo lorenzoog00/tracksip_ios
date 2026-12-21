@@ -22,8 +22,7 @@ final class AppState: ObservableObject {
     private(set) lazy var coach: CoachStore = CoachStore(
         storage: DataStore.shared, service: FirebaseManager.shared, sources: CoachSources(
             nights: { [weak self] in self?.events ?? [] },
-            entries: { [weak self] in self?.entries ?? [] },
-            water: { [weak self] in self?.waterEntries ?? [] },
+            log: { [nightStore] in nightStore.log(for: $0) },
             drinkTypes: { [weak self] in self?.allDrinkTypes ?? DrinkType.presets },
             profile: { [weak self] in self?.userProfile ?? UserProfile() },
             uid: { [weak self] in self?.currentUserId },

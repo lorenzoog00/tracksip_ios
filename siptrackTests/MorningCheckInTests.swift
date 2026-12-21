@@ -257,6 +257,12 @@ struct MorningCheckInTests {
         )
         #expect(bacNow == expected)
         #expect(bacNow > 0)
+        // The peak is the top of the night's curve with its snack, as the night shows it.
+        let curve = BACCalculator.bacTimeline(
+            entries: nightEntries, drinkTypes: DrinkType.presets, profile: UserProfile(),
+            eventStart: friday.startTime, foodEntries: fridayFoods
+        )
+        #expect(payload["peakBac"] as? Double == curve.map(\.bac).max())
 
         let dose = try #require(payload["alcoholDose"] as? [String: Any])
         let drinks = try #require(payload["drinks"] as? [[String: Any]])

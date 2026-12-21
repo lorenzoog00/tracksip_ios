@@ -57,11 +57,18 @@ struct CoachStoreTests {
     final class World {
         var nights: [NightEvent] = []
         var entries: [DrinkEntry] = []
+        var food: [FoodEntry] = []
         var profile = UserProfile()
         var uid: String? = "me"
         var ready: [(ReportType, String)] = []
         var errors: [String] = []
         var deleted: [String] = []
+
+        /// The night's logs, as `NightStore.log(for:)` gives them.
+        func log(_ night: NightEvent) -> NightLog {
+            NightLog(event: night, entries: entries.filter { $0.eventId == night.id }, water: [],
+                     food: food.filter { $0.eventId == night.id })
+        }
     }
 
     let files = FakeCatalogFiles()
@@ -73,7 +80,7 @@ struct CoachStoreTests {
     func coach() -> CoachStore {
         let world = world
         return CoachStore(storage: files, service: service, sources: CoachSources(
-            nights: { world.nights }, entries: { world.entries }, water: { [] },
+            nights: { world.nights }, log: { world.log($0) },
             drinkTypes: { DrinkType.presets }, profile: { world.profile }, uid: { world.uid },
             reportReady: { world.ready.append(($0, $1)) },
             failed: { world.errors.append($0) },
@@ -144,6 +151,30 @@ struct CoachStoreTests {
         let store = coach()
         store.checkAndGenerateAutoReports(now: now)
         #expect(store.coachReports.isEmpty)
+    }
+
+    /// The coach reads the night's peak as the night shows it, with its food: a meal before
+    /// the beers lowers the peak in the report as it does on the night and its summary.
+    @Test func theReportsPeakIsTheNightsPeakWithItsFood() async throws {
+        let start = Self.day(9, hour: 21)
+        night("n1", on: start)
+        world.entries += (1...3).map {
+            DrinkEntry(id: "more-\($0)", eventId: "n1", drinkTypeId: "beer",
+                       timestamp: start.addingTimeInterval(600 + Double($0) * 900), quantity: 1)
+        }
+        world.food = [FoodEntry(id: "meal", eventId: "n1", type: .fullMeal, timestamp: start)]
+        let log = world.log(world.nights[0])
+        let withFood = NightStats.peakBAC(log, drinkTypes: DrinkType.presets, profile: world.profile)
+        let drinksOnly = NightStats.peakBAC(NightLog(event: log.event, entries: log.entries, water: [], food: []),
+                                            drinkTypes: DrinkType.presets, profile: world.profile)
+        #expect(withFood > 0)
+        #expect(withFood < drinksOnly)
+
+        coach().checkAndGenerateAutoReports(now: now)
+        await eventually { !service.requests.isEmpty }
+        let data = try #require(service.requests.first?.data["request_data"] as? [String: Any])
+        #expect(data["peakBac"] as? Double == withFood)
+        #expect(data["avgBacPerNight"] as? Double == withFood)
     }
 
     @Test func aReportThatNeverArrivesIsMarkedFailed() async {
