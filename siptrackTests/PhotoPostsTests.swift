@@ -1907,7 +1907,7 @@ struct PhotoPostsTests {
 
         // "Posted" with VoiceOver on: still up after its usual 5 s, gone at 20.
         var queue = ToastQueue()
-        queue.show(UUID(), duration: ToastQueue.duration(NightPhotoCapture.undoSeconds, voiceOverRunning: true),
+        queue.show(UUID(), duration: ToastQueue.duration(NightCameraStore.undoSeconds, voiceOverRunning: true),
                    now: toastStart)
         let atUsualEnd = expires(&queue, at: 5)
         #expect(!atUsualEnd)

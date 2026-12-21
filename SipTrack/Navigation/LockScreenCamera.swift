@@ -44,7 +44,7 @@ enum LockScreenCamera {
     /// True when a presentation was started. It can still be refused, so the caller
     /// checks `isShowing` afterwards and retries. The camera posts from its own preview
     /// and closes itself, on Close or once its photo is out.
-    static func present(event: NightEvent, appState: AppState) -> Bool {
+    static func present(event: NightEvent) -> Bool {
         // A camera is already up (the hub's or the night screen's): that one serves.
         if NightCameraPresence.isShowing { return true }
         guard var top = keyWindow?.rootViewController else { return false }
@@ -55,12 +55,12 @@ enum LockScreenCamera {
 
         // Weak, so the view's closures don't keep their own host alive.
         let box = HostBox()
-        let camera = NightCameraView(
+        let camera = NightCameraScreen(
             event: event,
             onClose: { box.controller?.dismiss(animated: true) }
         )
         // Hosted outside RootView, so what it reads from there is handed in here.
-        .environmentObject(appState)
+        .environment(AppContainer.shared.nightCamera)
         .environment(\.colorScheme, .dark)
         let controller = NightCameraHostingController(rootView: AnyView(camera))
         controller.modalPresentationStyle = .fullScreen

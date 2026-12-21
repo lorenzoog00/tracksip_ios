@@ -27,6 +27,7 @@ struct SipTrackApp: App {
     private var profileReads: FriendProfileReads { AppContainer.shared.profileReads }
     private var nightActions: NightActions { AppContainer.shared.nightActions }
     private var nightStories: NightStoryStore { AppContainer.shared.nightStories }
+    private var nightCamera: NightCameraStore { AppContainer.shared.nightCamera }
     private var monitoring: any Monitoring { AppContainer.shared.monitoring }
     private var session: SessionStore { AppContainer.shared.session }
     private var profile: ProfileStore { AppContainer.shared.profile }
@@ -64,6 +65,7 @@ struct SipTrackApp: App {
                 .environment(profileReads)
                 .environment(nightActions)
                 .environment(nightStories)
+                .environment(nightCamera)
                 .environment(session)
                 .environment(profile)
                 .preferredColorScheme(.dark)
@@ -83,7 +85,7 @@ struct SipTrackApp: App {
                     // posting function now, as the camera does, so the post doesn't wait on
                     // a cold start (at most once a minute, see `PostWarmUp`).
                     if let night = appState.activeEvent {
-                        NightPhotoCapture.warmUp(night, appState: appState)
+                        nightCamera.warmUp(night)
                     }
                     // Back in front: posts waiting out a back-off go now.
                     PhotoPostCenter.shared.makeDueNow()
@@ -106,7 +108,7 @@ struct SipTrackApp: App {
                 }
                 // A post the server has just confirmed, from wherever it was taken.
                 .onReceive(PhotoPostCenter.shared.didPost) { notice in
-                    NightPhotoCapture.posted(notice, appState: appState)
+                    nightCamera.posted(notice)
                 }
                 .onOpenURL { url in
                     // Phone auth's reCAPTCHA fallback returns through a URL.

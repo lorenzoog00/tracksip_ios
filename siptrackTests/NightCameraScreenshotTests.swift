@@ -3,22 +3,51 @@ import Testing
 import UIKit
 @testable import siptrack
 
-/// The night camera: what the Simulator can show of the old camera view (no camera here)
-/// and its one-time notice, into `build/screenshots/camera/before/`; the preview after the
-/// shutter in each of its states and the cover of a night that is gone, into
-/// `build/screenshots/camera/after/`.
+/// The night camera in each of its states, its live picture a still in its place: posting
+/// to friends, an incognito night, the one-time notice, the permission asked and denied, no
+/// camera; the preview after the shutter in each of its states; and the cover of a night
+/// that is gone. Into `build/screenshots/camera/after/`.
 @Suite(.serialized)
 @MainActor
 struct NightCameraScreenshotTests {
-    @Test func rendersTheOldCamera() async throws {
-        defer { NightScreenFixture.removeSaved() }
-        let seen = Self.state(noticeSeen: true)
-        let owed = Self.state(noticeSeen: false)
-        let event = try #require(seen.events.first)
+    @Test func rendersTheCamera() async throws {
+        let stamp = PhotoStamp(drinkName: "Margarita", drinkIcon: "wine-outline", drinkNumber: 3, bac: 0.061)
+        let still = Self.photo(.systemIndigo, .systemOrange)
+        let inset = Self.photo(.systemTeal, .systemPink)
+        func camera(_ model: NightCameraContent.Model) -> AnyView {
+            AnyView(NightCameraContent(model: model) { size in
+                AnyView(ZStack(alignment: .topLeading) {
+                    Image(uiImage: still).resizable().scaledToFill().frame(width: size.width, height: size.height)
+                    let rect = DualCaptureLayout.insetRect(in: size)
+                    Image(uiImage: inset).resizable().scaledToFill().frame(width: rect.width, height: rect.height)
+                        .clipShape(RoundedRectangle(cornerRadius: DSRadius.control))
+                        .offset(x: rect.minX, y: rect.minY)
+                }
+                .clipped())
+            })
+        }
         try await Self.shoot([
-            ("no-camera", AnyView(NightCameraView(event: event, onClose: {}).environmentObject(seen))),
-            ("notice", AnyView(NightCameraView(event: event, onClose: {}).environmentObject(owed))),
-        ], into: "camera/before")
+            ("camera", camera(.init(stage: .camera, stamp: stamp))),
+            ("camera-incognito", camera(.init(stage: .camera, stamp: stamp, privateLine: PhotoPosting.incognitoLine,
+                                              isFlashOn: true))),
+            ("camera-paused", camera(.init(stage: .camera, stamp: stamp, canShoot: false, hasFront: false,
+                                           isFlashAvailable: false, isPaused: true))),
+            ("notice", camera(.init(stage: .camera, stamp: stamp, noticeOwed: true, canShoot: false))),
+            ("permission", camera(.init(stage: .permission(denied: false), stamp: stamp))),
+            ("permission-denied", camera(.init(stage: .permission(denied: true), stamp: stamp))),
+            ("no-camera", camera(.init(stage: .init(access: .noCamera, cameraStatus: .idle), stamp: stamp))),
+        ], into: "camera/after")
+    }
+
+    @Test func showsWhatItsPermissionAndCamerasAllow() {
+        typealias Stage = NightCameraContent.Model.Stage
+        #expect(Stage(access: .authorized, cameraStatus: .running) == .camera)
+        #expect(Stage(access: .authorized, cameraStatus: .idle) == .camera)
+        #expect(Stage(access: .authorized, cameraStatus: .unavailable)
+                    == .unavailable(title: "The camera couldn't start", detail: "Close it and try again."))
+        #expect(Stage(access: .notDetermined, cameraStatus: .idle) == .permission(denied: false))
+        #expect(Stage(access: .denied, cameraStatus: .idle) == .permission(denied: true))
+        #expect(Stage(access: .noCamera, cameraStatus: .idle) == .unavailable(title: "No camera on this device", detail: nil))
     }
 
     @Test func rendersThePreview() async throws {
@@ -47,12 +76,6 @@ struct NightCameraScreenshotTests {
                     .preferredColorScheme(.dark),
                 height: ScreenshotRig.phoneHeight, in: scene, settle: .seconds(1))
         }
-    }
-
-    private static func state(noticeSeen: Bool) -> AppState {
-        let state = NightScreenFixture.appState(driving: false)
-        state.userProfile.photoPostsNoticeSeen = noticeSeen
-        return state
     }
 
     /// A gradient with a few dots, so the photo reads as one.

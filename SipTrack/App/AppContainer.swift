@@ -1,3 +1,4 @@
+import Combine
 import Foundation
 import MessageUI
 import Observation
@@ -40,6 +41,10 @@ final class AppContainer {
     let profileReads: FriendProfileReads
     /// Starting, editing and deleting a night, with everything else each one reaches.
     let nightActions: NightActions
+    /// What every night camera reads and does: the stamp, whether a shot posts, and posting it.
+    let nightCamera: NightCameraStore
+    /// Keeps `nightCamera.postingIdentity` in step with the friends store's answer.
+    private var postingIdentityWatch: AnyCancellable?
     /// Each night's story: captions, photos left out, its video.
     let nightStories = NightStoryStore(storage: DataStore.shared, photos: { NightPhotoStore.assets(eventId: $0) },
                                        deletePhoto: { await PhotoPostCenter.shared.delete(localAssetId: $0) })
@@ -117,6 +122,16 @@ final class AppContainer {
         self.router = router
         monitoring.set(.tab(router.selectedTab))
         router.onTabChange = { monitoring.set(.tab($0)) }
+        let nightCamera = NightCameraStore(
+            nights: state.nightStore, catalog: state.drinkCatalog, profile: profile, liveNight: state.liveNight,
+            posting: PhotoPostCenter.shared, monitoring: monitoring,
+            effects: .init(warmUpServer: { FirebaseManager.shared.warmPostNightPhoto() },
+                           photoTaken: { state.photoTaken(on: $0) },
+                           playHaptic: { Haptics.shared.play($0) },
+                           showToast: { ToastCenter.shared.show($0, for: $1) })
+        )
+        self.nightCamera = nightCamera
+        postingIdentityWatch = state.$postingIdentity.sink { nightCamera.postingIdentity = $0 }
         reportNightActive(state.nightStore)
         PhotoPostCenter.shared.monitoring = monitoring
         // The photo feed: every `FeedStore` made from here on listens through it and follows
