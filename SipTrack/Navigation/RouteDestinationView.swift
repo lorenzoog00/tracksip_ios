@@ -24,7 +24,7 @@ struct RouteDestinationView: View {
             case .dashboard:
                 StatsScreen()
             case .challenges:
-                ChallengesView()
+                GoalsScreen()
             case .drinks:
                 DrinksScreen()
             case .guidedDrinkCalories:
@@ -43,7 +43,7 @@ struct RouteDestinationView: View {
             case .auth(let signUp):
                 AuthView(startOnSignUp: signUp)
             case .coach:
-                CoachView()
+                CoachReportsScreen()
             }
         }
         .endsAboveAppTabBar()
