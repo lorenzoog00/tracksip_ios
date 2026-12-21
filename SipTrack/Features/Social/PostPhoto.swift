@@ -322,42 +322,6 @@ extension PhotoStamp {
     }
 }
 
-// MARK: - The camera's stamp line
-
-/// A stamp's words, its BAC in the stage colour. When the line doesn't fit, the BAC moves to
-/// a line of its own and only the drink name is cut: the BAC is never shrunk or cut.
-struct PhotoStampLabel: View {
-    let stamp: PhotoStamp
-    let font: Font
-
-    var body: some View {
-        let parts = stamp.parts
-        ViewThatFits(in: .horizontal) {
-            Text(NightCameraView.stampText(stamp))
-                .lineLimit(1)
-            VStack(alignment: .leading, spacing: DSSpacing.xxs / 2) {
-                HStack(spacing: 0) {
-                    Text(parts.name)
-                        .lineLimit(1)
-                        .truncationMode(.tail)
-                    Text(parts.count)
-                        .lineLimit(1)
-                        .fixedSize()
-                }
-                .foregroundStyle(DSColor.textPrimary)
-                if let bac = stamp.bac, let bacText = parts.bac {
-                    Text(bacText)
-                        .foregroundStyle(IntoxicationStage.stage(for: bac).color)
-                        .lineLimit(1)
-                        .fixedSize()
-                }
-            }
-        }
-        .font(font)
-        .monospacedDigit()
-    }
-}
-
 /// A post's big photo at a small size, loaded like the feed's.
 struct PostPhotoThumb: View {
     let post: PhotoPost

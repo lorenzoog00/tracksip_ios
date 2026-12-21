@@ -482,7 +482,7 @@ private struct AppTabBarSlot: View {
     /// would post.
     private var nudgesPhoto: Bool {
         guard let night = appState.activeEvent, let nudge = appState.photoNudge else { return false }
-        return nudge.shows(on: night.id, at: Date()) && !night.isIncognito && appState.postingIdentity.mayPost
+        return nudge.shows(on: night.id, at: Date()) && appState.postingIdentity.canPost(during: night)
     }
 
     private var centerHint: String {
@@ -525,7 +525,7 @@ private struct AppTabBarCamera: View {
     var body: some View {
         if let event = appState.activeEvent, event.id == request.eventId {
             // Posts from its own preview, then closes.
-            NightCameraView(event: event, onClose: onClose)
+            NightCameraScreen(event: event, onClose: onClose)
         } else {
             // The night is over or gone: nothing to take a photo for.
             NightGoneCover()

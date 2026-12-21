@@ -12,7 +12,7 @@ struct FriendNightContent: View {
                     header(night)
                     chart(night)
                     DSStatGrid {
-                        DSStatCell(value: BACFormat.text(night.peak), label: "Peak", tone: .alcohol)
+                        DSStatCell(value: BACFormat.text(night.peak), label: "Peak", tone: .bac(night.peak))
                         DSStatCell(value: "\(night.drinkCount)", label: "Drinks")
                         DSStatCell(value: night.duration, label: "Duration")
                     }
