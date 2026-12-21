@@ -183,7 +183,7 @@ enum StatsFormat {
         case whole
         /// "↓ 2,788 g": alcohol.
         case grams
-        /// "↓ 0.048%": a BAC.
+        /// "↓ 0.048": a BAC, without the "%" its row's numbers carry, so it fits the column.
         case bac
 
         /// The smallest change that is not written "=": what the row's format would round away.
@@ -200,12 +200,12 @@ enum StatsFormat {
             case .decimal: size == size.rounded() ? "\(Int(size))" : NightFormat.decimal(size)
             case .whole: StatsFormat.whole(size.rounded())
             case .grams: StatsFormat.grams(size.rounded())
-            case .bac: BACFormat.percent(size)
+            case .bac: BACFormat.text(size)
             }
         }
     }
 
-    /// How B differs from A: "↓ 3", "↑ 1.5", "↓ 0.048%", or "=" when the row's format would
+    /// How B differs from A: "↓ 3", "↑ 1.5", "↓ 0.048", or "=" when the row's format would
     /// round it away.
     static func change(_ delta: Double, _ written: Change = .decimal) -> String {
         guard abs(delta) >= written.smallest else { return "=" }

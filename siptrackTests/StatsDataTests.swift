@@ -47,7 +47,7 @@ struct StatsDataTests {
     @Test func writesAChangeLikeTheNumbersOfItsRow() {
         #expect(StatsFormat.change(-21023.9, .whole) == "↓ 21,024")
         #expect(StatsFormat.change(-2788.4, .grams) == "↓ 2,788 g")
-        #expect(StatsFormat.change(0.073 - 0.121, .bac) == "↓ 0.048%")
+        #expect(StatsFormat.change(0.073 - 0.121, .bac) == "↓ 0.048")
         #expect(StatsFormat.change(0.0002, .bac) == "=")
         #expect(StatsFormat.change(0.3, .whole) == "=")
     }
