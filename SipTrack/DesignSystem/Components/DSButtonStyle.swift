@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// The app's full-width button: `.buttonStyle(.dsPrimary)`, `.dsSecondary` or
-/// `.dsDestructive`. A screen has one primary button at most, and it is white.
+/// `.dsDestructive`. A screen has one primary button at most, and it is the brand's amber.
 struct DSButtonStyle: ButtonStyle {
     nonisolated enum Kind {
         case primary
@@ -10,7 +10,7 @@ struct DSButtonStyle: ButtonStyle {
 
         var foreground: Color {
             switch self {
-            case .primary: DSColor.onPrimary
+            case .primary: DSColor.onBrand
             case .secondary: DSColor.textPrimary
             case .destructive: DSColor.danger
             }
@@ -18,7 +18,7 @@ struct DSButtonStyle: ButtonStyle {
 
         var background: Color {
             switch self {
-            case .primary: DSColor.primaryFill
+            case .primary: DSColor.brand
             case .secondary, .destructive: DSColor.surface
             }
         }
@@ -57,7 +57,7 @@ struct DSPillButtonStyle: ButtonStyle {
         var foreground: Color {
             switch self {
             case .neutral: DSColor.textPrimary
-            case .primary: DSColor.onPrimary
+            case .primary: DSColor.onBrand
             case .destructive: DSColor.danger
             }
         }
@@ -65,7 +65,7 @@ struct DSPillButtonStyle: ButtonStyle {
         var background: Color {
             switch self {
             case .neutral: DSColor.surfaceRaised
-            case .primary: DSColor.primaryFill
+            case .primary: DSColor.brand
             case .destructive: DSColor.surface
             }
         }

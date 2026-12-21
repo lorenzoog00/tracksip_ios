@@ -255,7 +255,6 @@ struct SharedNightTests {
 
     /// A normal friend night in Firestore form; `now` is two hours after the start.
     private func friendDoc(_ overrides: [String: Any] = [:]) -> [String: Any] {
-        // firestoreData() supplies expires_at as a Firestore Timestamp.
         let base = SharedNight(
             startedAt: start, endedAt: nil, lastDrinkAt: start.addingTimeInterval(600),
             expiresAt: start.addingTimeInterval(86400), samples: [0.0, 0.02, 0.04],
