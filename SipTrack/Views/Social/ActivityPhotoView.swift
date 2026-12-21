@@ -219,16 +219,9 @@ struct ActivityPhotoView: View {
     /// "Delete photo?", as on the feed.
     private func confirmDelete(_ post: PhotoPost) {
         let isLocal = photoFeed.isOnThisPhone(post)
-        NoticeCenter.shared.show(Notice(
-            icon: "trash.fill",
-            tone: .danger,
-            title: "Delete photo?",
-            message: PhotoDeleteCopy.message(isLocal: isLocal, isPending: false),
-            actions: [
-                NoticeAction("Delete photo", kind: .destructive, handler: { deletePost(post) }),
-                NoticeAction("Cancel", kind: .quiet)
-            ]
-        ))
+        NoticeCenter.shared.show(.deletePhoto(message: PhotoDeleteCopy.message(isLocal: isLocal, isPending: false)) {
+            deletePost(post)
+        })
     }
 
     /// Once it's deleted, an open night screen recounts its photos and this screen goes

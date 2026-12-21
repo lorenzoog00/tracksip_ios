@@ -244,37 +244,35 @@ struct SocialFeedScreen: View {
     /// One of my posted photos: off the feed, and off this phone when it was taken here.
     private func confirmDelete(_ post: PhotoPost) {
         let isLocal = photoFeed.isOnThisPhone(post)
-        askToDelete(message: PhotoDeleteCopy.message(isLocal: isLocal, isPending: false)) {
+        showNotice(.deletePhoto(message: PhotoDeleteCopy.message(isLocal: isLocal, isPending: false)) {
             deleting.insert(post.id)
             Task {
                 await photoFeed.deletePost(post)
                 host.photosChanged()
             }
-        }
+        })
     }
 
     /// One of my photos still on its way. One already posted that only waits for the feed may
     /// be live for friends, so it says so.
     private func confirmDelete(localAssetId: String) {
         let alreadyPosted = photoFeed.isAwaitingFeed(localAssetId: localAssetId)
-        askToDelete(message: PhotoDeleteCopy.message(isLocal: true, isPending: !alreadyPosted)) {
+        showNotice(.deletePhoto(message: PhotoDeleteCopy.message(isLocal: true, isPending: !alreadyPosted)) {
             Task {
                 await photoFeed.delete(localAssetId: localAssetId)
                 host.photosChanged()
             }
-        }
+        })
     }
+}
 
-    private func askToDelete(message: String, _ perform: @escaping () -> Void) {
-        showNotice(Notice(
-            icon: "trash.fill",
-            tone: .danger,
-            title: "Delete photo?",
-            message: message,
-            actions: [
-                NoticeAction("Delete photo", kind: .destructive, handler: perform),
-                NoticeAction("Cancel", kind: .quiet)
-            ]
-        ))
+extension Notice {
+    /// "Delete photo?" for one of my photos, wherever it shows; `message` says what goes
+    /// (`PhotoDeleteCopy`).
+    static func deletePhoto(message: String, delete: @escaping () -> Void) -> Notice {
+        Notice(icon: "trash.fill", tone: .danger, title: "Delete photo?", message: message, actions: [
+            NoticeAction("Delete photo", kind: .destructive, handler: delete),
+            NoticeAction("Cancel", kind: .quiet)
+        ])
     }
 }
