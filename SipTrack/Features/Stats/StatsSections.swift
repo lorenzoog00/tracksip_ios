@@ -175,7 +175,7 @@ struct MonthlySection: View {
                     }
                 }
                 if let record = stats.recordNight {
-                    DSSectionLabel("Best night")
+                    DSSectionLabel("Record night")
                     StatsNightRow(name: record.name, date: record.date, drinks: record.total)
                 }
                 if !stats.drinksByType.isEmpty {

@@ -9,6 +9,8 @@ struct NightBACChartCard: View {
     let data: NightBACChartData
     var externalSelection: Binding<Date?>? = nil
     var relatedTime: Date? = nil
+    /// Off where the screen around it already says "BAC timeline", as the chart sheet's title.
+    var showsTitle = true
     @State private var localSelection: Date?
     @State private var isExpanded = false
     /// The scene the full-screen chart turned, while it is up.
@@ -23,8 +25,10 @@ struct NightBACChartCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: DSSpacing.s) {
-            Label("BAC Timeline", systemImage: "waveform.path.ecg")
-                .dsText(.headline, color: DSColor.textPrimary)
+            if showsTitle {
+                Label("BAC timeline", systemImage: "waveform.path.ecg")
+                    .dsText(.headline, color: DSColor.textPrimary)
+            }
             NightBACPlot(data: data, selection: selection, relatedTime: relatedTime)
                 .frame(height: DSSize.chart)
             chartLegend
@@ -86,7 +90,7 @@ struct NightBACChartCard: View {
     private func wideChart(width: CGFloat) -> some View {
         VStack(alignment: .leading, spacing: DSSpacing.xs) {
             HStack {
-                Text("BAC Timeline").dsText(.headline)
+                Text("BAC timeline").dsText(.headline)
                 Spacer()
                 Button("Done") { isExpanded = false }
                     .dsText(.headline)

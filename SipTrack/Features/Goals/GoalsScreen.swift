@@ -7,7 +7,14 @@ struct GoalsScreen: View {
     @Environment(NightStore.self) private var nights
     @Environment(DrinkCatalogStore.self) private var catalog
     @Environment(ProfileStore.self) private var profile
-    @State private var showCreate = false
+    /// New Goal while it is up, on a popular goal's kind and target or on the default.
+    @State private var newGoal: NewGoal?
+
+    private struct NewGoal: Identifiable {
+        let id = UUID()
+        var type = ChallengeType.maxDrinksPerWeek
+        var target: Double?
+    }
 
     private var showsCalories: Bool { profile.showsCalories }
 
@@ -25,12 +32,14 @@ struct GoalsScreen: View {
             active: all.filter { $0.tone == .active },
             history: all.filter { $0.tone != .active },
             suggestions: GoalFormat.suggestions(showsCalories: showsCalories),
-            onCreate: { showCreate = true },
+            onCreate: { newGoal = NewGoal() },
+            onPick: { newGoal = NewGoal(type: $0.type, target: $0.target) },
             onDelete: { goals.delete($0) }
         )
-        .sheet(isPresented: $showCreate) {
+        .sheet(item: $newGoal) { draft in
             NavigationStack {
-                CreateGoalContent(showsCalories: showsCalories, onCancel: { showCreate = false }) { type, target in
+                CreateGoalContent(showsCalories: showsCalories, type: draft.type, target: draft.target,
+                                  onCancel: { newGoal = nil }) { type, target in
                     let now = Date()
                     goals.add(Challenge(
                         id: generateId(),
@@ -41,7 +50,7 @@ struct GoalsScreen: View {
                         createdAt: now,
                         completed: false
                     ))
-                    showCreate = false
+                    newGoal = nil
                 }
             }
         }
