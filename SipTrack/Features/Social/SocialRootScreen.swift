@@ -363,10 +363,6 @@ struct SocialRootScreen: View {
         PhonePrompt.markDismissed(uid: uid)
     }
 
-    private var openedProfileBinding: Binding<Bool> {
-        Binding(get: { openedProfile != nil }, set: { if !$0 { openedProfile = nil } })
-    }
-
     private var feed: some View {
         // Requests is at the top of Friends, on Search.
         SocialFeedScreen(photoFeed: photoFeed, host: host, isCovered: $feedCovered, barCoverUp: barCovers.up,
@@ -380,7 +376,7 @@ struct SocialRootScreen: View {
         }
         // A tapped push's photo, which keeps clear of the tab bar itself, or new friend.
         .navigationDestination(item: $openedPhoto) { ActivityPhotoView(target: $0, photoFeed: photoFeed) }
-        .navigationDestination(isPresented: openedProfileBinding) {
+        .navigationDestination(isPresented: $openedProfile.isPresent()) {
             if let openedProfile {
                 FriendProfileScreen(profile: openedProfile)
                     .endsAboveAppTabBar()

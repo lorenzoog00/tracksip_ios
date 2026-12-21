@@ -7,6 +7,7 @@ import Testing
 import Foundation
 import CoreGraphics
 import UIKit
+import SwiftUI
 @testable import siptrack
 
 @MainActor
@@ -528,6 +529,32 @@ struct SocialHubTests {
         #expect(GuidedSetup.optionalEntryIsValid("  ", hasValue: false))
         #expect(GuidedSetup.optionalEntryIsValid("180", hasValue: true))
         #expect(!GuidedSetup.optionalEntryIsValid("18", hasValue: false))
+    }
+
+    @Test func socialPostsOnlyFromANightThatIsNotIncognitoWithAnAccountThatMayPost() {
+        let start = Date(timeIntervalSince1970: 1_700_000_000)
+        var night = NightEvent(id: "n", userId: nil, name: nil, startTime: start, endTime: nil, drivingMode: false,
+                               bacLimit: nil, notes: nil, aiReport: nil, createdAt: start)
+        func host(_ night: NightEvent?, mayPost: Bool) -> SocialTabHost {
+            SocialTabHost(barCovers: AppTabBarCovers(), activeNight: night, mayPost: mayPost,
+                          photosChanged: {}, friendPhotosLoaded: { _ in })
+        }
+        #expect(host(night, mayPost: true).canPost)
+        #expect(!host(night, mayPost: false).canPost)
+        #expect(!host(nil, mayPost: true).canPost)
+        night.incognito = true
+        #expect(!host(night, mayPost: true).canPost)
+    }
+
+    @Test func aChoiceIsPresentedUntilTheBindingIsSetToFalse() {
+        var chosen: String? = "leo"
+        let presented = Binding(get: { chosen }, set: { chosen = $0 }).isPresent()
+        #expect(presented.wrappedValue)
+        presented.wrappedValue = true
+        #expect(chosen == "leo")
+        presented.wrappedValue = false
+        #expect(chosen == nil)
+        #expect(!presented.wrappedValue)
     }
 
     @Test func socialSignedOutAsksForAnAccountInsteadOfConnecting() {

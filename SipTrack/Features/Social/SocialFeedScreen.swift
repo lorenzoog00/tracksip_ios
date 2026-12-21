@@ -95,10 +95,10 @@ struct SocialFeedScreen: View {
             // Pull to refresh: dead photo listeners attach again and waiting posts go.
             .refreshable { await photoFeed.refresh() }
         }
-        .navigationDestination(isPresented: Binding(get: { openedNight != nil }, set: { if !$0 { openedNight = nil } })) {
+        .navigationDestination(isPresented: $openedNight.isPresent()) {
             if let openedNight { FriendNightView(item: openedNight).endsAboveAppTabBar() }
         }
-        .navigationDestination(isPresented: Binding(get: { openedProfile != nil }, set: { if !$0 { openedProfile = nil } })) {
+        .navigationDestination(isPresented: $openedProfile.isPresent()) {
             if let openedProfile { FriendProfileScreen(profile: openedProfile).endsAboveAppTabBar() }
         }
         .sheet(item: $thread) { key in

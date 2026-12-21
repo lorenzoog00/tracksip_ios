@@ -68,7 +68,7 @@ struct CommentsSheet: View {
         .presentationBackground(DSColor.background)
         .friendActionDialogs(actions)
         .confirmationDialog("Report @\(reportTarget.map(displayName) ?? "")?",
-                            isPresented: Binding(get: { reportTarget != nil }, set: { if !$0 { reportTarget = nil } }),
+                            isPresented: $reportTarget.isPresent(),
                             titleVisibility: .visible, presenting: reportTarget) { comment in
             Button("Report", role: .destructive) {
                 // The server keeps a copy of the text with the author's username; the
