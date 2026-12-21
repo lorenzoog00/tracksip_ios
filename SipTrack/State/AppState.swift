@@ -1,7 +1,6 @@
 import Foundation
 import SwiftUI
 import Combine
-import UserNotifications
 
 @MainActor
 final class AppState: ObservableObject {
@@ -26,10 +25,9 @@ final class AppState: ObservableObject {
             drinkTypes: { [weak self] in self?.allDrinkTypes ?? DrinkType.presets },
             profile: { [weak self] in self?.userProfile ?? UserProfile() },
             uid: { [weak self] in self?.currentUserId },
-            reportReady: { [weak self] in self?.scheduleCoachReportNotification(type: $0, periodLabel: $1) },
             failed: { [weak self] in self?.reportErrorMessage = $0 },
             deleted: { [weak self] id in self?.push { try await FirebaseManager.shared.deleteCoachReport(reportId: id) } }
-        ))
+        ), reminders: SystemCoachReminders())
     private(set) lazy var challengesStore: ChallengesStore = {
         let store = ChallengesStore(storage: DataStore.shared)
         store.onAdd = { [weak self] goal in self?.push { try await FirebaseManager.shared.pushChallenge(goal) } }
@@ -134,7 +132,11 @@ final class AppState: ObservableObject {
         }
         profileStore.onShareStatsChanged = { [profileStats] in profileStats.shareStatsChanged($0) }
         sharedNight.failed = { [weak self] in self?.syncFailed = true }
-        profileStore.onAIReportsChanged = { [weak self] in self?.aiReportsChanged($0) }
+        // The AI reports switch was just saved (`ProfileStore.setAIReportsEnabled`). Turned off, a
+        // queued morning notification would invite them to a plan that AI is now off for.
+        profileStore.onAIReportsChanged = { [weak self] enabled in
+            if enabled { self?.coach.checkAndGenerateAutoReports() } else { self?.reports.cancelMorningNotifications() }
+        }
         session.connect(SessionSync(
             isReady: { [weak self] in self?.localDataReady ?? false },
             pull: { _ in await FirebaseManager.shared.pullUserData() },
@@ -145,7 +147,7 @@ final class AppState: ObservableObject {
                 self?.applyCloudData(data)
             },
             afterFullPull: { [weak self] uid in
-                self?.checkAndGenerateAutoReports()
+                self?.coach.checkAndGenerateAutoReports()
                 // Old nights' pending briefs only; new nights get a morning plan from the
                 // check-in instead of an automatic brief.
                 self?.reports.syncPendingRecoveries()
@@ -178,9 +180,9 @@ final class AppState: ObservableObject {
     private func startUp() {
         liveNight.appLaunched()
         refreshFromFirebase()
-        checkAndGenerateAutoReports()
+        coach.checkAndGenerateAutoReports()
         reports.syncPendingRecoveries()
-        scheduleCoachReportReminders()
+        coach.scheduleReminders()
     }
 
     /// Reads the phone's files once iOS allows it, then does the launch work held
@@ -327,77 +329,6 @@ final class AppState: ObservableObject {
     /// nil means the caller didn't choose (Watch, intents): use the profile default.
     nonisolated static func resolveIncognito(_ explicit: Bool?, profileDefault: Bool) -> Bool {
         explicit ?? profileDefault
-    }
-
-    // MARK: - Coach reminders
-
-    func scheduleCoachReportReminders() {
-        let center = UNUserNotificationCenter.current()
-
-        let weeklyContent = UNMutableNotificationContent()
-        weeklyContent.title = "Weekly Report Ready"
-        weeklyContent.body = "Your weekly health analysis is available in Coach."
-        weeklyContent.sound = .default
-        var weeklyComps = DateComponents()
-        weeklyComps.weekday = 2
-        weeklyComps.hour = 9
-        weeklyComps.minute = 0
-        let weeklyReq = UNNotificationRequest(
-            identifier: "siptrack.coach-weekly-reminder",
-            content: weeklyContent,
-            trigger: UNCalendarNotificationTrigger(dateMatching: weeklyComps, repeats: true)
-        )
-        center.add(weeklyReq)
-
-        let monthlyContent = UNMutableNotificationContent()
-        monthlyContent.title = "Monthly Review Ready"
-        monthlyContent.body = "Your monthly health review is available in Coach."
-        monthlyContent.sound = .default
-        var monthlyComps = DateComponents()
-        monthlyComps.day = 1
-        monthlyComps.hour = 9
-        monthlyComps.minute = 30
-        let monthlyReq = UNNotificationRequest(
-            identifier: "siptrack.coach-monthly-reminder",
-            content: monthlyContent,
-            trigger: UNCalendarNotificationTrigger(dateMatching: monthlyComps, repeats: true)
-        )
-        center.add(monthlyReq)
-    }
-
-    private func scheduleCoachReportNotification(type: ReportType, periodLabel: String) {
-        let content = UNMutableNotificationContent()
-        switch type {
-        case .weekly:
-            content.title = "Weekly Report Ready"
-            content.body = "\(periodLabel) — your AI health analysis is ready in Coach."
-        case .monthly:
-            content.title = "Monthly Review Ready"
-            content.body = "\(periodLabel) — your monthly AI health review is ready."
-        case .comparison:
-            return
-        }
-        content.sound = .default
-        let trigger = UNTimeIntervalNotificationTrigger(timeInterval: 1, repeats: false)
-        let request = UNNotificationRequest(identifier: "siptrack.coach-\(UUID().uuidString)", content: content, trigger: trigger)
-        UNUserNotificationCenter.current().add(request)
-    }
-
-    // MARK: - Coach
-
-    /// The AI reports switch was just saved (`ProfileStore.setAIReportsEnabled`).
-    private func aiReportsChanged(_ enabled: Bool) {
-        if enabled {
-            checkAndGenerateAutoReports()
-        } else {
-            // A queued morning notification would invite them to a plan that
-            // AI is now off for.
-            reports.cancelMorningNotifications()
-        }
-    }
-
-    func checkAndGenerateAutoReports() {
-        coach.checkAndGenerateAutoReports()
     }
 
     func updateEventNotes(id: String, notes: String) {

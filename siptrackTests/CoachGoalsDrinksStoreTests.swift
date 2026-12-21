@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+import UserNotifications
 @testable import siptrack
 
 // The logic of Coach, goals and drinks that lived in AppState with no test: which reports are
@@ -42,6 +43,15 @@ final class FakeDrinkLookup: DrinkLookupService {
     }
 }
 
+/// The coach's notifications, kept instead of reaching iOS.
+@MainActor
+final class FakeCoachReminders: CoachReminders {
+    var scheduled = 0
+    var ready: [(ReportType, String)] = []
+    func scheduleRecurring() { scheduled += 1 }
+    func reportReady(_ type: ReportType, periodLabel: String) { ready.append((type, periodLabel)) }
+}
+
 /// Waits for the store's background work, up to two seconds.
 @MainActor
 private func eventually(_ condition: () -> Bool) async {
@@ -60,7 +70,6 @@ struct CoachStoreTests {
         var food: [FoodEntry] = []
         var profile = UserProfile()
         var uid: String? = "me"
-        var ready: [(ReportType, String)] = []
         var errors: [String] = []
         var deleted: [String] = []
 
@@ -74,6 +83,7 @@ struct CoachStoreTests {
     let files = FakeCatalogFiles()
     let service = FakeCoachService()
     let world = World()
+    let reminders = FakeCoachReminders()
 
     init() { world.profile.aiReportsEnabled = true }
 
@@ -82,10 +92,9 @@ struct CoachStoreTests {
         return CoachStore(storage: files, service: service, sources: CoachSources(
             nights: { world.nights }, log: { world.log($0) },
             drinkTypes: { DrinkType.presets }, profile: { world.profile }, uid: { world.uid },
-            reportReady: { world.ready.append(($0, $1)) },
             failed: { world.errors.append($0) },
             deleted: { world.deleted.append($0) }
-        ), pollDelay: .milliseconds(1))
+        ), reminders: reminders, pollDelay: .milliseconds(1))
     }
 
     /// Noon on a day of December 2026, on this phone's calendar.
@@ -130,7 +139,7 @@ struct CoachStoreTests {
         #expect(service.requests.first?.data["request_data"] != nil)
         #expect(store.coachReports.first?.report == "A steady week.")
         #expect(files.reports.first?.report == "A steady week.")
-        #expect(world.ready.map(\.0) == [.weekly])
+        #expect(reminders.ready.map(\.0) == [.weekly])
         #expect(store.generatingCoachReportId == nil)
         store.checkAndGenerateAutoReports(now: now)
         #expect(service.requests.count == 1)
@@ -144,7 +153,14 @@ struct CoachStoreTests {
         await eventually { store.coachReports.first?.report != nil }
         #expect(service.requests.map(\.id) == ["monthly-2026-11"])
         #expect(store.coachReports.first?.type == .monthly)
-        #expect(world.ready.map(\.0) == [.monthly])
+        #expect(reminders.ready.map(\.0) == [.monthly])
+        #expect(reminders.ready.first?.1 == "November 2026")
+    }
+
+    @Test func theRemindersAreAskedForThroughTheStore() {
+        coach().scheduleReminders()
+        #expect(reminders.scheduled == 1)
+        #expect(reminders.ready.isEmpty)
     }
 
     @Test func noNightsNoReport() {
@@ -185,7 +201,7 @@ struct CoachStoreTests {
         #expect(store.failedCoachReportIds == ["weekly-2026-W50"])
         #expect(store.coachReports.map(\.id) == ["weekly-2026-W50"])
         #expect(store.generatingCoachReportId == nil)
-        #expect(world.ready.isEmpty)
+        #expect(reminders.ready.isEmpty)
     }
 
     @Test func aRequestThatFailsSaysWhyAndIsMarkedFailed() async {
@@ -221,7 +237,7 @@ struct CoachStoreTests {
         #expect(store.coachReports.first?.eventBId == "b")
         #expect(store.coachReports.first?.report == "B was gentler.")
         // Only weekly and monthly reports send a notification.
-        #expect(world.ready.isEmpty)
+        #expect(reminders.ready.isEmpty)
         store.generateComparisonReport(eventA: world.nights[0], eventB: world.nights[1])
         #expect(service.requests.count == 1)
     }
@@ -278,6 +294,42 @@ struct CoachStoreTests {
                               Self.report("m1", .monthly, text: "x", created: Self.day(2))]
         #expect(store.latestWeeklyReport?.id == "w2")
         #expect(store.latestMonthlyReport?.id == "m1")
+    }
+}
+
+/// The notifications iOS is handed: the ids, texts and times the coach has always used.
+@MainActor
+struct SystemCoachRemindersTests {
+    final class Added { var requests: [UNNotificationRequest] = [] }
+
+    @Test func theRecurringRemindersRepeatOnMondayAndTheFirst() throws {
+        let added = Added()
+        SystemCoachReminders(add: { added.requests.append($0) }).scheduleRecurring()
+        #expect(added.requests.map(\.identifier) == ["siptrack.coach-weekly-reminder", "siptrack.coach-monthly-reminder"])
+        let weekly = try #require(added.requests.first?.trigger as? UNCalendarNotificationTrigger)
+        let monthly = try #require(added.requests.last?.trigger as? UNCalendarNotificationTrigger)
+        #expect(weekly.repeats && monthly.repeats)
+        #expect(weekly.dateComponents == DateComponents(hour: 9, minute: 0, weekday: 2))
+        #expect(monthly.dateComponents == DateComponents(day: 1, hour: 9, minute: 30))
+        #expect(added.requests.map(\.content.title) == ["Weekly Report Ready", "Monthly Review Ready"])
+        #expect(added.requests.first?.content.body == "Your weekly health analysis is available in Coach.")
+        #expect(added.requests.last?.content.body == "Your monthly health review is available in Coach.")
+        #expect(added.requests.allSatisfy { $0.content.sound == .default })
+    }
+
+    @Test func aReportThatIsInIsAnnouncedASecondLater() throws {
+        let added = Added()
+        let reminders = SystemCoachReminders(add: { added.requests.append($0) })
+        reminders.reportReady(.weekly, periodLabel: "Dec 7, 2026")
+        reminders.reportReady(.monthly, periodLabel: "November 2026")
+        reminders.reportReady(.comparison, periodLabel: "ignored")
+        #expect(added.requests.count == 2)
+        #expect(added.requests.allSatisfy { $0.identifier.hasPrefix("siptrack.coach-") })
+        #expect(added.requests.first?.content.body == "Dec 7, 2026 — your AI health analysis is ready in Coach.")
+        #expect(added.requests.last?.content.title == "Monthly Review Ready")
+        #expect(added.requests.last?.content.body == "November 2026 — your monthly AI health review is ready.")
+        let trigger = try #require(added.requests.first?.trigger as? UNTimeIntervalNotificationTrigger)
+        #expect(trigger.timeInterval == 1 && !trigger.repeats)
     }
 }
 

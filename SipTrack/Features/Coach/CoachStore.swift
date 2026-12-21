@@ -10,8 +10,8 @@ protocol CoachReportStorage: AnyObject {
 extension DataStore: CoachReportStorage {}
 
 /// What the coach reads from the rest of the app, which `AppState` still owns (the nights,
-/// each night's logs, the profile, the account), and what it sets off there: the notification for a
-/// report that is in, the error shown for one that failed, and a deletion reaching the account.
+/// each night's logs, the profile, the account), and what it sets off there: the error shown
+/// for a report that failed, and a deletion reaching the account.
 @MainActor
 struct CoachSources {
     var nights: () -> [NightEvent]
@@ -20,7 +20,6 @@ struct CoachSources {
     var drinkTypes: () -> [DrinkType]
     var profile: () -> UserProfile
     var uid: () -> String?
-    var reportReady: (ReportType, _ periodLabel: String) -> Void
     var failed: (String) -> Void
     var deleted: (String) -> Void
 }
@@ -38,14 +37,17 @@ final class CoachStore {
     @ObservationIgnored private let storage: any CoachReportStorage
     @ObservationIgnored private let service: any CoachService
     @ObservationIgnored private let sources: CoachSources
+    /// The weekly and monthly reminders, and the notification for a report that is in.
+    @ObservationIgnored private let reminders: any CoachReminders
     /// Between two polls for a report the model is still writing.
     @ObservationIgnored private let pollDelay: Duration
 
     init(storage: any CoachReportStorage, service: any CoachService, sources: CoachSources,
-         pollDelay: Duration = .seconds(3)) {
+         reminders: any CoachReminders, pollDelay: Duration = .seconds(3)) {
         self.storage = storage
         self.service = service
         self.sources = sources
+        self.reminders = reminders
         self.pollDelay = pollDelay
     }
 
@@ -69,6 +71,9 @@ final class CoachStore {
     }
 
     // MARK: - Asking for reports
+
+    /// At each launch, once the phone's files are read.
+    func scheduleReminders() { reminders.scheduleRecurring() }
 
     /// Last week's and last month's reports, each once, when that period had a night.
     func checkAndGenerateAutoReports(now: Date = Date()) {
@@ -136,7 +141,7 @@ final class CoachStore {
         payload["week_start_label"] = fmt.string(from: weekStart)
         payload["week_end_label"]   = fmt.string(from: weekEnd)
         let label = payload["week_start_label"] as? String ?? "this week"
-        request(reportId, payload: payload) { [sources] in sources.reportReady(.weekly, label) }
+        request(reportId, payload: payload) { [reminders] in reminders.reportReady(.weekly, periodLabel: label) }
     }
 
     private func generateMonthlyReport(year: Int? = nil, month: Int? = nil) {
@@ -172,7 +177,7 @@ final class CoachStore {
             "request_data": data
         ]
         let label = AppDates.formatter("MMMM yyyy").string(from: monthStart)
-        request(reportId, payload: payload) { [sources] in sources.reportReady(.monthly, label) }
+        request(reportId, payload: payload) { [reminders] in reminders.reportReady(.monthly, periodLabel: label) }
     }
 
     func generateComparisonReport(eventA: NightEvent, eventB: NightEvent) {
