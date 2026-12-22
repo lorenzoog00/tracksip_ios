@@ -8,7 +8,7 @@ import UIKit
 /// the app delegate right after Firebase is configured (the stores read
 /// `FirebaseManager.shared`), and read by `SipTrackApp`.
 final class AppContainer {
-    static let shared = AppContainer()
+    static let shared = AppContainer(services: .launch())
 
     /// The stores of this phone's data, and the launch, unlock and sign-out that load and clear them.
     let app: AppLifecycle
@@ -18,13 +18,6 @@ final class AppContainer {
     /// Crashlytics, Analytics (off until `MonitoringSwitch.analytics`) and the phone's log.
     /// Another backend is one more `Monitoring` type, built on this line instead.
     let monitoring: any Monitoring
-
-    // The services: every call to the network or the system that a new feature makes goes
-    // through one of these, so its store can be built on fakes in a test.
-    let social: any SocialService
-    let contacts: any ContactsService
-    let auth: any AuthService
-    let friendsLocal: any FriendsLocalStore
 
     /// Search, suggestions, the contacts check and invites, behind the Friends screens.
     let findFriends: FindFriendsStore
@@ -39,8 +32,7 @@ final class AppContainer {
     /// What every night camera reads and does: the stamp, whether a shot posts, and posting it.
     let nightCamera: NightCameraStore
     /// Each night's story: captions, photos left out, its video.
-    let nightStories = NightStoryStore(storage: DataStore.shared, photos: { NightPhotoStore.assets(eventId: $0) },
-                                       deletePhoto: { await PhotoPostCenter.shared.delete(localAssetId: $0) })
+    let nightStories: NightStoryStore
 
     // The app's shell: what the tab bar, the launch logo and the root read and report.
     /// The centre's sheet and camera, up or on their way down.
@@ -68,42 +60,33 @@ final class AppContainer {
         }
     )
 
-    private init() {
-        // Normally a no-op: didFinishLaunching configured Firebase already. Kept so
-        // nothing can reach the stores before Firebase exists.
-        FirebaseSetup.configureIfNeeded()
-        let monitoring: any Monitoring = FirebaseMonitoring(analytics: MonitoringSwitch.analytics)
+    /// `services` come first: `AppServices.live()` configures Firebase before anything reaches it.
+    private init(services: AppServices) {
+        let monitoring = services.monitoring
         self.monitoring = monitoring
         monitoring.set(.appVersion(AppVersion.current))
         // Before anything calls the backend: every call reports its failures through it.
         FirebaseManager.shared.monitoring = monitoring
+        FeedStore.service = services.photos  // before the posting queue, which posts through it
         // Before the stores load: a file that does not read whole is copied aside and reported.
-        DataStore.shared.reportUnreadable = { unreadable in
+        services.storage.reportUnreadable = { unreadable in
             monitoring.step("storage.unreadable",
                             "file=\(unreadable.key) dropped=\(unreadable.droppedRecords.map(String.init) ?? "all")")
             monitoring.error(unreadable, where: "storage.load")
         }
         FirebaseMonitoring.removeOldPostTrace()
-        let services = AppServices.live()
-        let auth = services.auth
         let state = AppLifecycle(services: services)
         state.nightOps.monitoring = monitoring
-        let friendsStore = FriendsStore(links: state.friendsLinks, service: FirebaseFriendsService(),
-                                        social: FirebaseSocialService())
+        let friendsStore = FriendsStore(links: state.friendsLinks, service: services.friends, social: services.social)
         app = state
         friends = friendsStore
-        activity = ActivityStore(friends: friendsStore, service: FirebaseActivityService())
-        let social = FirebaseSocialService()
-        let contacts = SystemContactsService()
-        let friendsLocal = DefaultsFriendsLocalStore()
-        self.social = social
-        self.contacts = contacts
-        self.auth = auth
-        self.friendsLocal = friendsLocal
+        activity = ActivityStore(friends: friendsStore, service: services.activity)
+        nightStories = NightStoryStore(storage: services.storage, photos: { NightPhotoStore.assets(eventId: $0) },
+                                       deletePhoto: { await PhotoPostCenter.shared.delete(localAssetId: $0) })
         // Reactions and comments: every `ThreadStore` made from here on goes through it.
-        ThreadStore.service = FirebaseThreadService()
-        findFriends = FindFriendsStore(social: social, contacts: contacts, auth: auth, local: friendsLocal,
-                                       uid: { friendsStore.currentUid })
+        ThreadStore.service = services.threads
+        findFriends = FindFriendsStore(social: services.social, contacts: SystemContactsService(), auth: services.auth,
+                                       local: DefaultsFriendsLocalStore(), uid: { friendsStore.currentUid })
         invites = InviteEnvironment(
             canOpenWhatsApp: {
                 guard let probe = URL(string: "whatsapp://") else { return false }
@@ -125,10 +108,7 @@ final class AppContainer {
                 ToastCenter.shared.show(Toast(icon: "doc.on.doc", tone: .success, message: "Copied"), for: 2)
             }
         )
-        profileReads = FriendProfileReads(
-            publicProfile: { uid in try await FirebaseManager.shared.fetchPublicProfile(uid: uid) },
-            stats: { uid in try await FirebaseManager.shared.fetchProfileStats(uid: uid) }
-        )
+        profileReads = services.profileReads
         let nightActions = NightActions(
             start: { state.nightOps.createEvent(name: $0.name, drivingMode: $0.drivingMode, bacLimit: $0.bacLimit,
                                                 targetBAC: $0.targetBAC, stomachState: $0.stomachState,
@@ -160,7 +140,6 @@ final class AppContainer {
         PhotoPostCenter.shared.monitoring = monitoring
         // The photo feed: every `FeedStore` made from here on listens through it and follows
         // the app's posting queue.
-        FeedStore.service = FirebasePhotoService()
         FeedStore.posting = PhotoPostCenter.shared
         WatchBridge.shared.app = state
         // Everything that arrives from outside the screen goes through the Router's one door

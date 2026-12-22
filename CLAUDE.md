@@ -15,6 +15,7 @@ The scripts it uses:
 | `scripts/merge-queue.sh [--after N] M…` | merges PRs into dev once their CI is green |
 | `scripts/render-pdf.sh page.html` | a report to PDF for the owner |
 | `scripts/find-unused.sh` | declarations nothing uses, to pay for new lines |
+| `scripts/run-demo.sh [--hour HH] [--morning]` | the app in demo mode on the iPhone 17e, for recording (see "Demo mode") |
 | `scripts/pre-pr-check.sh` | the checks the hook runs before a commit or PR; blocks with the reason (its tests: `bash scripts/pre-pr-check.test.sh`) |
 
 
@@ -75,6 +76,18 @@ A pull request into `dev` only builds the app and its tests: a green check there
 - The tabs that are not open stay in the accessibility tree, with their texts and buttons. A text does not prove which tab is open, `tabIsOpen` does; and a button is tapped through `reachableButton`, which leaves out the ones that are not on screen.
 - There is no Swift compiler outside CI, and the Build step compiles this file with everything else: a mistake in it fails the build for the whole pull request.
 - The unit-test step keeps `-skip-testing:siptrackUITests`, so its test count does not include the walk.
+
+## Demo mode
+
+`scripts/run-demo.sh` builds the app (Debug), installs it on the iPhone 17e simulator and launches it with `-TracksipDemo YES`: the real app, signed in as Sofía Ramírez in Mexico City, with a night in progress (and its Live Activity), friends out tonight with photos, cheers and comments, friend requests, two months of past nights with photos, last night's story waiting for its morning check-in, Coach's reports and a goal. It is for recording marketing footage and, later, for walking through signed-in screens.
+
+- Everything lives in `Demo/`, a synchronized folder compiled into the app in Debug only (`EXCLUDED_SOURCE_FILE_NAMES` in the Release configuration), so nothing of it ships. Its photos are drawn by `scripts/demo-images.py` (needs Pillow and numpy).
+- Tonight is New Year's Eve ("Año Nuevo 🎆"): my toast was posted a minute and a half before Diego's, so the Social tab opens on their ¡Salud!. `--morning` is the morning after, with no night in progress: last night is "Año Nuevo", waiting for its check-in, whose plan (`DemoNights.morningPlan`) is fixed text. The first launch asks for tracking once; answer "Ask App Not to Track" and the simulator remembers it. Launch with the simulator unlocked: the night's Live Activity starts at launch and iOS refuses one from an app in the background. The first one asks to "Allow Live Activities"; the owner answers it.
+- The demo is an app of its own: the script builds with `TRACKSIP_BUNDLE_SUFFIX=.demo`, so it installs as `com.lorenzoog.siptrack.demo` beside the real app, with its own files, defaults, notifications and Live Activity. `DemoWorld.isOn` also requires that bundle id, so `-TracksipDemo YES` does nothing in the real app.
+- The demo never reaches Firebase or the network: `FirebaseSetup` leaves Firebase unconfigured, `FirebaseManager` holds an offline account whose server calls return first, `AppServices.launch()` swaps every service for `Demo/`'s, and `DemoNetwork` answers the demo's photo URLs and refuses every other request through `URLSession.shared`. A path that still reached Firebase stops the app instead of touching the project.
+- Its world is written fresh at each launch into its own folder (`Application Support/TracksipDemo`), laid out around the time of the launch; changes made while recording (a drink, a cheers, a comment) last until the app quits. The simulator's real account data is not read or changed.
+- `--hour 23` runs the app in the time zone where it is 23:xx now (the script sets the status bar to that time at launch, and it does not tick; `xcrun simctl status_bar booted clear` puts it back), so a night "started at 21:30" can be recorded at noon; the lock screen's own clock stays the Mac's. `--no-build` relaunches the last build; `xcrun simctl io booted recordVideo --codec=h264 demo.mov` records.
+- A new service protocol needs a demo implementation in `Demo/` too, or the Debug build fails.
 
 ## New screens
 

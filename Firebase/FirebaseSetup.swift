@@ -22,6 +22,9 @@ enum FirebaseSetup {
         guard !configured else { return }
         configured = true
         #if DEBUG
+        // The demo (`Demo/`) never reaches the project: unconfigured, a stray call to
+        // Firebase stops the app instead of reading or writing real accounts.
+        if DemoWorld.isOn { return }
         #if targetEnvironment(simulator)
         // The debug token registered in the Firebase console, kept on the Mac outside the
         // repository (docs/WORKFLOW.md), so every simulator and every ⌘R passes App Check.

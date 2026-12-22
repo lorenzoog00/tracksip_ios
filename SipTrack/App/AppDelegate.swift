@@ -36,6 +36,9 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         // The notification delegate must be in place before launch finishes or a
         // cold-start tap on a push is never delivered.
         _ = WaterReminderManager.shared
+        #if DEBUG
+        if DemoWorld.isOn { return true } // The demo registers for no push and starts no ad network.
+        #endif
         // Firebase phone auth's silent check needs an APNs token. iOS hands one
         // over without asking the user and shows nothing; our server only gets
         // it once notifications are allowed (see below).

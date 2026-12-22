@@ -403,7 +403,7 @@ enum CaptureOutcome {
 final class PhotoPostCenter: ObservableObject {
     static let shared: PhotoPostCenter = {
         let center = PhotoPostCenter(
-            uploader: FirebasePhotoUploader(),
+            uploader: FeedStore.service,
             folder: FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
                 .appendingPathComponent("Photo Posts", isDirectory: true),
             eventLookup: { id in AppContainer.shared.app.nightStore.events.first { $0.id == id } },

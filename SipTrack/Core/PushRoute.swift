@@ -142,7 +142,7 @@ nonisolated enum WhatsNew {
     static let message = "Photos, comments and reactions with your friends are here, all free with no ads."
         + "\n\nWant a notification when there's something new? You can turn it off in Settings."
 
-    private static let seenKey = "siptrack.whats-new.seen"
+    static let seenKey = "siptrack.whats-new.seen"
 
     static var isUnseen: Bool { UserDefaults.standard.string(forKey: seenKey) != id }
 

@@ -12,12 +12,20 @@ final class FirebaseManager: ObservableObject {
     /// Configures Firebase first if nothing has yet: `auth` below calls `Auth.auth()`
     /// as the instance is built. The app delegate normally configured it already.
     static let shared: FirebaseManager = {
+        #if DEBUG
+        if let demo = DemoWorld.uid { return FirebaseManager(offlineAs: demo, phoneNumber: DemoAccount.phoneNumber) }
+        #endif
         FirebaseSetup.configureIfNeeded()
         return FirebaseManager()
     }()
 
-    private let auth = Auth.auth()
-    private let db = Firestore.firestore()
+    // Lazy, so the demo's offline account never builds them.
+    private lazy var auth = Auth.auth()
+    private lazy var db = Firestore.firestore()
+    /// The demo's account (`Demo/`): signed in without Firebase, which stays unconfigured.
+    /// Every call that would reach the server returns first; one that still did would stop
+    /// the app, never reach the project.
+    private var offlineUid: String?
     /// The project and App Check token every callable is made with.
     private let appCheck: any AppCheckTokenProvider = FirebaseAppCheckTokenProvider()
 
@@ -52,7 +60,15 @@ final class FirebaseManager: ObservableObject {
         applySession(auth.currentUser)
     }
 
+    private init(offlineAs uid: String, phoneNumber: String) {
+        offlineUid = uid
+        isSignedIn = true
+        sessionKnown = true
+        self.phoneNumber = phoneNumber
+    }
+
     func startListening() {
+        guard offlineUid == nil else { return }
         authStateHandle = auth.addStateDidChangeListener { [weak self] auth, _ in
             // Read the live user rather than the callback's snapshot: the
             // callback can be delivered after a reload() has already flipped
@@ -88,7 +104,14 @@ final class FirebaseManager: ObservableObject {
     }
 
     func currentUserId() -> String? {
-        auth.currentUser?.uid
+        offlineUid ?? auth.currentUser?.uid
+    }
+
+    /// What the offline account answers a call that only the server could carry out.
+    private func refuseOffline() throws {
+        guard offlineUid != nil else { return }
+        throw NSError(domain: "FirebaseManager", code: -1,
+                      userInfo: [NSLocalizedDescriptionKey: "Not available in the demo."])
     }
 
     // MARK: - Email/Password Auth
@@ -196,6 +219,7 @@ final class FirebaseManager: ObservableObject {
 
     /// `unregisterPush` is false after account deletion, which already removed the token.
     func signOut(unregisterPush: Bool = true) async {
+        guard offlineUid == nil else { return }
         // While still signed in: the callable needs this account's ID token.
         if unregisterPush { await unregisterPushToken() }
         monitoring.setUser(nil)
@@ -246,6 +270,7 @@ final class FirebaseManager: ObservableObject {
     /// falls back to a reCAPTCHA page it presents itself. The SMS is written in
     /// the phone's language (see `smsLanguageCode`).
     func sendPhoneCode(to e164: String) async throws -> String {
+        try refuseOffline()
         monitoring.event(.smsCodeRequested)
         do {
             let verificationID = try await requestPhoneCode(to: e164)
@@ -291,6 +316,7 @@ final class FirebaseManager: ObservableObject {
     /// phone is never a way to sign in here, only a second identity on the
     /// Apple, Google or email account.
     func confirmPhoneCode(_ code: String, verificationID: String) async throws {
+        try refuseOffline()
         do {
             try await linkPhone(code: code, verificationID: verificationID)
             monitoring.event(.smsVerified)
@@ -340,6 +366,7 @@ final class FirebaseManager: ObservableObject {
     }
 
     func removePhoneNumber() async throws {
+        try refuseOffline()
         guard let user = auth.currentUser else {
             throw NSError(domain: "FirebaseManager", code: 401,
                           userInfo: [NSLocalizedDescriptionKey: "Please sign in and try again."])
@@ -369,6 +396,7 @@ final class FirebaseManager: ObservableObject {
     /// The Auth to verify phones with, once its managers exist; nil if they
     /// don't come up within a few seconds (the screens then say "not available").
     func preparePhoneAuth() async -> Auth? {
+        guard offlineUid == nil else { return nil }
         if Self.managersReady(in: auth) { return auth }
         if phoneAuthInstance == nil, let options = FirebaseApp.app()?.options {
             if FirebaseApp.app(name: Self.phoneAuthAppName) == nil {
@@ -418,6 +446,7 @@ final class FirebaseManager: ObservableObject {
 
     /// Gives Firebase phone auth this phone's APNs token, now or once it's ready.
     func setAPNSToken(_ token: Data) {
+        guard offlineUid == nil else { return }
         pendingAPNSToken = token
         passPendingAPNSToken()
     }
@@ -435,13 +464,14 @@ final class FirebaseManager: ObservableObject {
     /// Hands a remote notification to Firebase phone auth; true when it was
     /// Firebase's silent push. Only ready instances are asked, so it never traps.
     func handlesAuthNotification(_ userInfo: [AnyHashable: Any]) -> Bool {
-        readyPhoneAuths.contains { $0.canHandleNotification(userInfo) }
+        offlineUid == nil && readyPhoneAuths.contains { $0.canHandleNotification(userInfo) }
     }
 
     /// Whether the URL is a sign-in's return, and taken: Firebase phone auth's reCAPTCHA, then
     /// Google's.
     func handlesAuthURL(_ url: URL) -> Bool {
-        [auth, phoneAuthInstance].compactMap { $0 }.contains { $0.canHandle(url) }
+        guard offlineUid == nil else { return false }
+        return [auth, phoneAuthInstance].compactMap { $0 }.contains { $0.canHandle(url) }
             || GIDSignIn.sharedInstance.handle(url)
     }
 
@@ -449,7 +479,7 @@ final class FirebaseManager: ObservableObject {
     /// device shows here too. Called once each time Social or Find friends
     /// appears; a failure (offline, say) keeps the number already shown.
     func refreshPhoneNumber() async {
-        guard let user = auth.currentUser else { return }
+        guard offlineUid == nil, let user = auth.currentUser else { return }
         do {
             try await user.reload()
         } catch {
@@ -518,7 +548,7 @@ final class FirebaseManager: ObservableObject {
     }
 
     private func col(_ name: String) -> CollectionReference? {
-        guard let uid = currentUserId() else { return nil }
+        guard offlineUid == nil, let uid = currentUserId() else { return nil }
         return db.collection("users").document(uid).collection(name)
     }
 
@@ -598,7 +628,7 @@ final class FirebaseManager: ObservableObject {
     /// Callers ignore its errors: it is its own write, so a server whose rules don't
     /// know `active_at` yet refuses only this.
     func touchNight(_ eventId: String, lastActivity: Date) async throws {
-        guard let col = col("night_events") else { return }
+        guard offlineUid == nil, let col = col("night_events") else { return }
         try await col.document(eventId).updateData(["active_at": lastActivity.timeIntervalSince1970 * 1000])
     }
 
@@ -703,7 +733,7 @@ final class FirebaseManager: ObservableObject {
     /// `notification_prefs/{uid}`: which social pushes the server sends me. A missing
     /// doc or key means on.
     func notificationPrefs() async throws -> NotificationPrefs {
-        guard let uid = currentUserId() else { return .allOn }
+        guard offlineUid == nil, let uid = currentUserId() else { return .allOn }
         let data = try await db.collection("notification_prefs").document(uid).getDocument().data() ?? [:]
         return NotificationPrefs(data: data)
     }
@@ -711,7 +741,7 @@ final class FirebaseManager: ObservableObject {
     /// `key` is "reactions", "comments", "replies", "friend_nights" or "app_news";
     /// the rules reject anything else.
     func setNotificationPref(_ key: String, on: Bool) async throws {
-        guard let uid = currentUserId() else { return }
+        guard offlineUid == nil, let uid = currentUserId() else { return }
         try await db.collection("notification_prefs").document(uid).setData([key: on], merge: true)
     }
 
@@ -1102,7 +1132,7 @@ final class FirebaseManager: ObservableObject {
     /// token or empty curve tells it to stop. Returns false on any failure; the
     /// lock screen then simply updates only when the app runs.
     func syncLiveActivity(token: String?, template: Any?, samples: [[String: Any]]) async -> Bool {
-        guard auth.currentUser != nil else { return false }
+        guard offlineUid == nil, auth.currentUser != nil else { return false }
         var data: [String: Any] = ["samples": samples]
         #if DEBUG
         data["environment"] = "sandbox"
@@ -1328,6 +1358,7 @@ final class FirebaseManager: ObservableObject {
     }
 
     func deleteAccount(password: String? = nil) async -> AccountDeletionResult {
+        guard offlineUid == nil else { return .cancelled }
         guard let user = auth.currentUser else { return .failed("Not signed in") }
         if password == nil,
            Self.requiresPasswordReauth(providerIDs: user.providerData.map(\.providerID)) {
@@ -1574,7 +1605,7 @@ extension FirebaseManager {
     /// Best effort: a failed registration only means no request pushes until the next launch.
     func registerPushToken(_ token: String) async {
         Self.lastPushToken = token
-        guard auth.currentUser != nil else { return }
+        guard offlineUid == nil, auth.currentUser != nil else { return }
         #if DEBUG
         let environment = "sandbox"
         #else
@@ -1597,7 +1628,7 @@ extension FirebaseManager {
     /// is left to finish (or fail) on its own, since the ID token and App Check
     /// fetches ignore cancellation.
     func unregisterPushToken(timeout: Duration = .seconds(2)) async {
-        guard auth.currentUser != nil, let token = Self.lastPushToken else { return }
+        guard offlineUid == nil, auth.currentUser != nil, let token = Self.lastPushToken else { return }
         let call = Task { @MainActor in
             do {
                 _ = try await self.callFunction("unregisterPushToken", data: ["token": token])
@@ -1731,7 +1762,7 @@ extension FirebaseManager {
     /// once a minute. Fire and forget: every answer and error is ignored. A server that
     /// doesn't know `warm` refuses the call, which still starts the instance.
     func warmPostNightPhoto(now: Date = Date()) {
-        guard PostWarmUp.isDue(last: lastPostWarmUp, now: now), isSignedIn else { return }
+        guard offlineUid == nil, PostWarmUp.isDue(last: lastPostWarmUp, now: now), isSignedIn else { return }
         lastPostWarmUp = now
         Task { _ = try? await self.callFunction("postNightPhoto", data: ["warm": true]) }
     }

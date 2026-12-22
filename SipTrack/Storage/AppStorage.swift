@@ -47,7 +47,7 @@ final class DataStore {
         decoder.dateDecodingStrategy = .iso8601
     }
 
-    /// A store over `directory`, never the app's own files. For tests.
+    /// A store over `directory`, never the app's own files: for tests and the demo (`Demo/`).
     init(directory: URL) {
         self.directory = directory
         encoder.dateEncodingStrategy = .iso8601
