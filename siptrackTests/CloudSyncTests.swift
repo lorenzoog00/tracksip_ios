@@ -256,6 +256,27 @@ struct CloudSyncTests {
         }
     }
 
+    @Test func aDrinkKeepsItsDoseOnAPhoneWhoseCatalogLacksItsType() async throws {
+        try await withAppState { state in
+            let house = DrinkType(id: "house", name: "House red", defaultVolumeMl: 150, defaultAbv: 12,
+                                  caloriesPerServing: 0, isPreset: false, icon: "wineglass",
+                                  defaultDrinkingDurationMinutes: 20)
+            state.drinkCatalog.customDrinkTypes = [house]
+            state.nightStore.events = [night("n1")]
+            let logged = state.nightOps.addDrink(eventId: "n1", drinkTypeId: "house")
+            let withType = state.nightStore.peakBAC(for: state.nightStore.events[0])
+
+            // Another phone that never got the type: only the drink itself travels.
+            state.drinkCatalog.customDrinkTypes = []
+
+            let entry = try #require(state.nightStore.entries.first { $0.id == logged })
+            #expect(entry.volumeOverrideMl == 150 && entry.abvOverride == 12)
+            #expect(withType > 0)
+            // Same dose; only how long the drink takes to finish falls back to the default.
+            #expect(abs(state.nightStore.peakBAC(for: state.nightStore.events[0]) - withType) < withType * 0.05)
+        }
+    }
+
     @Test func aPullKeepsADrinkTypeThatLoggedDrinksStillUse() async throws {
         try await withAppState { state in
             let mine = drink("made-offline")
