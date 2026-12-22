@@ -283,20 +283,17 @@ final class NightStore {
 
     // MARK: - Drinks
 
-    /// Logs a drink now, and saves it.
+    /// Logs a drink now, and saves it. The drink keeps its type's volume and strength as its own,
+    /// so its dose stays right on a phone whose catalog lacks the type or after the type changes.
     func addDrink(
         eventId: String, drinkTypeId: String, quantity: Int, comment: String?,
         volumeOverride: Double?, abvOverride: Double?, servingSizeLabel: String?
     ) -> DrinkEntry {
+        let type = sources.drinkTypes().first { $0.id == drinkTypeId }
         let entry = DrinkEntry(
-            id: generateId(),
-            eventId: eventId,
-            drinkTypeId: drinkTypeId,
-            timestamp: Date(),
-            quantity: quantity,
-            comment: comment,
-            volumeOverrideMl: volumeOverride,
-            abvOverride: abvOverride,
+            id: generateId(), eventId: eventId, drinkTypeId: drinkTypeId, timestamp: Date(),
+            quantity: quantity, comment: comment,
+            volumeOverrideMl: volumeOverride ?? type?.defaultVolumeMl, abvOverride: abvOverride ?? type?.defaultAbv,
             servingSizeLabel: servingSizeLabel
         )
         storage.addEntry(entry)
