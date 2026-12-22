@@ -1,87 +1,91 @@
 import SwiftUI
 import UIKit
 
-/// The recap as a video to send: each photo with its strip, then the night in numbers, with
-/// no chart. Made on demand when Share is tapped, into a temporary file.
+/// The recap as a video to send: each photo with its strip, held with a slow push in, then
+/// the night in numbers, with no chart. Made on demand when Share is tapped, into a temporary
+/// file. `ReelPlan` says what each frame shows; this draws its plates once, from the recap's
+/// own pieces, and `ReelEncoder` writes them.
 @MainActor
 enum RecapVideo {
-    /// A page of the video in points; drawn at 3× it is 1080 × 1920.
-    static let pageSize = CGSize(width: 360, height: 640)
-    static let photoSeconds = 2.2
-    static let summarySeconds = 3.0
-
     /// Writes the video and returns its file. `progress` goes from 0 to 1.
     static func make(_ model: MorningRecapContent.Model,
                      loadPhoto: (String, CGSize) -> AsyncStream<UIImage> = NightPhotoStore.thumbnail(for:size:),
-                     progress: (Double) -> Void = { _ in }) async throws -> URL {
+                     progress: @escaping @MainActor (Double) -> Void = { _ in }) async throws -> URL {
+        let plan = ReelPlan(photos: model.photos.count)
+        // Drawing the plates is the first fifth of the work, writing the frames the rest.
+        var plates: [ReelPlan.Plate: Data] = [:]
+        for (done, plate) in plan.plates.enumerated() {
+            try Task.checkCancellation()
+            var image: UIImage?
+            if case .photo(let i) = plate {
+                for await loaded in loadPhoto(model.photos[i].id, ReelPlan.canvas) { image = loaded }
+            }
+            guard let data = render(RecapVideoPlate(model: model, plate: plate, image: image), opaque: plate.isOpaque)
+            else { throw ReelError.encoding }
+            plates[plate] = data
+            progress(0.2 * Double(done + 1) / Double(plan.plates.count))
+        }
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let url = folder.appendingPathComponent("Tracksip \(model.title).mp4")
-        var finished = false
-        defer { if !finished { try? FileManager.default.removeItem(at: folder) } }
-
-        let writer = try RecapMovieWriter(url: url)
-        let pages = model.pages
         do {
-            for (done, page) in pages.enumerated() {
-                try Task.checkCancellation()
-                var image: UIImage?
-                if case .photo(let i) = page {
-                    for await loaded in loadPhoto(model.photos[i].id, pageSize) { image = loaded }
-                }
-                try Task.checkCancellation()
-                guard let still = render(RecapVideoPage(model: model, page: page, image: image)) else {
-                    throw RecapMovieWriter.Failure.encoding
-                }
-                try await writer.append(still, seconds: page == .summary ? summarySeconds : photoSeconds)
-                progress(Double(done + 1) / Double(pages.count + 1))
+            try await ReelEncoder.encode(plan, plates: plates, to: url) { done in
+                Task { @MainActor in progress(0.2 + 0.8 * done) }
             }
-            try await writer.finish()
-            progress(1)
-            finished = true
-            return url
         } catch {
-            await writer.cancel()
+            try? FileManager.default.removeItem(at: folder)
             throw error
         }
+        progress(1)
+        return url
     }
 
-    static func render(_ page: RecapVideoPage) -> CGImage? {
-        let renderer = ImageRenderer(content: page
-            .frame(width: pageSize.width, height: pageSize.height)
+    /// A plate as the encoder reads it: a JPEG when it fills the frame, a PNG when it lies on top.
+    static func render(_ plate: RecapVideoPlate, opaque: Bool) -> Data? {
+        let renderer = ImageRenderer(content: plate
+            .frame(width: ReelPlan.canvas.width, height: ReelPlan.canvas.height)
             .environment(\.dynamicTypeSize, .large)
             .environment(\.colorScheme, .dark))
-        renderer.scale = CGFloat(RecapMovieWriter.width) / pageSize.width
-        renderer.isOpaque = true
-        return renderer.cgImage
+        renderer.scale = ReelPlan.scale
+        renderer.isOpaque = opaque
+        guard let image = renderer.uiImage else { return nil }
+        return opaque ? image.jpegData(compressionQuality: 0.9) : image.pngData()
     }
 }
 
-/// One page of the video: what the recap shows, without its buttons.
-struct RecapVideoPage: View {
+/// One plate of the video: a photo, its words, or the night in numbers.
+struct RecapVideoPlate: View {
     let model: MorningRecapContent.Model
-    let page: MorningRecapContent.Page
+    let plate: ReelPlan.Plate
     let image: UIImage?
 
     var body: some View {
-        ZStack {
-            DSColor.background
-            if let image { RecapBackdrop(image: image) }
-            VStack(alignment: .leading, spacing: 0) {
-                HStack(alignment: .firstTextBaseline) {
-                    if case .photo = page { RecapHeading(title: model.title, date: model.heading.date) }
-                    Spacer(minLength: 0)
-                    Text("tracksip")
-                        .dsText(.caption, color: DSColor.textSecondary)
-                }
-                Spacer(minLength: DSSpacing.l)
-                switch page {
-                case .photo(let i): RecapPhotoStrip(photo: model.photos[i])
-                case .summary: summary
-                }
+        switch plate {
+        case .photo:
+            ZStack {
+                DSColor.background
+                if let image { RecapBackdrop(image: image) }
             }
-            .padding(DSSpacing.l)
+        case .words(let i):
+            page { RecapPhotoStrip(photo: model.photos[i]) }
+        case .summary:
+            page { summary }
+                .background(DSColor.background)
         }
+    }
+
+    private func page(@ViewBuilder _ content: () -> some View) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .firstTextBaseline) {
+                if plate != .summary { RecapHeading(title: model.title, date: model.heading.date) }
+                Spacer(minLength: 0)
+                Text("tracksip")
+                    .dsText(.caption, color: DSColor.textSecondary)
+            }
+            Spacer(minLength: DSSpacing.l)
+            content()
+        }
+        .padding(DSSpacing.l)
         .foregroundStyle(DSColor.textPrimary)
     }
 

@@ -38,21 +38,32 @@ struct MorningRecapScreenshotTests {
         }
     }
 
+    /// The video's plates, each as a page of the video shows it: a photo under its words, and
+    /// the night in numbers.
     @Test func drawsTheVideoPages() async throws {
         let model = Self.model()
         let directory = try ScreenshotRig.outputDirectory("morning-recap/video")
         var image: UIImage?
-        for await loaded in Self.photo("p1", RecapVideo.pageSize) { image = loaded }
-        for (name, page) in [("photo", MorningRecapContent.Page.photo(1)), ("summary", .summary)] {
-            let still = try #require(RecapVideo.render(RecapVideoPage(model: model, page: page,
-                                                                      image: page == .summary ? nil : image)))
-            #expect(still.width == RecapMovieWriter.width)
-            #expect(still.height == RecapMovieWriter.height)
-            try ScreenshotRig.save(UIImage(cgImage: still), as: "\(name).png", in: directory)
+        for await loaded in Self.photo("p1", ReelPlan.canvas) { image = loaded }
+        let size = CGSize(width: 1080, height: 1920)
+        func picture(_ plate: ReelPlan.Plate) throws -> UIImage {
+            let data = try #require(RecapVideo.render(RecapVideoPlate(model: model, plate: plate, image: image),
+                                                      opaque: plate.isOpaque))
+            let picture = try #require(UIImage(data: data))
+            #expect(picture.size.width * picture.scale == size.width)
+            #expect(picture.size.height * picture.scale == size.height)
+            return picture
         }
+        let photo = try picture(.photo(1)), words = try picture(.words(1))
+        let page = UIGraphicsImageRenderer(size: size, format: .init(for: .init(displayScale: 1))).image { _ in
+            photo.draw(in: CGRect(origin: .zero, size: size))
+            words.draw(in: CGRect(origin: .zero, size: size))
+        }
+        try ScreenshotRig.save(page, as: "photo.png", in: directory)
+        try ScreenshotRig.save(try picture(.summary), as: "summary.png", in: directory)
     }
 
-    /// Each photo is held for its time, then the numbers, in a 1080 × 1920 movie.
+    /// Each photo is held for its time, then the numbers, in one 1080 × 1920 H.264 track.
     @Test func makesTheVideo() async throws {
         let model = Self.model()
         var progress = [Double]()
@@ -60,13 +71,24 @@ struct MorningRecapScreenshotTests {
         defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
         let asset = AVURLAsset(url: url)
         let seconds = try await asset.load(.duration).seconds
-        let expected = Double(model.photos.count) * RecapVideo.photoSeconds + RecapVideo.summarySeconds
-        #expect(abs(seconds - expected) < 0.1)
+        let plan = ReelPlan(photos: model.photos.count)
+        #expect(abs(seconds - Double(plan.frameCount) / Double(ReelPlan.fps)) <= 1.0 / Double(ReelPlan.fps))
         let track = try #require(try await asset.loadTracks(withMediaType: .video).first)
-        let size = try await track.load(.naturalSize)
-        #expect(size == CGSize(width: RecapMovieWriter.width, height: RecapMovieWriter.height))
+        #expect(try await track.load(.naturalSize) == CGSize(width: 1080, height: 1920))
+        let codec = try await track.load(.formatDescriptions).first.map(CMFormatDescriptionGetMediaSubType)
+        #expect(codec == kCMVideoCodecType_H264)
         #expect(progress.last == 1)
         #expect(url.lastPathComponent.hasPrefix("Tracksip "))
+    }
+
+    /// A cancel leaves no file behind.
+    @Test func aCancelLeavesNoVideo() async throws {
+        let before = Set((try? FileManager.default.contentsOfDirectory(atPath: NSTemporaryDirectory())) ?? [])
+        let making = Task { try await RecapVideo.make(Self.model(), loadPhoto: Self.photo) }
+        making.cancel()
+        await #expect(throws: CancellationError.self) { try await making.value }
+        let after = Set((try? FileManager.default.contentsOfDirectory(atPath: NSTemporaryDirectory())) ?? [])
+        #expect(after.subtracting(before).allSatisfy { !$0.hasSuffix(".mp4") })
     }
 
     /// A plain photo for every page: a warm wash, like a bar's light.
