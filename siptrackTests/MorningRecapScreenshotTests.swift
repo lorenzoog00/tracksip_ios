@@ -3,14 +3,16 @@
 //  siptrackTests
 //
 
+import AVFoundation
 import Foundation
 import SwiftUI
 import Testing
 import UIKit
 @testable import siptrack
 
-/// Draws a night's recap, its cover, a photo with its strip and label, and the night in
-/// numbers with and without the check-in, into `build/screenshots/morning-recap/after/`.
+/// Draws a night's recap, its first photo, a photo with its strip and label, and the night
+/// in numbers with and without the check-in, into `build/screenshots/morning-recap/after/`;
+/// and the pages of its video, into `morning-recap/video/`.
 @Suite(.serialized)
 @MainActor
 struct MorningRecapScreenshotTests {
@@ -22,10 +24,11 @@ struct MorningRecapScreenshotTests {
         func page(_ start: MorningRecapContent.Page, checkIn: Bool = true) -> AnyView {
             var model = model
             model.offersCheckIn = checkIn
-            return AnyView(MorningRecapContent(model: model, start: start, loadPhoto: Self.photo))
+            return AnyView(MorningRecapContent(model: model, actions: .init(share: {}), start: start,
+                                               loadPhoto: Self.photo))
         }
         try await ScreenshotRig.shoot([
-            ("cover", page(.cover)),
+            ("first", page(.photo(0))),
             ("photo", page(.photo(peak))),
             ("summary", page(.summary)),
             ("summary-done", page(.summary, checkIn: false)),
@@ -33,6 +36,37 @@ struct MorningRecapScreenshotTests {
             try await ScreenshotRig.draw(view.environment(\.dynamicTypeSize, text).preferredColorScheme(.dark),
                                          height: ScreenshotRig.phoneHeight, in: scene, settle: .seconds(1))
         }
+    }
+
+    @Test func drawsTheVideoPages() async throws {
+        let model = Self.model()
+        let directory = try ScreenshotRig.outputDirectory("morning-recap/video")
+        var image: UIImage?
+        for await loaded in Self.photo("p1", RecapVideo.pageSize) { image = loaded }
+        for (name, page) in [("photo", MorningRecapContent.Page.photo(1)), ("summary", .summary)] {
+            let still = try #require(RecapVideo.render(RecapVideoPage(model: model, page: page,
+                                                                      image: page == .summary ? nil : image)))
+            #expect(still.width == RecapMovieWriter.width)
+            #expect(still.height == RecapMovieWriter.height)
+            try ScreenshotRig.save(UIImage(cgImage: still), as: "\(name).png", in: directory)
+        }
+    }
+
+    /// Each photo is held for its time, then the numbers, in a 1080 × 1920 movie.
+    @Test func makesTheVideo() async throws {
+        let model = Self.model()
+        var progress = [Double]()
+        let url = try await RecapVideo.make(model, loadPhoto: Self.photo) { progress.append($0) }
+        defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+        let asset = AVURLAsset(url: url)
+        let seconds = try await asset.load(.duration).seconds
+        let expected = Double(model.photos.count) * RecapVideo.photoSeconds + RecapVideo.summarySeconds
+        #expect(abs(seconds - expected) < 0.1)
+        let track = try #require(try await asset.loadTracks(withMediaType: .video).first)
+        let size = try await track.load(.naturalSize)
+        #expect(size == CGSize(width: RecapMovieWriter.width, height: RecapMovieWriter.height))
+        #expect(progress.last == 1)
+        #expect(url.lastPathComponent.hasPrefix("Tracksip "))
     }
 
     /// A plain photo for every page: a warm wash, like a bar's light.

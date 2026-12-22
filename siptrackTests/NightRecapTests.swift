@@ -25,8 +25,9 @@ struct NightRecapTests {
         #expect(model.photos[0].bacText == "0.000")
         #expect(model.photos[1].drinkNumber == 4)
         #expect(model.photos[1].bacText == BACFormat.text(night.bac(at: third.timestamp)))
-        #expect(model.cover.photoId == "before")
-        #expect(model.cover.line.hasPrefix("2 photos · 4 drinks · 4h 0m out"))
+        #expect(model.heading.line.hasPrefix("2 photos · 4 drinks · 4h 0m out"))
+        // It opens on the first photo: no cover repeating it.
+        #expect(model.pages == [.photo(0), .photo(1), .summary])
     }
 
     @Test func onlyTheFirstDrinkThePeakAndTheLastPhotoAreLabelled() {
@@ -47,15 +48,15 @@ struct NightRecapTests {
                                                  peakAt: times[3], peakBAC: 0.36).allSatisfy { $0 == nil })
     }
 
-    @Test func aNightWithoutPhotosIsItsCoverAndItsNumbers() {
+    @Test func aNightWithoutPhotosIsItsHeadingAndItsNumbers() {
         let event = night("current", hour: 0)
         let model = MorningRecapContent.Model(review: review(event, entries: [drink("beer", in: event)]),
                                               photos: [], drinkTypes: types, offersCheckIn: true)
         #expect(model.photos.isEmpty)
-        #expect(model.cover.photoId == nil)
-        #expect(model.cover.line == "1 drink · 2h 0m out")
+        #expect(model.heading.line == "1 drink · 2h 0m out")
         #expect(model.stats.map(\.label) == ["Peak", "Drink", "Out", "Waters", "Last drink"])
         #expect(model.offersCheckIn)
+        #expect(model.pages == [.summary])
     }
 
     @Test func theClockSplitsItsPeriodOff() {

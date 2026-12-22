@@ -1,16 +1,9 @@
 import SwiftUI
 
 extension DSSize {
-    /// The picture a night is shared as: a phone's screen, in points (`NightShareCard`).
-    static let shareCard = CGSize(width: 390, height: 693)
     /// The width of the health report's page, and the margin round what is on it.
     static let reportPage: CGFloat = 820
     static let reportMargin: CGFloat = 48
-}
-
-extension DSOpacity {
-    /// How strongly a stage's colour washes the top of the shared picture.
-    static let stageWash: Double = 0.3
 }
 
 extension DSColor {
