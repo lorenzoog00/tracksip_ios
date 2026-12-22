@@ -18,8 +18,9 @@ struct PostPhoto: View {
     let onZoom: (Bool) -> Void
     /// Where this photo is among its night's, in the card's pager; nil when it is the only one.
     var pager: PhotoPager? = nil
-    /// Where the small photo sits until it is dragged, and whether it is out of sight as in
-    /// a pinch: the states the screenshot tests draw.
+    /// For the screenshot tests only (`SocialPhotoScreenshotTests`); no screen of the app
+    /// sets them: where the small photo sits until it is dragged, and whether it is out of
+    /// sight as in a pinch.
     var startCorner = PostInsetCorner.topLeading
     var startsPinched = false
 

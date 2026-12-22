@@ -161,13 +161,17 @@ nonisolated enum PostWholePhoto {
 /// Which corner of a post the small photo sits in, like BeReal. It starts top-left, where the
 /// camera put it (`DualCaptureLayout`); dragged, it follows the finger anywhere on the big
 /// photo and settles in the corner nearest where it is heading.
-nonisolated enum PostInsetCorner: CaseIterable, Equatable {
+nonisolated enum PostInsetCorner: Equatable {
     case topLeading, topTrailing, bottomTrailing, bottomLeading
 
     /// The next corner round, clockwise: VoiceOver's "Move small photo".
     var next: PostInsetCorner {
-        let all = Self.allCases
-        return all[(all.firstIndex(of: self)! + 1) % all.count]
+        switch self {
+        case .topLeading: .topTrailing
+        case .topTrailing: .bottomTrailing
+        case .bottomTrailing: .bottomLeading
+        case .bottomLeading: .topLeading
+        }
     }
 
     private var isTrailing: Bool { self == .topTrailing || self == .bottomTrailing }

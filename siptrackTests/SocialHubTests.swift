@@ -197,8 +197,10 @@ struct SocialHubTests {
                 == CGRect(x: 244, y: 331, width: 100, height: 133))
         #expect(PostInsetCorner.bottomLeading.rect(from: topLeftInset, in: postSize)
                 == CGRect(x: 16, y: 331, width: 100, height: 133))
-        // VoiceOver moves it round, clockwise.
+        // VoiceOver moves it round, clockwise, through all four and back.
         #expect(PostInsetCorner.topLeading.next == .topTrailing)
+        #expect(PostInsetCorner.topTrailing.next == .bottomTrailing)
+        #expect(PostInsetCorner.bottomTrailing.next == .bottomLeading)
         #expect(PostInsetCorner.bottomLeading.next == .topLeading)
     }
 
@@ -212,6 +214,27 @@ struct SocialHubTests {
         #expect(PostInsetCorner.bottomTrailing.dragOffset(CGSize(width: -500, height: -500),
                                                           from: topLeftInset, in: postSize)
                 == CGSize(width: -228, height: -315))
+        // Each edge holds from where it is: no further left, up, right or down.
+        #expect(from.dragOffset(CGSize(width: -40, height: -40), from: topLeftInset, in: postSize) == .zero)
+        #expect(PostInsetCorner.topTrailing.dragOffset(CGSize(width: 40, height: -40), from: topLeftInset, in: postSize)
+                == .zero)
+        #expect(PostInsetCorner.bottomTrailing.dragOffset(CGSize(width: 40, height: 40), from: topLeftInset, in: postSize)
+                == .zero)
+        #expect(PostInsetCorner.bottomLeading.dragOffset(CGSize(width: -40, height: 40), from: topLeftInset, in: postSize)
+                == .zero)
+    }
+
+    @Test func aLetGoInsetSpringsHomeOnlyWithoutReduceMotion() {
+        var spring = Transaction()
+        PostInsetDrag.reset(PostInsetDrag(reduceMotion: false), &spring)
+        #expect(spring.animation != nil)
+        var still = Transaction()
+        PostInsetDrag.reset(PostInsetDrag(reduceMotion: true), &still)
+        #expect(still.animation == nil)
+        // No drag, nothing to animate.
+        var none = Transaction()
+        PostInsetDrag.reset(nil, &none)
+        #expect(none.animation == nil)
     }
 
     @Test func insetSettlesInTheNearestCorner() {
