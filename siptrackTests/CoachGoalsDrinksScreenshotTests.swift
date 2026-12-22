@@ -54,7 +54,7 @@ struct CoachGoalsDrinksScreenshotTests {
     private static func coach(_ reports: [CoachReport]? = nil, generating: String? = nil,
                               failed: Set<String> = [], enabled: Bool = true) -> CoachSnapshot {
         CoachSnapshot.make(
-            reports: reports ?? CoachSamples.reports, events: CoachSamples.events, generatingId: generating, failedIds: failed,
+            reports: reports ?? CoachSamples.reports, events: CoachSamples.events, generatingIds: generating.map { [$0] } ?? [], failedIds: failed,
             showsCalories: true, reportsEnabled: enabled,
             facts: { event in
                 let drinks = CoachSamples.entries.filter { $0.eventId == event.id }.reduce(0) { $0 + $1.quantity }

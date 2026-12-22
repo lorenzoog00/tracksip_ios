@@ -87,14 +87,14 @@ struct CoachStoreTests {
 
     init() { world.profile.aiReportsEnabled = true }
 
-    func coach() -> CoachStore {
+    func coach(pollDelay: Duration = .milliseconds(1)) -> CoachStore {
         let world = world
         return CoachStore(storage: files, service: service, sources: CoachSources(
             nights: { world.nights }, log: { world.log($0) },
             drinkTypes: { DrinkType.presets }, profile: { world.profile }, uid: { world.uid },
             failed: { world.errors.append($0) },
             deleted: { world.deleted.append($0) }
-        ), reminders: reminders, pollDelay: .milliseconds(1))
+        ), reminders: reminders, pollDelay: pollDelay)
     }
 
     /// Noon on a day of December 2026, on this phone's calendar.
@@ -140,9 +140,26 @@ struct CoachStoreTests {
         #expect(store.coachReports.first?.report == "A steady week.")
         #expect(files.reports.first?.report == "A steady week.")
         #expect(reminders.ready.map(\.0) == [.weekly])
-        #expect(store.generatingCoachReportId == nil)
+        #expect(store.generatingCoachReportIds.isEmpty)
         store.checkAndGenerateAutoReports(now: now)
         #expect(service.requests.count == 1)
+    }
+
+    /// A weekly and a monthly asked for together are both shown as being written, and the
+    /// first one in does not clear the other.
+    @Test func twoReportsBeingWrittenAtOnceStayWritingUntilEachIsIn() async {
+        night("n1", on: Self.day(9, hour: 21))
+        night("n2", on: Self.day(20, month: 11, hour: 21))
+        let store = coach(pollDelay: .milliseconds(40))
+        store.checkAndGenerateAutoReports(now: now)
+        await eventually { store.generatingCoachReportIds.count == 2 }
+        #expect(store.generatingCoachReportIds == ["weekly-2026-W50", "monthly-2026-11"])
+        service.ready["weekly-2026-W50"] = "A steady week."
+        await eventually { !store.generatingCoachReportIds.contains("weekly-2026-W50") }
+        #expect(store.generatingCoachReportIds == ["monthly-2026-11"])
+        service.ready["monthly-2026-11"] = "November in review."
+        await eventually { store.generatingCoachReportIds.isEmpty }
+        #expect(store.coachReports.allSatisfy { $0.report != nil })
     }
 
     @Test func lastMonthsNightsGetAMonthlyReport() async {
@@ -200,7 +217,7 @@ struct CoachStoreTests {
         await eventually { !store.failedCoachReportIds.isEmpty }
         #expect(store.failedCoachReportIds == ["weekly-2026-W50"])
         #expect(store.coachReports.map(\.id) == ["weekly-2026-W50"])
-        #expect(store.generatingCoachReportId == nil)
+        #expect(store.generatingCoachReportIds.isEmpty)
         #expect(reminders.ready.isEmpty)
     }
 
@@ -264,7 +281,7 @@ struct CoachStoreTests {
         let store = coach()
         store.coachReports = [Self.report("w1", .weekly, text: "x", created: now),
                               Self.report("w2", .weekly, text: nil, created: now)]
-        store.generatingCoachReportId = "w2"
+        store.generatingCoachReportIds = ["w2"]
         store.deleteCoachReport(id: "w1")
         #expect(world.deleted == ["w1"])
         store.cancelCoachReport(id: "w2")
@@ -272,7 +289,7 @@ struct CoachStoreTests {
         #expect(store.coachReports.isEmpty)
         #expect(files.reports.isEmpty)
         #expect(files.saves == 2)
-        #expect(store.generatingCoachReportId == nil)
+        #expect(store.generatingCoachReportIds.isEmpty)
     }
 
     @Test func theAccountsReportsAddAndFillInButNeverOverwrite() {
