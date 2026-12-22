@@ -27,7 +27,7 @@ enum RecapVideo {
         }
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        let url = folder.appendingPathComponent("Tracksip \(model.title).mp4")
+        let url = folder.appendingPathComponent(fileName(title: model.title))
         do {
             try await ReelEncoder.encode(plan, plates: plates, to: url) { done in
                 Task { @MainActor in progress(0.2 + 0.8 * done) }
@@ -38,6 +38,18 @@ enum RecapVideo {
         }
         progress(1)
         return url
+    }
+
+    /// "Tracksip Friday Night.mp4": a title with a character a file name can't hold loses it.
+    static func fileName(title: String) -> String {
+        let kept = title.components(separatedBy: CharacterSet(charactersIn: "/\\:?%*|\"<>").union(.controlCharacters))
+            .joined(separator: " ").trimmingCharacters(in: .whitespaces)
+        return "Tracksip \(kept.isEmpty ? "night" : kept).mp4"
+    }
+
+    /// Deletes a made video and its folder, once it has been shared or another is made.
+    static func discard(_ url: URL) {
+        try? FileManager.default.removeItem(at: url.deletingLastPathComponent())
     }
 
     /// A plate as the encoder reads it: a JPEG when it fills the frame, a PNG when it lies on top.
@@ -85,7 +97,8 @@ struct RecapVideoPlate: View {
             Spacer(minLength: DSSpacing.l)
             content()
         }
-        .padding(DSSpacing.l)
+        // Clear of what Instagram lays over a Reel; the recap's own pages don't need it.
+        .padding(DSSize.Reel.margins)
         .foregroundStyle(DSColor.textPrimary)
     }
 
@@ -127,6 +140,8 @@ private struct RecapVideoSharing: ViewModifier {
     @Binding var request: RecapVideoRequest?
     @State private var progress = 0.0
     @State private var made: MadeVideo?
+    /// The file last made, deleted when its share sheet closes or another is made.
+    @State private var kept: URL?
     @State private var failure: String?
 
     func body(content: Content) -> some View {
@@ -136,9 +151,11 @@ private struct RecapVideoSharing: ViewModifier {
             }
             .task(id: request?.id) {
                 guard let request else { return }
+                discardVideo()
                 progress = 0
                 do {
                     let url = try await RecapVideo.make(request.model) { progress = $0 }
+                    kept = url
                     made = MadeVideo(url: url)
                 } catch is CancellationError {
                 } catch {
@@ -146,13 +163,18 @@ private struct RecapVideoSharing: ViewModifier {
                 }
                 if self.request?.id == request.id { self.request = nil }
             }
-            .sheet(item: $made) { ShareSheet(items: [$0.url]) }
+            .sheet(item: $made, onDismiss: discardVideo) { ShareSheet(items: [$0.url]) }
             .alert("Couldn't make the video", isPresented: Binding(get: { failure != nil },
                                                                    set: { if !$0 { failure = nil } })) {
                 Button("OK", role: .cancel) {}
             } message: {
                 Text(failure ?? "")
             }
+    }
+
+    private func discardVideo() {
+        if let kept { RecapVideo.discard(kept) }
+        kept = nil
     }
 
     private var making: some View {

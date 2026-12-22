@@ -4,6 +4,13 @@ extension DSSize {
     /// The width of the health report's page, and the margin round what is on it.
     static let reportPage: CGFloat = 820
     static let reportMargin: CGFloat = 48
+
+    /// The recap's video (`ReelPlan.canvas`): the margins that keep its words clear of what
+    /// Instagram lays over a Reel: the header on top, the caption, name and audio over the
+    /// bottom 35% (224 pt), the buttons down the right.
+    enum Reel {
+        static let margins = EdgeInsets(top: 96, leading: 24, bottom: 232, trailing: 60)
+    }
 }
 
 extension DSColor {

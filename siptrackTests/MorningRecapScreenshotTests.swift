@@ -78,7 +78,15 @@ struct MorningRecapScreenshotTests {
         let codec = try await track.load(.formatDescriptions).first.map(CMFormatDescriptionGetMediaSubType)
         #expect(codec == kCMVideoCodecType_H264)
         #expect(progress.last == 1)
-        #expect(url.lastPathComponent.hasPrefix("Tracksip "))
+        #expect(url.lastPathComponent == "Tracksip \(model.title).mp4")
+        RecapVideo.discard(url)
+        #expect(!FileManager.default.fileExists(atPath: url.deletingLastPathComponent().path))
+    }
+
+    @Test func aTitleNeverBreaksTheFileName() {
+        #expect(RecapVideo.fileName(title: "Friday Night") == "Tracksip Friday Night.mp4")
+        #expect(RecapVideo.fileName(title: "Bday 1/2: Rooftop") == "Tracksip Bday 1 2  Rooftop.mp4")
+        #expect(RecapVideo.fileName(title: "/:") == "Tracksip night.mp4")
     }
 
     /// A cancel leaves no file behind.
