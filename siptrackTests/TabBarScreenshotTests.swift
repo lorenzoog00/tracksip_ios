@@ -311,7 +311,7 @@ struct TabBarScreenshotTests {
     }
 
     private static func appState(night: NightEvent?) -> AppLifecycle {
-        let state = AppLifecycle()
+        let state = TestApp().state
         state.nightStore.entries = []
         state.nightStore.waterEntries = []
         state.nightStore.foodEntries = []

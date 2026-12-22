@@ -13,7 +13,7 @@ import Testing
 struct ActivityStoreTests {
     private let service = FakeActivityService()
     private let friendsService = FakeFriendsService()
-    private let state = AppLifecycle()
+    private let state = TestApp().state
     private let seenAt = Date().addingTimeInterval(-3600)
 
     private func signedIn() -> ActivityStore {

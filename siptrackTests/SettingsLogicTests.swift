@@ -67,17 +67,11 @@ struct SettingsLogicTests {
 
     // MARK: - Notification numbers
 
-    /// A fresh `AppLifecycle` with its saves kept off this simulator's files.
+    /// A fresh `AppLifecycle` over a folder of its own (`TestApp`).
     private func withAppState(_ body: (AppLifecycle) throws -> Void) throws {
-        let store = DataStore.shared
-        let held = store.holdsWrites
-        store.holdsWrites = true
-        defer {
-            store.holdsWrites = held
-            // `updateUserProfile` hands the switch to Haptics; give it back the saved one.
-            Haptics.shared.setEnabled(store.loadUserProfile().hapticsEnabled)
-        }
-        let state = AppLifecycle()
+        // `updateUserProfile` hands the switch to Haptics; give it back the saved one.
+        defer { Haptics.shared.setEnabled(DataStore.shared.loadUserProfile().hapticsEnabled) }
+        let state = TestApp().state
         try #require(state.localDataReady)
         try body(state)
     }

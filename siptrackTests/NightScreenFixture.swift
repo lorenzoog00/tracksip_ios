@@ -2,8 +2,8 @@ import Foundation
 @testable import siptrack
 
 /// A live night on app state, for the pictures of the night screen and its sheets: started
-/// 2h 40m ago, driving, with a ceiling; four drinks, a water and a snack. Its logs are saved
-/// in the app's files under `prefix`; `removeSaved()` takes them out again.
+/// 2h 40m ago, driving, with a ceiling; four drinks, a water and a snack, over a folder of its
+/// own (`TestApp`).
 @MainActor
 enum NightScreenFixture {
     static let prefix = "nightshot-"
@@ -30,7 +30,7 @@ enum NightScreenFixture {
                        quantity: quantity, comment: nil, volumeOverrideMl: nil, abvOverride: nil,
                        servingSizeLabel: size)
         }
-        let state = AppLifecycle()
+        let state = TestApp().state
         state.session.currentUserId = nil
         state.drinkCatalog.customDrinkTypes = []
         state.profileStore.userProfile = profile
@@ -50,13 +50,6 @@ enum NightScreenFixture {
         return state
     }
 
-    /// Takes the fixture's logs back out of the app's files.
-    static func removeSaved() {
-        let ds = DataStore.shared
-        ds.saveEntries(ds.loadEntries().filter { !$0.eventId.hasPrefix(prefix) })
-        ds.saveWaterEntries(ds.loadWaterEntries().filter { !$0.eventId.hasPrefix(prefix) })
-        ds.saveFoodEntries(ds.loadFoodEntries().filter { !$0.eventId.hasPrefix(prefix) })
-    }
 
     // MARK: - A chart, at fixed times
 

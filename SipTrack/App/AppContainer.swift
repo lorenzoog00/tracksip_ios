@@ -84,16 +84,15 @@ final class AppContainer {
             monitoring.error(unreadable, where: "storage.load")
         }
         FirebaseMonitoring.removeOldPostTrace()
-        let auth = FirebaseAuthService()
-        let state = AppLifecycle(profile: ProfileStore(storage: DataStore.shared), session: SessionStore(auth: auth),
-                                 reports: ReportsStore(service: FirebaseReportsService(), storage: DataStore.shared),
-                                 liveNightSystem: SystemLiveNight(), friendsPublishing: FirebaseFriendsPublishing(),
-                                 cloud: FirebaseCloudSync())
+        let services = AppServices.live()
+        let auth = services.auth
+        let state = AppLifecycle(services: services)
         state.nightOps.monitoring = monitoring
-        let friendsStore = FriendsStore(links: state.friendsLinks)
+        let friendsStore = FriendsStore(links: state.friendsLinks, service: FirebaseFriendsService(),
+                                        social: FirebaseSocialService())
         app = state
         friends = friendsStore
-        activity = ActivityStore(friends: friendsStore)
+        activity = ActivityStore(friends: friendsStore, service: FirebaseActivityService())
         let social = FirebaseSocialService()
         let contacts = SystemContactsService()
         let friendsLocal = DefaultsFriendsLocalStore()

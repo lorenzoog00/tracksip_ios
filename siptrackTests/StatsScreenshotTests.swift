@@ -231,7 +231,7 @@ enum StatsFixture {
     }
 
     static func appState(empty: Bool) async -> AppLifecycle {
-        let state = AppLifecycle()
+        let state = TestApp().state
         // The account's first value arrives on the main run loop after `init`; it would
         // replace the one set here.
         try? await Task.sleep(for: .milliseconds(300))

@@ -10,7 +10,6 @@ import Testing
 struct DrinkPickerScreenshotTests {
     @Test func rendersThePickerAndTheDrawer() async throws {
         let state = NightScreenFixture.appState()
-        defer { NightScreenFixture.removeSaved() }
         let drinks = state.drinkCatalog.allDrinkTypes
         let model = DrinkPickerContent.Model(
             drinks: drinks, quickPicks: state.liveNight.quickPicks(for: NightScreenFixture.liveId, among: drinks),

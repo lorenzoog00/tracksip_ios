@@ -40,24 +40,15 @@ final class FakeCloudSync: CloudSyncService {
 /// Pins how a pull of the account is merged into the stores (`CloudSync.apply`), what
 /// "Retry" sends again, and which store changes reach the account, over a fake backend.
 ///
-/// The store's writes are held while each test runs, so this simulator's files stay as they were.
+/// Each test runs over a folder of its own (`TestApp`).
 @MainActor
 struct CloudSyncTests {
     private let cloud = FakeCloudSync()
     private let start = Date().addingTimeInterval(-86400)
 
     private func withAppState(_ body: (AppLifecycle) async throws -> Void) async throws {
-        let store = DataStore.shared
-        let held = store.holdsWrites
-        store.holdsWrites = true
-        defer {
-            store.holdsWrites = held
-            Haptics.shared.setEnabled(store.loadUserProfile().hapticsEnabled)
-        }
-        let state = AppLifecycle(
-            profile: ProfileStore(storage: DataStore.shared), session: SessionStore(auth: FakeAuthService()),
-            reports: ReportsStore(service: FakeReportsService(), storage: DataStore.shared),
-            liveNightSystem: FakeLiveNightSystem(now: Date()), friendsPublishing: FakeFriendsPublishing(), cloud: cloud)
+        defer { Haptics.shared.setEnabled(DataStore.shared.loadUserProfile().hapticsEnabled) }
+        let state = TestApp(cloud: cloud).state
         try #require(state.localDataReady)
         state.session.currentUserId = nil
         state.nightStore.events = []; state.nightStore.entries = []; state.drinkCatalog.customDrinkTypes = []; state.challengesStore.challenges = []; state.coach.coachReports = []

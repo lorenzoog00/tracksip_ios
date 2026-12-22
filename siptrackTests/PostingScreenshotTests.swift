@@ -42,9 +42,9 @@ struct PostingScreenshotTests {
         // The bar draws the tab the Router says is on screen.
         let router = Router()
         router.selectedTab = .social
-        let friends = FriendsStore(links: state.friendsLinks)
+        let friends = FriendsStore(links: state.friendsLinks, service: FakeFriendsService(), social: FakeSocialService())
         // The bar's Social count reads it.
-        let activity = ActivityStore(friends: friends)
+        let activity = ActivityStore(friends: friends, service: FakeActivityService())
         let appWindow = scene.windows.first { $0.isKeyWindow } ?? scene.windows.first
         let screen = scene.screen.bounds.size
         let simulator = Phone(name: "\(Int(screen.width))", size: screen,
@@ -99,7 +99,7 @@ struct PostingScreenshotTests {
         let scene = try await ScreenshotRig.windowScene()
         let directory = try ScreenshotRig.outputDirectory("posting")
         let state = Self.appStateWithNight()
-        let friends = FriendsStore(links: state.friendsLinks)
+        let friends = FriendsStore(links: state.friendsLinks, service: FakeFriendsService(), social: FakeSocialService())
         let asset = try #require(NightPhotoStore.save(Self.samplePhoto(), eventId: "shot-night",
                                                       takenAt: Self.now.addingTimeInterval(-60)))
         defer { NightPhotoStore.delete(id: asset.id) }
@@ -146,7 +146,7 @@ struct PostingScreenshotTests {
     private static let now = Date()
 
     private static func appStateWithNight() -> AppLifecycle {
-        let state = AppLifecycle()
+        let state = TestApp().state
         state.nightStore.entries = []
         state.nightStore.waterEntries = []
         state.nightStore.foodEntries = []

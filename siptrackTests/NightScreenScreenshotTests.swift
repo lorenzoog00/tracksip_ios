@@ -11,7 +11,6 @@ struct NightScreenScreenshotTests {
     @Test func rendersTheNightScreen() async throws {
         let scene = try await ScreenshotRig.windowScene()
         let directory = try ScreenshotRig.outputDirectory("night-screen/after")
-        defer { NightScreenFixture.removeSaved() }
         let cases: [(String, AppLifecycle)] = [
             ("driving", NightScreenFixture.appState()),
             ("ceiling", NightScreenFixture.appState(driving: false)),
@@ -42,7 +41,6 @@ struct NightScreenScreenshotTests {
 
     @Test func rendersHeadsUp() async throws {
         let state = NightScreenFixture.appState()
-        defer { NightScreenFixture.removeSaved() }
         let tequila = try #require(DrinkType.presets.first { $0.id == "tequila" })
         let warning = try #require(state.nightStore.drinkWarning(for: tequila, size: nil, event: state.nightStore.events[0]))
         let scene = try await ScreenshotRig.windowScene()

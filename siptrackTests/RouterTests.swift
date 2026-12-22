@@ -23,7 +23,7 @@ struct RouterTests {
     /// Router the app would connect to it.
     private func app(userId: String?, nights: [NightEvent],
                      drinksIn nightIds: [String] = []) -> (state: AppLifecycle, router: Router) {
-        let state = AppLifecycle()
+        let state = TestApp().state
         state.session.currentUserId = userId
         state.nightStore.events = nights
         state.nightStore.entries = nightIds.map { id in
@@ -102,51 +102,47 @@ struct RouterTests {
 
     /// A night running for half an hour, on an account nobody is signed in to, so nothing
     /// is sent anywhere.
-    private func appWithRunningNight() -> (state: AppLifecycle, router: Router) {
+    /// `system` keeps the answers, as the lock screen and notifications would.
+    private func appWithRunningNight() -> (state: AppLifecycle, router: Router, system: FakeLiveNightSystem) {
         let start = Date().addingTimeInterval(-30 * 60)
-        return app(userId: nil, nights: [night(Self.nightId, userId: nil, start: start, end: nil)])
+        let app = TestApp()
+        let state = app.state
+        state.session.currentUserId = nil
+        state.nightStore.events = [night(Self.nightId, userId: nil, start: start, end: nil)]
+        return (state, AppContainer.router(for: state), app.liveNight)
     }
 
-    /// What answering leaves on this simulator: the answer's time and the next question.
-    private func forgetAnswers() {
-        UserDefaults.standard.removeObject(forKey: "siptrack.idle-night.answered.\(Self.nightId)")
-        UNUserNotificationCenter.current()
-            .removePendingNotificationRequests(withIdentifiers: [IdleNight.notificationId])
-    }
 
     @Test func tappingStillOutOpensTheRunningNight() {
-        let (state, router) = appWithRunningNight()
-        defer { forgetAnswers() }
+        let (state, router, system) = appWithRunningNight()
         #expect(state.nightStore.activeEvent?.id == Self.nightId)
 
         router.open(.idleNight(eventId: Self.nightId, answer: .open))
         #expect(router.pendingEventRoute == .event(Self.nightId))
         // The tap counts as an answer: the quiet clock starts again.
-        #expect(IdleNight.answered(eventId: Self.nightId) != nil)
+        #expect(system.stillOutAnswer(eventId: Self.nightId) != nil)
         #expect(state.nightStore.activeEvent?.id == Self.nightId)
     }
 
     @Test func answeringStillOutKeepsTheNightAndOpensNothing() {
-        let (state, router) = appWithRunningNight()
-        defer { forgetAnswers() }
+        let (state, router, system) = appWithRunningNight()
 
         router.open(.idleNight(eventId: Self.nightId, answer: .stillOut))
         #expect(router.pendingEventRoute == nil)
-        #expect(IdleNight.answered(eventId: Self.nightId) != nil)
+        #expect(system.stillOutAnswer(eventId: Self.nightId) != nil)
         #expect(state.nightStore.activeEvent?.id == Self.nightId)
     }
 
     @Test func anAnswerAboutANightThatIsNotRunningDoesNothing() {
-        let (state, router) = appWithRunningNight()
-        defer { forgetAnswers() }
+        let (state, router, system) = appWithRunningNight()
 
         let answers: [IdleNight.Answer] = [.open, .stillOut, .end]
         for answer in answers {
             router.open(.idleNight(eventId: "another-night", answer: answer))
         }
         #expect(router.pendingEventRoute == nil)
-        #expect(IdleNight.answered(eventId: "another-night") == nil)
-        #expect(IdleNight.answered(eventId: Self.nightId) == nil)
+        #expect(system.stillOutAnswer(eventId: "another-night") == nil)
+        #expect(system.stillOutAnswer(eventId: Self.nightId) == nil)
         #expect(state.nightStore.activeEvent?.id == Self.nightId)
     }
 

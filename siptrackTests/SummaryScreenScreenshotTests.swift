@@ -25,7 +25,7 @@ struct SummaryScreenScreenshotTests {
         .environment(state.drinkCatalog)
         .environment(NightActions.inert)
         .environment(SettingsEnvironment.inert)
-        .environment(NightStoryStore(storage: DataStore.shared, photos: { _ in [] }))
+        .environment(NightStoryStore(storage: state.storage, photos: { _ in [] }))
         .environment(Router())
         try await ScreenshotRig.shoot([("night", AnyView(screen))], into: "summary-screen/after") { view, text, scene in
             try await ScreenshotRig.draw(view.environment(\.dynamicTypeSize, text).preferredColorScheme(.dark),
@@ -41,7 +41,7 @@ struct SummaryScreenScreenshotTests {
     }()
 
     static func appState() -> AppLifecycle {
-        let state = AppLifecycle()
+        let state = TestApp().state
         state.nightStore.events = [night]
         state.nightStore.entries = ["beer", "beer", "margarita", "tequila", "beer"].enumerated().map {
             DrinkEntry(id: "summary\($0.offset)", eventId: night.id, drinkTypeId: $0.element,

@@ -35,8 +35,8 @@ struct SettingsScreenshotTests {
         let connected = await Self.windowScene()
         let scene = try #require(connected, "Tests must run hosted in the app")
         let directory = try Self.outputDirectory()
-        let state = AppLifecycle()
-        let friends = FriendsStore(links: state.friendsLinks)
+        let state = TestApp().state
+        let friends = FriendsStore(links: state.friendsLinks, service: FakeFriendsService(), social: FakeSocialService())
         let router = Router()
         let detector = LocationCountryDetector()
         let pages = Self.pages()

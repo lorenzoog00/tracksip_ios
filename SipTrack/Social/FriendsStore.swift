@@ -164,8 +164,7 @@ final class FriendsStore: ObservableObject {
     private var authCancellable: AnyCancellable?
     private var foregroundCancellable: AnyCancellable?
 
-    init(links: FriendsLinks = FriendsLinks(), service: any FriendsService = FirebaseFriendsService(),
-         social: any SocialService = FirebaseSocialService()) {
+    init(links: FriendsLinks, service: any FriendsService, social: any SocialService) {
         self.links = links
         self.service = service
         self.social = social

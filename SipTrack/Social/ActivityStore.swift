@@ -70,7 +70,7 @@ final class ActivityStore: ObservableObject {
 
     private var cancellables: Set<AnyCancellable> = []
 
-    init(friends: FriendsStore, service: any ActivityService = FirebaseActivityService()) {
+    init(friends: FriendsStore, service: any ActivityService) {
         self.friends = friends
         self.service = service
         service.watchAccount { [weak self] uid in

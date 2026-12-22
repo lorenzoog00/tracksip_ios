@@ -26,7 +26,7 @@ struct NightsTabScreenshotTests {
         }
         .appStores(state)
         .environmentObject(firebase)
-        .environmentObject(FriendsStore(links: state.friendsLinks))
+        .environmentObject(FriendsStore(links: state.friendsLinks, service: FakeFriendsService(), social: FakeSocialService()))
         .environment(state.nightStore)
         .environment(state.profileStore)
         .environment(state.reports)
@@ -61,7 +61,7 @@ struct NightsTabScreenshotTests {
 
     /// Signed in as `uid` once the session has started up, which clears the account first.
     static func appState() async -> AppLifecycle {
-        let state = AppLifecycle()
+        let state = TestApp().state
         try? await Task.sleep(for: .seconds(1))
         state.session.currentUserId = uid
         state.profileStore.userProfile.countryCode = "MX"
