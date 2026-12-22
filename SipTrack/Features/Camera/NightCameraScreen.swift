@@ -57,8 +57,11 @@ private struct NightCameraHost: View {
                 )
                 .transition(.opacity)
             } else {
-                NightCameraContent(model: model, actions: actions) { [session, reduceMotion] size in
-                    AnyView(DualCameraPreview(camera: session.camera, size: size, animatesSwap: !reduceMotion))
+                let camera = session.camera
+                NightCameraContent(model: model, actions: actions) {
+                    [camera, hasFront = camera.hasFront, frontIsMain = camera.frontIsMain, reduceMotion] size in
+                    AnyView(DualCameraPreview(camera: camera, size: size, hasFront: hasFront,
+                                              frontIsMain: frontIsMain, animatesSwap: !reduceMotion))
                 }
             }
         }

@@ -1,11 +1,11 @@
 import SwiftUI
 import UIKit
 
-/// A post's photos: the big one with the small one inset in a top corner (tap the inset to
-/// swap the two, drag it sideways to the other corner), held to see the big one whole,
-/// pinched to grow it over the feed, double tapped to react. Its stamp is a row under it
-/// (`PostStamp`). Swaps,
-/// moves and holds are this viewer's own and never saved. One element for VoiceOver, with an
+/// A post's photos, like BeReal: the big one with the small one inset in a corner (tap the
+/// inset to swap the two, drag it anywhere and it settles in the nearest corner), held to see
+/// the big one whole, pinched to grow it over the feed (the inset steps aside meanwhile),
+/// double tapped to react. Its stamp is a row under it (`PostStamp`). Swaps, moves and
+/// holds are this viewer's own and never saved. One element for VoiceOver, with an
 /// action for each of those.
 struct PostPhoto: View {
     let post: PhotoPost
@@ -18,6 +18,10 @@ struct PostPhoto: View {
     let onZoom: (Bool) -> Void
     /// Where this photo is among its night's, in the card's pager; nil when it is the only one.
     var pager: PhotoPager? = nil
+    /// Where the small photo sits until it is dragged, and whether it is out of sight as in
+    /// a pinch: the states the screenshot tests draw.
+    var startCorner = PostInsetCorner.topLeading
+    var startsPinched = false
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
@@ -28,12 +32,10 @@ struct PostPhoto: View {
     @State private var holding = false
     @State private var wholeForVoiceOver = false
     @AccessibilityFocusState private var focused: Bool
-    @State private var corner: PostInsetCorner = .topLeading
+    @State private var movedCorner: PostInsetCorner?
+    private var corner: PostInsetCorner { movedCorner ?? startCorner }
     @GestureState(reset: PostInsetDrag.reset) private var drag: PostInsetDrag? = nil
-    /// How the last drag on the inset began, for its end, when `drag` is already clear.
-    @State private var lastDrag: PostInsetDragStart?
-    /// A sideways drag on the inset hasn't let go: the lift that ends it isn't a tap.
-    @State private var dragBlocksTap = false
+    /// The lift that ends a drag of the inset isn't a tap.
     @State private var dragEndedAt: Date?
     @State private var pinchHides = false
     @GestureState(resetTransaction: Transaction(animation: .spring(response: 0.35, dampingFraction: 0.82)))
@@ -44,7 +46,7 @@ struct PostPhoto: View {
 
     private var insetHidden: Bool {
         PostWholePhoto.hidesInset(hasInset: post.insetURL != nil, held: holding,
-                                  voiceOver: wholeForVoiceOver, pinching: pinchHides)
+                                  voiceOver: wholeForVoiceOver, pinching: pinchHides || startsPinched)
     }
 
     var body: some View {
@@ -91,7 +93,6 @@ struct PostPhoto: View {
                 if phase != .active { holding = false }
             }
             .onDisappear {
-                dragBlocksTap = false
                 holding = false
                 wholeForVoiceOver = false
                 onZoom(false)
@@ -101,11 +102,12 @@ struct PostPhoto: View {
     // MARK: - Layers
 
     /// Both photos stay loaded and trade frames on a swap, so neither reloads. Placed by
-    /// `DualCaptureLayout`, like the camera, or mirrored into the top-right corner.
+    /// `DualCaptureLayout`, like the camera, or mirrored into another corner.
     private func layers(in size: CGSize) -> some View {
         let full = CGRect(origin: .zero, size: size)
         let topLeft = DualCaptureLayout.insetRect(in: size)
-        let inset = corner.rect(from: topLeft, in: size).offsetBy(dx: drag?.offset ?? 0, dy: 0)
+        let moved = drag?.offset ?? .zero
+        let inset = corner.rect(from: topLeft, in: size).offsetBy(dx: moved.width, dy: moved.height)
         let scale = DualCaptureLayout.scale(for: size)
         let edge = DualCaptureLayout.borderWidth * scale
         let insetRadius = DualCaptureLayout.cornerRadius * scale
@@ -118,21 +120,14 @@ struct PostPhoto: View {
             if let small {
                 layer(small, preview: nil, pixels: pixels, frame: swapped ? full : inset,
                       small: !swapped, radius: insetRadius, edge: edge)
-                // Over the inset, whichever photo it holds: a tap swaps, a sideways drag moves it.
-                Button(action: tapInset) {
-                    Color.clear
-                        .frame(width: inset.width, height: inset.height)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                // In a night of several photos a sideways swipe turns the page instead; a tap
-                // still swaps the photos.
-                .simultaneousGesture(dragGesture(from: topLeft, in: size), including: pager == nil ? .all : .subviews)
-                .onChange(of: drag == nil) { _, cleared in
-                    // Also when the system cut the drag off and its end never ran.
-                    if cleared, dragBlocksTap { releaseDrag() }
-                }
-                .allowsHitTesting(!insetHidden)
+                // Over the inset, whichever photo it holds: a tap swaps, a drag moves it. A
+                // drag that starts here moves the photo, not the feed or the night's pages.
+                Color.clear
+                    .frame(width: inset.width, height: inset.height)
+                    .contentShape(Rectangle())
+                    .onTapGesture(perform: tapInset)
+                    .gesture(dragGesture(from: topLeft, in: size))
+                    .allowsHitTesting(!insetHidden)
                 .offset(x: inset.minX, y: inset.minY)
                 .zIndex(2)
             }
@@ -200,49 +195,28 @@ struct PostPhoto: View {
 
     /// A tap on the inset swaps; the lift that ends a drag of it doesn't.
     private func tapInset() {
-        if dragBlocksTap { return }
         if let ended = dragEndedAt, Date().timeIntervalSince(ended) < 0.5 { return }
         swap()
     }
 
-    private func releaseDrag() {
-        dragBlocksTap = false
-        dragEndedAt = Date()
-    }
-
-    /// Sideways, the inset follows the finger between the two top corners and settles in the
-    /// one it is heading for; up or down, the feed scrolls. Measured on the screen, since the
-    /// inset moves under the finger.
+    /// The inset follows the finger anywhere on the big photo and settles in the corner it is
+    /// heading for. Measured on the screen, since the inset moves under the finger.
     private func dragGesture(from topLeft: CGRect, in size: CGSize) -> some Gesture {
-        DragGesture(minimumDistance: 10, coordinateSpace: .global)
+        DragGesture(minimumDistance: 8, coordinateSpace: .global)
             .updating($drag) { value, drag, _ in
-                if drag == nil {
-                    drag = PostInsetDrag(firstMove: value.translation, reduceMotion: reduceMotion)
-                }
-                guard drag?.sideways == true else { return }
-                drag?.offset = corner.dragOffset(value.translation.width, from: topLeft, in: size)
-            }
-            .onChanged { value in
-                guard lastDrag?.location != value.startLocation else { return }
-                let sideways = PostInsetCorner.isSideways(value.translation)
-                lastDrag = PostInsetDragStart(location: value.startLocation, sideways: sideways)
-                if sideways { dragBlocksTap = true }
+                if drag == nil { drag = PostInsetDrag(reduceMotion: reduceMotion) }
+                drag?.offset = corner.dragOffset(value.translation, from: topLeft, in: size)
             }
             .onEnded { value in
-                guard let start = lastDrag, start.location == value.startLocation, start.sideways else { return }
-                releaseDrag()
-                settle(in: corner.settled(projectedX: value.predictedEndTranslation.width, from: topLeft, in: size))
+                dragEndedAt = Date()
+                settle(in: corner.settled(projected: value.predictedEndTranslation, from: topLeft, in: size))
             }
     }
 
     /// The inset into `corner`, with a light tick when it changes corner.
     private func settle(in corner: PostInsetCorner) {
         if corner != self.corner { services.haptic(.selection) }
-        if reduceMotion {
-            self.corner = corner
-        } else {
-            withAnimation(PostInsetDrag.settle) { self.corner = corner }
-        }
+        withAnimation(reduceMotion ? nil : PostInsetDrag.settle) { movedCorner = corner }
     }
 
     /// The small photo fades out or back in; at once under Reduce Motion.
@@ -264,7 +238,7 @@ struct PostPhoto: View {
             Button(PostWholePhoto.actionName(showingWhole: wholeForVoiceOver)) {
                 fade { wholeForVoiceOver.toggle() }
             }
-            Button("Move small photo") { settle(in: corner.opposite) }
+            Button("Move small photo") { settle(in: corner.next) }
         }
         if !failed.isEmpty {
             Button("Reload photo") {
