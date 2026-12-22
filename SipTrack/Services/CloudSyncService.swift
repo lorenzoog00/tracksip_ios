@@ -7,7 +7,7 @@ protocol CloudSyncService {
     func pullUserData() async -> FirebaseManager.PulledData
     /// False when `operation` still threw on its last try.
     func attempt(_ operation: () async throws -> Void) async -> Bool
-    func pushEvent(_ event: NightEvent) async throws
+    func pushEvent(_ event: NightEvent, logs: CloudNightLogs) async throws
     func pushEntry(_ entry: DrinkEntry) async throws
     func deleteEvent(_ id: String) async throws
     func deleteEntry(_ id: String) async throws
@@ -25,7 +25,7 @@ struct FirebaseCloudSync: CloudSyncService {
 
     func pullUserData() async -> FirebaseManager.PulledData { await firebase.pullUserData() }
     func attempt(_ operation: () async throws -> Void) async -> Bool { await firebase.attempt(operation) }
-    func pushEvent(_ event: NightEvent) async throws { try await firebase.pushEvent(event) }
+    func pushEvent(_ event: NightEvent, logs: CloudNightLogs) async throws { try await firebase.pushEvent(event, logs: logs) }
     func pushEntry(_ entry: DrinkEntry) async throws { try await firebase.pushEntry(entry) }
     func deleteEvent(_ id: String) async throws { try await firebase.deleteEvent(id) }
     func deleteEntry(_ id: String) async throws { try await firebase.deleteEntry(id) }

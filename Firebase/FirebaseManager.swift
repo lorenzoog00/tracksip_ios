@@ -544,7 +544,8 @@ final class FirebaseManager: ObservableObject {
     /// `incognito` is only sent when true, or when the user just turned it off
     /// (`explicitIncognito`). An ordinary push from a device whose copy is stale must
     /// never downgrade a night another device made incognito; merge keeps the cloud value.
-    func pushEvent(_ event: NightEvent, explicitIncognito: Bool = false) async throws {
+    /// The night's water and food (`logs`) ride on its document: they belong to it and go with it.
+    func pushEvent(_ event: NightEvent, logs: CloudNightLogs, explicitIncognito: Bool = false) async throws {
         guard let col = col("night_events") else { return }
         var data: [String: Any] = [
             "started_at": event.startTime.timeIntervalSince1970 * 1000,
@@ -559,7 +560,36 @@ final class FirebaseManager: ObservableObject {
         data["notes"]     = Self.orDelete(event.notes)
         if let e = event.endTime       { data["ended_at"]   = e.timeIntervalSince1970 * 1000 }
         if event.isIncognito || explicitIncognito { data["incognito"] = event.isIncognito }
-        try await col.document(event.id).setData(data, merge: true)
+        let legacy = data
+        data["stomach_state"] = Self.orDelete(event.stomachState?.rawValue)
+        data["stomach_at"]    = Self.orDelete(event.stomachStateTimestamp.map { $0.timeIntervalSince1970 * 1000 })
+        data["target_bac"]    = Self.orDelete(event.targetBAC)
+        data["water"] = logs.water.map { ["id": $0.id, "at": $0.timestamp.timeIntervalSince1970 * 1000, "ml": $0.volumeMl] }
+        data["food"]  = logs.food.map { ["id": $0.id, "at": $0.timestamp.timeIntervalSince1970 * 1000, "type": $0.type.rawValue] }
+        do {
+            try await col.document(event.id).setData(data, merge: true)
+        } catch let error as NSError where error.domain == FirestoreErrorDomain
+            && error.code == FirestoreErrorCode.permissionDenied.rawValue {
+            // Rules from before these fields (a build ahead of the backend deploy) reject the
+            // whole write: the night goes again without them.
+            try await col.document(event.id).setData(legacy, merge: true)
+        }
+    }
+
+    /// A night's water and food from its document; nil when an older app wrote it without them.
+    static func nightLogs(_ d: [String: Any], eventId: String) -> CloudNightLogs? {
+        guard let water = d["water"] as? [[String: Any]], let food = d["food"] as? [[String: Any]] else { return nil }
+        func at(_ item: [String: Any]) -> Date? { (item["at"] as? Double).map { Date(timeIntervalSince1970: $0 / 1000) } }
+        return CloudNightLogs(
+            water: water.compactMap { w in
+                guard let id = w["id"] as? String, let time = at(w), let ml = w["ml"] as? Double else { return nil }
+                return WaterEntry(id: id, eventId: eventId, timestamp: time, volumeMl: ml)
+            },
+            food: food.compactMap { f in
+                guard let id = f["id"] as? String, let time = at(f),
+                      let type = (f["type"] as? String).flatMap(StomachState.init(rawValue:)) else { return nil }
+                return FoodEntry(id: id, eventId: eventId, type: type, timestamp: time)
+            })
     }
 
     /// The running night's last activity (`LiveNightController.idleSince`), which the server's
@@ -838,6 +868,8 @@ final class FirebaseManager: ObservableObject {
         /// The profile holds `birth_year`. Without it, its birth year is worked out from `age`
         /// and may be a year or more off: this phone's own wins (`ProfileStore.mergeAccountCopy`).
         var profileHasBirthYear: Bool = true
+        /// Each night's water and food, by night; a night an older app wrote has none here.
+        var nightLogs: [String: CloudNightLogs] = [:]
     }
 
     func pullUserData() async -> PulledData {
@@ -865,13 +897,19 @@ final class FirebaseManager: ObservableObject {
                 endTime: (d["ended_at"] as? Double).map { Date(timeIntervalSince1970: $0 / 1000) },
                 drivingMode: d["driving_mode"] as? Bool ?? false,
                 bacLimit: d["bac_limit"] as? Double,
+                targetBAC: d["target_bac"] as? Double,
                 notes: d["notes"] as? String,
                 aiReport: d["ai_report"] as? String,
                 createdAt: (d["created_at"] as? Double).map { Date(timeIntervalSince1970: $0 / 1000) }
                     ?? Date(timeIntervalSince1970: startMs / 1000),
+                stomachState: (d["stomach_state"] as? String).flatMap(StomachState.init(rawValue:)),
+                stomachStateTimestamp: (d["stomach_at"] as? Double).map { Date(timeIntervalSince1970: $0 / 1000) },
                 incognito: d["incognito"] as? Bool
             )
         } ?? []
+        let nightLogs = eDocs?.documents.reduce(into: [String: CloudNightLogs]()) { logs, doc in
+            logs[doc.documentID] = Self.nightLogs(doc.data(), eventId: doc.documentID)
+        } ?? [:]
 
         let entries: [DrinkEntry] = entDocs?.documents.compactMap { doc in
             let d = doc.data()
@@ -973,7 +1011,7 @@ final class FirebaseManager: ObservableObject {
                           profileMissing: pDoc.map { !$0.exists && !$0.metadata.isFromCache } ?? false,
                           idleEndedIds: Self.idleEndedIds(eDocs?.documents.map { (id: $0.documentID, data: $0.data()) } ?? []),
                           eventIds: Self.serverIds(eDocs), entryIds: Self.serverIds(entDocs),
-                          profileHasBirthYear: profileHasBirthYear)
+                          profileHasBirthYear: profileHasBirthYear, nightLogs: nightLogs)
     }
 
     /// Every document id of a server read; nil for a failed or cached one.

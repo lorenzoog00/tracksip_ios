@@ -83,7 +83,7 @@ final class CloudSync {
         var gone = false
         switch key {
         case .night(let id):
-            if let event = nightStore.events.first(where: { $0.id == id }) { try await service.pushEvent(event) }
+            if let event = nightStore.events.first(where: { $0.id == id }) { try await service.pushEvent(event, logs: nightStore.logs(of: id)) }
             else { gone = true; try await service.deleteEvent(id) }
         case .drink(let id):
             if let entry = nightStore.entries.first(where: { $0.id == id }) { try await service.pushEntry(entry) }
@@ -140,7 +140,7 @@ final class CloudSync {
     func apply(_ data: FirebaseManager.PulledData, full: Bool = false) {
         if full { profileStats.held = true }
         guard isReady() else { return }
-        let nights = nightStore.mergeCloudEvents(data.events, allIds: data.eventIds, fence: data.writeFence)
+        let nights = nightStore.mergeCloudEvents(data.events, logs: data.nightLogs, allIds: data.eventIds, fence: data.writeFence)
         let drinks = nightStore.mergeCloudEntries(data.entries, allIds: data.entryIds, fence: data.writeFence)
         for id in nights.deletedElsewhere { nightOps.nightDeletedElsewhere(id) }
         for event in nights.needsSending { resend(.night(event.id)) }

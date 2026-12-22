@@ -146,13 +146,9 @@ final class DataStore {
 
     // MARK: - Events
 
-    func loadEvents() -> [NightEvent] {
-        loadList(NightEvent.self, key: "siptrack_events")
-    }
+    func loadEvents() -> [NightEvent] { loadList(NightEvent.self, key: "siptrack_events") }
 
-    func saveEvents(_ events: [NightEvent]) {
-        save(events, key: "siptrack_events")
-    }
+    func saveEvents(_ events: [NightEvent]) { save(events, key: "siptrack_events") }
 
     func createEvent(name: String?, drivingMode: Bool, bacLimit: Double?, userId: String?, startTime: Date = Date()) -> NightEvent {
         var events = loadEvents()
@@ -195,23 +191,15 @@ final class DataStore {
     // MARK: - Cloud ledger
 
     /// Which nights and drinks the account holds, and which changes are on their way (`CloudLedger`).
-    func loadCloudLedger() -> CloudLedger {
-        load(CloudLedger.self, key: "siptrack_cloud_ledger") ?? CloudLedger()
-    }
+    func loadCloudLedger() -> CloudLedger { load(CloudLedger.self, key: "siptrack_cloud_ledger") ?? CloudLedger() }
 
-    func saveCloudLedger(_ ledger: CloudLedger) {
-        save(ledger, key: "siptrack_cloud_ledger")
-    }
+    func saveCloudLedger(_ ledger: CloudLedger) { save(ledger, key: "siptrack_cloud_ledger") }
 
     // MARK: - Drink Entries
 
-    func loadEntries() -> [DrinkEntry] {
-        loadList(DrinkEntry.self, key: "siptrack_entries")
-    }
+    func loadEntries() -> [DrinkEntry] { loadList(DrinkEntry.self, key: "siptrack_entries") }
 
-    func saveEntries(_ entries: [DrinkEntry]) {
-        save(entries, key: "siptrack_entries")
-    }
+    func saveEntries(_ entries: [DrinkEntry]) { save(entries, key: "siptrack_entries") }
 
     func addEntry(_ entry: DrinkEntry) { edit(DrinkEntry.self, "siptrack_entries") { $0.append(entry) } }
 
@@ -221,13 +209,9 @@ final class DataStore {
 
     // MARK: - Water Entries
 
-    func loadWaterEntries() -> [WaterEntry] {
-        loadList(WaterEntry.self, key: "siptrack_water")
-    }
+    func loadWaterEntries() -> [WaterEntry] { loadList(WaterEntry.self, key: "siptrack_water") }
 
-    func saveWaterEntries(_ entries: [WaterEntry]) {
-        save(entries, key: "siptrack_water")
-    }
+    func saveWaterEntries(_ entries: [WaterEntry]) { save(entries, key: "siptrack_water") }
 
     func addWaterEntry(_ entry: WaterEntry) { edit(WaterEntry.self, "siptrack_water") { $0.append(entry) } }
 
@@ -235,13 +219,9 @@ final class DataStore {
 
     // MARK: - Food Entries
 
-    func loadFoodEntries() -> [FoodEntry] {
-        loadList(FoodEntry.self, key: "siptrack_food")
-    }
+    func loadFoodEntries() -> [FoodEntry] { loadList(FoodEntry.self, key: "siptrack_food") }
 
-    func saveFoodEntries(_ entries: [FoodEntry]) {
-        save(entries, key: "siptrack_food")
-    }
+    func saveFoodEntries(_ entries: [FoodEntry]) { save(entries, key: "siptrack_food") }
 
     func addFoodEntry(_ entry: FoodEntry) { edit(FoodEntry.self, "siptrack_food") { $0.append(entry) } }
 
@@ -249,53 +229,33 @@ final class DataStore {
 
     // MARK: - Drink Types
 
-    func loadCustomDrinkTypes() -> [DrinkType] {
-        loadList(DrinkType.self, key: "siptrack_drink_types")
-    }
+    func loadCustomDrinkTypes() -> [DrinkType] { loadList(DrinkType.self, key: "siptrack_drink_types") }
 
-    func saveCustomDrinkTypes(_ types: [DrinkType]) {
-        save(types, key: "siptrack_drink_types")
-    }
+    func saveCustomDrinkTypes(_ types: [DrinkType]) { save(types, key: "siptrack_drink_types") }
 
     // MARK: - User Profile
 
-    func loadUserProfile() -> UserProfile {
-        load(UserProfile.self, key: "siptrack_profile") ?? UserProfile()
-    }
+    func loadUserProfile() -> UserProfile { load(UserProfile.self, key: "siptrack_profile") ?? UserProfile() }
 
-    func saveUserProfile(_ profile: UserProfile) {
-        save(profile, key: "siptrack_profile")
-    }
+    func saveUserProfile(_ profile: UserProfile) { save(profile, key: "siptrack_profile") }
 
     // MARK: - Challenges
 
-    func loadChallenges() -> [Challenge] {
-        loadList(Challenge.self, key: "siptrack_challenges")
-    }
+    func loadChallenges() -> [Challenge] { loadList(Challenge.self, key: "siptrack_challenges") }
 
-    func saveChallenges(_ challenges: [Challenge]) {
-        save(challenges, key: "siptrack_challenges")
-    }
+    func saveChallenges(_ challenges: [Challenge]) { save(challenges, key: "siptrack_challenges") }
 
     // MARK: - Coach Reports
 
-    func loadCoachReports() -> [CoachReport] {
-        loadList(CoachReport.self, key: "siptrack_coach_reports")
-    }
+    func loadCoachReports() -> [CoachReport] { loadList(CoachReport.self, key: "siptrack_coach_reports") }
 
-    func saveCoachReports(_ reports: [CoachReport]) {
-        save(reports, key: "siptrack_coach_reports")
-    }
+    func saveCoachReports(_ reports: [CoachReport]) { save(reports, key: "siptrack_coach_reports") }
 
     // MARK: - Night Recoveries
 
-    func loadNightRecoveries() -> [NightRecovery] {
-        loadList(NightRecovery.self, key: "siptrack_night_recoveries")
-    }
+    func loadNightRecoveries() -> [NightRecovery] { loadList(NightRecovery.self, key: "siptrack_night_recoveries") }
 
-    func saveNightRecoveries(_ recoveries: [NightRecovery]) {
-        save(recoveries, key: "siptrack_night_recoveries")
-    }
+    func saveNightRecoveries(_ recoveries: [NightRecovery]) { save(recoveries, key: "siptrack_night_recoveries") }
 
     // MARK: - Morning plans
 
@@ -307,9 +267,7 @@ final class DataStore {
         load([String: MorningRecord].self, key: "siptrack_morning_plans") ?? [:]
     }
 
-    func saveMorningPlans(_ plans: [String: MorningRecord]) {
-        save(plans, key: "siptrack_morning_plans")
-    }
+    func saveMorningPlans(_ plans: [String: MorningRecord]) { save(plans, key: "siptrack_morning_plans") }
     #endif
 
     // MARK: - Ceiling Crossings
@@ -319,13 +277,9 @@ final class DataStore {
     // and deliberately not a field on NightEvent, whose shape is the Firestore
     // document.
 
-    func loadCeilingCrossedEventIds() -> Set<String> {
-        load(Set<String>.self, key: "siptrack_ceiling_crossed") ?? []
-    }
+    func loadCeilingCrossedEventIds() -> Set<String> { load(Set<String>.self, key: "siptrack_ceiling_crossed") ?? [] }
 
-    func saveCeilingCrossedEventIds(_ ids: Set<String>) {
-        save(ids, key: "siptrack_ceiling_crossed")
-    }
+    func saveCeilingCrossedEventIds(_ ids: Set<String>) { save(ids, key: "siptrack_ceiling_crossed") }
 
     // MARK: - Local night stories
 

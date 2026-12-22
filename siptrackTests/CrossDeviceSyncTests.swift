@@ -39,6 +39,79 @@ struct CrossDeviceSyncTests {
         night.finishCloudWrite(key, write: night.beginCloudWrite(key))
     }
 
+    // MARK: - A night's water, food, stomach and target
+
+    private func glass(_ id: String, on night: String) -> WaterEntry {
+        WaterEntry(id: id, eventId: night, timestamp: start.addingTimeInterval(120), volumeMl: 250)
+    }
+
+    private func meal(_ id: String, on night: String) -> FoodEntry {
+        FoodEntry(id: id, eventId: night, type: .fullMeal, timestamp: start.addingTimeInterval(30))
+    }
+
+    @Test func aNightComesWithTheWaterFoodAndStomachLoggedOnAnotherPhone() {
+        let night = store()
+        var cloud = ended("n1")
+        (cloud.stomachState, cloud.targetBAC) = (.snack, 0.06)
+        let logs = CloudNightLogs(water: [glass("w1", on: "n1")], food: [meal("f1", on: "n1")])
+
+        #expect(night.mergeCloudEvents([cloud], logs: ["n1": logs], allIds: ["n1"]).changed)
+
+        #expect(night.water(on: "n1").map(\.id) == ["w1"])
+        #expect(night.food(on: "n1").map(\.id) == ["f1"])
+        #expect(night.events.first?.stomachState == .snack && night.events.first?.targetBAC == 0.06)
+        // And they were saved: the next launch has them.
+        #expect(store().water(on: "n1").count == 1 && store().food(on: "n1").count == 1)
+    }
+
+    @Test func aGlassRemovedElsewhereGoesHereAndOneAddedComes() {
+        let night = store()
+        night.events = [ended("n1")]
+        night.waterEntries = [glass("w1", on: "n1"), glass("other", on: "n2")]
+        uploaded(night, .night("n1"))
+
+        let logs = CloudNightLogs(water: [glass("w2", on: "n1")])
+        #expect(night.mergeCloudEvents([ended("n1")], logs: ["n1": logs], allIds: ["n1"]).changed)
+
+        #expect(night.waterEntries.map(\.id).sorted() == ["other", "w2"])
+    }
+
+    @Test func aNightAnOlderAppWroteKeepsThisPhonesWaterAndFood() {
+        let night = store()
+        night.events = [ended("n1")]
+        night.waterEntries = [glass("w1", on: "n1")]
+        night.foodEntries = [meal("f1", on: "n1")]
+        uploaded(night, .night("n1"))
+
+        #expect(!night.mergeCloudEvents([ended("n1")], allIds: ["n1"]).changed)
+        #expect(night.water(on: "n1").count == 1 && night.food(on: "n1").count == 1)
+    }
+
+    @Test func theRunningNightKeepsItsOwnWaterWhateverAPullSays() {
+        let night = store()
+        var running = ended("n1")
+        running.endTime = nil
+        night.events = [running]
+        night.waterEntries = [glass("w1", on: "n1")]
+        uploaded(night, .night("n1"))
+
+        night.mergeCloudEvents([running], logs: ["n1": CloudNightLogs()], allIds: ["n1"])
+
+        #expect(night.water(on: "n1").map(\.id) == ["w1"])
+    }
+
+    @Test func aNightsLogsAreReadFromItsDocument() {
+        let doc: [String: Any] = [
+            "water": [["id": "w1", "at": 1_796_000_000_000.0, "ml": 300.0], ["id": "bad"]],
+            "food": [["id": "f1", "at": 1_796_000_000_000.0, "type": "snack"], ["id": "f2", "at": 1.0, "type": "pizza"]],
+        ]
+        let logs = FirebaseManager.nightLogs(doc, eventId: "n1")
+        #expect(logs?.water.map(\.volumeMl) == [300] && logs?.water.first?.eventId == "n1")
+        #expect(logs?.food.map(\.type) == [.snack])
+        // A night an older app wrote, without the fields: nothing is known, not "none".
+        #expect(FirebaseManager.nightLogs(["started_at": 1.0], eventId: "n1") == nil)
+    }
+
     // MARK: - Nights
 
     @Test func aNightDeletedElsewhereIsReportedOnceTheServerSaysSo() {
