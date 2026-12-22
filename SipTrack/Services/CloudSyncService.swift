@@ -9,6 +9,8 @@ protocol CloudSyncService {
     func attempt(_ operation: () async throws -> Void) async -> Bool
     func pushEvent(_ event: NightEvent) async throws
     func pushEntry(_ entry: DrinkEntry) async throws
+    func deleteEvent(_ id: String) async throws
+    func deleteEntry(_ id: String) async throws
     func pushDrinkType(_ type: DrinkType) async throws
     func deleteDrinkType(_ id: String) async throws
     func pushChallenge(_ challenge: Challenge) async throws
@@ -25,6 +27,8 @@ struct FirebaseCloudSync: CloudSyncService {
     func attempt(_ operation: () async throws -> Void) async -> Bool { await firebase.attempt(operation) }
     func pushEvent(_ event: NightEvent) async throws { try await firebase.pushEvent(event) }
     func pushEntry(_ entry: DrinkEntry) async throws { try await firebase.pushEntry(entry) }
+    func deleteEvent(_ id: String) async throws { try await firebase.deleteEvent(id) }
+    func deleteEntry(_ id: String) async throws { try await firebase.deleteEntry(id) }
     func pushDrinkType(_ type: DrinkType) async throws { try await firebase.pushDrinkType(type) }
     func deleteDrinkType(_ id: String) async throws { try await firebase.deleteDrinkType(id) }
     func pushChallenge(_ challenge: Challenge) async throws { try await firebase.pushChallenge(challenge) }

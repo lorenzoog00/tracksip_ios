@@ -8,6 +8,7 @@ final class FakeCloudSync: CloudSyncService {
     enum Call: Equatable {
         case event(String), entry(String), drinkType(String), deleteDrinkType(String)
         case challenge(String), deleteChallenge(String), profile(explicitShareStats: Bool), deleteCoachReport(String)
+        case deleteEvent(String), deleteEntry(String)
     }
 
     var calls: [Call] = []
@@ -22,6 +23,8 @@ final class FakeCloudSync: CloudSyncService {
     }
     func pushEvent(_ event: NightEvent) async throws { try record(.event(event.id)) }
     func pushEntry(_ entry: DrinkEntry) async throws { try record(.entry(entry.id)) }
+    func deleteEvent(_ id: String) async throws { try record(.deleteEvent(id)) }
+    func deleteEntry(_ id: String) async throws { try record(.deleteEntry(id)) }
     func pushDrinkType(_ type: DrinkType) async throws { try record(.drinkType(type.id)) }
     func deleteDrinkType(_ id: String) async throws { try record(.deleteDrinkType(id)) }
     func pushChallenge(_ challenge: Challenge) async throws { try record(.challenge(challenge.id)) }
@@ -169,6 +172,43 @@ struct CloudSyncTests {
             await settle { cloud.calls.contains(.profile(explicitShareStats: false)) }
             #expect(cloud.pulls == pulls + 1)
             #expect(cloud.calls.filter { $0 == .event("n1") }.count == 1)
+        }
+    }
+
+    @Test func aPullRemovesAnEndedNightDeletedOnAnotherDevice() async throws {
+        try await withAppState { state in
+            state.session.currentUserId = "me"
+            state.nightStore.events = [night("n1"), night("n2")]
+            state.nightStore.entries = [entry("d1", night: "n1")]
+            let write = state.nightStore.beginCloudWrite(.night("n1"))
+            state.nightStore.finishCloudWrite(.night("n1"), write: write)
+            var data = cloud.pulled
+            data.events = [night("n2")]
+            data.succeeded = true
+            data.eventIds = ["n2"]
+            data.entryIds = []
+
+            state.cloudSync.apply(data)
+
+            #expect(state.nightStore.events.map(\.id) == ["n2"])
+            #expect(state.nightStore.entries.isEmpty)
+            #expect(!cloud.calls.contains(.deleteEvent("n1")))
+            state.session.currentUserId = nil
+        }
+    }
+
+    @Test func retrySendsADeleteThatNeverArrived() async throws {
+        try await withAppState { state in
+            state.session.currentUserId = "me"
+            _ = state.nightStore.beginCloudWrite(.night("gone"))
+            #expect(state.nightStore.unsentDeletes == [.night("gone")])
+
+            state.cloudSync.retrySync()
+            await settle { cloud.calls.contains(.profile(explicitShareStats: false)) }
+
+            #expect(cloud.calls.contains(.deleteEvent("gone")))
+            #expect(state.nightStore.unsentDeletes.isEmpty)
+            state.session.currentUserId = nil
         }
     }
 

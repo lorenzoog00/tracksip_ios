@@ -86,8 +86,18 @@ final class CloudSync {
             apply(await service.pullUserData())
             var failed = false
             let fb = service
-            for event in nightStore.events { if await !fb.attempt({ try await fb.pushEvent(event) }) { failed = true } }
-            for entry in nightStore.entries { if await !fb.attempt({ try await fb.pushEntry(entry) }) { failed = true } }
+            for event in nightStore.events {
+                if await !resend(.night(event.id), { try await fb.pushEvent(event) }) { failed = true }
+            }
+            for entry in nightStore.entries {
+                if await !resend(.drink(entry.id), { try await fb.pushEntry(entry) }) { failed = true }
+            }
+            for key in nightStore.unsentDeletes {
+                switch key {
+                case .night(let id): if await !resend(key, deleting: true, { try await fb.deleteEvent(id) }) { failed = true }
+                case .drink(let id): if await !resend(key, deleting: true, { try await fb.deleteEntry(id) }) { failed = true }
+                }
+            }
             for dt in catalog.customDrinkTypes { if await !fb.attempt({ try await fb.pushDrinkType(dt) }) { failed = true } }
             for ch in challenges.challenges { if await !fb.attempt({ try await fb.pushChallenge(ch) }) { failed = true } }
             let current = profile.userProfile
@@ -96,14 +106,29 @@ final class CloudSync {
         }
     }
 
+    /// One write of "Retry", marked in the ledger like every other (`NightOperations.send`).
+    private func resend(_ key: CloudLedger.Key, deleting: Bool = false,
+                        _ write: @escaping () async throws -> Void) async -> Bool {
+        let number = nightStore.beginCloudWrite(key)
+        guard await service.attempt(write) else { return false }
+        nightStore.finishCloudWrite(key, write: number, deleted: deleting)
+        return true
+    }
+
     // Called after sign-in: merges cloud data into local storage without wiping local records.
     // `full`: after sign-in or launch, the profile stats are published once the account's
     // nights are merged (the merge releases the hold).
     func apply(_ data: FirebaseManager.PulledData, full: Bool = false) {
         if full { profileStats.held = true }
         guard isReady() else { return }
-        let incognitoChanged = nightStore.mergeCloudEvents(data.events)
-        nightStore.mergeCloudEntries(data.entries)
+        let nights = nightStore.mergeCloudEvents(data.events, allIds: data.eventIds)
+        let drinks = nightStore.mergeCloudEntries(data.entries, allIds: data.entryIds)
+        for id in nights.deletedElsewhere { nightOps.nightDeletedElsewhere(id) }
+        for event in nights.needsSending { nightOps.send(event) }
+        for entry in drinks.needsSending { nightOps.send(entry) }
+        // Nights added, edited or deleted on another device change the stats too.
+        if nights.changed || drinks.changed || !nights.deletedElsewhere.isEmpty { profileStats.held = true }
+        let incognitoChanged = nights.incognitoChanged
 
         catalog.mergeCloud(data.drinkTypes)
         challenges.mergeCloud(data.challenges)

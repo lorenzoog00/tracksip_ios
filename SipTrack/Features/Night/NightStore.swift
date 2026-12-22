@@ -20,6 +20,14 @@ protocol NightStorage: AnyObject {
     func loadFoodEntries() -> [FoodEntry]
     func addFoodEntry(_ entry: FoodEntry)
     func deleteFoodEntry(_ id: String)
+    func loadCloudLedger() -> CloudLedger
+    func saveCloudLedger(_ ledger: CloudLedger)
+}
+
+extension NightStorage {
+    /// A store that keeps no ledger: every record counts as never uploaded.
+    func loadCloudLedger() -> CloudLedger { CloudLedger() }
+    func saveCloudLedger(_ ledger: CloudLedger) {}
 }
 
 extension DataStore: NightStorage {}
@@ -54,6 +62,8 @@ final class NightStore {
     var photoRevision = 0
 
     @ObservationIgnored var sources = NightSources()
+    /// Which nights and drinks the account holds, and which changes are on their way.
+    @ObservationIgnored private(set) var cloudLedger = CloudLedger()
     private let storage: NightStorage
 
     init(storage: NightStorage) {
@@ -70,36 +80,79 @@ final class NightStore {
         entries      = storage.loadEntries()
         waterEntries = storage.loadWaterEntries()
         foodEntries  = storage.loadFoodEntries()
+        cloudLedger  = storage.loadCloudLedger()
     }
 
     /// Forgets every night and log in memory. The files are the caller's to clear.
     func clear() {
         events = []; entries = []; waterEntries = []; foodEntries = []
+        cloudLedger = CloudLedger()
     }
 
-    /// Adds the nights another device started that this phone does not have yet. A night
-    /// already here keeps this phone's copy, except incognito: once another device turned it
-    /// on, this one stops sharing that night too. True when a night here became incognito.
-    @discardableResult
-    func mergeCloudEvents(_ cloud: [NightEvent]) -> Bool {
-        let localIds = Set(events.map(\.id))
-        let new = cloud.filter { !localIds.contains($0.id) }
-        let cloudIncognito = Dictionary(cloud.map { ($0.id, $0.incognito) }, uniquingKeysWith: { first, _ in first })
-        var merged = events
+    /// What a pull changed in the nights.
+    struct NightsMerge {
+        /// A night here became incognito.
         var incognitoChanged = false
-        for i in merged.indices {
-            guard let cloud = cloudIncognito[merged[i].id] else { continue }
-            let incognito = Self.mergedIncognito(local: merged[i].incognito, cloud: cloud)
-            if incognito != merged[i].incognito {
-                merged[i].incognito = incognito
-                incognitoChanged = true
+        /// The ended nights another device deleted: the caller removes them (`NightOperations`).
+        var deletedElsewhere: [String] = []
+        /// Nights added or edited from the account.
+        var changed = false
+        /// Nights this phone holds differently from the account and never sent: they go up.
+        var needsSending: [NightEvent] = []
+    }
+
+    /// Brings in the account's nights.
+    ///
+    /// - A night this phone lacks is added, unless its delete is still on its way.
+    /// - A night both hold: incognito is sticky (on in the account stays on here). The other
+    ///   fields take the account's copy when the account already had this phone's last copy and
+    ///   nothing here is waiting to go up; a night not known to be uploaded keeps this phone's
+    ///   copy and is sent. The running night always keeps this phone's copy.
+    /// - `allIds`, the ids of every night document, only from a server read: an ended night the
+    ///   account held, missing now, with nothing here on its way, was deleted on another device.
+    @discardableResult
+    func mergeCloudEvents(_ cloud: [NightEvent], allIds: Set<String>? = nil) -> NightsMerge {
+        var result = NightsMerge()
+        var ledger = cloudLedger
+        let cloudById = Dictionary(cloud.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        var merged: [NightEvent] = []
+        for var local in events {
+            let key = CloudLedger.Key.night(local.id)
+            guard let remote = cloudById[local.id] else {
+                if let allIds, !allIds.contains(local.id), ledger.isInCloud(key), !ledger.isPending(key), !local.isActive {
+                    result.deletedElsewhere.append(local.id)
+                }
+                merged.append(local)
+                continue
             }
+            let incognito = Self.mergedIncognito(local: local.incognito, cloud: remote.incognito)
+            if incognito != local.incognito {
+                local.incognito = incognito
+                result.incognitoChanged = true
+            }
+            if !CloudFields.same(local, remote), !ledger.isPending(key), !local.isActive {
+                if ledger.isInCloud(key) {
+                    local = CloudFields.taking(remote, into: local)
+                    result.changed = true
+                } else {
+                    result.needsSending.append(local)
+                }
+            }
+            ledger.seen(key, inCloud: true)
+            merged.append(local)
         }
-        if incognitoChanged || !new.isEmpty {
-            events = merged + new
+        let localIds = Set(events.map(\.id))
+        for remote in cloud where !localIds.contains(remote.id) && !ledger.isPending(.night(remote.id)) {
+            merged.append(remote)
+            ledger.seen(.night(remote.id), inCloud: true)
+            result.changed = true
+        }
+        if result.changed || result.incognitoChanged {
+            events = merged
             storage.saveEvents(events)
         }
-        return incognitoChanged
+        saveLedger(ledger)
+        return result
     }
 
     /// Incognito is sticky across devices: a night incognito in the cloud stays
@@ -108,13 +161,102 @@ final class NightStore {
         cloud == true ? true : local
     }
 
-    /// Adds the drinks another device logged that this phone does not have yet.
-    func mergeCloudEntries(_ cloud: [DrinkEntry]) {
-        let localIds = Set(entries.map { $0.id })
-        let new = cloud.filter { !localIds.contains($0.id) }
-        guard !new.isEmpty else { return }
-        entries.append(contentsOf: new)
-        storage.saveEntries(entries)
+    /// What a pull changed in the drinks.
+    struct DrinksMerge {
+        /// Drinks added, edited or removed from the account.
+        var changed = false
+        /// Drinks this phone holds differently from the account and never sent: they go up.
+        var needsSending: [DrinkEntry] = []
+    }
+
+    /// Brings in the account's drinks, by the rules of `mergeCloudEvents`: a drink of a night
+    /// this phone does not hold is left out, and the running night's drinks are only added to.
+    @discardableResult
+    func mergeCloudEntries(_ cloud: [DrinkEntry], allIds: Set<String>? = nil) -> DrinksMerge {
+        var result = DrinksMerge()
+        var ledger = cloudLedger
+        let nights = Dictionary(events.map { ($0.id, $0.isActive) }, uniquingKeysWith: { first, _ in first })
+        let cloudById = Dictionary(cloud.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        var merged: [DrinkEntry] = []
+        for local in entries {
+            let key = CloudLedger.Key.drink(local.id)
+            let settled = !ledger.isPending(key) && nights[local.eventId] == false
+            guard let remote = cloudById[local.id] else {
+                if let allIds, !allIds.contains(local.id), ledger.isInCloud(key), settled {
+                    ledger.seen(key, inCloud: false)
+                    result.changed = true
+                } else {
+                    merged.append(local)
+                }
+                continue
+            }
+            if !CloudFields.same(local, remote), settled {
+                if ledger.isInCloud(key) {
+                    merged.append(CloudFields.taking(remote, into: local))
+                    result.changed = true
+                } else {
+                    merged.append(local)
+                    result.needsSending.append(local)
+                }
+            } else {
+                merged.append(local)
+            }
+            ledger.seen(key, inCloud: true)
+        }
+        let localIds = Set(entries.map(\.id))
+        for remote in cloud where !localIds.contains(remote.id) && nights[remote.eventId] != nil
+            && !ledger.isPending(.drink(remote.id)) {
+            merged.append(remote)
+            ledger.seen(.drink(remote.id), inCloud: true)
+            result.changed = true
+        }
+        if result.changed {
+            let kept = Set(merged.map(\.id))
+            for gone in entries where !kept.contains(gone.id) { drinkUndo.withdraw(gone.id) }
+            entries = merged
+            storage.saveEntries(entries)
+        }
+        saveLedger(ledger)
+        return result
+    }
+
+    // MARK: - The account's copy
+
+    /// A write of `key` to the account is leaving now. Returns its number for `finishCloudWrite`.
+    /// Signed out, a write reaches no account and "succeeds" doing nothing: the ledger is left
+    /// alone (0), or the next sign-in would take those records for deleted.
+    func beginCloudWrite(_ key: CloudLedger.Key) -> Int {
+        guard sources.uid() != nil else { return 0 }
+        var ledger = cloudLedger
+        let number = ledger.begin(key)
+        saveLedger(ledger)
+        return number
+    }
+
+    /// The write numbered `write` reached the account.
+    func finishCloudWrite(_ key: CloudLedger.Key, write: Int, deleted: Bool = false) {
+        guard write != 0, sources.uid() != nil else { return }
+        var ledger = cloudLedger
+        ledger.finished(key, write: write, deleted: deleted)
+        saveLedger(ledger)
+    }
+
+    /// Deletes made here that have not reached the account: "Retry" sends them again.
+    var unsentDeletes: [CloudLedger.Key] {
+        let nights = Set(events.map(\.id))
+        let drinks = Set(entries.map(\.id))
+        return cloudLedger.pendingKeys.filter { key in
+            switch key {
+            case .night(let id): return !nights.contains(id)
+            case .drink(let id): return !drinks.contains(id)
+            }
+        }
+    }
+
+    private func saveLedger(_ ledger: CloudLedger) {
+        guard ledger != cloudLedger else { return }
+        cloudLedger = ledger
+        storage.saveCloudLedger(ledger)
     }
 
     // MARK: - Nights

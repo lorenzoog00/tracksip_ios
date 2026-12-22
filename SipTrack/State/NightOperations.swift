@@ -65,7 +65,7 @@ final class NightOperations {
         monitoring.event(.nightStarted)
         monitoring.step("night", "event=\(Breadcrumb.short(event.id)) start=\(SharedNight.startMs(ofLocalNight: event.startTime))")
         Haptics.shared.play(.light)
-        push { try await FirebaseManager.shared.pushEvent(event) }
+        send(.night(event.id)) { try await FirebaseManager.shared.pushEvent(event) }
         WatchBridge.shared.pushState()
         liveNight.nightStarted(event)
         sharedNight.sync()
@@ -115,7 +115,7 @@ final class NightOperations {
         nightStore.deleteEvent(id)
         reports.forget(eventId: id)
         liveNight.refreshWaterReminder()
-        push { try await FirebaseManager.shared.deleteEvent(id) }
+        send(.night(id), deleting: true) { try await FirebaseManager.shared.deleteEvent(id) }
         // The night's plan doc (or old brief) goes with it: a plan holds that
         // morning's symptoms, and a reinstall would otherwise restore it.
         push { try await FirebaseManager.shared.deleteNightRecovery(eventId: id) }
@@ -129,7 +129,37 @@ final class NightOperations {
     private func updateEvent(id: String, explicitIncognito: Bool = false,
                              mutate: (inout NightEvent) -> Void) {
         guard let updated = nightStore.updateEvent(id: id, mutate: mutate) else { return }
-        push { try await FirebaseManager.shared.pushEvent(updated, explicitIncognito: explicitIncognito) }
+        send(.night(id)) { try await FirebaseManager.shared.pushEvent(updated, explicitIncognito: explicitIncognito) }
+    }
+
+    /// Sends one write of a night or a drink, marked in the ledger until the account has it
+    /// (`CloudLedger`): until then a pull keeps this phone's copy.
+    private func send(_ key: CloudLedger.Key, deleting: Bool = false, _ write: @escaping () async throws -> Void) {
+        let number = nightStore.beginCloudWrite(key)
+        push { [nightStore] in
+            try await write()
+            await nightStore.finishCloudWrite(key, write: number, deleted: deleting)
+        }
+    }
+
+    // MARK: - The account's changes
+
+    /// An ended night another device deleted: it goes from this phone, with its logs, its
+    /// photos and its check-in. Nothing is sent: the account no longer has it.
+    func nightDeletedElsewhere(_ id: String) {
+        nightStore.deleteEvent(id)
+        reports.forget(eventId: id)
+        liveNight.refreshWaterReminder()
+    }
+
+    /// A night this phone holds differently from the account and never sent goes up.
+    func send(_ event: NightEvent) {
+        send(.night(event.id)) { try await FirebaseManager.shared.pushEvent(event) }
+    }
+
+    /// A drink this phone holds differently from the account and never sent goes up.
+    func send(_ entry: DrinkEntry) {
+        send(.drink(entry.id)) { try await FirebaseManager.shared.pushEntry(entry) }
     }
 
     // MARK: - Entries
@@ -150,7 +180,7 @@ final class NightOperations {
         photoNudge.drinkLogged(on: eventId, incognito: nightStore.events.first { $0.id == eventId }?.isIncognito ?? true,
                                activeEventId: activeEvent?.id)
         liveNight.nightChanged(eventId)
-        push { try await FirebaseManager.shared.pushEntry(entry) }
+        send(.drink(entry.id)) { try await FirebaseManager.shared.pushEntry(entry) }
         WatchBridge.shared.pushState()
         sharedNight.sync()
         liveNight.refreshIdleReminder()
@@ -159,14 +189,14 @@ final class NightOperations {
 
     func updateEntry(_ entry: DrinkEntry) {
         nightStore.updateDrink(entry)
-        push { try await FirebaseManager.shared.pushEntry(entry) }
+        send(.drink(entry.id)) { try await FirebaseManager.shared.pushEntry(entry) }
         entriesChanged(on: entry.eventId)
     }
 
     /// Puts a removed drink back as it was: no new-drink buzz, toast or warnings.
     func restoreEntry(_ entry: DrinkEntry) {
         guard hasNight(entry.eventId), nightStore.restoreDrink(entry) else { return }
-        push { try await FirebaseManager.shared.pushEntry(entry) }
+        send(.drink(entry.id)) { try await FirebaseManager.shared.pushEntry(entry) }
         entriesChanged(on: entry.eventId)
     }
 
@@ -186,7 +216,7 @@ final class NightOperations {
         let releasesLatch = liveNight.ceilingLatchReleases(removingEntry: id)
         // Takes its undo toast down with it.
         nightStore.deleteDrink(id)
-        push { try await FirebaseManager.shared.deleteEntry(id) }
+        send(.drink(id), deleting: true) { try await FirebaseManager.shared.deleteEntry(id) }
         // Warnings on screen were computed with the drink in the night.
         liveNight.dismissWarnings()
         // Undoing a drink changes the curve, so the lock screen and the push

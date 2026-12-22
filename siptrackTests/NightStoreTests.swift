@@ -137,6 +137,7 @@ struct NightStoreTests {
 
     @Test func theCloudOnlyAddsDrinksThisPhoneLacks() {
         let night = store()
+        night.events = [event("n1")]
         night.entries = [drink("d1", on: "n1", quantity: 1)]
 
         night.mergeCloudEntries([drink("d1", on: "n1", quantity: 9), drink("d2", on: "n1")])
@@ -207,13 +208,13 @@ struct NightStoreTests {
         var cloudMine = mine
         cloudMine.incognito = false
 
-        #expect(night.mergeCloudEvents([cloudMine, cloudShared, event("n3")]))
+        #expect(night.mergeCloudEvents([cloudMine, cloudShared, event("n3")]).incognitoChanged)
 
         #expect(night.events.map(\.id) == ["n1", "n2", "n3"])
         #expect(night.events.map(\.incognito) == [true, true, nil])
         #expect(night.events[1].notes == "local")
         #expect(disk.loadEvents().map(\.id) == ["n1", "n2", "n3"])
-        #expect(!night.mergeCloudEvents([cloudShared]))
+        #expect(!night.mergeCloudEvents([cloudShared]).incognitoChanged)
     }
 
     @Test func theRunningAndEndedNightsAreTheSignedInAccounts() {

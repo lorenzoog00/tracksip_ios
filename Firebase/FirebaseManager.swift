@@ -800,6 +800,10 @@ final class FirebaseManager: ObservableObject {
         var profileMissing: Bool = false
         /// Nights the server ended after 7 quiet hours (`idleEndedIds`).
         var idleEndedIds: Set<String> = []
+        /// The id of every night and drink document, read from the server (nil when the read
+        /// failed or came from the offline cache): what is missing was deleted.
+        var eventIds: Set<String>? = nil
+        var entryIds: Set<String>? = nil
     }
 
     func pullUserData() async -> PulledData {
@@ -930,7 +934,14 @@ final class FirebaseManager: ObservableObject {
                           challenges: challenges, profile: profile, coachReports: coachReports,
                           succeeded: eDocs.map { !$0.metadata.isFromCache } ?? false,
                           profileMissing: pDoc.map { !$0.exists && !$0.metadata.isFromCache } ?? false,
-                          idleEndedIds: Self.idleEndedIds(eDocs?.documents.map { (id: $0.documentID, data: $0.data()) } ?? []))
+                          idleEndedIds: Self.idleEndedIds(eDocs?.documents.map { (id: $0.documentID, data: $0.data()) } ?? []),
+                          eventIds: Self.serverIds(eDocs), entryIds: Self.serverIds(entDocs))
+    }
+
+    /// Every document id of a server read; nil for a failed or cached one.
+    private static func serverIds(_ snapshot: QuerySnapshot?) -> Set<String>? {
+        guard let snapshot, !snapshot.metadata.isFromCache else { return nil }
+        return Set(snapshot.documents.map(\.documentID))
     }
 
     // MARK: - AI Coach Report (Firestore trigger)
