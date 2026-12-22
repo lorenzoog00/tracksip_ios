@@ -224,10 +224,12 @@ struct LiveNightTests {
         let limit = BACCalculator.drivingThreshold(limit: 0.02)
         #expect(update.bac > limit)
         #expect(update.stage.name == IntoxicationStage.stage(for: update.bac).name)
-        let toDrive = BACCalculator.hoursToReduceBAC(from: update.bac, to: limit,
-                                                     beta: BACCalculator.eliminationRate(profile: profile))
+        // Read off the night's curve, so never earlier than the level now alone would say.
+        let toDrive = state.nightStore.hoursToDrive(for: night.id, limit: 0.02, now: system.now)
         #expect(update.safeToDriveAt == system.now.addingTimeInterval(toDrive * 3600))
-        let toSober = BACCalculator.hoursToZeroBAC(update.bac, profile: profile)
+        #expect(toDrive >= BACCalculator.hoursToReduceBAC(from: update.bac, to: limit,
+                                                         beta: BACCalculator.eliminationRate(profile: profile)) - 0.01)
+        let toSober = state.nightStore.hoursToSober(for: night.id, now: system.now)
         #expect(update.soberAt == system.now.addingTimeInterval(toSober * 3600))
     }
 

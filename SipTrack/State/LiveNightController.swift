@@ -242,19 +242,14 @@ final class LiveNightController {
         let profile = profile
         let resolvedBAC = bac ?? nights.currentBAC(for: eventId)
 
+        // Both from the night's projected curve, so a drink still being absorbed counts.
         var safeToDriveAt: Date? = nil
         if event.drivingMode {
-            let limit = BACCalculator.drivingThreshold(limit: event.bacLimit ?? profile.resolvedBACLimit)
-            if resolvedBAC > limit {
-                // Use the user's profile elimination rate so the lock-screen
-                // countdown matches the in-app DriveWarningBanner exactly.
-                let beta = BACCalculator.eliminationRate(profile: profile)
-                let hoursUntilSafe = BACCalculator.hoursToReduceBAC(from: resolvedBAC, to: limit, beta: beta)
-                safeToDriveAt = now.addingTimeInterval(hoursUntilSafe * 3600)
-            }
+            let limit = event.bacLimit ?? profile.resolvedBACLimit
+            let hours = nights.hoursToDrive(for: eventId, limit: limit, now: now)
+            if hours > 0 { safeToDriveAt = now.addingTimeInterval(hours * 3600) }
         }
-
-        let hoursToSober = BACCalculator.hoursToZeroBAC(resolvedBAC, profile: profile)
+        let hoursToSober = nights.hoursToSober(for: eventId, now: now)
         let drinkCount = nights.totalDrinks(for: eventId)
         system.updateLiveActivity(LockScreenNight(
             bac: resolvedBAC,

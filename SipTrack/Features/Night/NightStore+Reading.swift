@@ -31,6 +31,28 @@ extension NightStore {
         } ?? 0
     }
 
+    /// Hours until the night is under the driving limit for good; zero for no such night.
+    func hoursToDrive(for eventId: String, limit: Double, now: Date = .now) -> Double {
+        guard let log = log(forEventId: eventId) else { return 0 }
+        let (drinkTypes, profile) = (sources.drinkTypes(), sources.profile())
+        return NightStats.hoursToDrive(
+            curve: NightStats.timeline(log, drinkTypes: drinkTypes, profile: profile),
+            currentBAC: NightStats.currentBAC(log, drinkTypes: drinkTypes, profile: profile, asOf: now),
+            limit: limit, profile: profile, now: now
+        )
+    }
+
+    /// Hours until the night is back to zero for good; zero for no such night.
+    func hoursToSober(for eventId: String, now: Date = .now) -> Double {
+        guard let log = log(forEventId: eventId) else { return 0 }
+        let (drinkTypes, profile) = (sources.drinkTypes(), sources.profile())
+        return NightStats.hoursToSober(
+            curve: NightStats.timeline(log, drinkTypes: drinkTypes, profile: profile),
+            currentBAC: NightStats.currentBAC(log, drinkTypes: drinkTypes, profile: profile, asOf: now),
+            profile: profile, now: now
+        )
+    }
+
     /// Peak BAC still ahead tonight, optionally with one more drink logged now.
     /// Used to warn before a drink rather than after the BAC has already risen.
     func projectedPeakBAC(forEventId eventId: String, addingDrinkTypeId dtId: String? = nil,

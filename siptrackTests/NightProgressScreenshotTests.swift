@@ -49,10 +49,11 @@ struct NightProgressScreenshotTests {
 
     // MARK: - Numbers
 
-    @Test func countsTheTimeToSoberFromTheLevelNow() throws {
+    @Test func countsTheTimeToSoberOnTheNightsCurve() throws {
         let night = Self.driving
         let sober = try #require(night.snapshot.cells.first { $0.id == "sober" })
-        let hours = BACCalculator.hoursToZeroBAC(night.bac, profile: Self.profile)
+        let hours = NightStats.hoursToSober(curve: night.review.timeline, currentBAC: night.bac,
+                                            profile: Self.profile, now: night.now)
         #expect(night.bac >= 0.005)
         #expect(sober.value == NightFormat.duration(hours * 3600))
         #expect(sober.label == "Sober around \(NightReview.time(night.now.addingTimeInterval(hours * 3600)))")
@@ -116,13 +117,11 @@ struct NightProgressScreenshotTests {
         let night = Self.driving
         let drive = try #require(night.snapshot.cells.first { $0.id == "drive" })
         let limit = Self.profile.resolvedBACLimit
-        let hours = NightStats.hoursToDrive(night.bac, limit: limit, profile: Self.profile)
+        let hours = NightStats.hoursToDrive(curve: night.review.timeline, currentBAC: night.bac, limit: limit,
+                                            profile: Self.profile, now: night.now)
         #expect(hours > 0)
         #expect(drive.value == NightFormat.duration(hours * 3600))
         #expect(drive.label == "Under the limit around \(NightReview.time(night.now.addingTimeInterval(hours * 3600)))")
-        let beta = BACCalculator.eliminationRate(profile: Self.profile)
-        #expect(DriveCountdown(hoursRemaining: hours)
-                == DriveCountdown(bac: night.bac, bacLimit: BACCalculator.drivingThreshold(limit: limit), beta: beta))
         #expect(night.snapshot.cells.suffix(3).map(\.id) == ["drive", "sober", "above"])
     }
 

@@ -10,17 +10,9 @@ import Testing
 @Suite(.serialized)
 @MainActor
 struct NightHeroScreenshotTests {
-    private static var profile: UserProfile {
-        var profile = UserProfile()
-        profile.weightKg = 80
-        profile.sex = .male
-        profile.birthYear = 1990
-        return profile
-    }
-
     private static func hero(_ bac: Double, limit: Double? = nil) -> AnyView {
         AnyView(
-            NightGlass(bac: bac, profile: profile, limit: limit, pours: 0, height: 230, isOnScreen: false)
+            NightGlass(bac: bac, hoursToSober: bac / 0.015, limit: limit, pours: 0, height: 230, isOnScreen: false)
                 .padding(.vertical, DSSpacing.l)
         )
     }

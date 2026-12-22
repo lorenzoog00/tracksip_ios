@@ -13,11 +13,6 @@ nonisolated struct DriveCountdown: Equatable {
         minutes = Int((hoursRemaining - Double(h)) * 60)
     }
 
-    /// `bacLimit` is the driving threshold itself (`BACCalculator.drivingThreshold`).
-    @MainActor
-    init(bac: Double, bacLimit: Double, beta: Double) {
-        self.init(hoursRemaining: BACCalculator.hoursToReduceBAC(from: bac, to: bacLimit, beta: beta))
-    }
 
     /// "~1h 20m", or "~20m" under an hour.
     var compactText: String {

@@ -151,14 +151,13 @@ struct NightScreen: View {
 
         return List {
             if event.drivingMode && bac >= bacLimit {
-                DriveWarningBanner(bac: bac, bacLimit: bacLimit,
-                                   beta: BACCalculator.eliminationRate(profile: profile.userProfile))
+                DriveWarningBanner(bac: bac, hoursToDrive: nights.hoursToDrive(for: eventId, limit: bacLimit))
                     .nightRow()
             }
 
             NightGlass(
                 bac: bac,
-                profile: profile.userProfile,
+                hoursToSober: nights.hoursToSober(for: eventId),
                 limit: event.drivingMode ? bacLimit : nil,
                 pours: drinkCount,
                 height: min(250, max(190, screenHeight * 0.32)),
