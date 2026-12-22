@@ -103,7 +103,7 @@ struct NightStoryTests {
         #expect(context.lastReturn == nil)
     }
 
-    @Test func videoIncludesEverySelectedPhotoAndGrowsWithTheStory() throws {
+    @Test func theReelUsesTheStorysPhotosInOrder() throws {
         let event = night("current", hour: 0)
         let assets = (1...48).map {
             StoryAsset(id: "photo-\($0)", timestamp: origin.addingTimeInterval(Double($0) * 120), isVideo: $0.isMultiple(of: 5))
@@ -114,20 +114,14 @@ struct NightStoryTests {
         let story = NightStory(review: review, assets: assets, state: state)
         let selected = assets.filter { $0.id != "photo-14" }
         #expect(story.moments.compactMap(\.asset).map(\.id) == selected.map(\.id))
-        #expect(story.moments.first?.id == "photo-1")
         #expect(story.moments.last?.id == "end")
-        let frames = story.videoFrameCounts(framesPerSecond: 30)
-        #expect(frames.count == story.moments.count)
-        #expect(frames.reduce(0, +) > 30 * 15)
-        for (moment, count) in zip(story.moments, frames) where moment.asset != nil {
-            #expect(count >= 60)
-        }
-        let shorter = NightStory(review: review, assets: Array(assets.prefix(5)), state: state)
-        #expect(frames.reduce(0, +) > shorter.videoFrameCounts(framesPerSecond: 30).reduce(0, +))
-        let peak = try #require(story.moments.indices.dropFirst().dropLast().max {
-            story.moments[$0].bac < story.moments[$1].bac
-        })
-        #expect(frames[peak] == frames.max())
+        let plan = try #require(ReelPlan(story: story, captions: [:]))
+        let photos = plan.beats.filter { $0.kind == .photo }.map(\.assetId)
+        #expect(photos.count == ReelPlan.maxPhotos)
+        #expect(!photos.contains("photo-14"))
+        let order = selected.map(\.id)
+        #expect(photos == photos.sorted { order.firstIndex(of: $0)! < order.firstIndex(of: $1)! })
+        #expect(plan.beats.first?.assetId == story.bestPhoto?.id)
     }
 
     @Test func timePerDrinkRunsFromTheFirstDrinkToTheLast() {

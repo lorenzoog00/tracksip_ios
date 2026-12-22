@@ -69,9 +69,7 @@ struct SummaryScreen: View {
                 destination.navigationTransition(.zoom(sourceID: photo.asset.id, in: photo.namespace))
             }
         }
-        .fullScreenCover(isPresented: $showingVideo) {
-            if let video = stories.savedVideo(of: eventId) { StoryMoviePreview(url: video) }
-        }
+        .fullScreenCover(isPresented: $showingVideo) { ReelScreen(eventId: eventId) }
         .sheet(item: $sharing) { ShareSheet(items: [$0.item]) }
         .onAppear {
             notes = event.notes ?? ""

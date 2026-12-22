@@ -123,6 +123,8 @@ final class Router {
             pendingCheckIn = PendingCheckIn(eventId: eventId, preselected: preselected)
         case .night(let eventId):
             pendingEventRoute = .event(eventId)
+        case .reel(let eventId):
+            pendingEventRoute = .reel(eventId)
         case .run(let command):
             runNightCommand(command)
         }

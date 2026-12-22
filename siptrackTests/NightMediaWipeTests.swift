@@ -38,6 +38,7 @@ struct NightMediaWipeTests {
         var state = NightStoryState()
         state.setCaption("Best round", for: "peak")
         state.excludedAssetIds.insert(assetId)
+        state.videoKey = "reel-1 made"
         store.saveNightStoryState(state, eventId: eventId)
     }
 
@@ -63,6 +64,7 @@ struct NightMediaWipeTests {
         let story = store.loadNightStoryState(eventId: event.id)
         #expect(story.captions["peak"] == "Best round")
         #expect(story.excludedAssetIds == ["left-out"])
+        #expect(story.videoKey == "reel-1 made")
         // The video is made again from the photos.
         #expect(!exists(video))
         #expect(store.savedNightStoryVideo(eventId: event.id) == nil)

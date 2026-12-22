@@ -34,7 +34,7 @@ run() {
   xcodebuild test -project siptrack.xcodeproj -scheme siptrack \
     -destination "platform=iOS Simulator,name=$SIM" -derivedDataPath "$OUT" \
     -parallel-testing-enabled NO CODE_SIGNING_ALLOWED=NO -skip-testing:siptrackUITests \
-    "${only[@]}" > "$LOG" 2>&1
+    ${only[@]+"${only[@]}"} > "$LOG" 2>&1
 }
 
 # Prints the summary of the newest result bundle. Its last line is "killed: <suites>" for the

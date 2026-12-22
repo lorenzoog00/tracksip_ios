@@ -81,6 +81,7 @@ final class NightOperations {
         // No night report or recovery brief any more: the morning check-in
         // builds a recovery plan instead.
         reports.scheduleMorningNotification(for: id)
+        reports.scheduleReelNotification(for: id, end: end)
         sharedNight.sync()
         profileStats.publish()
     }

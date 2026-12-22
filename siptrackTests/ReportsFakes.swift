@@ -29,7 +29,10 @@ final class FakeReportsService: ReportsService {
 
     func morningPlans(uid: String, since: Date) async -> [MorningRecord] { cloudPlans }
 
-    func notify(_ request: UNNotificationRequest) {}
+    /// Every request scheduled, in order.
+    private(set) var notified: [UNNotificationRequest] = []
+
+    func notify(_ request: UNNotificationRequest) { notified.append(request) }
 
     func removeNotifications(_ ids: [String]) { removed += ids }
 

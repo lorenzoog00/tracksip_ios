@@ -95,7 +95,9 @@ final class AppLifecycle {
         self.storage = storage
         let profile = ProfileStore(storage: storage)
         let session = SessionStore(auth: services.auth)
-        let reports = ReportsStore(service: services.reports, storage: storage)
+        let reports = ReportsStore(service: services.reports, storage: storage, hasPhotos: { [root = storage.nightPhotosRoot] in
+            !NightPhotoStore.assets(eventId: $0, root: root).isEmpty
+        })
         let liveNightSystem = services.liveNight
         let friendsPublishing = services.friendsPublishing
         let cloud = services.cloud

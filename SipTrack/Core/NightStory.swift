@@ -92,27 +92,20 @@ struct NightStory {
     }
 
     /// The photo behind a page: its own, or for the closing page, which has none, the
-    /// night's last. Without it that page reads as a black screen. The opening page is only
+    /// night's best. Without it that page reads as a black screen. The opening page is only
     /// there on a night without photos.
     func backdrop(for moment: StoryMoment) -> StoryAsset? {
         switch moment.kind {
         case .start: nil
-        case .end: moments.reversed().lazy.compactMap(\.asset).first
+        case .end: bestPhoto
         default: moment.asset
         }
     }
 
-    func videoFrameCounts(framesPerSecond: Int) -> [Int] {
-        guard framesPerSecond > 0 else { return [] }
-        let peakId = moments.filter { $0.id != "start" && $0.id != "end" && $0.bac > 0 }.max { $0.bac < $1.bac }?.id
-        return moments.map { moment in
-            let seconds: Double
-            switch moment.id {
-            case "start": seconds = 2.4
-            case "end": seconds = 2.2
-            default: seconds = moment.id == peakId ? 2.9 : 2
-            }
-            return Int((seconds * Double(framesPerSecond)).rounded())
-        }
+    /// The photo a night leads with: the one nearest its estimated peak, else its last. Never a clip.
+    var bestPhoto: StoryAsset? {
+        let photos = moments.compactMap(\.asset).filter { !$0.isVideo }
+        guard let peak = review.peak, peak.bac > 0 else { return photos.last }
+        return photos.min { abs($0.timestamp.timeIntervalSince(peak.date)) < abs($1.timestamp.timeIntervalSince(peak.date)) }
     }
 }

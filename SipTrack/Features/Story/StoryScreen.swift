@@ -9,7 +9,7 @@ struct StoryOpeningPhoto {
 
 /// A night's story: a card per moment, the night's photos with the BAC at each, then the
 /// night in numbers. Tapped through like a story; it can be captioned, its photos chosen,
-/// and saved as a video.
+/// and made into a video (`ReelScreen`).
 struct StoryScreen: View {
     let eventId: String
     let openingPhoto: StoryOpeningPhoto?
@@ -27,11 +27,7 @@ struct StoryScreen: View {
     @State private var momentId: String
     @State private var editor: StoryMoment?
     @State private var curating = false
-    @State private var progress: Double?
-    @State private var exportTask: Task<Void, Never>?
-    @State private var movieURL: URL?
-    @State private var previewing = false
-    @State private var exportError: String?
+    @State private var makingVideo = false
 
     init(eventId: String, openingPhoto: StoryOpeningPhoto? = nil) {
         self.eventId = eventId
@@ -66,9 +62,6 @@ struct StoryScreen: View {
             } else {
                 emptyStory
             }
-            if let progress {
-                exportOverlay(progress)
-            }
         }
         .foregroundStyle(DSColor.textPrimary)
         .toolbar(.hidden, for: .navigationBar)
@@ -80,7 +73,7 @@ struct StoryScreen: View {
             if phase == .active, review != nil { reloadAssets() }
         }
         .simultaneousGesture(DragGesture(minimumDistance: 40).onEnded { value in
-            guard openingPhoto == nil || reduceMotion, progress == nil else { return }
+            guard openingPhoto == nil || reduceMotion else { return }
             if value.translation.height > 110, abs(value.translation.width) < 80 { dismiss() }
         })
         .sheet(item: $editor) { moment in
@@ -107,25 +100,12 @@ struct StoryScreen: View {
                 }
             }
         }
-        .fullScreenCover(isPresented: $previewing) {
-            if let movieURL { StoryMoviePreview(url: movieURL) }
-        }
-        .alert("Video export", isPresented: Binding(
-            get: { exportError != nil }, set: { if !$0 { exportError = nil } }
-        )) {
-            Button("OK", role: .cancel) {}
-        } message: {
-            Text(exportError ?? "")
-        }
-        .onDisappear {
-            exportTask?.cancel()
-        }
+        .fullScreenCover(isPresented: $makingVideo) { ReelScreen(eventId: eventId) }
     }
 
     private func loadStory() async {
         guard review == nil, let event = nights.events.first(where: { $0.id == eventId }) else { return }
         state = stories.state(of: eventId)
-        movieURL = stories.savedVideo(of: eventId)
         review = nights.nightReview(for: event)
         reloadAssets()
     }
@@ -223,25 +203,10 @@ struct StoryScreen: View {
         HStack {
             iconButton("xmark", label: "Close story") { dismiss() }
             Spacer()
-            Menu {
-                Button("Edit caption", systemImage: "text.bubble") { editor = moment }
-                if !assets.isEmpty {
-                    Button("Choose photos", systemImage: "square.grid.2x2") { curating = true }
-                }
-            } label: {
-                controlIcon("ellipsis")
-            }
-            .accessibilityLabel("Story options")
-            if movieURL != nil {
-                Menu {
-                    Button("Play saved video", systemImage: "play.fill") { previewing = true }
-                    Button("Create updated video", systemImage: "arrow.clockwise") { startExport(story) }
-                } label: {
-                    controlIcon("film")
-                }
-                .accessibilityLabel("Story video")
-            } else {
-                iconButton("film", label: "Create video") { startExport(story) }
+            if !assets.isEmpty { iconButton("square.grid.2x2", label: "Choose photos") { curating = true } }
+            // A video needs a photo (`ReelPlan`). It is made, or the saved one played.
+            if story.bestPhoto != nil {
+                iconButton("film", label: "Story video") { makingVideo = true }
             }
         }
     }
@@ -249,28 +214,23 @@ struct StoryScreen: View {
     private func footer(moment: StoryMoment) -> some View {
         HStack {
             Spacer()
-            iconButton("text.bubble", label: "Edit caption") { editor = moment }
+            // The end card shows no caption.
+            if moment.id != "end" { iconButton("text.bubble", label: "Edit caption") { editor = moment } }
         }
         .buttonStyle(.plain)
     }
 
+    @ViewBuilder
     private var emptyStory: some View {
-        VStack(spacing: 14) {
-            if review == nil, nights.events.contains(where: { $0.id == eventId }) {
-                ProgressView()
-            } else {
-                Image(systemName: "photo.on.rectangle").dsPictureFont(size: StoryLayout.endTitleSize)
-                Text("No moments to show").font(.headline)
-                Text("Tap the camera during a night to take photos. They show up here with your BAC at that moment.")
-                    .font(.subheadline)
-                    .foregroundStyle(DSColor.textSecondary)
-                if !assets.isEmpty { Button("Choose photos") { curating = true } }
-                Button("Done") { dismiss() }
-                    .buttonStyle(.bordered)
+        if review == nil, nights.events.contains(where: { $0.id == eventId }) {
+            ProgressView()
+        } else {
+            DSEmptyState(systemImage: "photo.on.rectangle", title: "No moments to show",
+                         message: "Tap the camera during a night to take photos. They show up here with your BAC at that moment.") {
+                if !assets.isEmpty { Button("Choose photos") { curating = true }.buttonStyle(.dsPrimary) }
+                Button("Done") { dismiss() }.buttonStyle(.dsSecondary)
             }
         }
-        .multilineTextAlignment(.center)
-        .padding(DSSpacing.l)
     }
 
     private func iconButton(_ icon: String, label: String, action: @escaping () -> Void) -> some View {
@@ -287,44 +247,6 @@ struct StoryScreen: View {
             .frame(width: DSSize.touchTarget, height: DSSize.touchTarget)
             .background(.black.opacity(0.56), in: Circle())
     }
-
-    private func exportOverlay(_ progress: Double) -> some View {
-        ZStack {
-            Color.black.opacity(0.72).ignoresSafeArea()
-            VStack(spacing: 15) {
-                Text("Preparing your video").font(.headline)
-                ProgressView(value: progress).tint(DSColor.accent)
-                Button("Cancel") { exportTask?.cancel() }.buttonStyle(.bordered)
-            }
-            .padding(StoryLayout.exportPadding)
-            .frame(maxWidth: StoryLayout.exportWidth)
-            .background(DSColor.surface, in: RoundedRectangle(cornerRadius: DSRadius.card, style: .continuous))
-        }
-    }
-
-    private func startExport(_ story: NightStory) {
-        guard exportTask == nil else { return }
-        progress = 0
-        exportTask = Task {
-            defer {
-                progress = nil
-                exportTask = nil
-            }
-            do {
-                let temporaryVideo = try await StoryVideoExporter.export(story: story, state: state) { progress = $0 }
-                defer { try? FileManager.default.removeItem(at: temporaryVideo) }
-                try Task.checkCancellation()
-                movieURL = try stories.saveVideo(from: temporaryVideo, of: eventId)
-                playHaptic(.exportDone)
-                previewing = true
-            } catch is CancellationError {
-                return
-            } catch {
-                exportError = error.localizedDescription
-            }
-        }
-    }
-
 }
 
 private struct StoryPhotoPage: View {
@@ -488,51 +410,9 @@ private struct StoryThumbnail: View {
     }
 }
 
-struct StoryMoviePreview: View {
-    let url: URL
-    @Environment(\.dismiss) private var dismiss
-    @State private var player: AVPlayer?
-    @State private var sharing = false
-
-    var body: some View {
-        VStack(spacing: 12) {
-            HStack {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("Your night video").font(.headline)
-                    Label("Saved on this device", systemImage: "checkmark.circle")
-                        .font(.caption)
-                        .foregroundStyle(DSColor.textSecondary)
-                }
-                Spacer()
-                Button("Done") { dismiss() }
-            }
-            VideoPlayer(player: player)
-            Button {
-                player?.pause()
-                sharing = true
-            } label: {
-                Label("Share video", systemImage: "square.and.arrow.up")
-                    .frame(maxWidth: .infinity)
-            }
-            .buttonStyle(.borderedProminent)
-            .tint(DSColor.accent)
-        }
-        .padding()
-        .background(DSColor.background.ignoresSafeArea())
-        .onAppear {
-            if player == nil { player = AVPlayer(url: url) }
-            player?.play()
-        }
-        .onDisappear { player?.pause() }
-        .sheet(isPresented: $sharing) { ShareSheet(items: [url]) }
-    }
-}
-
 extension StoryLayout {
     /// Where taps move the story: below the rail and buttons, above the caption button.
     static let tapZoneTop: CGFloat = 84
     static let tapZoneBottom: CGFloat = 55
     static let controlIconSize: CGFloat = 16
-    static let exportPadding: CGFloat = 22
-    static let exportWidth: CGFloat = 310
 }

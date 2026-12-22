@@ -6,6 +6,11 @@ extension DSSize {
     /// The width of the health report's page, and the margin round what is on it.
     static let reportPage: CGFloat = 820
     static let reportMargin: CGFloat = 48
+    /// The night's video (`ReelPlan.canvas`): its big type, and the margins that keep its
+    /// words clear of Instagram's own buttons.
+    enum Reel {
+        static let statement: CGFloat = 40, hero: CGFloat = 112, safeTop: CGFloat = 96, safeBottom: CGFloat = 128
+    }
 }
 
 extension DSOpacity {

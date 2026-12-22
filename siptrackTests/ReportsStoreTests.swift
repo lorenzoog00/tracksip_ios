@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+import UserNotifications
 @testable import siptrack
 
 /// `ReportsStore` on a fake server, files in memory and no waiting between polls: what it asks
@@ -114,7 +115,21 @@ struct ReportsStoreTests {
         #expect(store.nightRecoveries.isEmpty)
         #expect(storage.plans.isEmpty)
         #expect(storage.recoveries.isEmpty)
-        #expect(service.removed == [MorningCheckIn.notificationId(eventId: "friday")])
+        #expect(service.removed == [MorningCheckIn.notificationId(eventId: "friday"), NightReel.notificationPrefix + "friday"])
+    }
+
+    @Test func aNightWithPhotosGetsItsVideoNotificationTheNextMorning() throws {
+        let store = ReportsStore(service: service, storage: storage, pause: { _ in }, hasPhotos: { $0 == "friday" })
+        let end = Date().addingTimeInterval(-60)
+        store.scheduleReelNotification(for: "saturday", end: end)
+        #expect(service.notified.isEmpty)
+        store.scheduleReelNotification(for: "friday", end: end)
+        let request = try #require(service.notified.first)
+        #expect(request.identifier == NightReel.notificationPrefix + "friday")
+        #expect(service.notified.count == 1)
+        // A night that ended days ago gets none.
+        store.scheduleReelNotification(for: "friday", end: Date().addingTimeInterval(-72 * 3600))
+        #expect(service.notified.count == 1)
     }
 
     @Test func signingOutClearsEverythingAndItsMorningNotifications() async {
