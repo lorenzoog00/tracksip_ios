@@ -140,7 +140,8 @@ final class WaterReminderManager: NSObject, UNUserNotificationCenterDelegate {
     /// copy change. Local notifications never have a push trigger.
     ///
     /// The morning notification (category `siptrack.morning`), tapped or answered with
-    /// one of its quick answers, opens that night's check-in through `MorningCheckIn.onOpen`.
+    /// one of its quick answers, opens that night's check-in through `MorningCheckIn.onOpen`;
+    /// the video's (`siptrack.reel`), tapped, opens that night's video through `NightReel.onOpen`.
     nonisolated func userNotificationCenter(
         _ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
         withCompletionHandler completionHandler: @escaping () -> Void
@@ -159,6 +160,10 @@ final class WaterReminderManager: NSObject, UNUserNotificationCenterDelegate {
             Task { @MainActor in
                 if let eventId, let answer = IdleNight.answer(categoryId: category, actionId: actionId) {
                     IdleNight.onAnswer?(eventId, answer)
+                    return
+                }
+                if let reel = NightReel.eventToOpen(categoryId: category, eventId: eventId, actionId: actionId) {
+                    NightReel.onOpen?(reel)
                     return
                 }
                 guard let open = MorningCheckIn.checkInRequest(categoryId: category, eventId: eventId,

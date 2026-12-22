@@ -172,6 +172,13 @@ final class AppContainer {
         MorningCheckIn.onOpen = { [weak router] eventId, preselected in
             router?.open(.morningCheckIn(eventId: eventId, preselected: preselected))
         }
+        // Only a night that makes a video gets its morning notification, and a tap opens the video.
+        state.reports.makesVideo = { [nightStories, nights = state.nightStore] in
+            nightStories.makesVideo(nights.nightReview(for: $0))
+        }
+        NightReel.onOpen = { [weak router] eventId in
+            router?.open(.reel(eventId: eventId))
+        }
         IdleNight.onAnswer = { [weak router] eventId, answer in
             router?.open(.idleNight(eventId: eventId, answer: answer))
         }

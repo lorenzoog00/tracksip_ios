@@ -76,10 +76,11 @@ enum MorningCheckIn {
     }
 
     /// When to fire the morning notification for a night that ended at
-    /// `nightEnd`: its morning time, or nil when that has already passed or
-    /// falls outside the check-in window.
-    static func notificationDate(nightEnd: Date, now: Date, calendar: Calendar = .current) -> Date? {
-        let fire = morningTime(nightEnd: nightEnd, calendar: calendar)
+    /// `nightEnd`: its morning time (and `delay`), or nil when that has already
+    /// passed or falls outside the check-in window.
+    static func notificationDate(nightEnd: Date, now: Date, after delay: TimeInterval = 0,
+                                 calendar: Calendar = .current) -> Date? {
+        let fire = morningTime(nightEnd: nightEnd, calendar: calendar).addingTimeInterval(delay)
         guard fire > now, isWithinCheckInWindow(nightEnd: nightEnd, now: fire) else { return nil }
         return fire
     }
@@ -171,21 +172,27 @@ enum MorningCheckIn {
     /// The morning notification for a night, firing at its morning time.
     static func notificationRequest(eventId: String, nightEnd: Date,
                                     calendar: Calendar = .current) -> UNNotificationRequest {
+        request(id: notificationId(eventId: eventId), title: notificationTitle, body: notificationBody,
+                category: categoryId, eventId: eventId, at: morningTime(nightEnd: nightEnd, calendar: calendar),
+                calendar: calendar)
+    }
+
+    /// A night's notification, firing once at `date`; a tap hands its `eventId` back. With
+    /// the calendar and time zone attached the trigger names that instant rather than a
+    /// wall-clock time. `NightReel` uses it too.
+    static func request(id: String, title: String, body: String, category: String, eventId: String,
+                        at date: Date, calendar: Calendar) -> UNNotificationRequest {
         let content = UNMutableNotificationContent()
-        content.title = notificationTitle
-        content.body = notificationBody
+        content.title = title
+        content.body = body
         content.sound = .default
-        content.categoryIdentifier = categoryId
+        content.categoryIdentifier = category
         content.userInfo = ["eventId": eventId]
-        let morning = morningTime(nightEnd: nightEnd, calendar: calendar)
-        // With the calendar and time zone attached the components name one
-        // instant, the computed morning time, rather than a wall-clock time.
-        var parts = calendar.dateComponents([.year, .month, .day, .hour, .minute, .second], from: morning)
+        var parts = calendar.dateComponents([.year, .month, .day, .hour, .minute, .second], from: date)
         parts.calendar = calendar
         parts.timeZone = calendar.timeZone
-        let trigger = UNCalendarNotificationTrigger(dateMatching: parts, repeats: false)
-        return UNNotificationRequest(identifier: notificationId(eventId: eventId), content: content,
-                                     trigger: trigger)
+        return UNNotificationRequest(identifier: id, content: content,
+                                     trigger: UNCalendarNotificationTrigger(dateMatching: parts, repeats: false))
     }
 
     /// What a tapped notification opens: its night and the tile its action

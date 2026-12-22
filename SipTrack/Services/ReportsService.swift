@@ -14,8 +14,8 @@ protocol ReportsService {
     func notify(_ request: UNNotificationRequest)
     /// Takes these notifications away, queued or already delivered.
     func removeNotifications(_ ids: [String])
-    /// Every notification queued or delivered whose id starts with `prefix`.
-    func notificationIds(prefix: String) async -> [String]
+    /// Every notification queued or delivered whose id starts with one of `prefixes`.
+    func notificationIds(prefixes: [String]) async -> [String]
 }
 
 /// `ReportsService` over `FirebaseManager` and the notification center.
@@ -42,9 +42,9 @@ struct FirebaseReportsService: ReportsService {
         center.removeDeliveredNotifications(withIdentifiers: ids)
     }
 
-    func notificationIds(prefix: String) async -> [String] {
+    func notificationIds(prefixes: [String]) async -> [String] {
         let pending = await center.pendingNotificationRequests().map(\.identifier)
         let delivered = await center.deliveredNotifications().map(\.request.identifier)
-        return (pending + delivered).filter { $0.hasPrefix(prefix) }
+        return (pending + delivered).filter { id in prefixes.contains { id.hasPrefix($0) } }
     }
 }

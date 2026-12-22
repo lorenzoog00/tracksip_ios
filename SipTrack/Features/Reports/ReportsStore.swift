@@ -42,6 +42,9 @@ final class ReportsStore {
     /// Read from observable stores, so a screen that reads the nights through here draws
     /// again when they change.
     @ObservationIgnored var nights = ReportsNights()
+    /// Whether a night makes a video from the photos on this phone (`NightStoryStore.makesVideo`),
+    /// for its morning notification. `AppContainer` connects it.
+    @ObservationIgnored var makesVideo: (NightEvent) -> Bool = { _ in false }
     private let service: any ReportsService
     private let storage: any ReportsStorage
     private let pause: (Duration) async -> Void
@@ -62,23 +65,24 @@ final class ReportsStore {
         morningPlans = storage.loadMorningPlans()
     }
 
-    /// The account was signed out: none of its reports stay, nor its morning notifications.
+    /// The account was signed out: none of its reports stay, nor its morning and video notifications.
     func reset() {
-        cancelMorningNotifications()
+        cancelNotifications(MorningCheckIn.notificationPrefix, NightReel.notificationPrefix)
         nightRecoveries = []
         morningPlans = [:]
         morningPlanFailed = []
         morningPlanUnavailable = []
     }
 
-    /// A deleted night's plan and old brief go with it, and its morning notification.
+    /// A deleted night's plan and old brief go with it, and its morning and video notifications.
     func forget(eventId: String) {
         if morningPlans.removeValue(forKey: eventId) != nil { storage.saveMorningPlans(morningPlans) }
         if nightRecoveries.contains(where: { $0.id == eventId }) {
             nightRecoveries.removeAll { $0.id == eventId }
             storage.saveNightRecoveries(nightRecoveries)
         }
-        cancelMorningNotification(eventId: eventId)
+        service.removeNotifications([MorningCheckIn.notificationId(eventId: eventId),
+                                     NightReel.notificationId(eventId: eventId)])
     }
 
     /// Asks up to 15 times, 3 s apart, until `read` has an answer.
@@ -262,16 +266,25 @@ final class ReportsStore {
         service.notify(MorningCheckIn.notificationRequest(eventId: eventId, nightEnd: end))
     }
 
+    /// The next morning's "your video is ready" for a night that just ended and makes a video,
+    /// signed in or not. A new night leaves it: the photos stay.
+    func scheduleReelNotification(for eventId: String) {
+        guard let event = night(eventId), let end = event.endTime,
+              let fire = NightReel.fireDate(nightEnd: end, now: Date()), makesVideo(event) else { return }
+        service.notify(NightReel.notificationRequest(eventId: eventId, fire: fire))
+    }
+
     /// Removes one night's morning notification, queued or already delivered.
     private func cancelMorningNotification(eventId: String) {
         service.removeNotifications([MorningCheckIn.notificationId(eventId: eventId)])
     }
 
-    /// Removes every morning notification, queued or delivered: a new night
-    /// started (or the account changed), so no earlier night gets a check-in.
-    func cancelMorningNotifications() {
+    /// Removes every notification whose id starts with one of `prefixes`, queued or delivered:
+    /// the morning ones when a new night starts or AI reports go off, so no earlier night gets
+    /// a check-in; the videos' too on a sign-out.
+    func cancelNotifications(_ prefixes: String...) {
         Task {
-            let ids = await service.notificationIds(prefix: MorningCheckIn.notificationPrefix)
+            let ids = await service.notificationIds(prefixes: prefixes)
             if !ids.isEmpty { service.removeNotifications(ids) }
         }
     }

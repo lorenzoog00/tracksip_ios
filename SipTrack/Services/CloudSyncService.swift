@@ -19,22 +19,9 @@ protocol CloudSyncService {
     func deleteCoachReport(reportId: String) async throws
 }
 
-/// `CloudSyncService` over `FirebaseManager`.
-struct FirebaseCloudSync: CloudSyncService {
-    private var firebase: FirebaseManager { .shared }
-
-    func pullUserData() async -> FirebaseManager.PulledData { await firebase.pullUserData() }
-    func attempt(_ operation: () async throws -> Void) async -> Bool { await firebase.attempt(operation) }
-    func pushEvent(_ event: NightEvent) async throws { try await firebase.pushEvent(event) }
-    func pushEntry(_ entry: DrinkEntry) async throws { try await firebase.pushEntry(entry) }
-    func deleteEvent(_ id: String) async throws { try await firebase.deleteEvent(id) }
-    func deleteEntry(_ id: String) async throws { try await firebase.deleteEntry(id) }
-    func pushDrinkType(_ type: DrinkType) async throws { try await firebase.pushDrinkType(type) }
-    func deleteDrinkType(_ id: String) async throws { try await firebase.deleteDrinkType(id) }
-    func pushChallenge(_ challenge: Challenge) async throws { try await firebase.pushChallenge(challenge) }
-    func deleteChallenge(_ id: String) async throws { try await firebase.deleteChallenge(id) }
-    func pushProfile(_ profile: UserProfile, explicitShareStats: Bool) async throws {
-        try await firebase.pushProfile(profile, explicitShareStats: explicitShareStats)
-    }
-    func deleteCoachReport(reportId: String) async throws { try await firebase.deleteCoachReport(reportId: reportId) }
+/// `CloudSyncService` and `FriendsPublishing` over `FirebaseManager`'s own methods. A method with
+/// a defaulted parameter meets no requirement, hence these two: 3 tries, incognito left as it is.
+extension FirebaseManager: CloudSyncService, FriendsPublishing {
+    func attempt(_ operation: () async throws -> Void) async -> Bool { await attempt(operation, retries: 3) }
+    func pushEvent(_ event: NightEvent) async throws { try await pushEvent(event, explicitIncognito: false) }
 }

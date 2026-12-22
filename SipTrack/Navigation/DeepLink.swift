@@ -32,6 +32,8 @@ enum DeepLink: Equatable {
     case morningCheckIn(eventId: String, preselected: Symptom?)
     /// The "Still out?" notification, tapped or answered.
     case idleNight(eventId: String, answer: IdleNight.Answer)
+    /// The morning's "your video is ready": that night's video.
+    case reel(eventId: String)
 }
 
 extension DeepLink {
@@ -123,8 +125,8 @@ enum DeepLinkStep: Equatable {
     case appStore
     case camera(eventId: String)
     case checkIn(eventId: String, preselected: Symptom?)
-    /// The night's own screen, on Nights.
-    case night(eventId: String)
+    /// A night's screen (its own, its video...), on Nights.
+    case onNights(Route)
     /// Nothing on screen: the night's data changes.
     case run(NightCommand)
 }
@@ -182,8 +184,10 @@ enum DeepLinkPlan {
             case .stillOut:
                 return [.run(.stillOut(eventId: eventId))]
             case .open:
-                return [.run(.stillOut(eventId: eventId)), .night(eventId: eventId)]
+                return [.run(.stillOut(eventId: eventId)), .onNights(.event(eventId))]
             }
+        case .reel(let eventId):
+            return [.onNights(.reel(eventId))]
         }
     }
 }

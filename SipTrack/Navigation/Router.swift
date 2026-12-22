@@ -121,8 +121,8 @@ final class Router {
             cameraRequest = CameraRequest(eventId: eventId)
         case .checkIn(let eventId, let preselected):
             pendingCheckIn = PendingCheckIn(eventId: eventId, preselected: preselected)
-        case .night(let eventId):
-            pendingEventRoute = .event(eventId)
+        case .onNights(let route):
+            pendingEventRoute = route
         case .run(let command):
             runNightCommand(command)
         }

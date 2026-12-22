@@ -29,11 +29,14 @@ final class FakeReportsService: ReportsService {
 
     func morningPlans(uid: String, since: Date) async -> [MorningRecord] { cloudPlans }
 
-    func notify(_ request: UNNotificationRequest) {}
+    /// Every request scheduled, in order.
+    private(set) var notified: [UNNotificationRequest] = []
+
+    func notify(_ request: UNNotificationRequest) { notified.append(request) }
 
     func removeNotifications(_ ids: [String]) { removed += ids }
 
-    func notificationIds(prefix: String) async -> [String] { queuedIds.filter { $0.hasPrefix(prefix) } }
+    func notificationIds(prefixes: [String]) async -> [String] { queuedIds.filter { id in prefixes.contains { id.hasPrefix($0) } } }
 }
 
 /// Reports and plans kept in memory instead of the phone's files.

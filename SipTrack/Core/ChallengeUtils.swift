@@ -24,7 +24,25 @@ struct ChallengeUtils {
         profile: UserProfile
     ) -> ChallengeProgress {
         let now = Date()
-        let current = computeCurrent(challenge: challenge, events: events, entries: entries, foods: foods, drinkTypes: drinkTypes, profile: profile)
+        let week = weekBounds(for: challenge.startDate)
+        let weekIds = Set(events.filter { $0.startTime >= week.start && $0.startTime <= week.end }.map(\.id))
+        let weekEntries = entries.filter { weekIds.contains($0.eventId) }
+        let inPeriod = events.filter { $0.startTime >= challenge.startDate && $0.startTime <= challenge.endDate }
+        let ended = inPeriod.filter { $0.endTime != nil }
+        let current: Double = switch challenge.type {
+        case .maxDrinksPerWeek, .dryWeek:
+            Double(weekEntries.reduce(0) { $0 + $1.quantity })
+        case .maxNightsPerMonth:
+            Double(ended.count)
+        case .maxDrinksPerNight:
+            Double(inPeriod.map { night in entries.filter { $0.eventId == night.id }.reduce(0) { $0 + $1.quantity } }
+                .max() ?? 0)
+        case .maxCaloriesPerWeek:
+            NightStats.totalCalories(weekEntries, drinkTypes: drinkTypes)
+        case .maxMonthlyAvgBAC:
+            AnalyticsEngine.computeAvgMeanBAC(ended.map { NightLog($0, from: entries, food: foods) },
+                                              drinkTypes: drinkTypes, profile: profile)
+        }
         let pct = challenge.target > 0 ? min(current / challenge.target, 2.0) : (current > 0 ? 1.0 : 0.0)
         let isOver = current > challenge.target
         let daysLeft = max(0, Calendar.current.dateComponents([.day], from: now, to: challenge.endDate).day ?? 0)
@@ -60,48 +78,6 @@ struct ChallengeUtils {
             status: status,
             label: label
         )
-    }
-
-    private static func computeCurrent(
-        challenge: Challenge,
-        events: [NightEvent],
-        entries: [DrinkEntry],
-        foods: [FoodEntry],
-        drinkTypes: [DrinkType],
-        profile: UserProfile
-    ) -> Double {
-        let start = challenge.startDate
-        let end = challenge.endDate
-
-        switch challenge.type {
-        case .maxDrinksPerWeek, .dryWeek:
-            let (ws, we) = weekBounds(for: start)
-            let relevant = events.filter { $0.startTime >= ws && $0.startTime <= we }
-            let ids = Set(relevant.map(\.id))
-            return Double(entries.filter { ids.contains($0.eventId) }.reduce(0) { $0 + $1.quantity })
-
-        case .maxNightsPerMonth:
-            let relevant = events.filter { $0.startTime >= start && $0.startTime <= end && $0.endTime != nil }
-            return Double(relevant.count)
-
-        case .maxDrinksPerNight:
-            let relevant = events.filter { $0.startTime >= start && $0.startTime <= end }
-            return Double(relevant.compactMap { event -> Int? in
-                let total = entries.filter { $0.eventId == event.id }.reduce(0) { $0 + $1.quantity }
-                return total > 0 ? total : nil
-            }.max() ?? 0)
-
-        case .maxCaloriesPerWeek:
-            let (ws, we) = weekBounds(for: start)
-            let relevant = events.filter { $0.startTime >= ws && $0.startTime <= we }
-            let ids = Set(relevant.map(\.id))
-            return NightStats.totalCalories(entries.filter { ids.contains($0.eventId) }, drinkTypes: drinkTypes)
-
-        case .maxMonthlyAvgBAC:
-            let relevant = events.filter { $0.startTime >= start && $0.startTime <= end && $0.endTime != nil }
-            return AnalyticsEngine.computeAvgMeanBAC(relevant.map { NightLog($0, from: entries, food: foods) },
-                                                     drinkTypes: drinkTypes, profile: profile)
-        }
     }
 
     static func weekBounds(for date: Date) -> (start: Date, end: Date) {

@@ -129,7 +129,7 @@ struct DeepLinkTests {
             == [.run(.stillOut(eventId: "n1"))])
         // A tap counts as "still out", then opens the night.
         #expect(steps(.idleNight(eventId: "n1", answer: .open), in: running)
-            == [.run(.stillOut(eventId: "n1")), .night(eventId: "n1")])
+            == [.run(.stillOut(eventId: "n1")), .onNights(.event("n1"))])
         // The question about a night that is no longer the running one is stale.
         let answers: [IdleNight.Answer] = [.end, .stillOut, .open]
         for answer in answers {

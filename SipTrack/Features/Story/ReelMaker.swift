@@ -18,7 +18,7 @@ struct ReelMaker {
     func make(eventId: String, review: NightReview?) async -> ReelContent.State? {
         guard let review else { return .empty("This night isn't on this phone anymore.") }
         let saved = stories.state(of: eventId)
-        let story = NightStory(review: review, assets: stories.assets(of: eventId), state: saved)
+        let story = stories.story(of: review)
         guard let plan = ReelPlan(story: story, captions: saved.captions) else { return .empty("No photos from this night on this phone.") }
         if let video = stories.savedVideo(of: eventId), saved.videoKey == plan.fingerprint { return .ready(video) }
         let poster = await ReelPlateRenderer.image(load(plan.beats[0].assetId))

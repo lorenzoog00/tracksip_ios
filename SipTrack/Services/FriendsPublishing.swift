@@ -17,17 +17,3 @@ protocol FriendsPublishing {
     func writeProfileStats(_ stats: ProfileStats, uid: String) async throws
     func deleteProfileStats(uid: String) async throws
 }
-
-/// `FriendsPublishing` over `FirebaseManager`.
-struct FirebaseFriendsPublishing: FriendsPublishing {
-    private var firebase: FirebaseManager { .shared }
-
-    func attempt(_ operation: () async throws -> Void) async -> Bool { await firebase.attempt(operation, retries: 3) }
-    func writeSharedNight(_ night: SharedNight) async throws { try await firebase.writeSharedNight(night) }
-    func deleteSharedNight(startedAt: Date?) async throws { try await firebase.deleteSharedNight(startedAt: startedAt) }
-    func writeEndedSharedNight(_ night: SharedNight) async throws { try await firebase.writeEndedSharedNight(night) }
-    func deleteEndedSharedNight(startedAt: Date) async throws { try await firebase.deleteEndedSharedNight(startedAt: startedAt) }
-    func accountCreationDate() -> Date? { firebase.accountCreationDate() }
-    func writeProfileStats(_ stats: ProfileStats, uid: String) async throws { try await firebase.writeProfileStats(stats, uid: uid) }
-    func deleteProfileStats(uid: String) async throws { try await firebase.deleteProfileStats(uid: uid) }
-}

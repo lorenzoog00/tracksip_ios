@@ -40,14 +40,7 @@ struct SummarySnapshot {
     }
 
     /// A moment of the night worth seeing on the chart.
-    struct Moment: Identifiable {
-        let id: String
-        let icon: String
-        let title: String
-        let detail: String
-        let time: Date
-        let relatedTime: Date?
-    }
+    typealias Moment = NightReview.Highlight
 
     /// How long an activity takes to burn the night's drink calories.
     struct Burn: Identifiable {
@@ -101,10 +94,7 @@ extension SummarySnapshot {
             stats: NightStatCells.common(review),
             story: story,
             morning: morning,
-            moments: review.highlights.map {
-                Moment(id: $0.id, icon: $0.icon, title: $0.title, detail: $0.detail,
-                       time: $0.time, relatedTime: $0.relatedTime)
-            },
+            moments: review.highlights,
             comparison: review.comparison,
             calories: showsCalories ? Int(review.calories) : nil,
             burns: showsCalories ? ActivityEquivalence.allCases.map {

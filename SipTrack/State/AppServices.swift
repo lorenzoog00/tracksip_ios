@@ -19,8 +19,8 @@ struct AppServices {
     /// The app's own: its Documents folder, Firebase, ActivityKit and the notification center.
     static func live() -> AppServices {
         AppServices(storage: .shared, auth: FirebaseAuthService(), reports: FirebaseReportsService(),
-                    liveNight: SystemLiveNight(), friendsPublishing: FirebaseFriendsPublishing(),
-                    cloud: FirebaseCloudSync(), coach: FirebaseManager.shared,
+                    liveNight: SystemLiveNight(), friendsPublishing: FirebaseManager.shared,
+                    cloud: FirebaseManager.shared, coach: FirebaseManager.shared,
                     coachReminders: SystemCoachReminders(), drinkLookup: FirebaseManager.shared)
     }
 }

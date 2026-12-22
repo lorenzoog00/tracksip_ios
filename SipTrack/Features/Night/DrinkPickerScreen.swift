@@ -71,31 +71,9 @@ struct DrinkPickerScreen: View {
 
 /// What the drink picker shows: one filter and what is typed in its search.
 struct DrinkPickerQuery: Equatable {
-    enum Filter: CaseIterable {
-        case favorites, all, beer, wine, spirits, cocktail
-
-        var label: String {
-            switch self {
-            case .favorites: "♥ Favorites"
-            case .all: "All"
-            case .beer: "Beer"
-            case .wine: "Wine"
-            case .spirits: "Spirits"
-            case .cocktail: "Cocktail"
-            }
-        }
-
-        func matches(_ drink: DrinkType, isFavorite: Bool) -> Bool {
-            switch self {
-            case .favorites: isFavorite
-            case .all: true
-            case .beer: drink.drinkCategory == "beer"
-            case .wine: drink.drinkCategory == "wine"
-            case .spirits: drink.drinkCategory == "spirits" || drink.drinkCategory == "agave"
-            case .cocktail: drink.drinkCategory == "cocktails"
-            }
-        }
-    }
+    typealias Filter = DrinkFilter
+    /// The picker's pills, Favorites first.
+    static let filters: [Filter] = [.favorites, .all, .beer, .wine, .spirits, .cocktail]
 
     var filter = Filter.all
     var text = ""
@@ -185,8 +163,8 @@ struct DrinkPickerContent: View {
     private var filters: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: DSSpacing.xs) {
-                ForEach(DrinkPickerQuery.Filter.allCases, id: \.self) { filter in
-                    Button(filter.label) {
+                ForEach(DrinkPickerQuery.filters, id: \.self) { filter in
+                    Button(filter == .favorites ? "♥ Favorites" : filter.title) {
                         withAnimation(.spring(response: 0.25, dampingFraction: 0.8)) {
                             query = DrinkPickerQuery(filter: filter)
                         }

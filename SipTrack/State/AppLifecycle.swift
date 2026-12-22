@@ -149,7 +149,9 @@ final class AppLifecycle {
         // The AI reports switch was just saved (`ProfileStore.setAIReportsEnabled`). Turned off, a
         // queued morning notification would invite them to a plan that AI is now off for.
         profileStore.onAIReportsChanged = { [weak self] enabled in
-            if enabled { self?.coach.checkAndGenerateAutoReports() } else { self?.reports.cancelMorningNotifications() }
+            if enabled { self?.coach.checkAndGenerateAutoReports() } else {
+                self?.reports.cancelNotifications(MorningCheckIn.notificationPrefix)
+            }
         }
         session.connect(SessionSync(
             isReady: { [weak self] in self?.localDataReady ?? false },

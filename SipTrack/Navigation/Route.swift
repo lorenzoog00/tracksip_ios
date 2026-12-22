@@ -33,6 +33,8 @@ enum Route: Hashable {
     case guidedEvent(String, EventGuideTarget)
     case summary(String)
     case stories(String)
+    /// A night's video (`ReelScreen`), from its morning notification.
+    case reel(String)
     case calendar
     case dashboard
     case challenges
@@ -61,13 +63,13 @@ extension Route {
 enum RouteHost: Hashable {
     case nights, social
 
-    /// A night (live, guided, its summary or stories) and the calendar that lists them.
+    /// A night (live, guided, its summary, stories or video) and the calendar that lists them.
     /// From the other tabs they go through `Router.pendingEventRoute`, which switches to
     /// Nights and pushes them there, as the live night pill does. Coach, the dashboard,
     /// challenges and drinks open no night, so they push wherever they are.
     static func opensOnNights(_ route: Route) -> Bool {
         switch route {
-        case .event, .guidedEvent, .summary, .stories, .calendar:
+        case .event, .guidedEvent, .summary, .stories, .reel, .calendar:
             return true
         case .dashboard, .challenges, .drinks, .guidedDrinkCalories, .profile, .guidedProfile,
              .settings, .gettingStarted, .auth, .coach:

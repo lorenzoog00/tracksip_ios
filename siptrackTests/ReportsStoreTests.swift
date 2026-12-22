@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+import UserNotifications
 @testable import siptrack
 
 /// `ReportsStore` on a fake server, files in memory and no waiting between polls: what it asks
@@ -114,7 +115,49 @@ struct ReportsStoreTests {
         #expect(store.nightRecoveries.isEmpty)
         #expect(storage.plans.isEmpty)
         #expect(storage.recoveries.isEmpty)
-        #expect(service.removed == [MorningCheckIn.notificationId(eventId: "friday")])
+        #expect(service.removed == [MorningCheckIn.notificationId(eventId: "friday"), NightReel.notificationId(eventId: "friday")])
+    }
+
+    /// A night that ended a minute ago, and the store asked whether it makes a video.
+    private func justEnded(makesVideo: Bool) -> (ReportsStore, NightEvent) {
+        let start = Date().addingTimeInterval(-4 * 3600)
+        let night = NightEvent(id: "tonight", userId: nil, name: "Tonight", startTime: start,
+                               endTime: Date().addingTimeInterval(-60), drivingMode: false,
+                               bacLimit: nil, notes: nil, aiReport: nil, createdAt: start)
+        let store = ReportsStore(service: service, storage: storage, pause: { _ in })
+        store.nights = ReportsNights(nights: { [night] })
+        store.makesVideo = { $0.id == night.id && makesVideo }
+        return (store, night)
+    }
+
+    @Test func aNightThatMakesAVideoGetsItsNotificationTheNextMorningSignedInOrNot() throws {
+        let (store, night) = justEnded(makesVideo: true)
+        store.scheduleReelNotification(for: night.id)
+        let request = try #require(service.notified.first)
+        #expect(service.notified.count == 1)
+        #expect(request.identifier == NightReel.notificationId(eventId: night.id))
+        let trigger = try #require(request.trigger as? UNCalendarNotificationTrigger)
+        let end = try #require(night.endTime)
+        let fire = try #require(NightReel.fireDate(nightEnd: end, now: Date()))
+        let next = try #require(trigger.nextTriggerDate())
+        // The trigger keeps whole seconds.
+        #expect(abs(next.timeIntervalSince(fire)) < 1)
+        // A night this store doesn't have gets none.
+        store.scheduleReelNotification(for: "elsewhere")
+        #expect(service.notified.count == 1)
+    }
+
+    @Test func aNightThatMakesNoVideoGetsNoNotification() {
+        let (store, night) = justEnded(makesVideo: false)
+        store.scheduleReelNotification(for: night.id)
+        #expect(service.notified.isEmpty)
+    }
+
+    @Test func aNightThatEndedDaysAgoGetsNoVideoNotification() {
+        let store = store()
+        store.makesVideo = { _ in true }
+        store.scheduleReelNotification(for: "friday")
+        #expect(service.notified.isEmpty)
     }
 
     @Test func signingOutClearsEverythingAndItsMorningNotifications() async {
@@ -123,13 +166,16 @@ struct ReportsStoreTests {
         store.load()
         #expect(store.morningPlans.count == 1)
         store.morningPlanFailed = ["friday"]
-        service.queuedIds = [MorningCheckIn.notificationId(eventId: "friday"), "siptrack.ai-report"]
+        service.queuedIds = [MorningCheckIn.notificationId(eventId: "friday"), "siptrack.ai-report",
+                             NightReel.notificationId(eventId: "friday"), NightReel.notificationId(eventId: "older")]
 
         store.reset()
         #expect(store.morningPlans.isEmpty)
         #expect(store.morningPlanFailed.isEmpty)
         await settle { !service.removed.isEmpty }
-        #expect(service.removed == [MorningCheckIn.notificationId(eventId: "friday")])
+        // The videos' notifications go too: they would open another account's nights.
+        #expect(service.removed == [MorningCheckIn.notificationId(eventId: "friday"), NightReel.notificationId(eventId: "friday"),
+                                    NightReel.notificationId(eventId: "older")])
     }
 
     @Test func theRecapAndTheHomeCardReadTheNightsThroughTheStore() {

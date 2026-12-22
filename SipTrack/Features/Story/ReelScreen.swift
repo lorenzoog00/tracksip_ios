@@ -1,8 +1,10 @@
 import SwiftUI
 
-/// A night's video (`ReelMaker`), played and shared. A full-screen cover, from the story and the Summary.
+/// A night's video (`ReelMaker`), played and shared. A full-screen cover from the story and the
+/// Summary; pushed on Nights from its morning notification, where it covers the bars itself.
 struct ReelScreen: View {
     let eventId: String
+    var pushed = false
     @Environment(NightStore.self) private var nights
     @Environment(NightStoryStore.self) private var stories
     @Environment(\.playHaptic) private var playHaptic
@@ -14,6 +16,8 @@ struct ReelScreen: View {
 
     var body: some View {
         ReelContent(state: state, actions: .init(share: { sharing = true }, retry: { attempt += 1 }, close: { dismiss() }))
+            .toolbar(pushed ? .hidden : .automatic, for: .navigationBar)
+            .hidesAppTabBar(active: pushed)
             // Leaving the app stops the work; coming back starts it again.
             .task(id: scenePhase == .active ? attempt : -1) {
                 if scenePhase == .active { await make() }

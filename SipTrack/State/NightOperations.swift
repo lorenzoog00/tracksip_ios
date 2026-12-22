@@ -52,7 +52,7 @@ final class NightOperations {
         // The night friends see until this one replaces it.
         sharedNight.ensureEndedCopy()
         // A new night ends the previous night's check-in, notification included.
-        reports.cancelMorningNotifications()
+        reports.cancelNotifications(MorningCheckIn.notificationPrefix)
         setNightEnding(nil)
         let incognito = Self.resolveIncognito(incognito, profileDefault: nightStore.sources.profile().incognitoByDefault)
         let event = nightStore.createEvent(name: name, drivingMode: drivingMode, bacLimit: bacLimit,
@@ -81,6 +81,7 @@ final class NightOperations {
         // No night report or recovery brief any more: the morning check-in
         // builds a recovery plan instead.
         reports.scheduleMorningNotification(for: id)
+        reports.scheduleReelNotification(for: id)
         sharedNight.sync()
         profileStats.publish()
     }

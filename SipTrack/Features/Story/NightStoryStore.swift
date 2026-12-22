@@ -36,6 +36,13 @@ final class NightStoryStore {
         try storage.saveNightStoryVideo(from: source, eventId: eventId)
     }
     func assets(of eventId: String) -> [StoryAsset] { photos(eventId) }
+    /// The night's story as saved: its photos on this phone, less the ones left out.
+    func story(of review: NightReview) -> NightStory {
+        NightStory(review: review, assets: assets(of: review.event.id), state: state(of: review.event.id))
+    }
+    /// Whether the night makes a video: its story has a best photo (`ReelPlan`). Asked before
+    /// its morning notification is set.
+    func makesVideo(_ review: NightReview) -> Bool { story(of: review).bestPhoto != nil }
 
     /// The story's row of the Summary, and whether the night has photos at all: the photos
     /// left in, three of them to preview (the start, the middle and the end), and whether
