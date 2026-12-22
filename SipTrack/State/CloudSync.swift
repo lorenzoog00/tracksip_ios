@@ -47,11 +47,9 @@ final class CloudSync {
         challenges.onDelete = { [weak self] id in self?.send { try await $0.deleteChallenge(id) } }
     }
 
-    /// The push every store uses, built once by `AppLifecycle`: a change that still fails after
-    /// the retries lights "Sync failed". The changes go out one at a time, in the order they
-    /// were made, so a delete and its undo, or two quick edits of one night, reach the account
-    /// as they happened. A change made under one account is dropped if another is signed in
-    /// by the time it runs: it would land in that account.
+    /// The one push every store uses (`AppLifecycle`). Changes go out one at a time, in the order
+    /// they were made; one that still fails after the retries lights "Sync failed", and one made
+    /// under another account than the one signed in when it runs is dropped.
     static func push(_ service: any CloudSyncService, uid: @escaping @MainActor () -> String?,
                      failed: @escaping @MainActor () -> Void) -> NightOperations.Push {
         let queue = CloudWriteQueue()
@@ -82,24 +80,16 @@ final class CloudSync {
     }
 
     private func sendCurrent(_ key: CloudLedger.Key, write number: Int) async throws {
+        var gone = false
         switch key {
         case .night(let id):
-            if let event = nightStore.events.first(where: { $0.id == id }) {
-                try await service.pushEvent(event)
-                nightStore.finishCloudWrite(key, write: number)
-            } else {
-                try await service.deleteEvent(id)
-                nightStore.finishCloudWrite(key, write: number, deleted: true)
-            }
+            if let event = nightStore.events.first(where: { $0.id == id }) { try await service.pushEvent(event) }
+            else { gone = true; try await service.deleteEvent(id) }
         case .drink(let id):
-            if let entry = nightStore.entries.first(where: { $0.id == id }) {
-                try await service.pushEntry(entry)
-                nightStore.finishCloudWrite(key, write: number)
-            } else {
-                try await service.deleteEntry(id)
-                nightStore.finishCloudWrite(key, write: number, deleted: true)
-            }
+            if let entry = nightStore.entries.first(where: { $0.id == id }) { try await service.pushEntry(entry) }
+            else { gone = true; try await service.deleteEntry(id) }
         }
+        nightStore.finishCloudWrite(key, write: number, deleted: gone)
     }
 
     /// One write to the account through `push`.
@@ -117,9 +107,8 @@ final class CloudSync {
         session.refreshQuietly()
     }
 
-    /// "Retry": pulls the account, then sends everything on this phone again, through the same
-    /// queue as every other change, each record as it is when its turn comes. A tap while it
-    /// runs starts nothing more; a write that still fails lights "Sync failed" again.
+    /// "Retry": pulls the account, then sends everything on this phone again through the queue,
+    /// each night and drink as it is when its turn comes. A tap while it runs starts nothing.
     func retrySync() {
         guard retry == nil else { return }
         session.syncFailed = false
@@ -148,11 +137,8 @@ final class CloudSync {
         for id in nights.deletedElsewhere { nightOps.nightDeletedElsewhere(id) }
         for event in nights.needsSending { resend(.night(event.id)) }
         for entry in drinks.needsSending { resend(.drink(entry.id)) }
-        // Writes an earlier launch left unconfirmed (the app was closed offline): sent again,
-        // or they would keep this phone's copy over every other device's for good.
-        if data.succeeded {
-            for key in nightStore.unconfirmedFromBefore { resend(key) }
-        }
+        // Writes an earlier launch left unconfirmed (closed offline) would otherwise stay pending.
+        if data.succeeded { for key in nightStore.unconfirmedFromBefore { resend(key) } }
         // Nights added, edited or deleted on another device change the stats too.
         if nights.changed || drinks.changed || !nights.deletedElsewhere.isEmpty { profileStats.held = true }
         let incognitoChanged = nights.incognitoChanged

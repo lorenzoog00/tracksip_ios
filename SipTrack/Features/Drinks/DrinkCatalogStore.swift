@@ -24,9 +24,8 @@ final class DrinkCatalogStore {
     @ObservationIgnored var onSave: (DrinkType) -> Void = { _ in }
     @ObservationIgnored var onDelete: (String) -> Void = { _ in }
     @ObservationIgnored var onFilled: () -> Void = {}
-    /// A drink's volume or strength is about to change, or the drink to go: the drinks already
-    /// logged with it keep the dose they were logged with (`NightOperations.keepDose`), or the
-    /// BAC of those nights would change with it. Connected by `AppLifecycle`.
+    /// A drink's dose is about to change, or the drink to go: logged drinks keep theirs first
+    /// (`NightOperations.keepDose`), or their nights' BAC would change. Set by `AppLifecycle`.
     @ObservationIgnored var beforeDoseChange: (DrinkType) -> Void = { _ in }
 
     @ObservationIgnored private let storage: any DrinkTypeStorage
@@ -62,9 +61,8 @@ final class DrinkCatalogStore {
     }
 
     /// The account's list replaces this phone's, presets first so the person's own edits win
-    /// in `allDrinkTypes`. An empty one changes nothing. A drink of this phone's that the list
-    /// lacks stays while a logged drink uses it (`inUse`): made offline, it may not have
-    /// reached the account yet, and without it those drinks would count for nothing.
+    /// in `allDrinkTypes`; an empty one changes nothing. A drink it lacks stays while a logged
+    /// drink uses it (`inUse`): made offline, it may not have reached the account yet.
     func mergeCloud(_ cloud: [DrinkType], inUse: Set<String> = []) {
         guard !cloud.isEmpty else { return }
         let cloudIds = Set(cloud.map(\.id))

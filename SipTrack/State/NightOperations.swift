@@ -144,15 +144,13 @@ final class NightOperations {
 
     // MARK: - A drink's dose
 
-    /// The drinks logged with `type` keep its volume and strength as their own, before the
-    /// type changes or goes: a drink stores only its type's id, so its dose, and every BAC
-    /// worked out from it, would otherwise follow the type. Each one goes to the account.
+    /// Before `type` changes or goes, the drinks logged with it keep its volume and strength as
+    /// their own: a drink stores only the type's id, so its dose and BAC would follow the type.
     func keepDose(of type: DrinkType) {
         for entry in nightStore.entries
         where entry.drinkTypeId == type.id && (entry.volumeOverrideMl == nil || entry.abvOverride == nil) {
             var kept = entry
-            kept.volumeOverrideMl = entry.volumeOverrideMl ?? type.defaultVolumeMl
-            kept.abvOverride = entry.abvOverride ?? type.defaultAbv
+            (kept.volumeOverrideMl, kept.abvOverride) = (entry.volumeOverrideMl ?? type.defaultVolumeMl, entry.abvOverride ?? type.defaultAbv)
             nightStore.updateDrink(kept)
             send(.drink(kept.id)) { try await FirebaseManager.shared.pushEntry(kept) }
         }
@@ -167,7 +165,6 @@ final class NightOperations {
         reports.forget(eventId: id)
         liveNight.refreshWaterReminder()
     }
-
 
     // MARK: - Entries
 

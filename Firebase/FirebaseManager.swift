@@ -685,8 +685,16 @@ final class FirebaseManager: ObservableObject {
         try await db.collection("notification_prefs").document(uid).setData([key: on], merge: true)
     }
 
+    /// The night and its drinks, in one batch: drinks left behind stayed in the account and
+    /// came down with every pull.
     func deleteEvent(_ id: String) async throws {
-        try await col("night_events")?.document(id).delete()
+        guard let nights = col("night_events"), let drinks = col("drink_entries") else { return }
+        let batch = db.batch()
+        for drink in try await drinks.whereField("event_id", isEqualTo: id).getDocuments().documents {
+            batch.deleteDocument(drink.reference)
+        }
+        batch.deleteDocument(nights.document(id))
+        try await batch.commit()
     }
 
     func pushEntry(_ entry: DrinkEntry) async throws {

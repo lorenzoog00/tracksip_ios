@@ -177,8 +177,7 @@ final class DataStore {
 
     // MARK: - Cloud ledger
 
-    /// Which nights and drinks the account holds, and which changes have not reached it
-    /// (`CloudLedger`).
+    /// Which nights and drinks the account holds, and which changes are on their way (`CloudLedger`).
     func loadCloudLedger() -> CloudLedger {
         load(CloudLedger.self, key: "siptrack_cloud_ledger") ?? CloudLedger()
     }

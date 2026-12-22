@@ -1,84 +1,59 @@
 import Foundation
 
-/// What this phone knows about its nights and drinks in the account: which records the
-/// account is known to hold, and which have a change here that has not reached it yet.
-///
-/// It is what lets a pull tell "deleted on another device" from "not uploaded yet": a record
-/// missing from the account is removed here only when the account had it and nothing here
-/// is still on its way. And a record edited on another device takes the account's copy only
-/// when this phone has no change of its own waiting.
+/// Which nights and drinks the account is known to hold, and which have a change here on its
+/// way. It lets a pull tell "deleted on another device" from "not uploaded yet", and an edit
+/// made elsewhere from an older copy of this phone's own (`NightStore.mergeCloudEvents`).
 nonisolated struct CloudLedger: Codable, Equatable {
     /// One record: a night or a drink, by id.
-    enum Key: Hashable {
+    enum Key: Hashable, Codable {
         case night(String), drink(String)
-
-        var text: String {
-            switch self {
-            case .night(let id): return "night:\(id)"
-            case .drink(let id): return "drink:\(id)"
-            }
-        }
     }
 
     /// The records the account holds, as far as this phone knows.
-    private(set) var inCloud: Set<String> = []
+    private var inCloud: Set<Key> = []
     /// Each record with a write not yet confirmed, and the number of its latest write.
-    private(set) var pending: [String: Int] = [:]
+    private var pending: [Key: Int] = [:]
     /// The number of each record's latest write, confirmed or not: a pull that started before
     /// it read an older copy (`isBusy`).
-    private var touched: [String: Int] = [:]
-    private var lastWrite = 0
-
+    private var touched: [Key: Int] = [:]
     /// The number of the latest write so far. A pull notes it when it starts (`writeFence`).
-    var writeCount: Int { lastWrite }
+    private(set) var writeCount = 0
+
+    func isInCloud(_ key: Key) -> Bool { inCloud.contains(key) }
+    func isPending(_ key: Key) -> Bool { pending[key] != nil }
+    /// Every record with a write not yet confirmed.
+    var pendingKeys: [Key] { Array(pending.keys) }
 
     /// True when this phone's copy of `key` wins over a pull's: a write of it is on its way,
     /// or one began after the pull started (`fence`), so the pull read an older copy.
     func isBusy(_ key: Key, since fence: Int?) -> Bool {
-        if isPending(key) { return true }
-        guard let fence else { return false }
-        return (touched[key.text] ?? 0) > fence
+        isPending(key) || (touched[key] ?? 0) > (fence ?? .max)
     }
 
     /// The records whose latest write is numbered `upTo` or lower and was never confirmed:
     /// left by an earlier launch, whose write can no longer report back.
     func pendingKeys(upTo number: Int) -> [Key] {
-        Self.keys(pending.filter { $0.value <= number }.keys)
+        pending.filter { $0.value <= number }.map(\.key)
     }
-
-    func isInCloud(_ key: Key) -> Bool { inCloud.contains(key.text) }
-
-    /// Every record with a write not yet confirmed.
-    var pendingKeys: [Key] { Self.keys(pending.keys) }
-
-    private static func keys(_ texts: some Sequence<String>) -> [Key] {
-        texts.sorted().compactMap { text in
-            if text.hasPrefix("night:") { return .night(String(text.dropFirst(6))) }
-            if text.hasPrefix("drink:") { return .drink(String(text.dropFirst(6))) }
-            return nil
-        }
-    }
-
-    func isPending(_ key: Key) -> Bool { pending[key.text] != nil }
 
     /// A write of `key` is about to leave. Returns its number, for `finished`.
     mutating func begin(_ key: Key) -> Int {
-        lastWrite += 1
-        pending[key.text] = lastWrite
-        touched[key.text] = lastWrite
-        return lastWrite
+        writeCount += 1
+        pending[key] = writeCount
+        touched[key] = writeCount
+        return writeCount
     }
 
     /// A write reached the account. It clears the record's pending mark only if no later
     /// write of it has left since; a write that failed leaves the mark for "Retry".
     mutating func finished(_ key: Key, write: Int, deleted: Bool) {
-        if deleted { inCloud.remove(key.text) } else { inCloud.insert(key.text) }
-        if pending[key.text] == write { pending[key.text] = nil }
+        seen(key, inCloud: !deleted)
+        if pending[key] == write { pending[key] = nil }
     }
 
     /// The account was read and holds the record (or no longer does).
     mutating func seen(_ key: Key, inCloud present: Bool) {
-        if present { inCloud.insert(key.text) } else { inCloud.remove(key.text) }
+        if present { inCloud.insert(key) } else { inCloud.remove(key) }
     }
 }
 
