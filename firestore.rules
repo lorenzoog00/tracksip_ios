@@ -70,6 +70,7 @@ service cloud.firestore {
             && d.onboarding_complete is bool
             && d.get('height_cm', 0) is number
             && d.get('age', 0) is number
+            && d.get('birth_year', 0) is int
             && d.get('disclaimer_accepted_at', 0) is number
             && text(d.get('country_code', ''), 8)
             && text(d.get('country_detection_last_dismissed', ''), 8)
@@ -84,14 +85,14 @@ service cloud.firestore {
         }
         allow read, delete: if owner(uid);
         allow create: if owner(uid) && request.resource.data.keys().hasOnly([
-          'weight_kg', 'sex', 'onboarding_complete', 'height_cm', 'age',
+          'weight_kg', 'sex', 'onboarding_complete', 'height_cm', 'age', 'birth_year',
           'disclaimer_accepted_at', 'country_code', 'country_detection_last_dismissed',
           'country_detection_disabled', 'favorite_drink_ids', 'ai_reports_enabled',
           'incognito_by_default', 'share_stats_with_friends',
           'show_bac_on_photos', 'photo_posts_notice_seen'
         ]) && validProfile(request.resource.data);
         allow update: if owner(uid) && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-          'weight_kg', 'sex', 'onboarding_complete', 'height_cm', 'age',
+          'weight_kg', 'sex', 'onboarding_complete', 'height_cm', 'age', 'birth_year',
           'disclaimer_accepted_at', 'country_code', 'country_detection_last_dismissed',
           'country_detection_disabled', 'favorite_drink_ids', 'ai_reports_enabled',
           'incognito_by_default', 'share_stats_with_friends',

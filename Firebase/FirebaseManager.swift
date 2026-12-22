@@ -752,8 +752,16 @@ final class FirebaseManager: ObservableObject {
             case .delete: data[key] = FieldValue.delete()
             }
         }
-        try await db.collection("users").document(uid).collection("profiles").document(uid)
-            .setData(data, merge: true)
+        let doc = db.collection("users").document(uid).collection("profiles").document(uid)
+        do {
+            try await doc.setData(data, merge: true)
+        } catch let error as NSError where error.domain == FirestoreErrorDomain
+            && error.code == FirestoreErrorCode.permissionDenied.rawValue && data["birth_year"] != nil {
+            // Rules from before `birth_year` (a build ahead of the backend deploy) reject the
+            // whole write: it goes again without it.
+            data["birth_year"] = nil
+            try await doc.setData(data, merge: true)
+        }
     }
 
     /// The fields `pushProfile` merges into `users/{uid}/profiles/{uid}`. Pure, but on the
@@ -770,6 +778,8 @@ final class FirebaseManager: ObservableObject {
         ]
         if let h = profile.heightCm             { data["height_cm"]              = h }
         if let b = profile.birthYear            { data["age"]                    = currentYear - b }
+        // Exact, as `age` alone drifts a year every year; `age` stays for older builds.
+        if let b = profile.birthYear            { data["birth_year"]             = b }
         if let d = profile.disclaimerAcceptedAt { data["disclaimer_accepted_at"] = d.timeIntervalSince1970 * 1000 }
         if let c = profile.countryCode                           { data["country_code"]                       = c }
         if let d = profile.countryDetectionLastDismissedCode     { data["country_detection_last_dismissed"]   = d }
@@ -825,6 +835,9 @@ final class FirebaseManager: ObservableObject {
         /// failed or came from the offline cache): what is missing was deleted.
         var eventIds: Set<String>? = nil
         var entryIds: Set<String>? = nil
+        /// The profile holds `birth_year`. Without it, its birth year is worked out from `age`
+        /// and may be a year or more off: this phone's own wins (`ProfileStore.mergeAccountCopy`).
+        var profileHasBirthYear: Bool = true
     }
 
     func pullUserData() async -> PulledData {
@@ -910,12 +923,15 @@ final class FirebaseManager: ObservableObject {
         } ?? []
 
         var profile: UserProfile? = nil
-        if let pDoc, pDoc.exists, let d = pDoc.data() {
+        // A copy from the phone's cache may be older than an edit made here: only the server's.
+        var profileHasBirthYear = false
+        if let pDoc, pDoc.exists, !pDoc.metadata.isFromCache, let d = pDoc.data() {
             var up = UserProfile()
             if let s = d["sex"] as? String, let sex = Sex(rawValue: s) { up.sex = sex }
             if let w = d["weight_kg"] as? Double { up.weightKg = w }
             up.heightCm  = d["height_cm"] as? Double
-            up.birthYear = (d["age"] as? Int).map { currentYear - $0 }
+            profileHasBirthYear = d["birth_year"] is Int
+            up.birthYear = d["birth_year"] as? Int ?? (d["age"] as? Int).map { currentYear - $0 }
             up.onboardingComplete = d["onboarding_complete"] as? Bool ?? false
             if let ts  = d["disclaimer_accepted_at"] as? Double  { up.disclaimerAcceptedAt = Date(timeIntervalSince1970: ts / 1000) }
             up.countryCode = d["country_code"] as? String
@@ -956,7 +972,8 @@ final class FirebaseManager: ObservableObject {
                           succeeded: eDocs.map { !$0.metadata.isFromCache } ?? false,
                           profileMissing: pDoc.map { !$0.exists && !$0.metadata.isFromCache } ?? false,
                           idleEndedIds: Self.idleEndedIds(eDocs?.documents.map { (id: $0.documentID, data: $0.data()) } ?? []),
-                          eventIds: Self.serverIds(eDocs), entryIds: Self.serverIds(entDocs))
+                          eventIds: Self.serverIds(eDocs), entryIds: Self.serverIds(entDocs),
+                          profileHasBirthYear: profileHasBirthYear)
     }
 
     /// Every document id of a server read; nil for a failed or cached one.

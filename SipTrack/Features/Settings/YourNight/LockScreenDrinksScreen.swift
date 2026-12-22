@@ -82,8 +82,6 @@ struct LockScreenDrinksScreen: View {
 
     /// As the old picker did: the whole profile, not `updateSetting`.
     private func save(_ ids: [String]) {
-        var profile = profileStore.userProfile
-        profile.liveActivityDrinkIds = ids
-        profileStore.update(profile)
+        profileStore.edit { $0.liveActivityDrinkIds = ids }
     }
 }

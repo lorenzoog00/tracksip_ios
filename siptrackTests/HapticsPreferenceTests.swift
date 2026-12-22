@@ -109,7 +109,7 @@ struct HapticsPreferenceTests {
         p.driverType = .commercial
         p.countryDetectionLastDismissedCode = "US"
         p.countryDetectionDisabled = true
-        p.countryDetectionDismissedAt = day
+        p.accountLacksEdits = true
         p.waterSuggestions = false
         p.hapticsEnabled = false
         p.waterReminderIntervalMinutes = 40
@@ -145,7 +145,7 @@ struct HapticsPreferenceTests {
         #expect(d.driverType == .commercial)
         #expect(d.countryDetectionLastDismissedCode == "US")
         #expect(d.countryDetectionDisabled == true)
-        #expect(d.countryDetectionDismissedAt == day)
+        #expect(d.accountLacksEdits)
         #expect(d.waterSuggestions == false)
         #expect(d.waterReminderIntervalMinutes == 40)
         #expect(d.notifications.enabled == false)

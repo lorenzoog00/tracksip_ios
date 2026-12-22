@@ -107,6 +107,15 @@ final class CloudSync {
         session.refreshQuietly()
     }
 
+    /// Sends this phone's profile. Once the account has it, a pull may take the account's copy.
+    func sendProfile(explicitShareStats: Bool = false) {
+        let (current, edit) = (profile.userProfile, profile.edits)
+        send { [profile] in
+            try await $0.pushProfile(current, explicitShareStats: explicitShareStats)
+            await profile.accountHas(edit: edit)
+        }
+    }
+
     /// "Retry": pulls the account, then sends everything on this phone again through the queue,
     /// each night and drink as it is when its turn comes. A tap while it runs starts nothing.
     func retrySync() {
@@ -121,8 +130,7 @@ final class CloudSync {
             for key in nightStore.unsentDeletes { resend(key) }
             for type in catalog.customDrinkTypes { send { try await $0.pushDrinkType(type) } }
             for goal in challenges.challenges { send { try await $0.pushChallenge(goal) } }
-            let current = profile.userProfile
-            send { try await $0.pushProfile(current, explicitShareStats: false) }
+            sendProfile()
         }
     }
 
@@ -147,14 +155,11 @@ final class CloudSync {
         challenges.mergeCloud(data.challenges)
 
         let sharedStatsBefore = profile.userProfile.shareStatsWithFriends
-        if let cloud = data.profile {
-            profile.mergeAccountCopy(cloud)
-        } else if data.profileMissing {
-            // Only when the server says the account has no profile yet. A read that
-            // failed (offline right after a restart, say) proves nothing, and pushing
-            // then would merge this phone's values over the account's real ones.
-            send { [profile] in try await $0.pushProfile(profile.userProfile, explicitShareStats: false) }
-        }
+        let unsent = profile.userProfile.accountLacksEdits
+        if let cloud = data.profile { profile.mergeAccountCopy(cloud, exactBirthYear: data.profileHasBirthYear) }
+        // Sent when the server says the account has no profile (a failed read proves nothing),
+        // or after a good pull when an edit never reached it (the app closed offline).
+        if data.profileMissing || (data.succeeded && unsent) { sendProfile() }
         // The switch changed on another phone: the doc follows it here too, once the
         // publish below runs.
         if profile.userProfile.shareStatsWithFriends != sharedStatsBefore { profileStats.held = true }

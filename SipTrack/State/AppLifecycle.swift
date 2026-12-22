@@ -141,7 +141,7 @@ final class AppLifecycle {
         }
         profileStore.onSave = { [weak self] profile, explicitShareStats in
             Haptics.shared.setEnabled(profile.hapticsEnabled)
-            self?.cloudSync.send { try await $0.pushProfile(profile, explicitShareStats: explicitShareStats) }
+            self?.cloudSync.sendProfile(explicitShareStats: explicitShareStats)
             self?.liveNight.refreshWaterReminder()
         }
         profileStore.onShareStatsChanged = { [profileStats] in profileStats.shareStatsChanged($0) }
