@@ -191,15 +191,19 @@ enum NightStats {
         review.path.above(limit).seconds
     }
 
-    /// Hours until the level is back to zero.
-    static func hoursToSober(_ bac: Double, profile: UserProfile) -> Double {
-        BACCalculator.hoursToZeroBAC(bac, profile: profile)
+    /// Hours until the level is back to zero for good, drinks still being absorbed included.
+    static func hoursToSober(curve: [BACDataPoint], currentBAC: Double, profile: UserProfile,
+                             now: Date) -> Double {
+        BACCalculator.hoursUntilUnder(BACCalculator.bacFloor, curve: curve, from: now, currentBAC: currentBAC,
+                                      beta: BACCalculator.eliminationRate(profile: profile))
     }
 
-    /// Hours until the level is under the driving limit: the night screen's "DO NOT DRIVE"
-    /// countdown (`DriveCountdown`), so the two never disagree. Zero once under it.
-    static func hoursToDrive(_ bac: Double, limit: Double, profile: UserProfile) -> Double {
-        BACCalculator.hoursToReduceBAC(from: bac, to: BACCalculator.drivingThreshold(limit: limit),
-                                       beta: BACCalculator.eliminationRate(profile: profile))
+    /// Hours until the level is under the driving limit for good, drinks still being absorbed
+    /// included: the night screen's "Do not drive" countdown, the lock screen's and Progress's
+    /// all read it, so they never disagree. Zero once it stays under.
+    static func hoursToDrive(curve: [BACDataPoint], currentBAC: Double, limit: Double,
+                             profile: UserProfile, now: Date) -> Double {
+        BACCalculator.hoursUntilUnder(BACCalculator.drivingThreshold(limit: limit), curve: curve, from: now,
+                                      currentBAC: currentBAC, beta: BACCalculator.eliminationRate(profile: profile))
     }
 }

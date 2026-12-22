@@ -203,7 +203,7 @@ struct BACCalculatorKineticsTests {
 
     // MARK: - M-M-consistent time-to-sober
 
-    @Test func hoursToZeroBAC_isLongerThanLinear() {
+    @Test func hoursToReduceBAC_isLongerThanLinear() {
         // The M-M tail means clearing the last stretch takes longer than ΔC/β.
         let beta = 0.015
         let mm = BACCalculator.hoursToReduceBAC(from: 0.08, to: BACCalculator.michaelisKm, beta: beta)
@@ -211,9 +211,12 @@ struct BACCalculatorKineticsTests {
         #expect(mm > linear)
     }
 
-    @Test func hoursToZeroBAC_belowFloor_returnsZero() {
-        #expect(BACCalculator.hoursToZeroBAC(0, profile: UserProfile()) == 0)
-        #expect(BACCalculator.hoursToZeroBAC(0.0003, profile: UserProfile()) == 0)
+    @Test func hoursUntilSober_belowFloor_returnsZero() {
+        let now = Date()
+        for bac in [0, 0.0003] {
+            #expect(BACCalculator.hoursUntilUnder(BACCalculator.bacFloor, curve: [], from: now,
+                                                  currentBAC: bac, beta: 0.015) == 0)
+        }
     }
 
     // MARK: - Zero-tolerance driving threshold

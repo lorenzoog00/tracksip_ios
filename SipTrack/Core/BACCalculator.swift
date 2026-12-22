@@ -495,10 +495,26 @@ struct BACCalculator {
         return ((c0 - c1) + michaelisKm * Foundation.log(c0 / c1)) / vMax
     }
 
-    // Time until "sober" (BAC falls to the display floor; true zero is an M-M asymptote).
-    static func hoursToZeroBAC(_ bac: Double, profile: UserProfile) -> Double {
-        guard bac > bacFloor else { return 0 }
-        return hoursToReduceBAC(from: bac, to: bacFloor, beta: eliminationRate(profile: profile))
+    /// Hours from `now` until the night's projected curve is under `level` for good. The
+    /// curve carries the drinks still being absorbed, so a level that is under now but still
+    /// rising, or over and still rising, is not read as falling. Past the curve's last point
+    /// the level falls by `hoursToReduceBAC`. Zero when it never goes over `level` again.
+    static func hoursUntilUnder(_ level: Double, curve points: [BACDataPoint], from now: Date,
+                                currentBAC: Double, beta: Double) -> Double {
+        let ahead = [BACDataPoint(date: now, bac: currentBAC)]
+            + points.filter { $0.date > now }.sorted { $0.date < $1.date }
+        guard let lastOver = ahead.lastIndex(where: { $0.bac > level }) else { return 0 }
+        let over = ahead[lastOver]
+        let crossing: Date
+        if lastOver + 1 < ahead.count {
+            // Where the line from the last point over to the next one meets the level.
+            let under = ahead[lastOver + 1]
+            let share = (over.bac - level) / (over.bac - under.bac)
+            crossing = over.date.addingTimeInterval(under.date.timeIntervalSince(over.date) * share)
+        } else {
+            crossing = over.date.addingTimeInterval(hoursToReduceBAC(from: over.bac, to: level, beta: beta) * 3600)
+        }
+        return max(0, crossing.timeIntervalSince(now) / 3600)
     }
 
     // MARK: - Hydration (UI/coaching only — does NOT modify BAC)

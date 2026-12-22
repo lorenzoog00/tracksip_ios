@@ -5,7 +5,8 @@ import SwiftUI
 /// It never says anyone may drive.
 struct NightGlass: View {
     let bac: Double
-    let profile: UserProfile
+    /// Until the night is back to zero for good (`NightStore.hoursToSober`).
+    let hoursToSober: Double
     /// The driving limit, drawn across the glass; nil outside driving mode.
     let limit: Double?
     /// How many drinks are logged: a change makes the water slosh. BAC itself rises as the
@@ -45,7 +46,7 @@ struct NightGlass: View {
 
             VStack(spacing: DSSpacing.xxs) {
                 if bac > 0 {
-                    let countdown = DriveCountdown(hoursRemaining: BACCalculator.hoursToZeroBAC(bac, profile: profile))
+                    let countdown = DriveCountdown(hoursRemaining: hoursToSober)
                     Text("\(countdown.compactText) to sober")
                         .dsText(.headline, color: DSColor.textPrimary)
                 }

@@ -214,6 +214,7 @@ final class NightOperations {
             liveNight.refreshWaterReminder()
             liveNight.updateLiveActivity(for: eventId)
         }
+        WatchBridge.shared.pushState()
     }
 
     func undoLastWaterEntry() {

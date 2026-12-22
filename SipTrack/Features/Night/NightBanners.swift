@@ -3,11 +3,11 @@ import SwiftUI
 /// Over the glass on a driving night past its limit: do not drive, and for about how long.
 struct DriveWarningBanner: View {
     let bac: Double
-    let bacLimit: Double
-    let beta: Double
+    /// Until the night is under the limit for good (`NightStore.hoursToDrive`).
+    let hoursToDrive: Double
 
     var body: some View {
-        let countdown = DriveCountdown(bac: bac, bacLimit: bacLimit, beta: beta)
+        let countdown = DriveCountdown(hoursRemaining: hoursToDrive)
         VStack(alignment: .leading, spacing: DSSpacing.s) {
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: DSSpacing.xs) {

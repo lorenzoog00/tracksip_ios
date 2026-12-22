@@ -78,13 +78,15 @@ extension NightProgressSnapshot {
     private static func drivingCells(review: NightReview, currentBAC: Double, profile: UserProfile,
                                      now: Date) -> [NightStatCell] {
         let limit = review.event.bacLimit ?? profile.resolvedBACLimit
-        let toDrive = NightStats.hoursToDrive(currentBAC, limit: limit, profile: profile)
+        let toDrive = NightStats.hoursToDrive(curve: review.timeline, currentBAC: currentBAC, limit: limit,
+                                              profile: profile, now: now)
         let drive = toDrive * 60 < 1
             ? NightStatCell(id: "drive", value: "Now", label: "Under the limit")
             : NightStatCell(id: "drive", value: NightFormat.duration(toDrive * 3600),
                             label: "Under the limit around \(NightReview.time(now.addingTimeInterval(toDrive * 3600)))")
-        let hours = NightStats.hoursToSober(currentBAC, profile: profile)
-        let sober = currentBAC < 0.005
+        let hours = NightStats.hoursToSober(curve: review.timeline, currentBAC: currentBAC, profile: profile,
+                                            now: now)
+        let sober = hours * 60 < 1
             ? NightStatCell(id: "sober", value: "Now", label: "Sober")
             : NightStatCell(id: "sober", value: NightFormat.duration(hours * 3600),
                             label: "Sober around \(NightReview.time(now.addingTimeInterval(hours * 3600)))")

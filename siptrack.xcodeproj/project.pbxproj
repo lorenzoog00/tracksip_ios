@@ -137,6 +137,7 @@
 				Core/BACCalculator.swift,
 				Core/BACFormat.swift,
 				Core/IntoxicationStage.swift,
+				Core/WatchLink.swift,
 				"DesignSystem/IntoxicationStage+Color.swift",
 				DesignSystem/Tokens/DSColor.swift,
 				Glance/GlanceTokens.swift,
