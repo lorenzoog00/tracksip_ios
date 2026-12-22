@@ -78,6 +78,12 @@ extension NightStore {
 
     // MARK: - Totals
 
+    /// How much water the person drinks at a time, by their last glass: what a quick add logs
+    /// and the Water sheet opens at.
+    var usualWaterMl: Double {
+        waterEntries.max { $0.timestamp < $1.timestamp }.map { WaterAmount.clamped($0.volumeMl) } ?? WaterAmount.glass
+    }
+
     func totalDrinks(for eventId: String) -> Int { NightStats.totalDrinks(drinks(on: eventId)) }
     func totalCalories(for eventId: String) -> Double {
         NightStats.totalCalories(drinks(on: eventId), drinkTypes: sources.drinkTypes())

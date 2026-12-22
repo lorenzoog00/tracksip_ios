@@ -227,7 +227,7 @@ final class AppContainer {
             ops.addDrink(eventId: eventId, drinkTypeId: drink.id, volumeOverride: size?.volumeMl,
                          servingSizeLabel: size?.label)
         }
-        actions.addWater = { ops.addWater(eventId: $0) }
+        actions.addWater = { ops.addWater(eventId: $0, volumeMl: $1) }
         actions.addFood = { ops.addFoodEntry(eventId: $0, type: $1) }
         actions.updateDrink = { ops.updateEntry($0) }
         actions.undoDrink = { ops.undoLastEntry() }

@@ -16,6 +16,7 @@ struct NightScreen: View {
     @Environment(\.hapticEngine) private var hapticEngine
 
     @State private var showsFood = false
+    @State private var showsWater = false
     @State private var editedDrink: DrinkEntry?
     @State private var pendingDrink: PendingDrinkWarning?
     @State private var showsProgress = false
@@ -103,6 +104,12 @@ struct NightScreen: View {
             .sheet(item: $editedDrink) { entry in
                 EditEntryScreen(entry: entry, onSave: actions.updateDrink, onDelete: { remove(.drink(entry)) })
             }
+            .sheet(isPresented: $showsWater) {
+                WaterSheet(usual: nights.usualWaterMl, onAdd: { volumeMl in
+                    actions.addWater(eventId, volumeMl)
+                    showsWater = false
+                }, onCancel: { showsWater = false })
+            }
             .sheet(isPresented: $showsFood) {
                 FoodSheet(onPick: { type in
                     actions.addFood(eventId, type)
@@ -119,7 +126,7 @@ struct NightScreen: View {
                         pendingDrink = nil
                     },
                     onAddWater: {
-                        actions.addWater(eventId)
+                        actions.addWater(eventId, nil)
                         pendingDrink = nil
                     },
                     onAddSnack: {
@@ -192,7 +199,7 @@ struct NightScreen: View {
 
             NightActionRow(
                 onAllDrinks: { showsDrawer = true },
-                onWater: { actions.addWater(eventId) },
+                onWater: { showsWater = true },
                 onFood: { showsFood = true },
                 onEnd: askToEnd,
                 guideTarget: guideTarget
@@ -331,7 +338,7 @@ struct NightScreen: View {
                     .transition(.move(edge: .top).combined(with: .opacity))
             } else if let entry = nights.waterUndo.entry, entry.eventId == eventId {
                 NightAddedToast(symbol: "drop.fill", tint: DSColor.water,
-                                title: "Water (\(Int(entry.volumeMl))ml)", message: "stay hydrated 💧",
+                                title: "Water · \(WaterAmount.text(entry.volumeMl))", message: "stay hydrated 💧",
                                 onUndo: actions.undoWater)
                     .transition(.move(edge: .top).combined(with: .opacity))
             }
