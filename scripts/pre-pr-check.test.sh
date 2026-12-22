@@ -10,18 +10,28 @@ cd "$REPO"
 git update-ref refs/remotes/origin/dev "$DEV"
 git checkout -q -b fix/probe "$DEV"
 cp "$HERE/scripts/pre-pr-check.sh" scripts/pre-pr-check.sh
-git add scripts/pre-pr-check.sh && git -c user.name=t -c user.email=t@t commit -qm "the check" --no-verify
+GIT=(git -c user.name=t -c user.email=t@t -c commit.gpgsign=false)
+"${GIT[@]}" add scripts/pre-pr-check.sh && "${GIT[@]}" commit -qm "the check" --no-verify --allow-empty
+git update-ref refs/remotes/origin/dev HEAD   # the check itself is not part of what is judged
+PBX=siptrack.xcodeproj/project.pbxproj
 
 FAILED=0
-# expect <0|2> <name> <command> [cwd]
+# expect <0|2|2:why> <name> <command> [cwd]
+# With 2:why, the block must also be for that reason: `why` is a text its message holds.
 expect() {
-  local want=$1 name=$2 command=$3 cwd=${4:-$REPO} got
+  local want=${1%%:*} why="" name=$2 command=$3 cwd=${4:-$REPO} got
+  case "$1" in *:*) why=${1#*:} ;; esac
   python3 -c 'import json,sys; print(json.dumps({"tool_input":{"command":sys.argv[1]},"cwd":sys.argv[2]}))' "$command" "$cwd" \
     | (cd / && "$REPO/scripts/pre-pr-check.sh") > /dev/null 2>"$TMP/err"
   got=$?
-  if [ "$got" = "$want" ]; then echo "ok   $name"; else echo "FAIL $name (exit $got, want $want)"; sed 's/^/     /' "$TMP/err"; FAILED=1; fi
+  if [ "$got" = "$want" ] && { [ -z "$why" ] || grep -qF -- "$why" "$TMP/err"; }; then
+    echo "ok   $name"
+  else
+    echo "FAIL $name (exit $got, want $want${why:+ with \"$why\"})"; sed 's/^/     /' "$TMP/err"; FAILED=1
+  fi
 }
-reset() { git reset -q --hard; git clean -qfd SipTrack siptrackTests .github; }
+reset() { git merge --abort 2>/dev/null; git reset -q --hard; git clean -qfd SipTrack siptrackTests .github scripts .claude functions; }
+on() { reset; git checkout -q -B "$1" origin/dev; }
 APP=SipTrack/Services/Haptics.swift
 GOOD='**Checks:** 10 passed. Senior review: 0 findings'
 
@@ -43,12 +53,37 @@ expect 2 "git --no-pager commit" "git --no-pager commit -m x"
 expect 2 "an earlier git -C elsewhere" "git -C /tmp status; git commit -m x"
 expect 2 "relative cd from the session's folder" "cd repo && git commit -m x" "$TMP"
 expect 2 "git -C on the commit" "git -C $REPO commit -m x" "/"
+# Paths with spaces, quoted: the folder is parsed like the shell does, never guessed.
+ln -s "$REPO" "$TMP/my repo"
+expect "2:adds print(" "cd to a quoted path with a space" "cd \"$TMP/my repo\" && git commit -m x" "/"
+expect "2:adds print(" "git -C a quoted path with a space" "git -C '$TMP/my repo' commit -m x" "/"
+expect "2:adds print(" "relative cd to a quoted folder with a space" "cd 'my repo' && git commit -m x" "$TMP"
+expect "2:not in a git repository" "a commit in a folder outside any repository" "cd / && git commit -m x"
+expect "2:does not exist" "a commit after a cd to a folder that does not exist" "cd '$TMP/no where' && git commit -m x"
+expect "2:does not exist" "a commit after a cd to a variable" "cd \"\$SOMEWHERE\" && git commit -m x" "/"
+expect "2:not in a git repository" "a PR from a folder outside any repository" "gh pr create --title t --body x" "/"
+# Messages are text: && ; and newlines in them split nothing.
+expect "2:adds print(" "a message with && and ; in it" "git commit -m 'a && b; c'"
+expect "2:adds print(" "a heredoc message" "git commit -F - <<'EOF'
+x && git add y
+EOF"
+expect "2:adds print(" "a commit with redirections" "git commit -m x > /dev/null 2>&1"
+expect "2:adds print(" "commit --author with a space in it" "git commit --author 'A B <a@b>' -m x"
+# git commit that stages by itself.
+expect "2:stages and commits at once" "commit with a path" "git commit -m x $APP"
+expect "2:stages and commits at once" "commit -- path" "git commit -m x -- $APP"
+expect "2:stages and commits at once" "commit -i" "git commit -i -m x"
+expect "2:stages and commits at once" "commit --include" "git commit --include -m x"
+expect "2:stages and commits at once" "commit -o" "git commit -o -m x"
+expect "2:stages and commits at once" "commit --only" "git commit --only -m x"
 reset
 
-printf 'let a = 1\n' > SipTrack/ZZUnstaged.swift
+# A design literal in Features/, where the lock's limit is zero (a plain line might fit the
+# slack dev's baseline has in swift_lines).
+printf 'import SwiftUI\nlet f = Font.system(size: 12)\n' > SipTrack/Features/ZZUnstaged.swift
 expect 0 "the lock ignores files that are not committed" "git commit -m x"
-git add SipTrack/ZZUnstaged.swift
-expect 2 "the lock counts a staged new file" "git commit -m x"
+git add SipTrack/Features/ZZUnstaged.swift
+expect "2:fails the architecture lock" "the lock counts a staged design literal" "git commit -m x"
 reset
 
 printf '// TEMPORARY harness\n' > SipTrack/PhotoHarness.swift; git add SipTrack/PhotoHarness.swift
@@ -68,14 +103,52 @@ Tests-removed: the screen is gone\""
 reset
 
 mkdir -p .github; echo x > .github/probe; git add .github
-expect 2 "CI from an app branch" "git commit -m x"
-reset
+expect "2:changes the backend, CI" "CI from an app branch" "git commit -m x"
+on tools/probe
+mkdir -p .github; echo x > .github/probe; git add .github
+expect 0 "CI from a tools branch" "git commit -m x"
+on fix/probe
 
-expect 2 "a PR without Checks or Senior review" "gh pr create --title t --body hi"
-expect 2 "a PR whose body mentions git commit" "gh pr create --title t --body 'Run git commit first'"
+for f in scripts/architecture-lock.py scripts/pre-pr-check.sh scripts/pre-pr-check.test.sh .claude/settings.json; do
+  echo >> "$f"; git add -f "$f"
+  expect "2:this hook on fix/probe" "$f from an app branch" "git commit -m x"
+  reset
+done
+on tools/probe
+echo '# x' >> scripts/architecture-lock.py; git add scripts
+expect 0 "the lock's script from a tools branch" "git commit -m x"
+on fix/probe
+
+sed -i '' -E 's/MARKETING_VERSION = [^;]+;/MARKETING_VERSION = 9.9.9;/g' "$PBX"; git add "$PBX"
+expect "2:changes MARKETING_VERSION" "MARKETING_VERSION from an app branch" "git commit -m x"
+on release/9.9.9
+sed -i '' -E 's/MARKETING_VERSION = [^;]+;/MARKETING_VERSION = 9.9.9;/g' "$PBX"; git add "$PBX"
+expect 0 "MARKETING_VERSION from a release branch" "git commit -m x"
+on fix/probe
+
+# Completing a merge of dev: what dev brings in (a release's version, a tools/ change, a lowered
+# baseline, code) passed on its own branch; only what is written while resolving it is judged.
+git checkout -q -b side origin/dev
+sed -i '' -E 's/MARKETING_VERSION = [^;]+;/MARKETING_VERSION = 9.9.9;/g' "$PBX"
+mkdir -p .github; echo x > .github/probe
+echo >> scripts/architecture-lock.json
+sed -i '' '1s/.*/func probe() { print("x") }/' "$APP"
+"${GIT[@]}" add -A && "${GIT[@]}" commit -qm "dev moved on" --no-verify
+git checkout -q fix/probe
+printf '// branch work\n' >> siptrackTests/TestApp.swift; git add siptrackTests
+"${GIT[@]}" commit -qm "branch work" --no-verify
+git merge -q --no-ff --no-commit side > /dev/null 2>&1
+expect 0 "completing a merge that brings a version, CI, the baseline and code from dev" "git commit -m merge"
+sed -i '' '2s/.*/func resolved() { print("x") }/' "$APP"; git add "$APP"
+expect "2:adds print(" "a line added while resolving a merge" "git commit -m merge"
+reset; git branch -qD side; on fix/probe
+
+expect "2:Senior review:" "a PR without Checks or Senior review" "gh pr create --title t --body hi"
+expect "2:**Checks:**" "a PR whose body mentions git commit" "gh pr create --title t --body 'Run git commit first'"
 expect 0 "a PR with both lines" "gh pr create --title t --body '$GOOD'"
 printf '%s\n' "$GOOD" > "$TMP/body.md"
 expect 0 "a PR with --body-file" "gh pr create --title t --body-file $TMP/body.md"
 expect 2 "commit && push && PR without lines" "git commit -m x && git push && gh pr create --title t --body y"
 
+[ $FAILED = 0 ] && echo "all passed" || echo "some failed"
 exit $FAILED
