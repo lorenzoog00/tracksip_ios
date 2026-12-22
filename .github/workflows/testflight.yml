@@ -80,7 +80,10 @@ jobs:
       # and hashFiles('**/Package.resolved') walking the workspace once timed out there
       # and failed a job whose work had passed (ci.yml, PR 169). The key names the one
       # Package.resolved, so it hashes to the same key as before and ci.yml's.
+      # Only on GitHub's Macs, which start empty. The owner's Mac keeps its packages on
+      # disk, and moving this ~6.7 GB cache to and from GitHub cost it ~12 min a run.
       - name: Restore SwiftPM cache
+        if: ${{ runner.environment == 'github-hosted' }}
         id: spm-cache
         uses: actions/cache/restore@v4
         with:
@@ -235,7 +238,7 @@ jobs:
 
       # A cache that cannot be saved only makes the next run slower, so it never fails the job.
       - name: Save SwiftPM cache
-        if: ${{ steps.spm-cache.outputs.cache-hit != 'true' }}
+        if: ${{ runner.environment == 'github-hosted' && steps.spm-cache.outputs.cache-hit != 'true' }}
         continue-on-error: true
         uses: actions/cache/save@v4
         with:
