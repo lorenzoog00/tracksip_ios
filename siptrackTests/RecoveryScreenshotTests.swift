@@ -238,7 +238,7 @@ enum RecoverySamples {
 
     /// Five beers and two margaritas on Friday night, and no water.
     static func appState(aiReports: Bool) -> AppLifecycle {
-        let state = AppLifecycle()
+        let state = TestApp().state
         let event = night
         state.nightStore.events = [event]
         state.nightStore.entries = ["beer", "beer", "beer", "beer", "beer", "margarita", "margarita"].enumerated().map {

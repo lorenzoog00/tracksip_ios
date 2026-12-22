@@ -8,8 +8,7 @@ import SwiftUI
 /// the drink-drive limit on the country's, what closing the guided sign-up leaves behind,
 /// and the order of the delete-account steps.
 ///
-/// Each test changes the profile in memory only: the store's writes are held while it
-/// runs, and it never suspends, so no other test sees the hold or the profile.
+/// Each test runs over a folder of its own (`TestApp`).
 @MainActor
 struct SettingsCharacterizationTests {
 
@@ -17,15 +16,9 @@ struct SettingsCharacterizationTests {
 
     /// A fresh `AppLifecycle` with no night running, its saves kept off this simulator's files.
     private func withAppState(_ body: (AppLifecycle) throws -> Void) throws {
-        let store = DataStore.shared
-        let held = store.holdsWrites
-        store.holdsWrites = true
-        defer {
-            store.holdsWrites = held
-            // `updateUserProfile` hands the switch to Haptics; give it back the saved one.
-            Haptics.shared.setEnabled(store.loadUserProfile().hapticsEnabled)
-        }
-        let state = AppLifecycle()
+        // `updateUserProfile` hands the switch to Haptics; give it back the saved one.
+        defer { Haptics.shared.setEnabled(DataStore.shared.loadUserProfile().hapticsEnabled) }
+        let state = TestApp().state
         try #require(state.localDataReady)
         state.nightStore.events = []
         try body(state)

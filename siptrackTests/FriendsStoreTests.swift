@@ -12,7 +12,7 @@ import Testing
 @MainActor
 struct FriendsStoreTests {
     private let service = FakeFriendsService()
-    private let state = AppLifecycle()
+    private let state = TestApp().state
     private let ana = FriendsSamples.profile("ana")
 
     private func signedIn() -> FriendsStore {

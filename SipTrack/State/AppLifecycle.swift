@@ -16,7 +16,7 @@ final class AppLifecycle {
     let nightStore: NightStore
     /// Coach reports, goals and the drink catalog, loaded with the phone's other files.
     @ObservationIgnored private(set) lazy var coach: CoachStore = CoachStore(
-        storage: DataStore.shared, service: FirebaseManager.shared, sources: CoachSources(
+        storage: storage, service: services.coach, sources: CoachSources(
             nights: { [nightStore] in nightStore.events },
             log: { [nightStore] in nightStore.log(for: $0) },
             drinkTypes: { [weak self] in self?.drinkCatalog.allDrinkTypes ?? DrinkType.presets },
@@ -24,11 +24,11 @@ final class AppLifecycle {
             uid: { [session] in session.currentUserId },
             failed: { [weak self] in self?.reportErrorMessage = $0 },
             deleted: { [weak self] id in self?.cloudSync.send { try await $0.deleteCoachReport(reportId: id) } }
-        ), reminders: SystemCoachReminders())
+        ), reminders: services.coachReminders)
     /// Goals and the drink catalog send their changes to the account through `cloudSync`.
-    @ObservationIgnored private(set) lazy var challengesStore = ChallengesStore(storage: DataStore.shared)
+    @ObservationIgnored private(set) lazy var challengesStore = ChallengesStore(storage: storage)
     @ObservationIgnored private(set) lazy var drinkCatalog: DrinkCatalogStore = {
-        let store = DrinkCatalogStore(storage: DataStore.shared, lookup: FirebaseManager.shared)
+        let store = DrinkCatalogStore(storage: storage, lookup: services.drinkLookup)
         store.onFilled = { Haptics.shared.play(.success) }
         return store
     }()
@@ -38,6 +38,9 @@ final class AppLifecycle {
         profile: profileStore, session: session, coach: coach, liveNight: liveNight, sharedNight: sharedNight,
         profileStats: profileStats, nightOps: nightOps, isReady: { [weak self] in self?.localDataReady ?? false })
     private let cloudService: any CloudSyncService
+    /// The phone's files: the app's own, or a test's folder.
+    let storage: DataStore
+    @ObservationIgnored private let services: AppServices
     let profileStore: ProfileStore
     let session: SessionStore
 
@@ -83,17 +86,17 @@ final class AppLifecycle {
 
     /// The stores are built here, not as default arguments: a default argument is
     /// evaluated outside the main actor, and the stores are main-actor types.
-    convenience init() {
-        self.init(profile: ProfileStore(storage: DataStore.shared),
-                  session: SessionStore(auth: FirebaseAuthService()),
-                  reports: ReportsStore(service: FirebaseReportsService(), storage: DataStore.shared),
-                  liveNightSystem: SystemLiveNight(), friendsPublishing: FirebaseFriendsPublishing(),
-                  cloud: FirebaseCloudSync())
-    }
-
-    init(profile: ProfileStore, session: SessionStore, reports: ReportsStore, liveNightSystem: any LiveNightSystem,
-         friendsPublishing: any FriendsPublishing, cloud: any CloudSyncService) {
-        let nights = NightStore(storage: DataStore.shared)
+    init(services: AppServices) {
+        self.services = services
+        let storage = services.storage
+        self.storage = storage
+        let profile = ProfileStore(storage: storage)
+        let session = SessionStore(auth: services.auth)
+        let reports = ReportsStore(service: services.reports, storage: storage)
+        let liveNightSystem = services.liveNight
+        let friendsPublishing = services.friendsPublishing
+        let cloud = services.cloud
+        let nights = NightStore(storage: storage)
         nightStore = nights
         liveNight = LiveNightController(nights: nights, system: liveNightSystem)
         photoNudge = PhotoNudgeStore()
@@ -123,7 +126,7 @@ final class AppLifecycle {
         } else {
             // Nothing is read, written or scheduled from the empty values a locked
             // phone hands back; the files are read once iOS allows it.
-            DataStore.shared.holdsWrites = true
+            storage.holdsWrites = true
             unlockCancellable = NotificationCenter.default
                 .publisher(for: UIApplication.protectedDataDidBecomeAvailableNotification)
                 .receive(on: RunLoop.main)
@@ -192,7 +195,7 @@ final class AppLifecycle {
         guard !localDataReady, Self.protectedDataAvailable else { return }
         unlockCancellable = nil
         loadAll()
-        DataStore.shared.holdsWrites = false
+        storage.holdsWrites = false
         localDataReady = true
         startUp()
     }
@@ -200,7 +203,7 @@ final class AppLifecycle {
     private func resetProfile() {
         liveNight.reset()
         reports.reset()
-        DataStore.shared.clearForSignOut()
+        storage.clearForSignOut()
         nightStore.clear()
         drinkCatalog.customDrinkTypes = []; challengesStore.challenges = []; coach.coachReports = []
         onReset()
@@ -211,7 +214,7 @@ final class AppLifecycle {
     }
 
     private func loadAll() {
-        let ds = DataStore.shared
+        let ds = storage
         nightStore.load()
         drinkCatalog.customDrinkTypes = ds.loadCustomDrinkTypes()
         profileStore.load()

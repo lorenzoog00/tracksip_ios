@@ -10,7 +10,6 @@ import Testing
 struct NightGlassScreenshotTests {
     @Test func rendersThePiecesUnderTheGlass() async throws {
         let state = NightScreenFixture.appState()
-        defer { NightScreenFixture.removeSaved() }
         let drinks = Array(DrinkType.presets.prefix(3))
         let entries = state.nightStore.entries
         func type(_ entry: DrinkEntry) -> DrinkType? { state.drinkCatalog.allDrinkTypes.first { $0.id == entry.drinkTypeId } }

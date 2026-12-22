@@ -31,7 +31,6 @@ struct NightProgressScreenshotTests {
         let scene = try await ScreenshotRig.windowScene()
         let directory = try ScreenshotRig.outputDirectory("night/after")
         let state = Self.appStateWithNight()
-        defer { Self.removeSaved() }
         for size in ScreenshotRig.sizes {
             let sheet = NightProgressScreen(eventId: Self.liveId)
                 .environment(state.nightStore)
@@ -170,7 +169,7 @@ struct NightProgressScreenshotTests {
             DrinkEntry(id: prefix + id, eventId: liveId, drinkTypeId: type, timestamp: ago(minutes), quantity: 1,
                        comment: nil, volumeOverrideMl: nil, abvOverride: nil)
         }
-        let state = AppLifecycle()
+        let state = TestApp().state
         state.session.currentUserId = nil
         state.drinkCatalog.customDrinkTypes = []
         state.profileStore.userProfile = profile
@@ -190,13 +189,6 @@ struct NightProgressScreenshotTests {
         return state
     }
 
-    /// Takes this suite's logs back out of the app's files.
-    private static func removeSaved() {
-        let ds = DataStore.shared
-        ds.saveEntries(ds.loadEntries().filter { !$0.eventId.hasPrefix(prefix) })
-        ds.saveWaterEntries(ds.loadWaterEntries().filter { !$0.eventId.hasPrefix(prefix) })
-        ds.saveFoodEntries(ds.loadFoodEntries().filter { !$0.eventId.hasPrefix(prefix) })
-    }
 
     // MARK: - Nights
 

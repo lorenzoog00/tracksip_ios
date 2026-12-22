@@ -35,7 +35,7 @@ struct ReportsCharacterizationTests {
 
     /// A signed-in account with only these nights, its AI switch off, nothing planned.
     private func app(nights: [NightEvent], drinks: [DrinkEntry] = [], waters: [WaterEntry] = []) -> AppLifecycle {
-        let state = AppLifecycle()
+        let state = TestApp().state
         state.session.currentUserId = Self.user
         state.nightStore.events = nights
         state.nightStore.entries = drinks
