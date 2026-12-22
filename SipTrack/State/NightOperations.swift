@@ -206,8 +206,10 @@ final class NightOperations {
         Haptics.shared.play(.light)
     }
 
-    func addWater(eventId: String, volumeMl: Double = 250) {
-        let entry = nightStore.addWater(eventId: eventId, volumeMl: volumeMl)
+    /// A glass of water; nil is the person's usual glass (`NightStore.usualWaterMl`), as a
+    /// quick add from the lock screen, the Watch or a notice logs it.
+    func addWater(eventId: String, volumeMl: Double? = nil) {
+        let entry = nightStore.addWater(eventId: eventId, volumeMl: volumeMl ?? nightStore.usualWaterMl)
         Haptics.shared.play(.light)
         nightStore.waterUndo.offer(entry)
         if activeEvent?.id == eventId {

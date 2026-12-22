@@ -29,8 +29,8 @@ final class NightActions {
     @ObservationIgnored var showToast: (Toast) -> Void = { _ in }
     /// Logs a drink into a night, at a size (nil: its usual serving).
     @ObservationIgnored var addDrink: (_ eventId: String, DrinkType, ServingSizeOption?) -> Void = { _, _, _ in }
-    /// A glass of water, 250 mL.
-    @ObservationIgnored var addWater: (_ eventId: String) -> Void = { _ in }
+    /// A glass of water, of so many milliliters; nil is the person's usual glass.
+    @ObservationIgnored var addWater: (_ eventId: String, _ volumeMl: Double?) -> Void = { _, _ in }
     @ObservationIgnored var addFood: (_ eventId: String, StomachState) -> Void = { _, _ in }
     @ObservationIgnored var updateDrink: (DrinkEntry) -> Void = { _ in }
     /// Takes back the drink or the glass of water the night screen's toast offers.
