@@ -127,7 +127,7 @@ struct SummaryScreenshotTests {
                 NightStatCell(id: "pace", value: NightFormat.duration(30 * 60), label: "Per drink"),
             ],
             story: SummarySnapshot.Story(
-                photoCount: 6, created: true, previews: previews, hasSavedVideo: true,
+                photoCount: 6, previews: previews,
                 thumbnails: [
                     "p1": photo(UIColor(red: 0.55, green: 0.30, blue: 0.45, alpha: 1)),
                     "p2": photo(UIColor(red: 0.20, green: 0.35, blue: 0.55, alpha: 1)),
@@ -161,8 +161,7 @@ struct SummaryScreenshotTests {
                 NightStatCell(id: "standard", value: "4.2", label: "Standard drinks"),
                 NightStatCell(id: "pace", value: NightFormat.duration(40 * 60), label: "Per drink"),
             ],
-            story: SummarySnapshot.Story(photoCount: 0, created: false, previews: [],
-                                         hasSavedVideo: false),
+            story: SummarySnapshot.Story(photoCount: 0, previews: []),
             morning: .checkIn,
             moments: [moments[0]],
             comparison: nil,
@@ -203,10 +202,9 @@ struct SummaryScreenshotTests {
             title: "Lalo's 30th birthday at the rooftop bar downtown with everyone from work",
             dateLine: base.dateLine, peak: base.peak, curve: base.curve, stats: base.stats,
             story: SummarySnapshot.Story(
-                photoCount: 2, created: false,
+                photoCount: 2,
                 previews: [StoryAsset(id: "l1", timestamp: time(1), isVideo: false),
-                           StoryAsset(id: "l2", timestamp: time(4), isVideo: false)],
-                hasSavedVideo: false
+                           StoryAsset(id: "l2", timestamp: time(4), isVideo: false)]
             ),
             morning: .oldReport, moments: base.moments, comparison: nil,
             calories: base.calories, burns: base.burns, log: base.log, canExportReport: true
@@ -253,14 +251,13 @@ struct SummaryFormatTests {
     }
 
     @Test func namesTheStoryByWhatIsInIt() {
-        func story(_ photos: Int, created: Bool = true) -> SummarySnapshot.Story {
-            SummarySnapshot.Story(photoCount: photos, created: created, previews: [], hasSavedVideo: false)
+        func story(_ photos: Int) -> SummarySnapshot.Story {
+            SummarySnapshot.Story(photoCount: photos, previews: [])
         }
-        #expect(SummaryContent.storyTitle(story(0)) == "Story")
-        #expect(SummaryContent.storyTitle(story(1)) == "Story · 1 photo")
-        #expect(SummaryContent.storyTitle(story(6)) == "Story · 6 photos")
-        #expect(SummaryContent.storySubtitle(story(0)) == "Replay the night with your photos.")
-        #expect(SummaryContent.storySubtitle(story(2, created: false)) == "Ready to make")
+        #expect(SummaryContent.storyTitle(story(0)) == "Recap")
+        #expect(SummaryContent.storyTitle(story(1)) == "Recap · 1 photo")
+        #expect(SummaryContent.storyTitle(story(6)) == "Recap · 6 photos")
+        #expect(SummaryContent.storySubtitle(story(0)) == "Your night in numbers.")
         #expect(SummaryContent.storySubtitle(story(2)) == nil)
     }
 

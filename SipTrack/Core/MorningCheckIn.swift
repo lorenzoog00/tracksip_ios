@@ -38,8 +38,8 @@ enum MorningCheckIn {
     /// Every morning notification's identifier starts with this; the night's
     /// event id follows.
     static let notificationPrefix = "siptrack.morning-"
-    static let notificationTitle = "Rough night? 🥴"
-    static let notificationBody = "Tell us how you feel and get your recovery plan."
+    /// A stretch this long with no drink logged is worth a wink in the notification.
+    static let quietStretchMinutes = 45
 
     /// Nights under this many standard drinks are light: no notification.
     static let lightNightStandardDrinks = 3.0
@@ -168,12 +168,35 @@ enum MorningCheckIn {
                                       intentIdentifiers: [], options: [])
     }
 
+    /// "Your Friday night is ready" / "14 photos, 6 drinks and a 47-minute mystery. Tap to
+    /// relive it." Only what the night logged; the wink only for a real gap.
+    static func notificationText(weekday: String, photos: Int, drinks: Int,
+                                 quietMinutes: Int?) -> (title: String, body: String) {
+        func count(_ n: Int, _ noun: String) -> String { "\(n) \(noun)\(n == 1 ? "" : "s")" }
+        var parts = [photos > 0 ? count(photos, "photo") : nil, count(drinks, "drink")].compactMap { $0 }
+        if let quietMinutes { parts.append("a \(quietMinutes)-minute mystery") }
+        let list = parts.count > 1
+            ? parts.dropLast().joined(separator: ", ") + " and " + parts[parts.count - 1]
+            : parts[0]
+        return ("Your \(weekday) night is ready",
+                "\(list). \(photos > 0 ? "Tap to relive it." : "Tap to see how it went.")")
+    }
+
+    /// The longest stretch between two drinks, in minutes, when it is long enough to be a
+    /// mystery (`quietStretchMinutes`); nil otherwise.
+    static func quietStretch(between drinkTimes: [Date]) -> Int? {
+        let times = drinkTimes.sorted()
+        let longest = zip(times, times.dropFirst()).map { $1.timeIntervalSince($0) }.max() ?? 0
+        let minutes = Int(longest / 60)
+        return minutes >= quietStretchMinutes ? minutes : nil
+    }
+
     /// The morning notification for a night, firing at its morning time.
-    static func notificationRequest(eventId: String, nightEnd: Date,
+    static func notificationRequest(eventId: String, nightEnd: Date, text: (title: String, body: String),
                                     calendar: Calendar = .current) -> UNNotificationRequest {
         let content = UNMutableNotificationContent()
-        content.title = notificationTitle
-        content.body = notificationBody
+        content.title = text.title
+        content.body = text.body
         content.sound = .default
         content.categoryIdentifier = categoryId
         content.userInfo = ["eventId": eventId]

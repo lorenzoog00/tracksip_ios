@@ -20,7 +20,6 @@ enum HapticPattern {
     // behind the limit-warning sheet, deep link, Watch) and a press cancelled by
     // a scroll gets nothing. It is the app's most frequent haptic.
     case pourEnd
-    case exportDone
 }
 
 // The hardware-independent half of the haptics feature. CHHapticEngine needs a

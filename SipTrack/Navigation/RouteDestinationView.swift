@@ -18,7 +18,7 @@ struct RouteDestinationView: View {
             case .summary(let id):
                 SummaryScreen(eventId: id)
             case .stories(let id):
-                StoryScreen(eventId: id)
+                MorningRecapScreen(eventId: id)
             case .calendar:
                 CalendarScreen()
             case .dashboard:

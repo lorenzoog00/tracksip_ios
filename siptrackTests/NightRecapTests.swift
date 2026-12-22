@@ -4,47 +4,64 @@ import UIKit
 @testable import siptrack
 
 @MainActor
-struct NightStoryTests {
+struct NightRecapTests {
     private let origin = Date(timeIntervalSince1970: 1_700_000_000)
     private let types = DrinkType.presets
 
-    @Test func photoBeforeFirstDrinkUsesZeroAndExcludedPhotosStayOut() {
-        let event = night("current", hour: 0)
-        let entry = drink("beer", in: event, minute: 30)
-        let before = StoryAsset(id: "before", timestamp: origin.addingTimeInterval(600), isVideo: false)
-        let removed = StoryAsset(id: "excluded", timestamp: origin.addingTimeInterval(2100), isVideo: false)
-        var state = NightStoryState()
-        state.excludedAssetIds.insert(removed.id)
-        let story = NightStory(review: review(event, entries: [entry]), assets: [before, removed], state: state)
-        #expect(story.moments.first?.id == before.id)
-        #expect(story.moments.last?.id == "end")
-        #expect(story.moments.first(where: { $0.id == before.id })?.bac == 0)
-        #expect(!story.moments.contains { $0.id == removed.id })
+    @Test func eachPhotoCarriesTheLevelTheDrinkAndTheTime() {
+        let event = night("current", hour: 0, duration: 4)
+        let entries = [drink("a", in: event, minute: 10), drink("b", in: event, minute: 40),
+                       drink("c", in: event, minute: 70, quantity: 2)]
+        let before = StoryAsset(id: "before", timestamp: event.startTime.addingTimeInterval(300), isVideo: false)
+        let third = StoryAsset(id: "third", timestamp: event.startTime.addingTimeInterval(80 * 60), isVideo: false)
+        let after = StoryAsset(id: "after", timestamp: event.startTime.addingTimeInterval(5 * 3600), isVideo: false)
+        let night = review(event, entries: entries)
+        let model = MorningRecapContent.Model(review: night, photos: [third, after, before], drinkTypes: types,
+                                              offersCheckIn: false)
+        // In time order; a photo outside the night is left out.
+        #expect(model.photos.map(\.id) == ["before", "third"])
+        #expect(model.photos[0].drinkNumber == 0)
+        #expect(model.photos[0].drinkName == "No drinks yet")
+        #expect(model.photos[0].bacText == "0.000")
+        #expect(model.photos[1].drinkNumber == 4)
+        #expect(model.photos[1].bacText == BACFormat.text(night.bac(at: third.timestamp)))
+        #expect(model.cover.photoId == "before")
+        #expect(model.cover.line.hasPrefix("2 photos · 4 drinks · 4h 0m out"))
     }
 
-    @Test func storySupportsNoPhotoAccessAndNightsWithOnlyPhotos() {
-        let event = night("current", hour: 0)
-        let withoutPhotos = NightStory(review: review(event, entries: [drink("beer", in: event)]),
-                                       assets: [], state: NightStoryState())
-        #expect(withoutPhotos.moments.map(\.id) == ["start", "peak", "end"])
-        let sober = review(event, entries: [])
-        let asset = StoryAsset(id: "clip", timestamp: origin.addingTimeInterval(600), isVideo: true)
-        let withClip = NightStory(review: sober, assets: [asset], state: NightStoryState())
-        #expect(withClip.moments.map(\.id) == ["clip", "end"])
-        #expect(withClip.review.timeline.isEmpty)
-        #expect(NightStory(review: sober, assets: [], state: NightStoryState()).moments.isEmpty)
+    @Test func onlyTheFirstDrinkThePeakAndTheLastPhotoAreLabelled() {
+        let start = origin
+        let times = [10, 25, 60, 130, 170].map { start.addingTimeInterval(Double($0) * 60) }
+        let labels = MorningRecapContent.Model.labels(
+            for: times, firstDrinkAt: start.addingTimeInterval(20 * 60), secondDrinkAt: start.addingTimeInterval(50 * 60),
+            peakAt: start.addingTimeInterval(125 * 60), peakBAC: 0.09)
+        #expect(labels == [nil, .firstDrink, nil, .peak, .lastPhoto])
+        // The peak wins over the last photo; no photo near the peak, no peak label.
+        let two = Array(times.suffix(2))
+        #expect(MorningRecapContent.Model.labels(for: two, firstDrinkAt: nil, secondDrinkAt: nil,
+                                                 peakAt: times[4], peakBAC: 0.09) == [nil, .peak])
+        #expect(MorningRecapContent.Model.labels(for: [times[0]], firstDrinkAt: nil, secondDrinkAt: nil,
+                                                 peakAt: times[4], peakBAC: 0.09) == [nil])
+        // A night that reached Danger gets no labels.
+        #expect(MorningRecapContent.Model.labels(for: times, firstDrinkAt: times[0], secondDrinkAt: nil,
+                                                 peakAt: times[3], peakBAC: 0.36).allSatisfy { $0 == nil })
     }
 
-    @Test func noPhotoShowsTwiceAtTheStartAndTheClosingPageSitsOverTheLast() {
+    @Test func aNightWithoutPhotosIsItsCoverAndItsNumbers() {
         let event = night("current", hour: 0)
-        let first = StoryAsset(id: "first", timestamp: origin.addingTimeInterval(600), isVideo: false)
-        let last = StoryAsset(id: "last", timestamp: origin.addingTimeInterval(1200), isVideo: false)
-        let story = NightStory(review: review(event, entries: []), assets: [last, first], state: NightStoryState())
-        #expect(story.moments.map(\.id) == ["first", "last", "end"])
-        #expect(story.moments.map { story.backdrop(for: $0)?.id } == ["first", "last", "last"])
-        let bare = NightStory(review: review(event, entries: [drink("beer", in: event)]),
-                              assets: [], state: NightStoryState())
-        #expect(bare.moments.allSatisfy { bare.backdrop(for: $0) == nil })
+        let model = MorningRecapContent.Model(review: review(event, entries: [drink("beer", in: event)]),
+                                              photos: [], drinkTypes: types, offersCheckIn: true)
+        #expect(model.photos.isEmpty)
+        #expect(model.cover.photoId == nil)
+        #expect(model.cover.line == "1 drink · 2h 0m out")
+        #expect(model.stats.map(\.label) == ["Peak", "Drink", "Out", "Waters", "Last drink"])
+        #expect(model.offersCheckIn)
+    }
+
+    @Test func theClockSplitsItsPeriodOff() {
+        let (time, period) = MorningRecapContent.Model.clock(origin)
+        #expect(!time.isEmpty)
+        #expect(NightReview.time(origin).hasSuffix(period))
     }
 
     @Test func cameraPhotosAreStoredPerNightWithTheirTime() throws {
@@ -101,33 +118,6 @@ struct NightStoryTests {
         #expect(abs(context.seconds - 480) < 0.001)
         #expect(context.firstCrossing == origin.addingTimeInterval(900))
         #expect(context.lastReturn == nil)
-    }
-
-    @Test func videoIncludesEverySelectedPhotoAndGrowsWithTheStory() throws {
-        let event = night("current", hour: 0)
-        let assets = (1...48).map {
-            StoryAsset(id: "photo-\($0)", timestamp: origin.addingTimeInterval(Double($0) * 120), isVideo: $0.isMultiple(of: 5))
-        }
-        let review = review(event, entries: [drink("beer", in: event)])
-        var state = NightStoryState()
-        state.excludedAssetIds.insert("photo-14")
-        let story = NightStory(review: review, assets: assets, state: state)
-        let selected = assets.filter { $0.id != "photo-14" }
-        #expect(story.moments.compactMap(\.asset).map(\.id) == selected.map(\.id))
-        #expect(story.moments.first?.id == "photo-1")
-        #expect(story.moments.last?.id == "end")
-        let frames = story.videoFrameCounts(framesPerSecond: 30)
-        #expect(frames.count == story.moments.count)
-        #expect(frames.reduce(0, +) > 30 * 15)
-        for (moment, count) in zip(story.moments, frames) where moment.asset != nil {
-            #expect(count >= 60)
-        }
-        let shorter = NightStory(review: review, assets: Array(assets.prefix(5)), state: state)
-        #expect(frames.reduce(0, +) > shorter.videoFrameCounts(framesPerSecond: 30).reduce(0, +))
-        let peak = try #require(story.moments.indices.dropFirst().dropLast().max {
-            story.moments[$0].bac < story.moments[$1].bac
-        })
-        #expect(frames[peak] == frames.max())
     }
 
     @Test func timePerDrinkRunsFromTheFirstDrinkToTheLast() {

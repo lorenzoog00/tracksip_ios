@@ -83,11 +83,12 @@ struct MorningPlanFlowTests {
 
     @Test func theNotificationFiresAtTheMorningTime() throws {
         let end = nov(21, 2, 40)
-        let request = MorningCheckIn.notificationRequest(eventId: "friday", nightEnd: end, calendar: Self.utc)
+        let text = MorningCheckIn.notificationText(weekday: "Friday", photos: 14, drinks: 6, quietMinutes: 47)
+        let request = MorningCheckIn.notificationRequest(eventId: "friday", nightEnd: end, text: text, calendar: Self.utc)
         #expect(request.identifier == "siptrack.morning-friday")
         #expect(request.content.categoryIdentifier == "siptrack.morning")
-        #expect(request.content.title == "Rough night? 🥴")
-        #expect(request.content.body == "Tell us how you feel and get your recovery plan.")
+        #expect(request.content.title == "Your Friday night is ready")
+        #expect(request.content.body == "14 photos, 6 drinks and a 47-minute mystery. Tap to relive it.")
         #expect(request.content.userInfo["eventId"] as? String == "friday")
 
         let trigger = try #require(request.trigger as? UNCalendarNotificationTrigger)
@@ -98,9 +99,24 @@ struct MorningPlanFlowTests {
     }
 
     @Test func aLateEndFiresAtEightTheNextMorning() throws {
-        let request = MorningCheckIn.notificationRequest(eventId: "n", nightEnd: nov(20, 23), calendar: Self.utc)
+        let request = MorningCheckIn.notificationRequest(eventId: "n", nightEnd: nov(20, 23), text: ("t", "b"),
+                                                         calendar: Self.utc)
         let trigger = try #require(request.trigger as? UNCalendarNotificationTrigger)
         #expect(Self.utc.date(from: trigger.dateComponents) == nov(21, 8))
+    }
+
+    @Test func theNotificationSaysOnlyWhatTheNightLogged() {
+        #expect(MorningCheckIn.notificationText(weekday: "Saturday", photos: 1, drinks: 4, quietMinutes: nil).body
+            == "1 photo and 4 drinks. Tap to relive it.")
+        #expect(MorningCheckIn.notificationText(weekday: "Saturday", photos: 0, drinks: 1, quietMinutes: nil).body
+            == "1 drink. Tap to see how it went.")
+        #expect(MorningCheckIn.notificationText(weekday: "Saturday", photos: 0, drinks: 5, quietMinutes: 60).body
+            == "5 drinks and a 60-minute mystery. Tap to see how it went.")
+        let start = nov(20, 22)
+        let drinks = [0, 20, 30, 77].map { start.addingTimeInterval(Double($0) * 60) }
+        #expect(MorningCheckIn.quietStretch(between: drinks.shuffled()) == 47)
+        #expect(MorningCheckIn.quietStretch(between: Array(drinks.prefix(3))) == nil)
+        #expect(MorningCheckIn.quietStretch(between: []) == nil)
     }
 
     @Test func notificationIdsNameTheNight() {

@@ -38,9 +38,8 @@ final class AppContainer {
     let nightActions: NightActions
     /// What every night camera reads and does: the stamp, whether a shot posts, and posting it.
     let nightCamera: NightCameraStore
-    /// Each night's story: captions, photos left out, its video.
-    let nightStories = NightStoryStore(storage: DataStore.shared, photos: { NightPhotoStore.assets(eventId: $0) },
-                                       deletePhoto: { await PhotoPostCenter.shared.delete(localAssetId: $0) })
+    /// Each night's photos for its recap.
+    let nightStories = NightStoryStore(storage: DataStore.shared, photos: { NightPhotoStore.assets(eventId: $0) })
 
     // The app's shell: what the tab bar, the launch logo and the root read and report.
     /// The centre's sheet and camera, up or on their way down.
@@ -170,7 +169,8 @@ final class AppContainer {
         }
         // A tapped morning notification (WaterReminderManager) opens the check-in.
         MorningCheckIn.onOpen = { [weak router] eventId, preselected in
-            router?.open(.morningCheckIn(eventId: eventId, preselected: preselected))
+            router?.open(preselected == nil ? .morningRecap(eventId: eventId)
+                                            : .morningCheckIn(eventId: eventId, preselected: preselected))
         }
         IdleNight.onAnswer = { [weak router] eventId, answer in
             router?.open(.idleNight(eventId: eventId, answer: answer))
