@@ -90,7 +90,7 @@ R1's palette, extended to seven levels. The table is `IntoxicationStage.all`.
 
 | Level | BAC | New | Was | Text on it |
 |---|---|---|---|---|
-| Sober | 0.00 – 0.02 | `#5EE0C8` teal | `#2ED573` | black 82% |
+| Sober | 0.00 – 0.02 | `#92E35F` leaf green (was `#5EE0C8` teal, see below) | `#2ED573` | black 82% |
 | Buzzed | 0.02 – 0.05 | `#FFD60A` | `#7BED9F` | black 82% |
 | Tipsy | 0.05 – 0.08 | `#FFA502` | `#ECCC68` | black 82% |
 | Impaired | 0.08 – 0.15 | `#FF6348` | `#FFA502` | black 82% |
@@ -101,6 +101,7 @@ R1's palette, extended to seven levels. The table is `IntoxicationStage.all`.
 
 Why the colours changed:
 - **Sober and Buzzed were both greens.** Sober `#2ED573` was nearly Live `#30D158`. Sober becomes teal and Buzzed becomes R1's yellow.
+- **Update, 2026-12-22: Sober is a leaf green `#92E35F`.** The owner asked for a true green, not aqua. It is lighter and more yellow than Live (hue 97° vs 135°, ΔE00 9.4, the old `#2ED573` was 7.3), and stays far from Buzzed (ΔE00 26).
 - **The other levels move up one step,** reusing the hexes the app already had: `#FFA502`, `#FF6348`, `#FF4757`.
 - **Very Drunk gets one new colour,** a crimson `#E0245E`, so that it can be told apart from Drunk and Danger.
 - **Round 3's R1 colours differ:** it used Impaired `#FF4D6D` and Tipsy `#FF9F0A`. With seven levels those are replaced by the table above.

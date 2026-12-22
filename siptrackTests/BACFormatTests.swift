@@ -67,7 +67,7 @@ struct BACFormatTests {
 
     /// The hex the Live Activity and the synced BAC history read: R1's, the same as the colour.
     @Test func stagesWriteTheirColourAsHex() {
-        #expect(IntoxicationStage.stage(for: 0).colorHex == "#5EE0C8")
+        #expect(IntoxicationStage.stage(for: 0).colorHex == "#92E35F")
         #expect(IntoxicationStage.stage(for: 0.03).colorHex == "#FFD60A")
         #expect(IntoxicationStage.stage(for: 0.3).colorHex == "#E0245E")
         #expect(IntoxicationStage.stage(for: 0.36).colorHex == "#B71540")
