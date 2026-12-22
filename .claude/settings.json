@@ -14,5 +14,20 @@
       "Bash(git -C \"i:/EMporium/SipTrack-iOS\" status --short)",
       "Bash(git -C \"i:/EMporium/SipTrack-iOS\" diff --stat -- \"SipTrack/Views/Subscription/\" \"siptrack.xcodeproj/project.pbxproj\")"
     ]
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "f=\"$CLAUDE_PROJECT_DIR/scripts/pre-pr-check.sh\"; [ -x \"$f\" ] || exit 0; \"$f\"",
+            "timeout": 60,
+            "statusMessage": "Checking the change before commit / PR"
+          }
+        ]
+      }
+    ]
   }
 }

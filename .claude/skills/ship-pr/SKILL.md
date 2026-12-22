@@ -12,11 +12,14 @@ description: Take a finished TrackSip change from its worktree to merged into de
 3. `scripts/test-all.sh` (background, ~12 min) for any logic change → "N passed, 0 failed". For a screen-only change, at least its screenshot suite and `make check SIM="iPhone 17e"`.
 4. `git diff origin/dev --stat` and read the whole diff once more: no debug prints, no leftovers, no file you didn't mean to touch, nothing under `functions/`, `.github/`, the rules or the version.
 5. For a screen, the after screenshots looked at (see `new-screen`).
+6. The independent review: the `senior-review` skill on `git diff origin/dev`, by a subagent that gets the diff and not your reasoning. Fix every real finding (or say with evidence why it is wrong), then run 2 and 3 again.
 
 ## Commit and push
 
 ```bash
 git add -A SipTrack Firebase siptrackTests <other paths you changed>   # never `git add -A` blindly at the root
+# then git commit in a separate command: the hook refuses `git add … && git commit` and `commit -a`,
+# because before they run it cannot see what they will commit.
 git commit -m "<What it does, imperative>
 
 <Why, if the title doesn't say it.>
@@ -33,6 +36,7 @@ gh pr create --base dev --label run-tests --title "<imperative title>" --body "<
 
 - Label: `run-tests` for logic, `screenshots` for a screen, none for docs and tools.
 - Body format: `tracksip-engineering` → `reference/ci-and-merging.md`. Say what was verified and what was not.
+- The body must have a `**Checks:**` line and a `Senior review:` line ("Senior review: 3 findings, all fixed"). `scripts/pre-pr-check.sh` refuses the `gh pr create` without them, and refuses a commit that fails the lock or carries a harness, a launch switch, `print(`, `try!`, `as!` or a deleted test.
 
 ## Merge
 
