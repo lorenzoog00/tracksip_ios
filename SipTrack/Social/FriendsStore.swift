@@ -762,10 +762,7 @@ final class FriendsStore: ObservableObject {
             format.scale = 1
             let resized = UIGraphicsImageRenderer(size: size, format: format).image { _ in
                 // Aspect-fill so a non-square photo is cropped, not squashed.
-                let scale = max(size.width / image.size.width, size.height / image.size.height)
-                let w = image.size.width * scale
-                let h = image.size.height * scale
-                image.draw(in: CGRect(x: (size.width - w) / 2, y: (size.height - h) / 2, width: w, height: h))
+                image.draw(in: DualCaptureLayout.aspectFill(image.size, in: CGRect(origin: .zero, size: size)))
             }
             guard let encoded = resized.jpegData(compressionQuality: 0.7) else {
                 throw NSError(domain: "FriendsStore", code: 400,

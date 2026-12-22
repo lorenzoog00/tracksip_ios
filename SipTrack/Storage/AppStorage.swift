@@ -391,11 +391,8 @@ final class DataStore {
 
     /// The folder of one night's photos. Not private so that a test can put a file in it.
     func nightPhotoFolder(eventId: String) -> URL {
-        nightPhotosRoot.appendingPathComponent(Self.nightPhotoFolderName(eventId: eventId), isDirectory: true)
+        Self.nightPhotosRoot(in: mediaContainerURL).appendingPathComponent(Self.nightPhotoFolderName(eventId: eventId), isDirectory: true)
     }
-
-    /// Where every night's photos are: the camera's folder, or a test's own.
-    var nightPhotosRoot: URL { Self.nightPhotosRoot(in: mediaContainerURL) }
 
     private var nightStoryVideoFolder: URL {
         mediaContainerURL.appendingPathComponent("Night Story Videos", isDirectory: true)

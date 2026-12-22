@@ -86,6 +86,17 @@ extension NightActions {
         ))
     }
 
+    /// "Delete this night?", from the Nights list and the Summary: the night goes only when
+    /// Delete is tapped, then `after` runs.
+    func confirmDelete(_ eventId: String, after: @escaping () -> Void = {}) -> Notice {
+        Notice(icon: "trash.fill", tone: .danger, title: "Delete this night?",
+               message: "Every drink, water and snack logged that night goes with it. This can't be undone.",
+               actions: [NoticeAction("Delete", kind: .destructive) { [delete] in
+                   delete(eventId)
+                   after()
+               }, NoticeAction("Cancel", kind: .quiet)])
+    }
+
     /// The milliliters typed, with a comma or a point, when they are 1 to 2,000.
     nonisolated static func customVolume(from input: String) -> Double? {
         let decimal = input.trimmingCharacters(in: .whitespacesAndNewlines)

@@ -48,9 +48,12 @@ enum ReelFixtures {
         }
     }
 
+    /// A photo's file, as `NightPhotoStore.exportData` reads it.
+    static func file(_ id: String) -> Data? { photo(id).jpegData(compressionQuality: 0.9) }
+
     /// The plates drawn by the app's own renderer from these photos.
     static func made(_ story: NightStory) async throws -> (plan: ReelPlan, plates: [ReelPlan.Plate: Data]) {
-        let made = try await ReelPlateRenderer.make(story: story, captions: captions, load: { photo($0) }, progress: { _ in })
+        let made = try await ReelPlateRenderer.make(story: story, captions: captions, load: { file($0) }, progress: { _ in })
         guard let made else { throw ReelError.noPhotos }
         return made
     }

@@ -217,7 +217,6 @@ struct StoryScreen: View {
             // The end card shows no caption.
             if moment.id != "end" { iconButton("text.bubble", label: "Edit caption") { editor = moment } }
         }
-        .buttonStyle(.plain)
     }
 
     @ViewBuilder
@@ -235,17 +234,13 @@ struct StoryScreen: View {
 
     private func iconButton(_ icon: String, label: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            controlIcon(icon)
+            Image(systemName: icon)
+                .dsPictureFont(size: StoryLayout.controlIconSize, weight: .semibold)
+                .frame(width: DSSize.touchTarget, height: DSSize.touchTarget)
+                .background(.black.opacity(0.56), in: Circle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel(label)
-    }
-
-    private func controlIcon(_ icon: String) -> some View {
-        Image(systemName: icon)
-            .dsPictureFont(size: StoryLayout.controlIconSize, weight: .semibold)
-            .frame(width: DSSize.touchTarget, height: DSSize.touchTarget)
-            .background(.black.opacity(0.56), in: Circle())
     }
 }
 
@@ -271,26 +266,19 @@ private struct StoryPhotoPage: View {
 
     var body: some View {
         StoryCardView(story: story, moment: moment, image: image, caption: caption)
-            .task(id: moment.id) {
-                guard let asset = story.backdrop(for: moment) else { return }
-                for await thumbnail in NightPhotoStore.thumbnail(for: asset.id, size: targetSize) {
-                    guard !Task.isCancelled else { return }
-                    let current = image
-                    if let current, current.size.width * current.size.height > thumbnail.size.width * thumbnail.size.height {
-                        continue
-                    }
-                    withAnimation(reduceMotion || current != nil ? nil : .easeOut(duration: 0.20)) {
-                        images[asset.id] = thumbnail
-                    }
-                }
-            }
+            // The page's photo first, then its neighbours', so a tap shows the next one at once.
             .task(id: [moment.id] + neighbors.map(\.id)) {
-                let retained = Set(neighbors.map(\.id) + [story.backdrop(for: moment)?.id ?? moment.id])
-                images = images.filter { retained.contains($0.key) }
-                for asset in neighbors where images[asset.id] == nil {
+                let page = story.backdrop(for: moment)
+                let kept = Set(neighbors.map(\.id) + [page?.id ?? moment.id])
+                images = images.filter { kept.contains($0.key) }
+                for asset in [page].compactMap({ $0 }) + neighbors where asset.id == page?.id || images[asset.id] == nil {
                     for await thumbnail in NightPhotoStore.thumbnail(for: asset.id, size: targetSize) {
                         guard !Task.isCancelled else { return }
-                        images[asset.id] = thumbnail
+                        let shown = asset.id == page?.id ? image : images[asset.id]
+                        if let shown, shown.size.width * shown.size.height > thumbnail.size.width * thumbnail.size.height { continue }
+                        withAnimation(reduceMotion || shown != nil || asset.id != page?.id ? nil : .easeOut(duration: 0.20)) {
+                            images[asset.id] = thumbnail
+                        }
                     }
                 }
             }
@@ -408,11 +396,4 @@ private struct StoryThumbnail: View {
             }
         }
     }
-}
-
-extension StoryLayout {
-    /// Where taps move the story: below the rail and buttons, above the caption button.
-    static let tapZoneTop: CGFloat = 84
-    static let tapZoneBottom: CGFloat = 55
-    static let controlIconSize: CGFloat = 16
 }

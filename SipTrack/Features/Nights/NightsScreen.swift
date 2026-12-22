@@ -46,7 +46,7 @@ struct NightsScreen: View {
                                   isOnScreen: router.selectedTab == .home)
                             .contextMenu {
                                 Button(role: .destructive) {
-                                    confirmDelete(event.id)
+                                    settings.showNotice(nightActions.confirmDelete(event.id))
                                 } label: {
                                     Label("Delete", systemImage: "trash")
                                 }
@@ -132,19 +132,6 @@ struct NightsScreen: View {
             guard !Task.isCancelled else { return }
             nextUpdateCheck = Date.now.addingTimeInterval(5 * 60)
         }
-    }
-
-    private func confirmDelete(_ id: String) {
-        settings.showNotice(Notice(
-            icon: "trash.fill",
-            tone: .danger,
-            title: "Delete this night?",
-            message: "Every drink, water and snack logged that night goes with it. This can't be undone.",
-            actions: [
-                NoticeAction("Delete", kind: .destructive) { nightActions.delete(id) },
-                NoticeAction("Cancel", kind: .quiet)
-            ]
-        ))
     }
 }
 

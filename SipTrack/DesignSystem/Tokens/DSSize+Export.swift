@@ -7,9 +7,12 @@ extension DSSize {
     static let reportPage: CGFloat = 820
     static let reportMargin: CGFloat = 48
     /// The night's video (`ReelPlan.canvas`): its big type, and the margins that keep its
-    /// words clear of Instagram's own buttons.
+    /// words clear of what Instagram lays over a Reel: the header on top, the caption, name
+    /// and audio over the bottom 35% (224 pt), the buttons down the right. `ReelPlan.spineFrame`
+    /// sits on the bottom margin, which leaves its dot room above that line.
     enum Reel {
-        static let statement: CGFloat = 40, hero: CGFloat = 112, safeTop: CGFloat = 96, safeBottom: CGFloat = 128
+        static let statement: CGFloat = 40, hero: CGFloat = 112
+        static let margins = EdgeInsets(top: 96, leading: 24, bottom: 232, trailing: 60)
     }
 }
 

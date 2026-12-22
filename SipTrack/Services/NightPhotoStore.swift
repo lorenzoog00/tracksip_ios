@@ -98,9 +98,10 @@ nonisolated enum NightPhotoStore {
         }
     }
 
-    static func exportImage(for id: String) async -> UIImage? {
+    /// A photo's file as it is on the phone, read off the main actor; nil when it is gone.
+    static func exportData(for id: String) async -> Data? {
         guard let url = fileURL(for: id) else { return nil }
-        return await Task.detached(priority: .userInitiated) { UIImage(contentsOfFile: url.path) }.value
+        return await Task.detached(priority: .userInitiated) { try? Data(contentsOf: url) }.value
     }
 
     // MARK: - Files
@@ -136,11 +137,13 @@ nonisolated enum NightPhotoStore {
         return CGSize(width: size.width * scale, height: size.height * scale)
     }
 
-    private static func resized(_ image: UIImage, maxSide: CGFloat) -> UIImage {
-        let longest = max(image.size.width, image.size.height)
+    /// Scaled down (never up) so the long edge is at most `maxSide` pixels. Posts use it too (`PostJPEG`).
+    static func resized(_ image: UIImage, maxSide: CGFloat) -> UIImage {
+        let pixels = CGSize(width: image.size.width * image.scale, height: image.size.height * image.scale)
+        let longest = max(pixels.width, pixels.height)
         guard longest > maxSide else { return image }
-        let scale = maxSide / longest
-        let size = CGSize(width: image.size.width * scale, height: image.size.height * scale)
+        let factor = maxSide / longest
+        let size = CGSize(width: (pixels.width * factor).rounded(), height: (pixels.height * factor).rounded())
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1
         return UIGraphicsImageRenderer(size: size, format: format).image { _ in

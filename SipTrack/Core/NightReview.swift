@@ -27,6 +27,8 @@ struct NightReview {
     let timeline: [BACDataPoint]
     let dose: [(time: Date, grams: Double)]
     let calories: Double
+    /// The night's mean BAC (`NightStats.meanBAC`), the one its picture and its video show; 0 while it runs.
+    let meanBAC: Double
     /// Off hides them (`UserProfile.showCalories`).
     let showsCalories: Bool
     let ceiling: StoryCeiling
@@ -53,11 +55,12 @@ struct NightReview {
         self.waters = water
         let food = foods.filter { $0.eventId == event.id && $0.timestamp <= end }
         self.foods = food
-        self.timeline = NightStats.timeline(NightLog(event: event, entries: logged, water: water, food: food),
-                                            drinkTypes: drinkTypes, profile: profile)
+        let log = NightLog(event: event, entries: logged, water: water, food: food)
+        self.timeline = NightStats.timeline(log, drinkTypes: drinkTypes, profile: profile)
         let doses = logged.map { (time: $0.timestamp, grams: Self.grams($0, drinkTypes: drinkTypes)) }.filter { $0.grams > 0 }
         self.dose = doses
         self.calories = NightStats.totalCalories(logged, drinkTypes: drinkTypes)
+        self.meanBAC = NightStats.meanBAC(log, drinkTypes: drinkTypes, profile: profile)
         self.showsCalories = profile.showCalories
         self.ceiling = StoryCeiling(event: event, profile: profile)
         self.comparison = Self.compare(event: event, end: end, logged: logged, water: water,

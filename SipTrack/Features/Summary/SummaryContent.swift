@@ -197,7 +197,7 @@ struct SummaryContent: View {
         }
         if story.hasSavedVideo {
             Button(action: actions.playVideo) {
-                DSListRow("Play saved video", subtitle: Text("On this device"),
+                DSListRow("Night video", subtitle: Text("Made again when its photos or captions change"),
                           leading: { DSIconTile(systemName: "play.rectangle") })
             }
             .buttonStyle(.dsListRow)

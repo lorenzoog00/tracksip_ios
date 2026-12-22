@@ -33,8 +33,6 @@ enum Route: Hashable {
     case guidedEvent(String, EventGuideTarget)
     case summary(String)
     case stories(String)
-    /// A night's video (`ReelScreen`).
-    case reel(String)
     case calendar
     case dashboard
     case challenges
@@ -69,7 +67,7 @@ enum RouteHost: Hashable {
     /// challenges and drinks open no night, so they push wherever they are.
     static func opensOnNights(_ route: Route) -> Bool {
         switch route {
-        case .event, .guidedEvent, .summary, .stories, .reel, .calendar:
+        case .event, .guidedEvent, .summary, .stories, .calendar:
             return true
         case .dashboard, .challenges, .drinks, .guidedDrinkCalories, .profile, .guidedProfile,
              .settings, .gettingStarted, .auth, .coach:

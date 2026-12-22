@@ -172,9 +172,6 @@ final class AppContainer {
         MorningCheckIn.onOpen = { [weak router] eventId, preselected in
             router?.open(.morningCheckIn(eventId: eventId, preselected: preselected))
         }
-        NightReel.onOpen = { [weak router] eventId in
-            router?.open(.reel(eventId: eventId))
-        }
         IdleNight.onAnswer = { [weak router] eventId, answer in
             router?.open(.idleNight(eventId: eventId, answer: answer))
         }

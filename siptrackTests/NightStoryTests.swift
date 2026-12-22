@@ -77,6 +77,17 @@ struct NightStoryTests {
         #expect(review(current, entries: entries, previous: Array(previous.prefix(2))).comparison == nil)
     }
 
+    @Test func theEndPageTakesNoSuggestionSoThePhotoNearItKeepsOne() {
+        // Drinks up to the end: the estimate is still above zero when the night closes.
+        let event = night("current", hour: 0)
+        let entries = [drink("a", in: event, minute: 95), drink("b", in: event, minute: 105)]
+        let late = StoryAsset(id: "late", timestamp: event.startTime.addingTimeInterval(115 * 60), isVideo: false)
+        let story = NightStory(review: review(event, entries: entries), assets: [late], state: NightStoryState())
+        #expect(story.moments.last?.id == "end")
+        #expect(story.suggestions["end"] == nil)
+        #expect(story.suggestions["late"] != nil)
+    }
+
     @Test func concentratedStretchUsesAlcoholDoseInsteadOfDrinkCount() throws {
         let event = night("current", hour: 0, duration: 3)
         let early = drink("early", in: event, minute: 0, quantity: 2)

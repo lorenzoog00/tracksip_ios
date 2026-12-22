@@ -45,16 +45,12 @@ final class ReportsStore {
     private let service: any ReportsService
     private let storage: any ReportsStorage
     private let pause: (Duration) async -> Void
-    /// Whether a night has photos on this phone, for its video's notification.
-    private let hasPhotos: (String) -> Bool
 
     init(service: any ReportsService, storage: any ReportsStorage,
-         pause: @escaping (Duration) async -> Void = { try? await Task.sleep(for: $0) },
-         hasPhotos: @escaping (String) -> Bool = { _ in false }) {
+         pause: @escaping (Duration) async -> Void = { try? await Task.sleep(for: $0) }) {
         self.service = service
         self.storage = storage
         self.pause = pause
-        self.hasPhotos = hasPhotos
     }
 
     func night(_ eventId: String) -> NightEvent? { nights.nights().first { $0.id == eventId } }
@@ -75,7 +71,7 @@ final class ReportsStore {
         morningPlanUnavailable = []
     }
 
-    /// A deleted night's plan and old brief go with it, and its morning and video notifications.
+    /// A deleted night's plan and old brief go with it, and its morning notification.
     func forget(eventId: String) {
         if morningPlans.removeValue(forKey: eventId) != nil { storage.saveMorningPlans(morningPlans) }
         if nightRecoveries.contains(where: { $0.id == eventId }) {
@@ -83,7 +79,6 @@ final class ReportsStore {
             storage.saveNightRecoveries(nightRecoveries)
         }
         cancelMorningNotification(eventId: eventId)
-        service.removeNotifications([NightReel.notificationPrefix + eventId])
     }
 
     /// Asks up to 15 times, 3 s apart, until `read` has an answer.
@@ -265,13 +260,6 @@ final class ReportsStore {
             signedIn: nights.uid() != nil, aiEnabled: nights.profile().aiReportsEnabled == true
         ) else { return }
         service.notify(MorningCheckIn.notificationRequest(eventId: eventId, nightEnd: end))
-    }
-
-    /// The next morning's "your video is ready" for a night that just ended with photos on this
-    /// phone, signed in or not. A sign-out or a new night leaves it: the photos stay.
-    func scheduleReelNotification(for eventId: String, end: Date) {
-        guard hasPhotos(eventId), let fire = NightReel.fireDate(nightEnd: end, now: Date()) else { return }
-        service.notify(NightReel.notificationRequest(eventId: eventId, fire: fire))
     }
 
     /// Removes one night's morning notification, queued or already delivered.

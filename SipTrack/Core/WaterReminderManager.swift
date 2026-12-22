@@ -161,10 +161,6 @@ final class WaterReminderManager: NSObject, UNUserNotificationCenterDelegate {
                     IdleNight.onAnswer?(eventId, answer)
                     return
                 }
-                if let reel = NightReel.eventToOpen(categoryId: category, eventId: eventId, actionId: actionId) {
-                    NightReel.onOpen?(reel)
-                    return
-                }
                 guard let open = MorningCheckIn.checkInRequest(categoryId: category, eventId: eventId,
                                                                actionId: actionId) else { return }
                 MorningCheckIn.onOpen?(open.eventId, open.preselected)

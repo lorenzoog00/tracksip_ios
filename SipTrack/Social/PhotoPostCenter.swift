@@ -328,27 +328,13 @@ nonisolated enum PostJPEG {
     /// Long edge at most `maxSide` pixels, quality 0.8 stepping down to 0.6 to fit
     /// `maxBytes`. nil if it still doesn't fit.
     static func encode(_ image: UIImage, maxSide: CGFloat, maxBytes: Int) -> Data? {
-        let sized = resized(image, maxSide: maxSide)
+        let sized = NightPhotoStore.resized(image, maxSide: maxSide)
         for quality in qualities {
             if let data = sized.jpegData(compressionQuality: quality), data.count <= maxBytes {
                 return data
             }
         }
         return nil
-    }
-
-    /// Scaled down (never up) so the long edge is at most `maxSide` pixels.
-    static func resized(_ image: UIImage, maxSide: CGFloat) -> UIImage {
-        let pixels = CGSize(width: image.size.width * image.scale, height: image.size.height * image.scale)
-        let longest = max(pixels.width, pixels.height)
-        guard longest > maxSide else { return image }
-        let factor = maxSide / longest
-        let size = CGSize(width: (pixels.width * factor).rounded(), height: (pixels.height * factor).rounded())
-        let format = UIGraphicsImageRendererFormat()
-        format.scale = 1
-        return UIGraphicsImageRenderer(size: size, format: format).image { _ in
-            image.draw(in: CGRect(origin: .zero, size: size))
-        }
     }
 }
 
@@ -364,7 +350,7 @@ nonisolated struct CapturedJPEGs {
     static func make(main: UIImage, inset: UIImage?, uploads: Bool) -> CapturedJPEGs {
         // Shrunk before the small photo is drawn in, so the composite is one small render.
         let composite = DualCaptureLayout.composite(
-            main: PostJPEG.resized(main, maxSide: NightPhotoStore.maxSide),
+            main: NightPhotoStore.resized(main, maxSide: NightPhotoStore.maxSide),
             inset: inset
         )
         guard uploads else { return CapturedJPEGs(composite: composite, main: nil, inset: nil) }

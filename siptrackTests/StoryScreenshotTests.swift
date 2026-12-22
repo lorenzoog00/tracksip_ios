@@ -9,8 +9,8 @@ import Testing
 import UIKit
 @testable import siptrack
 
-/// Draws a night's story, its first, peak and end cards (no photos, so the stage backdrop),
-/// into `build/screenshots/story/after/`.
+/// Draws a night's story, its first, peak and end cards without photos, and a photo's page
+/// and the end over a photo, into `build/screenshots/story/after/`.
 @Suite(.serialized)
 @MainActor
 struct StoryScreenshotTests {
@@ -23,7 +23,15 @@ struct StoryScreenshotTests {
                                               caption: id == "peak" ? "Dancing on the roof" : nil)))
         }
         #expect(pages.count == 3)
-        try await ScreenshotRig.shoot(pages, into: "story/after") { view, text, scene in
+        // A night with photos: a photo's page and the end over the best one.
+        let photos = ReelFixtures.story(photos: 4)
+        let shot = try #require(photos.moments.first { $0.id == "shot-2" })
+        let end = try #require(photos.moments.last)
+        let pictured: [ScreenshotRig.Page] = [
+            ("photo", AnyView(StoryCardView(story: photos, moment: shot, image: ReelFixtures.photo("shot-2"), caption: "Dancing on the roof"))),
+            ("end-photo", AnyView(StoryCardView(story: photos, moment: end, image: ReelFixtures.photo("shot-3"), caption: nil))),
+        ]
+        try await ScreenshotRig.shoot(pages + pictured, into: "story/after") { view, text, scene in
             try await ScreenshotRig.draw(view.environment(\.dynamicTypeSize, text).preferredColorScheme(.dark),
                                          height: ScreenshotRig.phoneHeight, in: scene, settle: .seconds(1))
         }

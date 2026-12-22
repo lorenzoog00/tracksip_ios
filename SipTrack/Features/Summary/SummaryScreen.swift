@@ -100,7 +100,7 @@ struct SummaryScreen: View {
             },
             checkIn: { router.open(.morningCheckIn(eventId: eventId, preselected: nil)) },
             playVideo: { showingVideo = true },
-            delete: { confirmDelete() }
+            delete: { settings.showNotice(nightActions.confirmDelete(eventId) { dismiss() }) }
         )
     }
 
@@ -167,28 +167,12 @@ struct SummaryScreen: View {
         )
     }
 
-    private func confirmDelete() {
-        settings.showNotice(Notice(
-            icon: "trash.fill",
-            tone: .danger,
-            title: "Delete this night?",
-            message: "Every drink, water and snack logged that night goes with it. This can't be undone.",
-            actions: [
-                NoticeAction("Delete", kind: .destructive) {
-                    nightActions.delete(eventId)
-                    dismiss()
-                },
-                NoticeAction("Cancel", kind: .quiet)
-            ]
-        ))
-    }
-
     // MARK: Share
 
     private func shareCard(event: NightEvent, review: NightReview) {
         let card = NightShareCard(
             event: event,
-            meanBAC: NightStats.meanBAC(review.log, drinkTypes: catalog.allDrinkTypes, profile: profile.userProfile),
+            meanBAC: review.meanBAC,
             drinkCount: review.drinkCount,
             standardDrinks: review.standardDrinks,
             timeline: review.timeline,

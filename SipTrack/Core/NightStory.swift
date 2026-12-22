@@ -16,10 +16,7 @@ struct StoryMoment: Identifiable {
         }
     }
 
-    var asset: StoryAsset? {
-        if case .media(let asset) = kind { return asset }
-        return nil
-    }
+    var asset: StoryAsset? { if case .media(let asset) = kind { asset } else { nil } }
 }
 
 struct NightStory {
@@ -51,9 +48,10 @@ struct NightStory {
             + [StoryMoment(kind: .end, timestamp: end, bac: review.bac(at: end))]
         self.moments = moments
 
+        // The end page shows the night in numbers and takes no caption, so no fact.
         var facts: [String: String] = [:]
         func add(_ text: String, at date: Date) {
-            guard let nearest = moments.filter({ facts[$0.id] == nil }).min(by: {
+            guard let nearest = moments.filter({ $0.id != "end" && facts[$0.id] == nil }).min(by: {
                 abs($0.timestamp.timeIntervalSince(date)) < abs($1.timestamp.timeIntervalSince(date))
             }) else { return }
             facts[nearest.id] = text
@@ -74,19 +72,11 @@ struct NightStory {
             add("The estimated peak was \(NightFormat.decimal(peak.bac / limit))× the \(review.ceiling.name.lowercased()).",
                 at: peak.date)
         }
-        if let comparison = review.comparison {
-            add("\(NightFormat.decimal(comparison.pace)) standard drinks per hour, compared with "
-                + "\(NightFormat.decimal(comparison.usualPace)) on recent nights.", at: end)
-        }
         if let water = review.waters.first {
             add("Water logged at \(NightReview.time(water.timestamp))".sentence, at: water.timestamp)
         }
         if let limit = review.ceiling.line, let returned = review.path.above(limit).lastReturn {
             add("The estimate fell below the \(review.ceiling.name.lowercased()) at \(NightReview.time(returned))".sentence, at: returned)
-        }
-        if let lastPositive = review.timeline.lastIndex(where: { $0.bac > 0 }),
-           let zero = review.timeline.dropFirst(lastPositive + 1).first(where: { $0.bac == 0 }), zero.date > end {
-            add("Projected to reach 0.000% at \(NightReview.time(zero.date)), assuming no more drinks.", at: end)
         }
         suggestions = facts
     }

@@ -26,10 +26,10 @@ struct ReelScreenshotTests {
         }
         let photo = try #require(plan.beats.first { $0.kind == .photo && !$0.punch } ?? plan.beats.first { $0.kind == .photo })
         let cut = plan.beats[2]
-        let peak = try #require(plan.beats.first { $0.kind == .peak })
+        let figure = try #require(plan.beats.first { $0.kind == .figure })
         let end = try #require(plan.beats.last)
         let frames = [("hook-0", 0), ("hook-12", 12), ("photo", photo.startFrame + photo.frames / 2),
-                      ("crossfade", cut.startFrame + ReelPlan.cutFrames / 2), ("peak", peak.startFrame + 30),
+                      ("crossfade", cut.startFrame + ReelPlan.cutFrames / 2), ("figure", figure.startFrame + 30),
                       ("end", end.startFrame + 40)]
         for (name, frame) in frames {
             let image = try await still(frame)
@@ -42,7 +42,12 @@ struct ReelScreenshotTests {
 
     @Test func rendersEveryState() async throws {
         let poster = ReelFixtures.photo("shot-3")
-        let video = try ScreenshotRig.outputDirectory("reel").appendingPathComponent("reel.mp4")
+        // Its own video: run alone, the ready state still plays one.
+        let made = try await ReelFixtures.made(ReelFixtures.story(photos: 2))
+        let video = ReelFixtures.temporaryVideo()
+        defer { try? FileManager.default.removeItem(at: video) }
+        try await ReelEncoder.encode(made.plan, plates: made.plates, to: video) { _ in }
+        #expect(FileManager.default.fileExists(atPath: video.path))
         try await ScreenshotRig.shoot([
             ("making", AnyView(ReelContent(state: .making(poster: poster, progress: 0.42)))),
             ("ready", AnyView(ReelContent(state: .ready(video)))),
