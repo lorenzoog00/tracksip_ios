@@ -64,6 +64,46 @@ struct StorageSafetyTests {
         #expect(try String(contentsOf: copy, encoding: .utf8) == broken)
     }
 
+    /// A copy kept by an earlier version, whose records this version reads.
+    private func keptCopy(_ records: [String]) throws -> URL {
+        let copy = folder.appendingPathComponent("siptrack_entries.unreadable-000000000000.json")
+        try Data("[\(records.joined(separator: ","))]".utf8).write(to: copy)
+        return copy
+    }
+
+    @Test func recordsThatReadNowComeBackOnTheirOwn() throws {
+        let (store, _) = try store()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try write("[\(entry("d1"))]", key: "siptrack_entries")
+        let copy = try keptCopy([entry("d1"), entry("d9"), "{\"id\":\"broken\"}"])
+
+        #expect(store.loadEntries().map(\.id) == ["d1", "d9"])
+        // The copy keeps only what still does not read; the file has the rest.
+        #expect(try String(contentsOf: copy, encoding: .utf8) == "[{\"id\":\"broken\"}]")
+        #expect(DataStore(directory: folder).loadEntries().map(\.id) == ["d1", "d9"])
+
+        // Once deleted, a recovered drink stays deleted.
+        store.deleteEntry("d9")
+        #expect(store.loadEntries().map(\.id) == ["d1"])
+    }
+
+    @Test func aCopyThatReadsWholeGoes() throws {
+        let (store, _) = try store()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        _ = try keptCopy([entry("d9")])
+        #expect(store.loadEntries().map(\.id) == ["d9"])
+        #expect(store.unreadableCopies().isEmpty)
+    }
+
+    @Test func nothingIsRecoveredWhileWritesAreHeld() throws {
+        let (store, _) = try store()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        _ = try keptCopy([entry("d9")])
+        store.holdsWrites = true
+        #expect(store.loadEntries().isEmpty)
+        #expect(store.unreadableCopies().count == 1)
+    }
+
     @Test func aMissingFileIsEmptyAndNothingIsReported() throws {
         let (store, _) = try store()
         defer { try? FileManager.default.removeItem(at: folder) }
