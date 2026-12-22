@@ -16,13 +16,16 @@ git update-ref refs/remotes/origin/dev HEAD   # the check itself is not part of 
 PBX=siptrack.xcodeproj/project.pbxproj
 
 FAILED=0
+# The hook runs in the session's locale: a terminal's UTF-8 one collates unlike C.
+HOOK_LOCALE=$(locale -a 2>/dev/null | grep -ixE 'en_US\.utf-?8' | head -1)
+HOOK_LOCALE=${HOOK_LOCALE:-C}
 # expect <0|2|2:why> <name> <command> [cwd]
 # With 2:why, the block must also be for that reason: `why` is a text its message holds.
 expect() {
   local want=${1%%:*} why="" name=$2 command=$3 cwd=${4:-$REPO} got
   case "$1" in *:*) why=${1#*:} ;; esac
   python3 -c 'import json,sys; print(json.dumps({"tool_input":{"command":sys.argv[1]},"cwd":sys.argv[2]}))' "$command" "$cwd" \
-    | (cd / && "$REPO/scripts/pre-pr-check.sh") > /dev/null 2>"$TMP/err"
+    | (cd / && LC_ALL=$HOOK_LOCALE "$REPO/scripts/pre-pr-check.sh") > /dev/null 2>"$TMP/err"
   got=$?
   if [ "$got" = "$want" ] && { [ -z "$why" ] || grep -qF -- "$why" "$TMP/err"; }; then
     echo "ok   $name"
@@ -56,6 +59,8 @@ expect "2:adds print(" "git -C on the commit" "git -C $REPO commit -m x" "/"
 # A cd inside a ( subshell ) ends with it: the commit after it runs here.
 expect "2:adds print(" "a cd in a subshell before the commit" "(cd /tmp && ls); git commit -m x"
 expect "2:adds print(" "a commit in a subshell after a cd" "(cd repo && git commit -m x)" "$TMP"
+expect "2:adds print(" "a cd in one subshell, the commit in the next" "(cd /tmp && ls); (git commit -m x)"
+expect "2:adds print(" "a cd in one subshell, && the commit in the next" "(cd /tmp && ls) && (git commit -m x)"
 # Paths with spaces, quoted: the folder is parsed like the shell does, never guessed.
 ln -s "$REPO" "$TMP/my repo"
 expect "2:adds print(" "cd to a quoted path with a space" "cd \"$TMP/my repo\" && git commit -m x" "/"
@@ -78,8 +83,12 @@ EOF
 )\""
 expect "2:adds print(" "a line continuation" "git commit -m x \\
   --no-verify"
+expect "2:adds print(" "a line continuation joins a word: not a comment" "true\\
+#; git commit -m x"
+expect "2:adds print(" "a line continuation inside a word" "git commit -m fix\\
+ed"
 expect "2:adds print(" "a comment after the commit" "git commit -m x # done"
-expect "2:adds print(" "a # inside a word is not a comment" "git commit -m issue#3"
+expect "2:adds print(" "\${#x} is not a comment" "n=\${#x}; git commit -m x"
 expect "2:adds print(" "commit --amend --no-edit -v -S" "git commit --amend --no-edit -v -S"
 # git commit that stages by itself.
 expect "2:stages and commits at once" "commit with a path" "git commit -m x $APP"
@@ -88,6 +97,7 @@ expect "2:stages and commits at once" "commit -i" "git commit -i -m x"
 expect "2:stages and commits at once" "commit --include" "git commit --include -m x"
 expect "2:stages and commits at once" "commit -o" "git commit -o -m x"
 expect "2:stages and commits at once" "commit --only" "git commit --only -m x"
+expect "2:stages and commits at once" "a # inside a word is not a comment" "git commit -m a#b $APP"
 expect "2:stages and commits at once" "commit --pathspec-from-file" "git commit -m x --pathspec-from-file=list.txt"
 expect "2:stages and commits at once" "commit --pathspec-from-file, its value apart" "git commit -m x --pathspec-from-file list.txt"
 reset
@@ -177,6 +187,19 @@ printf 'func mine() { print("x") }\n' > SipTrack/Features/ZZPrint.swift; git add
 git merge -q --no-ff --no-commit side > /dev/null 2>&1
 expect "2:The pull request adds print(" "a merge commit and a PR in one command" "git commit --no-edit && git push && gh pr create --title t --body '$GOOD'"
 reset; git update-ref refs/remotes/origin/dev "$DEV_BEFORE"; git branch -qD side; on fix/probe
+# dev and the branch each delete a different test file holding the same @Test line.
+SAME=$(grep -hE '^[[:space:]]*@Test' siptrackTests/*.swift | sort | uniq -d | head -1)
+set -- $(grep -lxF -- "$SAME" siptrackTests/*.swift | head -2)
+if [ $# = 2 ]; then
+  git checkout -q -b side origin/dev; git rm -q "$1"; "${GIT[@]}" commit -qm "dev deletes" --no-verify
+  git checkout -q fix/probe; git rm -q "$2"; "${GIT[@]}" commit -qm "branch deletes" --no-verify -m "Tests-removed: x"
+  git update-ref refs/remotes/origin/dev side
+  git merge -q --no-ff --no-commit side > /dev/null 2>&1
+  expect 0 "a merge of dev where each side deleted a different test file" "git commit --no-edit"
+  reset; git update-ref refs/remotes/origin/dev "$DEV_BEFORE"; git branch -qD side; git reset -q --hard HEAD~1; on fix/probe
+else
+  echo "skip a merge where each side deleted a test file (no shared @Test line)"
+fi
 # A merge of something that is not in dev, or a fake MERGE_HEAD, is judged like any commit.
 git checkout -q -b other origin/dev
 mkdir -p .github; echo x > .github/probe; "${GIT[@]}" add .github && "${GIT[@]}" commit -qm other --no-verify

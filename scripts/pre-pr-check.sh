@@ -35,9 +35,9 @@ bare = re.sub(r"<<-?\s*[\x27\"]?(\w+)[\x27\"]?.*?\n\1\b", " ", command, flags=re
 
 def segments(text):
     """The simple commands of a command line, split on && || ; | and newlines outside quotes,
-    each with how deep in ( subshells ) it runs. A line continuation is a space, a # that
-    starts a word starts a comment."""
-    parts, current, quote, i, depth, start = [], "", None, 0, 0, 0
+    each with how deep in ( subshells ) it starts and the lowest depth it reaches (a ) in it
+    closes one). A line continuation vanishes; a # that starts a word starts a comment."""
+    parts, current, quote, i, depth, start, low = [], "", None, 0, 0, 0, 0
     while i < len(text):
         c = text[i]
         if quote:
@@ -49,24 +49,24 @@ def segments(text):
         elif c in "\x27\"":
             quote = c; current += c
         elif c == "\\" and i + 1 < len(text):
-            current += " " if text[i + 1] == "\n" else c + text[i + 1]; i += 1
-        elif c == "#" and (not current or current[-1] in " \t({"):
+            current += "" if text[i + 1] == "\n" else c + text[i + 1]; i += 1
+        elif c == "#" and (not current or current[-1] in " \t("):
             while i + 1 < len(text) and text[i + 1] != "\n":
                 i += 1
         elif text.startswith(("&&", "||"), i):
-            parts.append((current, start)); current = ""; start = depth; i += 1
+            parts.append((current, start, low)); current = ""; start = low = depth; i += 1
         elif c in ";|\n" or (c == "&" and not current.endswith((">", "<")) and not text.startswith(">", i + 1)):
-            parts.append((current, start)); current = ""; start = depth
+            parts.append((current, start, low)); current = ""; start = low = depth
         else:
             if c == "(":
                 depth += 1
                 if not current.strip(" \t({"):   # ( opens the subshell this command runs in
-                    start = depth
+                    start = low = depth
             elif c == ")":
-                depth = max(depth - 1, 0)
+                depth = max(depth - 1, 0); low = min(low, depth)
             current += c
         i += 1
-    parts.append((current, start))
+    parts.append((current, start, low))
     return parts
 
 
@@ -76,6 +76,8 @@ def words(segment):
         found = shlex.split(segment)
     except ValueError:
         found = segment.split()
+    if found and segment.rstrip().endswith(")"):   # the ) that closes a subshell
+        found[-1] = found[-1].rstrip(")")
     found = [w.lstrip("({") for w in found]
     found = [w for w in found if w]
     while found and re.fullmatch(r"[A-Za-z_]\w*=.*", found[0]):   # FOO=bar git …
@@ -151,9 +153,11 @@ commit = pr = staged_here = stages = False
 # The folder at each subshell depth: a cd inside ( … ) ends with its subshell.
 folders = [(0, cwd)]
 folder = cwd
-for segment, depth in segments(bare):
-    while len(folders) > 1 and folders[-1][0] > depth:
+closed = 0   # the lowest depth the previous command reached: subshells deeper than it are over
+for segment, depth, low in segments(bare):
+    while len(folders) > 1 and folders[-1][0] > min(depth, closed):
         folders.pop()
+    closed = low
     if not (commit or pr):
         folder = folders[-1][1]
     w = words(segment)
@@ -237,20 +241,21 @@ fi
 
 # diff_lines <git diff args…>: "file: +line" or "file: -line" for each line added or removed.
 diff_lines() {
-  git diff -U0 "$@" | awk '/^\+\+\+ /{f=substr($0,7); next} /^--- /{next} /^[-+]/{print f": "$0}'
+  git diff -U0 "$@" | awk '/^--- /{a=substr($0,7); next} /^\+\+\+ /{f=($0=="+++ /dev/null") ? a : substr($0,7); next}
+                          /^[-+]/{print f": "$0}'
 }
 # lines <paths…> and names [options] -- <paths…>: the lines and the file names the change being
 # checked (check's RANGE, or a merge's resolution when MERGE is true) changes in those paths.
 lines() {
   if [ "$MERGE" = true ]; then
-    comm -12 <(diff_lines --cached HEAD -- "$@" | LC_ALL=C sort) <(diff_lines --cached MERGE_HEAD -- "$@" | LC_ALL=C sort)
+    LC_ALL=C comm -12 <(diff_lines --cached HEAD -- "$@" | LC_ALL=C sort) <(diff_lines --cached MERGE_HEAD -- "$@" | LC_ALL=C sort)
   else
     diff_lines "${RANGE[@]}" -- "$@"
   fi
 }
 names() {
   if [ "$MERGE" = true ]; then
-    comm -12 <(git diff --cached HEAD --name-only "$@" | LC_ALL=C sort) <(git diff --cached MERGE_HEAD --name-only "$@" | LC_ALL=C sort)
+    LC_ALL=C comm -12 <(git diff --cached HEAD --name-only "$@" | LC_ALL=C sort) <(git diff --cached MERGE_HEAD --name-only "$@" | LC_ALL=C sort)
   else
     git diff "${RANGE[@]}" --name-only "$@"
   fi
