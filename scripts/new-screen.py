@@ -6,7 +6,7 @@
 
 Writes three files, each short, with no literal style, so they pass the architecture lock:
 
-  SipTrack/Features/<Section>/<Name>Screen.swift    reads app state, hands plain values on
+  SipTrack/Features/<Section>/<Name>Screen.swift    reads its store, hands plain values on
   SipTrack/Features/<Section>/<Name>Content.swift   draws a Model of plain values; a preview
   siptrackTests/<Name>ScreenshotTests.swift         draws the content at default and AX3
 
@@ -23,12 +23,10 @@ ROOT = Path(__file__).resolve().parents[1]
 
 SCREEN = '''import SwiftUI
 
-/// {title}. It reads the app's state, turns it into a `{name}Content.Model` of plain values
-/// and hands it to `{name}Content`, which draws it. `RouteDestinationView` opens it for its
-/// `Route`.
+/// {title}. It reads its feature's store, turns it into a `{name}Content.Model` of plain
+/// values and hands it to `{name}Content`, which draws it. `RouteDestinationView` opens it
+/// for its `Route`.
 struct {name}Screen: View {{
-    @EnvironmentObject private var appState: AppState
-
     var body: some View {{
         ScrollView {{
             {name}Content(model: model, actions: actions)
@@ -38,12 +36,12 @@ struct {name}Screen: View {{
         .navigationBarTitleDisplayMode(.inline)
     }}
 
-    /// What the screen shows, read from `appState`.
+    /// What the screen shows, read from the feature's store (never from `AppState`).
     private var model: {name}Content.Model {{
         {name}Content.Model(headline: "{title}", items: [])
     }}
 
-    /// What a tap does: push a `Route`, open a sheet, call the app's state.
+    /// What a tap does: push a `Route`, open a sheet, call the store.
     private var actions: {name}Content.Actions {{
         {name}Content.Actions(open: {{ _ in }})
     }}

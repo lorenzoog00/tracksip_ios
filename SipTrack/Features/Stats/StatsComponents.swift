@@ -190,7 +190,7 @@ struct StatsAverageHero: View {
 
     var body: some View {
         if bac > 0 {
-            DSStatHero(label: "Average BAC", value: StatsFormat.bac(bac),
+            DSStatHero(label: "Average BAC", value: BACFormat.percent(bac),
                        detail: Text(StatsFormat.averageDetail(bac: bac, nights: nights)))
                 .padding(.bottom, DSSpacing.m)
         }

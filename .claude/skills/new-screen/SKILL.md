@@ -7,7 +7,7 @@ description: The recipe for a new or rebuilt Tracksip screen on the design syste
 
 Every screen is three short files built from the design system (`SipTrack/DesignSystem/`):
 
-- `<Name>Screen` reads app state, turns it into plain values, owns navigation and sheets.
+- `<Name>Screen` reads its feature's store (never `AppState`), turns it into plain values, owns navigation and sheets.
 - `<Name>Content` draws a `Model` of plain values. It reads no store, so a test and a preview draw it by hand.
 - `<Name>ScreenshotTests` draws the content at the default text size and at AX3.
 
@@ -23,7 +23,7 @@ python3 scripts/new-screen.py NightNotes [--section Night] [--title "Notes"]
 
 It writes `SipTrack/Features/<Section>/NightNotesScreen.swift`, `NightNotesContent.swift` and `siptrackTests/NightNotesScreenshotTests.swift`, never overwrites, and the files compile and pass the lock as written. Nothing goes in `project.pbxproj`: those folders are synchronized.
 
-For a rebuild, run it after the *before* commit of step 5, so that commit holds only the old view's test. A screen that reads no state drops the template's `appState`: its screen is the `ScrollView`, the title and `Content(model: .x)`.
+For a rebuild, run it after the *before* commit of step 5, so that commit holds only the old view's test. The template's screen reads nothing yet: give it its feature's store (`@Environment(XStore.self)`), not `AppState`; a screen that reads no state stays the `ScrollView`, the title and `Content(model: .x)`.
 
 ## 3. Shape the Model
 
@@ -167,6 +167,8 @@ VStack(alignment: .leading, spacing: 0) {
 - a literal font size (`.system(size:)`), `Color(hex:)`, a number as a padding or a corner radius: use the tokens;
 - `.shared`: pass services in (environment, init) and let the Router present; a tap's haptic is `@Environment(\.playHaptic) private var playHaptic` and `playHaptic(.selection)`, which keeps the user's setting, not `Haptics.shared`;
 - `Task.sleep` in a file that imports SwiftUI: a store may wait, a view may not.
+
+It also counts files, and those counts may only go down: a file of `Features/` that names `AppState`, a file outside `Services/` and `Firebase/` that imports Firebase, a file of `Core/` or `Models/` that imports SwiftUI or UIKit. A screen that moves from `Views/` to `Features/` still reading `AppState` raises the first: move what it reads into its store first. When one rises, the script lists the files and marks the new ones with `+`.
 
 Everywhere else the counts may only go down, `SipTrack/State/AppState.swift` may not grow, and `swift_lines`, the lines of Swift under `SipTrack/`, may not either: delete the view a screen replaces. Check only, never `--update`: a count that falls passes, and the baseline (`scripts/architecture-lock.json`) is lowered on `dev`, never in a screen's branch. When you merge `origin/dev`, take dev's copy of that file.
 

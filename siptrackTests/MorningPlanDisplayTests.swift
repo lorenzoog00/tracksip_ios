@@ -34,7 +34,6 @@ struct MorningPlanDisplayTests {
         #expect(MorningPlanDisplay.checkInHint == "Pick all that fit")
         #expect(MorningPlanDisplay.checkInButton == "Get my plan")
         #expect(MorningPlanDisplay.disclosure == "Sent to Anthropic with your night details to build your plan.")
-        #expect(MorningPlanDisplay.tomorrowLine == "Recovery plan: tomorrow morning")
     }
 
     @Test func safetyLinesAreVerbatimAndInOrder() {
@@ -81,14 +80,6 @@ struct MorningPlanDisplayTests {
         // The model asked its own question: not asked twice.
         #expect(MorningPlanDisplay.fallbackLine(title: "Stomach off? Try toast.", firstFood: false)
                 == "Stomach off? Try toast.")
-    }
-
-    @Test func skipLineJoinsTitleAndReason() {
-        #expect(MorningPlanDisplay.skipLine(title: "Hair of the dog", why: "It just pushes the hangover to later.")
-                == "Hair of the dog. It just pushes the hangover to later.")
-        #expect(MorningPlanDisplay.skipLine(title: "Hair of the dog.", why: "It backfires.")
-                == "Hair of the dog. It backfires.")
-        #expect(MorningPlanDisplay.skipLine(title: "Greasy food", why: " ") == "Greasy food")
     }
 
     // MARK: - Ticks and photos

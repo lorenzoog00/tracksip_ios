@@ -15,6 +15,8 @@ nonisolated enum DSSize {
     static let iconButton: CGFloat = 34
     static let iconButtonSmall: CGFloat = 30
     static let iconTile: CGFloat = 30
+    /// An avatar as small as an icon: in the tab bar, or two overlapping in a row.
+    static let avatarSmall: CGFloat = 24
     static let avatar: CGFloat = 38
     static let avatarLarge: CGFloat = 52
     /// A brand mark beside a button's label, such as Google's G.
@@ -31,6 +33,8 @@ nonisolated enum DSSize {
     static let shortcut: CGFloat = 48
     /// The dot that says something is live, or new.
     static let dot: CGFloat = 8
+    /// The smallest a red count is, round with one digit.
+    static let badge: CGFloat = 17
     /// One of the dots under a carousel, the current page bright (`DSPageDots`).
     static let pageDot: CGFloat = 6
     /// A thin bar of progress, such as which photo of several is on show.
@@ -57,4 +61,10 @@ nonisolated enum DSSize {
     static let goalBar: CGFloat = 4
     /// The side of a colour swatch in a picker.
     static let swatch: CGFloat = 36
+    /// A slider's track and its thumb, such as the night's ceiling.
+    static let sliderTrack: CGFloat = 12
+    static let sliderThumb: CGFloat = 20
+    /// A notice's card at its widest, and the circle of its icon.
+    static let notice: CGFloat = 340
+    static let noticeIcon: CGFloat = 60
 }

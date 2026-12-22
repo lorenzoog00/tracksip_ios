@@ -87,17 +87,6 @@ struct BACCalculatorCoreTests {
         #expect(BACCalculator.eliminationRate(profile: old) < BACCalculator.eliminationRate(profile: young))
     }
 
-    // MARK: - hoursToZeroBAC
-
-    @Test func hoursToZeroBAC_positiveBAC() {
-        let hours = BACCalculator.hoursToZeroBAC(0.08, sex: .male)
-        #expect(hours > 0)
-    }
-
-    @Test func hoursToZeroBAC_zeroBAC_returnsZero() {
-        #expect(BACCalculator.hoursToZeroBAC(0, sex: .male) == 0)
-    }
-
     // MARK: - currentBAC / bacTimeline (integration)
 
     @Test func currentBAC_noEntries_returnsZero() {

@@ -27,6 +27,14 @@ struct NightLog {
     }
 }
 
+extension NightLog {
+    /// The night's own logs, picked out of everyone's.
+    init(_ event: NightEvent, from entries: [DrinkEntry], water: [WaterEntry] = [], food: [FoodEntry] = []) {
+        self.init(event: event, entries: entries.filter { $0.eventId == event.id },
+                  water: water.filter { $0.eventId == event.id }, food: food.filter { $0.eventId == event.id })
+    }
+}
+
 /// The night's numbers, worked out from its logs alone: the BAC now and ahead, the peak, the
 /// totals. Nothing here reads the phone, the clock aside, or changes anything.
 enum NightStats {
@@ -37,14 +45,6 @@ enum NightStats {
             eventStart: log.event.startTime, stomachState: log.stomachState,
             stomachStateTimestamp: log.stomachStateTimestamp, foodEntries: log.food, asOf: time
         )
-    }
-
-    /// BAC that would result from logging one `drinkTypeId` right now.
-    static func projectedBAC(
-        _ log: NightLog, addingDrinkTypeId dtId: String, volumeOverrideMl: Double?,
-        drinkTypes: [DrinkType], profile: UserProfile
-    ) -> Double {
-        currentBAC(log.adding(dtId, volumeOverrideMl: volumeOverrideMl, at: Date()), drinkTypes: drinkTypes, profile: profile)
     }
 
     /// Peak BAC still ahead tonight, optionally with one more drink logged at `now`.
@@ -96,17 +96,10 @@ enum NightStats {
         BACCalculator.hydrationLevel(waterEntries: log.water, drinkCount: totalDrinks(log.entries)) == .behind
     }
 
-    /// The night's estimated peak BAC, worked out as the calendar does: drinks only.
+    /// The night's peak BAC: the top of its curve, food and stomach included, so the calendar,
+    /// Nights and Coach show the same peak as the night and its summary (`NightReview.peak`).
     static func peakBAC(_ log: NightLog, drinkTypes: [DrinkType], profile: UserProfile) -> Double {
-        BACCalculator.estimatePeakBAC(
-            entries: log.entries,
-            drinkTypes: drinkTypes,
-            weightKg: profile.weightKg,
-            sex: profile.sex,
-            eventStart: log.event.startTime,
-            r: BACCalculator.profileR(profile: profile),
-            beta: BACCalculator.eliminationRate(profile: profile)
-        )
+        peak(timeline(log, drinkTypes: drinkTypes, profile: profile))?.bac ?? 0
     }
 
     /// What removing one drink does to BAC now and to the peak ahead.
@@ -114,15 +107,28 @@ enum NightStats {
         removing id: String, _ log: NightLog, drinkTypes: [DrinkType], profile: UserProfile, now: Date
     ) -> BACRemovalImpact {
         BACCalculator.removalImpact(
-            removing: id,
-            entries: log.entries,
-            drinkTypes: drinkTypes,
-            profile: profile,
-            eventStart: log.event.startTime,
-            stomachState: log.stomachState,
-            stomachStateTimestamp: log.stomachStateTimestamp,
-            foodEntries: log.food,
-            asOf: now
+            removing: id, entries: log.entries, drinkTypes: drinkTypes, profile: profile,
+            eventStart: log.event.startTime, stomachState: log.stomachState,
+            stomachStateTimestamp: log.stomachStateTimestamp, foodEntries: log.food, asOf: now
+        )
+    }
+
+    /// What each drink adds to the night's curve, by drink id.
+    static func drinkContributions(_ log: NightLog, drinkTypes: [DrinkType], profile: UserProfile) -> [String: Double] {
+        BACCalculator.drinkContributions(
+            entries: log.entries, drinkTypes: drinkTypes, profile: profile, eventStart: log.event.startTime,
+            stomachState: log.stomachState, stomachStateTimestamp: log.stomachStateTimestamp, foodEntries: log.food
+        )
+    }
+
+    /// The night's average BAC from its start to its end, food and stomach included; 0 while
+    /// it has no end.
+    static func meanBAC(_ log: NightLog, drinkTypes: [DrinkType], profile: UserProfile) -> Double {
+        guard let end = log.event.endTime else { return 0 }
+        return BACCalculator.meanBACForEvent(
+            entries: log.entries, drinkTypes: drinkTypes, profile: profile, eventStart: log.event.startTime,
+            eventEnd: end, stomachState: log.stomachState, stomachStateTimestamp: log.stomachStateTimestamp,
+            foodEntries: log.food
         )
     }
 
@@ -147,10 +153,57 @@ enum NightStats {
 
     /// Calories of these drinks, each scaled by the size it was logged at.
     static func totalCalories(_ entries: [DrinkEntry], drinkTypes: [DrinkType]) -> Double {
-        entries.reduce(0.0) { sum, e in
-            let dt = drinkTypes.first { $0.id == e.drinkTypeId }
-            let vol = e.volumeOverrideMl ?? dt?.defaultVolumeMl ?? 0
-            return sum + (dt?.calories(volumeMl: vol, quantity: e.quantity) ?? 0)
+        entries.reduce(0.0) { $0 + calories(of: $1, drinkTypes: drinkTypes) }
+    }
+
+    /// One drink's calories, at the size it was logged at: the one place they are counted.
+    static func calories(of entry: DrinkEntry, drinkTypes: [DrinkType]) -> Double {
+        let dt = drinkTypes.first { $0.id == entry.drinkTypeId }
+        let vol = entry.volumeOverrideMl ?? dt?.defaultVolumeMl ?? 0
+        return dt?.calories(volumeMl: vol, quantity: entry.quantity) ?? 0
+    }
+
+    // MARK: - How am I going?
+
+    /// Where the level is heading.
+    enum Phase: Equatable {
+        case rising
+        case atPeak
+        /// Falling, this far under the night's peak.
+        case falling(belowPeak: Double)
+        case zero
+    }
+
+    /// Rising while the curve ahead still climbs; at the peak within a little of it, or just
+    /// after it; falling after that.
+    static func phase(current: Double, projection: [BACDataPoint], peak: BACDataPoint?, now: Date) -> Phase {
+        if projection.contains(where: { $0.bac > current + 0.005 }) { return .rising }
+        guard let peak, current > 0 else { return .zero }
+        let below = peak.bac - current
+        if below <= 0.005 || (now.timeIntervalSince(peak.date) < 1200 && below < 0.01) {
+            return .atPeak
         }
+        return .falling(belowPeak: below)
+    }
+
+    /// How long the night's curve has stayed over `limit`, up to the end it was reviewed to.
+    static func timeOverLimit(_ review: NightReview, limit: Double) -> TimeInterval {
+        review.path.above(limit).seconds
+    }
+
+    /// Hours until the level is back to zero for good, drinks still being absorbed included.
+    static func hoursToSober(curve: [BACDataPoint], currentBAC: Double, profile: UserProfile,
+                             now: Date) -> Double {
+        BACCalculator.hoursUntilUnder(BACCalculator.bacFloor, curve: curve, from: now, currentBAC: currentBAC,
+                                      beta: BACCalculator.eliminationRate(profile: profile))
+    }
+
+    /// Hours until the level is under the driving limit for good, drinks still being absorbed
+    /// included: the night screen's "Do not drive" countdown, the lock screen's and Progress's
+    /// all read it, so they never disagree. Zero once it stays under.
+    static func hoursToDrive(curve: [BACDataPoint], currentBAC: Double, limit: Double,
+                             profile: UserProfile, now: Date) -> Double {
+        BACCalculator.hoursUntilUnder(BACCalculator.drivingThreshold(limit: limit), curve: curve, from: now,
+                                      currentBAC: currentBAC, beta: BACCalculator.eliminationRate(profile: profile))
     }
 }

@@ -44,6 +44,14 @@ struct StatsDataTests {
         #expect(StatsFormat.change(0.01) == "=")
     }
 
+    @Test func writesAChangeLikeTheNumbersOfItsRow() {
+        #expect(StatsFormat.change(-21023.9, .whole) == "↓ 21,024")
+        #expect(StatsFormat.change(-2788.4, .grams) == "↓ 2,788 g")
+        #expect(StatsFormat.change(0.073 - 0.121, .bac) == "↓ 0.048")
+        #expect(StatsFormat.change(0.0002, .bac) == "=")
+        #expect(StatsFormat.change(0.3, .whole) == "=")
+    }
+
     @Test func comparesTheAveragesOfTwoPeriods() {
         let last = Self.period("Last Month", nights: 3, average: 5.1)
         let this = Self.period("This Month", nights: 2, average: 4.2)
@@ -57,7 +65,7 @@ struct StatsDataTests {
     }
 
     @Test func writesTheAverageLevelWithItsStage() {
-        #expect(StatsFormat.bac(0.0821) == "0.082%")
+        #expect(BACFormat.percent(0.0821) == "0.082%")
         #expect(StatsFormat.averageDetail(bac: 0.082, nights: 46) == "Impaired · across 46 nights")
         #expect(StatsFormat.averageDetail(bac: 0.03, nights: 1) == "Buzzed · across 1 night")
         #expect(StatsFormat.dayName("Fri") == "Friday")
@@ -105,7 +113,7 @@ struct StatsDataTests {
         #expect(rows.map(\.id) == ["nights", "drinks", "average", "alcohol", "bac"])
         #expect(rows[1] == CompareRow(id: "drinks", label: "Total drinks", a: "6", b: "9", change: "↑ 3"))
         #expect(rows[2].change == "=")
-        #expect(rows[3].a == "80g" && rows[3].b == "120g")
+        #expect(rows[3].a == "80 g" && rows[3].b == "120 g")
         #expect(rows[4].a == "—" && rows[4].b == "0.051%")
         #expect(CompareTable.rows(a: a, b: b, showsCalories: true).contains { $0.id == "calories" })
     }
@@ -151,5 +159,34 @@ struct StatsDataTests {
         #expect(days.first { $0.number == "16" }?.isToday == true)
         #expect(days.filter(\.isSelected).map(\.number) == ["4"])
         #expect(CalendarSnapshot.stats([], facts: facts, showsCalories: true).isEmpty)
+    }
+
+    /// Stats' and Goals' mean BAC count a night's food and stomach as its Summary does.
+    @Test func theMeanBACIsTheSummarysWithTheNightsFood() {
+        let start = Self.date(2026, 12, 5)
+        let night = NightEvent(id: "n", userId: "me", name: nil, startTime: start,
+                               endTime: start.addingTimeInterval(4 * 3600), drivingMode: false,
+                               bacLimit: nil, notes: nil, aiReport: nil, createdAt: start)
+        let drinks = (0..<4).map {
+            DrinkEntry(id: "d\($0)", eventId: "n", drinkTypeId: "beer",
+                       timestamp: start.addingTimeInterval(600 + Double($0) * 1200), quantity: 1)
+        }
+        let food = [FoodEntry(id: "meal", eventId: "n", type: .fullMeal, timestamp: start)]
+        let profile = UserProfile()
+        let review = NightReview(event: night, entries: drinks, waters: [], foods: food,
+                                 drinkTypes: DrinkType.presets, profile: profile, previousEvents: [])
+        let summary = NightStats.meanBAC(review.log, drinkTypes: DrinkType.presets, profile: profile)
+        let drinksOnly = NightStats.meanBAC(NightLog(night, from: drinks), drinkTypes: DrinkType.presets, profile: profile)
+        #expect(summary > 0)
+        #expect(summary < drinksOnly)
+
+        let stats = AnalyticsEngine.allTime(events: [night], entries: drinks, foods: food,
+                                            drinkTypes: DrinkType.presets, profile: profile)
+        #expect(stats.avgMeanBAC == summary)
+        let goal = Challenge(id: "g", type: .maxMonthlyAvgBAC, target: 0.08, startDate: start.addingTimeInterval(-86_400),
+                             endDate: start.addingTimeInterval(86_400), createdAt: start, completed: false)
+        let progress = ChallengeUtils.progress(challenge: goal, events: [night], entries: drinks, foods: food,
+                                               drinkTypes: DrinkType.presets, profile: profile)
+        #expect(progress.current == summary)
     }
 }

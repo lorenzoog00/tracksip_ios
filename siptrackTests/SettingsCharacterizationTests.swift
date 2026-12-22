@@ -8,26 +8,19 @@ import SwiftUI
 /// the drink-drive limit on the country's, what closing the guided sign-up leaves behind,
 /// and the order of the delete-account steps.
 ///
-/// Each test changes the profile in memory only: the store's writes are held while it
-/// runs, and it never suspends, so no other test sees the hold or the profile.
+/// Each test runs over a folder of its own (`TestApp`).
 @MainActor
 struct SettingsCharacterizationTests {
 
     // MARK: - Helpers
 
-    /// A fresh `AppState` with no night running, its saves kept off this simulator's files.
-    private func withAppState(_ body: (AppState) throws -> Void) throws {
-        let store = DataStore.shared
-        let held = store.holdsWrites
-        store.holdsWrites = true
-        defer {
-            store.holdsWrites = held
-            // `updateUserProfile` hands the switch to Haptics; give it back the saved one.
-            Haptics.shared.setEnabled(store.loadUserProfile().hapticsEnabled)
-        }
-        let state = AppState()
+    /// A fresh `AppLifecycle` with no night running, its saves kept off this simulator's files.
+    private func withAppState(_ body: (AppLifecycle) throws -> Void) throws {
+        // `updateUserProfile` hands the switch to Haptics; give it back the saved one.
+        defer { Haptics.shared.setEnabled(DataStore.shared.loadUserProfile().hapticsEnabled) }
+        let state = TestApp().state
         try #require(state.localDataReady)
-        state.events = []
+        state.nightStore.events = []
         try body(state)
     }
 
@@ -52,7 +45,8 @@ struct SettingsCharacterizationTests {
             local.aiReportsEnabled = false
             local.incognitoByDefault = false
             local.showBACOnPhotos = true
-            state.updateUserProfile(local)
+            state.profileStore.update(local)
+            state.profileStore.accountHas(edit: state.profileStore.edits)   // the account has it
 
             var cloud = UserProfile()
             cloud.sex = .male
@@ -64,9 +58,9 @@ struct SettingsCharacterizationTests {
             cloud.aiReportsEnabled = true
             cloud.incognitoByDefault = true
             cloud.showBACOnPhotos = false
-            state.applyCloudData(pull(cloud))
+            state.cloudSync.apply(pull(cloud))
 
-            let merged = state.userProfile
+            let merged = state.profileStore.userProfile
             #expect(merged.sex == .male)
             #expect(merged.weightKg == 62)
             #expect(merged.heightCm == 181)
@@ -86,12 +80,13 @@ struct SettingsCharacterizationTests {
             local.photoPostsNoticeSeen = true
             local.hapticsEnabled = false
             local.showCalories = false
-            state.updateUserProfile(local)
+            state.profileStore.update(local)
+            state.profileStore.accountHas(edit: state.profileStore.edits)   // the account has it
 
             // The account's copy always carries the defaults for these.
-            state.applyCloudData(pull(UserProfile()))
+            state.cloudSync.apply(pull(UserProfile()))
 
-            let merged = state.userProfile
+            let merged = state.profileStore.userProfile
             #expect(merged.onboardingComplete == true)
             #expect(merged.photoPostsNoticeSeen == true)
             #expect(merged.hapticsEnabled == false)
@@ -101,13 +96,14 @@ struct SettingsCharacterizationTests {
 
     @Test func theAccountCanFinishSetupButNeverUndoIt() throws {
         try withAppState { state in
-            state.updateUserProfile(UserProfile())
+            state.profileStore.update(UserProfile())
+            state.profileStore.accountHas(edit: state.profileStore.edits)   // the account has it
             var cloud = UserProfile()
             cloud.onboardingComplete = true
             cloud.photoPostsNoticeSeen = true
-            state.applyCloudData(pull(cloud))
-            #expect(state.userProfile.onboardingComplete == true)
-            #expect(state.userProfile.photoPostsNoticeSeen == true)
+            state.cloudSync.apply(pull(cloud))
+            #expect(state.profileStore.userProfile.onboardingComplete == true)
+            #expect(state.profileStore.userProfile.photoPostsNoticeSeen == true)
         }
     }
 
@@ -126,11 +122,11 @@ struct SettingsCharacterizationTests {
             local.waterSuggestions = false
             local.waterReminderIntervalMinutes = 45
             local.liveActivityDrinkIds = ["vodka", "gin"]
-            state.updateUserProfile(local)
+            state.profileStore.update(local)
 
-            state.applyCloudData(pull(UserProfile()))
+            state.cloudSync.apply(pull(UserProfile()))
 
-            let merged = state.userProfile
+            let merged = state.profileStore.userProfile
             #expect(merged.driverType == .commercial)
             #expect(merged.bacLimit == 0.02)
             #expect(merged.notifications.bacApproachWarning == false)
@@ -150,14 +146,15 @@ struct SettingsCharacterizationTests {
             local.countryCode = "DE"
             local.driverType = .commercial
             local.bacLimit = 0.00
-            state.updateUserProfile(local)
+            state.profileStore.update(local)
+            state.profileStore.accountHas(edit: state.profileStore.edits)   // the account has it
 
             var cloud = UserProfile()
             cloud.countryCode = "US"
-            state.applyCloudData(pull(cloud))
+            state.cloudSync.apply(pull(cloud))
 
-            #expect(state.userProfile.driverType == .commercial)
-            #expect(state.userProfile.bacLimit == 0.04)
+            #expect(state.profileStore.userProfile.driverType == .commercial)
+            #expect(state.profileStore.userProfile.bacLimit == 0.04)
         }
     }
 
@@ -168,14 +165,14 @@ struct SettingsCharacterizationTests {
             local.countryCode = nil
             local.driverType = .novice
             local.bacLimit = 0.05
-            state.updateUserProfile(local)
+            state.profileStore.update(local)
 
             var cloud = UserProfile()
             cloud.countryCode = "US"
-            state.applyCloudData(pull(cloud))
+            state.cloudSync.apply(pull(cloud))
 
-            #expect(state.userProfile.driverType == .novice)
-            #expect(state.userProfile.bacLimit == 0.05)
+            #expect(state.profileStore.userProfile.driverType == .novice)
+            #expect(state.profileStore.userProfile.bacLimit == 0.05)
         }
     }
 
@@ -186,17 +183,17 @@ struct SettingsCharacterizationTests {
             var profile = UserProfile()
             profile.countryCode = "US"
             profile.driverType = .general
-            state.updateUserProfile(profile)
+            state.profileStore.update(profile)
 
-            state.updateSetting { $0.driverType = .novice }
-            #expect(state.userProfile.bacLimit == 0.02)
-            state.updateSetting { $0.driverType = .commercial }
-            #expect(state.userProfile.bacLimit == 0.04)
-            state.updateSetting { $0.countryCode = "DE" }
-            #expect(state.userProfile.bacLimit == 0.00)
+            state.profileStore.updateSetting { $0.driverType = .novice }
+            #expect(state.profileStore.userProfile.bacLimit == 0.02)
+            state.profileStore.updateSetting { $0.driverType = .commercial }
+            #expect(state.profileStore.userProfile.bacLimit == 0.04)
+            state.profileStore.updateSetting { $0.countryCode = "DE" }
+            #expect(state.profileStore.userProfile.bacLimit == 0.00)
             // With a country set, a limit typed in by hand gives way to the country's.
-            state.updateSetting { $0.bacLimit = 0.08 }
-            #expect(state.userProfile.bacLimit == 0.00)
+            state.profileStore.updateSetting { $0.bacLimit = 0.08 }
+            #expect(state.profileStore.userProfile.bacLimit == 0.00)
         }
     }
 
@@ -204,14 +201,14 @@ struct SettingsCharacterizationTests {
         try withAppState { state in
             var profile = UserProfile()
             profile.countryCode = nil
-            state.updateUserProfile(profile)
+            state.profileStore.update(profile)
 
-            state.updateSetting { $0.bacLimit = 0.05 }
-            #expect(state.userProfile.bacLimit == 0.05)
-            state.updateSetting { $0.driverType = .novice }
-            #expect(state.userProfile.bacLimit == 0.05)
-            state.updateSetting { $0.countryCode = nil }
-            #expect(state.userProfile.bacLimit == 0.05)
+            state.profileStore.updateSetting { $0.bacLimit = 0.05 }
+            #expect(state.profileStore.userProfile.bacLimit == 0.05)
+            state.profileStore.updateSetting { $0.driverType = .novice }
+            #expect(state.profileStore.userProfile.bacLimit == 0.05)
+            state.profileStore.updateSetting { $0.countryCode = nil }
+            #expect(state.profileStore.userProfile.bacLimit == 0.05)
         }
     }
 
@@ -222,53 +219,52 @@ struct SettingsCharacterizationTests {
             profile.driverType = .novice
             profile.bacLimit = 0.08 // out of step with the country, as old code could leave it
             profile.incognitoByDefault = false
-            state.updateUserProfile(profile)
+            state.profileStore.update(profile)
 
-            let incognito = state.settingBinding(\.incognitoByDefault)
+            let incognito = state.profileStore.binding(\.incognitoByDefault)
             #expect(incognito.wrappedValue == false)
             incognito.wrappedValue = true
-            #expect(state.userProfile.incognitoByDefault == true)
+            #expect(state.profileStore.userProfile.incognitoByDefault == true)
             #expect(incognito.wrappedValue == true)
             // The flip went through updateSetting, which put the limit back on the country's.
-            #expect(state.userProfile.bacLimit == 0.02)
+            #expect(state.profileStore.userProfile.bacLimit == 0.02)
         }
     }
 
     // MARK: - Closing the guided sign-up
 
-    /// What `OnboardingView.finish()` saves, and what a pull that raced it does: the
-    /// account stays set up, and the rest is the account's copy. That second part is why
-    /// `finish()` writes this run's answers again.
+    /// What `OnboardingView.finish()` saves, and what a pull that raced it does: nothing.
+    /// The answers have not reached the account, so its older copy does not replace them.
     @Test func closingTheGuidedSignUpLeavesTheAccountSetUp() throws {
         try withAppState { state in
-            state.updateUserProfile(UserProfile())
+            state.profileStore.update(UserProfile())
 
             let acceptedAt = Date(timeIntervalSince1970: 1_800_000_000)
-            var finished = state.userProfile
+            var finished = state.profileStore.userProfile
             finished.sex = .female
             finished.weightKg = 58
             finished.disclaimerAcceptedAt = acceptedAt
             finished.aiReportsEnabled = true
             finished.onboardingComplete = true
-            state.updateUserProfile(finished)
+            state.profileStore.update(finished)
 
             #expect(screen(state) == .tabs)
 
             // The account's copy, read before the close reached it.
-            state.applyCloudData(pull(UserProfile()))
+            state.cloudSync.apply(pull(UserProfile()))
 
-            #expect(state.userProfile.onboardingComplete == true)
+            #expect(state.profileStore.userProfile.onboardingComplete == true)
             #expect(screen(state) == .tabs)
-            #expect(state.userProfile.weightKg == 70)
-            #expect(state.userProfile.sex == .male)
-            #expect(state.userProfile.disclaimerAcceptedAt == nil)
-            #expect(state.userProfile.aiReportsEnabled == nil)
+            #expect(state.profileStore.userProfile.weightKg == 58)
+            #expect(state.profileStore.userProfile.sex == .female)
+            #expect(state.profileStore.userProfile.disclaimerAcceptedAt == acceptedAt)
+            #expect(state.profileStore.userProfile.aiReportsEnabled == true)
         }
     }
 
-    private func screen(_ state: AppState) -> RootScreen {
+    private func screen(_ state: AppLifecycle) -> RootScreen {
         RootScreen.pick(localDataReady: state.localDataReady, sessionKnown: true, signedIn: true,
-                        welcomeDismissed: true, onboardingComplete: state.userProfile.onboardingComplete,
+                        welcomeDismissed: true, onboardingComplete: state.profileStore.userProfile.onboardingComplete,
                         restoringProfile: false)
     }
 

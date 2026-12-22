@@ -41,27 +41,27 @@ struct IncognitoTests {
     }
 
     @Test func unspecifiedIncognitoUsesProfileDefault() {
-        #expect(AppState.resolveIncognito(nil, profileDefault: true) == true)
-        #expect(AppState.resolveIncognito(nil, profileDefault: false) == false)
+        #expect(NightOperations.resolveIncognito(nil, profileDefault: true) == true)
+        #expect(NightOperations.resolveIncognito(nil, profileDefault: false) == false)
     }
 
     @Test func explicitIncognitoBeatsProfileDefault() {
-        #expect(AppState.resolveIncognito(false, profileDefault: true) == false)
-        #expect(AppState.resolveIncognito(true, profileDefault: false) == true)
+        #expect(NightOperations.resolveIncognito(false, profileDefault: true) == false)
+        #expect(NightOperations.resolveIncognito(true, profileDefault: false) == true)
     }
 
     @Test func cloudIncognitoWinsOverAStaleLocalCopy() {
         // Another device turned incognito on: this one must stop sharing too.
-        #expect(AppState.mergedIncognito(local: nil, cloud: true) == true)
-        #expect(AppState.mergedIncognito(local: false, cloud: true) == true)
-        #expect(AppState.mergedIncognito(local: true, cloud: true) == true)
+        #expect(NightStore.mergedIncognito(local: nil, cloud: true) == true)
+        #expect(NightStore.mergedIncognito(local: false, cloud: true) == true)
+        #expect(NightStore.mergedIncognito(local: true, cloud: true) == true)
     }
 
     @Test func otherwiseTheLocalIncognitoIsKept() {
-        #expect(AppState.mergedIncognito(local: true, cloud: false) == true)
-        #expect(AppState.mergedIncognito(local: true, cloud: nil) == true)
-        #expect(AppState.mergedIncognito(local: false, cloud: nil) == false)
-        #expect(AppState.mergedIncognito(local: nil, cloud: false) == nil)
-        #expect(AppState.mergedIncognito(local: nil, cloud: nil) == nil)
+        #expect(NightStore.mergedIncognito(local: true, cloud: false) == true)
+        #expect(NightStore.mergedIncognito(local: true, cloud: nil) == true)
+        #expect(NightStore.mergedIncognito(local: false, cloud: nil) == false)
+        #expect(NightStore.mergedIncognito(local: nil, cloud: false) == nil)
+        #expect(NightStore.mergedIncognito(local: nil, cloud: nil) == nil)
     }
 }

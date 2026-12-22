@@ -30,7 +30,7 @@ enum SettingsCopy {
     /// "0.08%": the limit warnings use, which is the country's limit for the driver type
     /// once a country is set.
     static func limitDetail(_ profile: UserProfile) -> String {
-        String(format: "%.2f%%", profile.resolvedBACLimit)
+        BACFormat.percent(profile.resolvedBACLimit, .limit)
     }
 
     /// Under the name on the profile card. With no name the @username is the title, so
@@ -194,80 +194,6 @@ struct SettingsRowLabel: View {
                     .lineLimit(1)
             }
         })
-    }
-}
-
-/// A switch with an optional icon and a line under its title saying what it does. Saves
-/// as it flips, through the binding.
-struct SettingsToggleRow: View {
-    private let title: String
-    private let subtitle: String?
-    private let icon: String?
-    @Binding private var isOn: Bool
-
-    init(_ title: String, subtitle: String? = nil, icon: String? = nil, isOn: Binding<Bool>) {
-        self.title = title
-        self.subtitle = subtitle
-        self.icon = icon
-        _isOn = isOn
-    }
-
-    var body: some View {
-        Toggle(isOn: $isOn) {
-            HStack(spacing: DSSpacing.s) {
-                if let icon {
-                    DSIconTile(systemName: icon)
-                }
-                VStack(alignment: .leading, spacing: 0) {
-                    Text(title)
-                        .dsText(.body, weight: .medium)
-                        .foregroundStyle(DSColor.textPrimary)
-                    if let subtitle {
-                        Text(subtitle)
-                            .dsText(.footnote)
-                            .foregroundStyle(DSColor.textSecondary)
-                    }
-                }
-                .fixedSize(horizontal: false, vertical: true)
-            }
-        }
-        .tint(DSColor.success)
-        .padding(.horizontal, DSSpacing.m)
-        .padding(.vertical, DSSpacing.s)
-        .frame(minHeight: subtitle == nil ? DSSize.rowCompact : DSSize.row)
-    }
-}
-
-/// A choice of a few under its title, with a line under it when the choice needs saying.
-struct SettingsPickerRow<Value: Hashable>: View {
-    private let title: String
-    @Binding private var selection: Value
-    private let segments: [(value: Value, title: String)]
-    private let note: String?
-
-    init(_ title: String, selection: Binding<Value>, segments: [(value: Value, title: String)],
-         note: String? = nil) {
-        self.title = title
-        _selection = selection
-        self.segments = segments
-        self.note = note
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: DSSpacing.xs) {
-            Text(title)
-                .dsText(.body, weight: .medium)
-                .foregroundStyle(DSColor.textPrimary)
-            DSSegmentedControl(selection: $selection, segments: segments)
-            if let note {
-                Text(note)
-                    .dsText(.footnote)
-                    .foregroundStyle(DSColor.textSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-        }
-        .padding(.horizontal, DSSpacing.m)
-        .padding(.vertical, DSSpacing.s)
     }
 }
 

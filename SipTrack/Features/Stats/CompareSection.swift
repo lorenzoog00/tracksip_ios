@@ -242,7 +242,7 @@ struct CompareWeekdayCard: View {
             }
             .chartForegroundStyleScale(["A": CompareSlot.a.color, "B": CompareSlot.b.color])
             .chartLegend(.hidden)
-            .statsChartAxes { $0.as(Double.self).map { StatsFormat.decimal($0) } }
+            .statsChartAxes { $0.as(Double.self).map { NightFormat.decimal($0) } }
             .accessibilityLabel("Average drinks per night by day of week, \(a.label) against \(b.label)")
             VStack(alignment: .leading, spacing: DSSpacing.xxs) {
                 key(.a, a.label)

@@ -12,6 +12,7 @@ import UIKit
 /// Draws posting as the owner sees it, for a look without a device: "Posted · Undo" from
 /// the real toast window above the tab bar, at the default and the largest text size,
 /// and a post on its way in each of its states (posting, waiting, posted, couldn't post).
+/// The camera's preview is `NightCameraScreenshotTests`'.
 /// The PNGs land in `build/screenshots/posting/`, which CI uploads with the
 /// `screenshots` artifact. Only a missing image fails; how they look is for a person.
 @Suite(.serialized)
@@ -35,16 +36,15 @@ struct PostingScreenshotTests {
     /// the bar's raised centre. At this simulator's own screen size, so the toast window (the
     /// whole screen) lines up with the drawing under it.
     @Test func rendersPostedToastAboveTheTabBar() async throws {
-        let connected = await Self.windowScene()
-        let scene = try #require(connected, "Tests must run hosted in the app")
-        let directory = try Self.outputDirectory()
+        let scene = try await ScreenshotRig.windowScene()
+        let directory = try ScreenshotRig.outputDirectory("posting")
         let state = Self.appStateWithNight()
         // The bar draws the tab the Router says is on screen.
         let router = Router()
         router.selectedTab = .social
-        let friends = FriendsStore(appState: state)
+        let friends = FriendsStore(links: state.friendsLinks, service: FakeFriendsService(), social: FakeSocialService())
         // The bar's Social count reads it.
-        let activity = ActivityStore(friends: friends)
+        let activity = ActivityStore(friends: friends, service: FakeActivityService())
         let appWindow = scene.windows.first { $0.isKeyWindow } ?? scene.windows.first
         let screen = scene.screen.bounds.size
         let simulator = Phone(name: "\(Int(screen.width))", size: screen,
@@ -57,12 +57,15 @@ struct PostingScreenshotTests {
         for phone in [simulator] {
             for size in sizes {
                 let content = ZStack {
-                    AppColors.background.ignoresSafeArea()
+                    DSColor.background.ignoresSafeArea()
                 }
-                .appTabBar(onReselect: { _ in }, onCreateAccount: {})
+                .modifier(AppTabBarHost(onReselect: { _ in }, onCreateAccount: {}))
+                .environmentObject(AppTabBarVisibility())
+                .environmentObject(KeyboardPresence())
+                .environmentObject(AppTabBarCovers())
                 .toastHost()
                 .environment(\.dynamicTypeSize, size.text)
-                .environmentObject(state)
+                .appStores(state)
                 .environmentObject(friends)
                 .environmentObject(activity)
                 .environmentObject(FirebaseManager.shared)
@@ -86,18 +89,17 @@ struct PostingScreenshotTests {
                 Self.toastWindows(in: scene).forEach {
                     $0.traitOverrides.remove(UITraitPreferredContentSizeCategory.self)
                 }
-                try Self.save(image, as: "posted-toast-over-tabbar-\(phone.name)-\(size.name).png", in: directory)
+                try ScreenshotRig.save(image, as: "posted-toast-over-tabbar-\(phone.name)-\(size.name).png", in: directory)
             }
         }
     }
 
     /// A post on its way in each state, from a real photo on this phone.
     @Test func rendersPendingPostStates() async throws {
-        let connected = await Self.windowScene()
-        let scene = try #require(connected, "Tests must run hosted in the app")
-        let directory = try Self.outputDirectory()
+        let scene = try await ScreenshotRig.windowScene()
+        let directory = try ScreenshotRig.outputDirectory("posting")
         let state = Self.appStateWithNight()
-        let friends = FriendsStore(appState: state)
+        let friends = FriendsStore(links: state.friendsLinks, service: FakeFriendsService(), social: FakeSocialService())
         let asset = try #require(NightPhotoStore.save(Self.samplePhoto(), eventId: "shot-night",
                                                       takenAt: Self.now.addingTimeInterval(-60)))
         defer { NightPhotoStore.delete(id: asset.id) }
@@ -127,51 +129,14 @@ struct PostingScreenshotTests {
                         .padding(.horizontal, 16)
                         .padding(.top, 24)
                 }
-                .background(AppColors.background)
+                .background(DSColor.background)
                 .environment(\.dynamicTypeSize, text)
-                .environmentObject(state)
+                .appStores(state)
                 .environmentObject(friends)
                 .preferredColorScheme(.dark)
                 let image = try await Self.render(content, phone: Self.small, in: scene)
                 let size = text == .large ? "default" : "ax3"
-                try Self.save(image, as: "pending-\(entry.name)-375-\(size).png", in: directory)
-            }
-        }
-    }
-
-    /// The preview after the shutter: ready to post, posting, posted, still posting, a
-    /// turned-down post, and the Save variant for a photo that stays on the phone.
-    @Test func rendersPostPreview() async throws {
-        let connected = await Self.windowScene()
-        let scene = try #require(connected, "Tests must run hosted in the app")
-        let directory = try Self.outputDirectory()
-        let photo = Self.samplePhoto()
-        let selfie = Self.samplePhoto()
-        let shot = TakenShot(main: photo, inset: selfie,
-                             stamp: PhotoStamp(drinkName: "Margarita", drinkIcon: "wine-outline",
-                                               drinkNumber: 3, bac: 0.061))
-        let states: [(name: String, phase: PostProgress.Phase, keeps: Bool)] = [
-            ("ready", .ready, false),
-            ("posting", .posting, false),
-            ("posted", .posted, false),
-            ("slow", .slow, false),
-            ("rejected", .rejected("That photo can't be posted."), false),
-            ("save", .ready, true),
-        ]
-        for text in [DynamicTypeSize.large, .accessibility3] {
-            for state in states {
-                let screen = PostPreviewScreen(
-                    shot: shot,
-                    phase: state.phase,
-                    keepsOnPhone: state.keeps,
-                    privateLine: state.keeps ? PhotoPosting.incognitoLine : nil,
-                    onPost: {}, onDiscard: {}, onClose: {}
-                )
-                .environment(\.dynamicTypeSize, text)
-                .preferredColorScheme(.dark)
-                let image = try await Self.render(screen, phone: Self.small, in: scene)
-                let size = text == .large ? "default" : "ax3"
-                try Self.save(image, as: "preview-\(state.name)-375-\(size).png", in: directory)
+                try ScreenshotRig.save(image, as: "pending-\(entry.name)-375-\(size).png", in: directory)
             }
         }
     }
@@ -180,18 +145,18 @@ struct PostingScreenshotTests {
 
     private static let now = Date()
 
-    private static func appStateWithNight() -> AppState {
-        let state = AppState()
-        state.entries = []
-        state.waterEntries = []
-        state.foodEntries = []
+    private static func appStateWithNight() -> AppLifecycle {
+        let state = TestApp().state
+        state.nightStore.entries = []
+        state.nightStore.waterEntries = []
+        state.nightStore.foodEntries = []
         let start = now.addingTimeInterval(-95 * 60)
         let event = NightEvent(
-            id: "shot-night", userId: state.currentUserId, name: nil, startTime: start, endTime: nil,
+            id: "shot-night", userId: state.session.currentUserId, name: nil, startTime: start, endTime: nil,
             drivingMode: false, bacLimit: nil, notes: nil, aiReport: nil, createdAt: start
         )
-        state.events = [event]
-        state.bacTick = now
+        state.nightStore.events = [event]
+        state.liveNight.bacTick = now
         return state
     }
 
@@ -261,39 +226,5 @@ struct PostingScreenshotTests {
                 _ = overlay.drawHierarchy(in: overlay.frame, afterScreenUpdates: true)
             }
         }
-    }
-
-    private static func save(_ image: UIImage, as name: String, in directory: URL) throws {
-        let png = try #require(image.pngData(), "\(name): no PNG")
-        try png.write(to: directory.appendingPathComponent(name), options: .atomic)
-        print("POSTING-SHOT \(name)")
-        #expect(!png.isEmpty)
-    }
-
-    private static func windowScene() async -> UIWindowScene? {
-        for _ in 0..<50 {
-            let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
-            if let active = scenes.first(where: { $0.activationState == .foregroundActive }) {
-                return active
-            }
-            try? await Task.sleep(for: .milliseconds(100))
-        }
-        return UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
-    }
-
-    private static func outputDirectory() throws -> URL {
-        #if targetEnvironment(simulator)
-        let directory = URL(fileURLWithPath: #filePath)
-            .deletingLastPathComponent()
-            .deletingLastPathComponent()
-            .appendingPathComponent("build", isDirectory: true)
-            .appendingPathComponent("screenshots", isDirectory: true)
-            .appendingPathComponent("posting", isDirectory: true)
-        #else
-        let directory = FileManager.default.temporaryDirectory
-            .appendingPathComponent("posting-shots", isDirectory: true)
-        #endif
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        return directory
     }
 }

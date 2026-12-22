@@ -23,11 +23,23 @@ final class DataStore {
     private let directory: URL?
 
     /// Set while the app was started before the phone's first unlock after a restart
-    /// and its files are still unread (`AppState.loadAfterUnlock`). Until then every
+    /// and its files are still unread (`AppLifecycle.loadAfterUnlock`). Until then every
     /// load comes back empty, so what the app holds in memory is defaults: saving it
     /// would replace the real files (the profile, and the water and food logs that
     /// exist only on this phone) with them. Saves are skipped while it is set.
     var holdsWrites = false
+
+    /// Told when a file could not be read whole: some of its records, or all of it, were left
+    /// out. A copy of the file as it was is kept beside it first (`<key>.unreadable-<hash>.json`),
+    /// so the next save does not lose them for good. Set by `AppContainer`.
+    var reportUnreadable: (Unreadable) -> Void = { _ in }
+
+    /// A file that did not read whole, for Monitoring: which one, and how many records were
+    /// left out (nil: none could be read).
+    struct Unreadable: Error, Equatable {
+        let key: String
+        let droppedRecords: Int?
+    }
 
     private init() {
         directory = nil
@@ -50,9 +62,80 @@ final class DataStore {
         containerURL.appendingPathComponent("\(key).json")
     }
 
+    /// A missing file is nil. A file that no longer decodes is nil too, after a copy of it is
+    /// kept (`keepUnreadable`).
     private func load<T: Codable>(_ type: T.Type, key: String) -> T? {
         guard let data = try? Data(contentsOf: url(key: key)) else { return nil }
-        return try? decoder.decode(type, from: data)
+        do {
+            return try decoder.decode(type, from: data)
+        } catch {
+            keepUnreadable(data, key: key, dropped: nil)
+            return nil
+        }
+    }
+
+    /// A list read one record at a time: a record that no longer decodes (a field a newer
+    /// version wrote, a file cut short) is left out on its own, not the whole list with it.
+    /// Records kept aside earlier that read now (an update taught the app a new field) come back
+    /// on their own (`recoverUnreadable`).
+    private func loadList<Element: Codable & Identifiable>(_ type: Element.Type, key: String) -> [Element] {
+        var kept: [Element] = []
+        if let data = try? Data(contentsOf: url(key: key)) {
+            if let records = try? decoder.decode([Lossy<Element>].self, from: data) {
+                kept = records.compactMap(\.value)
+                if kept.count < records.count { keepUnreadable(data, key: key, dropped: records.count - kept.count) }
+            } else {
+                keepUnreadable(data, key: key, dropped: nil)
+            }
+        }
+        return recoverUnreadable(into: kept, key: key)
+    }
+
+    /// The records of `key`'s kept copies that read now and `list` lacks join it, and leave the
+    /// copy: it holds only what still does not read, and goes once empty. The list is saved first,
+    /// so a record is never in neither. Nothing happens while writes are held.
+    private func recoverUnreadable<Element: Codable & Identifiable>(into list: [Element], key: String) -> [Element] {
+        guard !holdsWrites else { return list }
+        var list = list
+        for copy in unreadableCopies() where copy.lastPathComponent.hasPrefix(key + Self.unreadableMarker) {
+            guard let data = try? Data(contentsOf: copy),
+                  let raw = (try? JSONSerialization.jsonObject(with: data)) as? [Any] else { continue }
+            var unread: [Any] = []
+            for item in raw {
+                let record = (try? JSONSerialization.data(withJSONObject: item)).flatMap { try? decoder.decode(Element.self, from: $0) }
+                if let record { if !list.contains(where: { $0.id == record.id }) { list.append(record) } } else { unread.append(item) }
+            }
+            guard unread.count < raw.count else { continue }
+            save(list, key: key)
+            if unread.isEmpty { try? FileManager.default.removeItem(at: copy) }
+            else { try? JSONSerialization.data(withJSONObject: unread).write(to: copy, options: .atomic) }
+        }
+        return list
+    }
+
+    /// Keeps a copy of a file that did not read whole beside it, once per content, and reports
+    /// it. Every load reads the file again, so the same content is copied and reported once.
+    private func keepUnreadable(_ data: Data, key: String, dropped: Int?) {
+        let copy = containerURL.appendingPathComponent(
+            "\(key)\(Self.unreadableMarker)\(Self.sha256Hex(data).prefix(12)).json")
+        guard !FileManager.default.fileExists(atPath: copy.path) else { return }
+        try? data.write(to: copy, options: .atomic)
+        reportUnreadable(Unreadable(key: key, droppedRecords: dropped))
+    }
+
+    private static let unreadableMarker = ".unreadable-"
+
+    /// The copies `keepUnreadable` kept, for a test or a support request.
+    func unreadableCopies() -> [URL] {
+        let files = (try? FileManager.default.contentsOfDirectory(at: containerURL, includingPropertiesForKeys: nil)) ?? []
+        return files.filter { $0.lastPathComponent.contains(Self.unreadableMarker) }
+    }
+
+    /// Reads the list at `key`, changes it and saves it.
+    private func edit<Element: Codable & Identifiable>(_ type: Element.Type, _ key: String, _ change: (inout [Element]) -> Void) {
+        var list = loadList(type, key: key)
+        change(&list)
+        save(list, key: key)
     }
 
     private func save<T: Codable>(_ value: T, key: String) {
@@ -63,13 +146,9 @@ final class DataStore {
 
     // MARK: - Events
 
-    func loadEvents() -> [NightEvent] {
-        load([NightEvent].self, key: "siptrack_events") ?? []
-    }
+    func loadEvents() -> [NightEvent] { loadList(NightEvent.self, key: "siptrack_events") }
 
-    func saveEvents(_ events: [NightEvent]) {
-        save(events, key: "siptrack_events")
-    }
+    func saveEvents(_ events: [NightEvent]) { save(events, key: "siptrack_events") }
 
     func createEvent(name: String?, drivingMode: Bool, bacLimit: Double?, userId: String?, startTime: Date = Date()) -> NightEvent {
         var events = loadEvents()
@@ -89,18 +168,10 @@ final class DataStore {
         return event
     }
 
-    func updateEvent(_ event: NightEvent) {
-        var events = loadEvents()
-        if let idx = events.firstIndex(where: { $0.id == event.id }) {
-            events[idx] = event
-        }
-        saveEvents(events)
-    }
+    func updateEvent(_ event: NightEvent) { edit(NightEvent.self, "siptrack_events") { $0.replace(event) } }
 
     func deleteEvent(_ id: String) {
-        var events = loadEvents()
-        events.removeAll { $0.id == id }
-        saveEvents(events)
+        edit(NightEvent.self, "siptrack_events") { $0.removeAll { $0.id == id } }
         var stories = load([String: NightStoryState].self, key: "siptrack_night_stories") ?? [:]
         if stories.removeValue(forKey: id) != nil { saveNightStories(stories) }
         if let video = savedNightStoryVideo(eventId: id) {
@@ -108,144 +179,83 @@ final class DataStore {
         }
         try? FileManager.default.removeItem(at: nightPhotoFolder(eventId: id))
         // Cascade-delete entries and water
-        var entries = loadEntries()
-        entries.removeAll { $0.eventId == id }
-        saveEntries(entries)
-        var water = loadWaterEntries()
-        water.removeAll { $0.eventId == id }
-        saveWaterEntries(water)
-        var food = loadFoodEntries()
-        food.removeAll { $0.eventId == id }
-        saveFoodEntries(food)
+        edit(DrinkEntry.self, "siptrack_entries") { $0.removeAll { $0.eventId == id } }
+        edit(WaterEntry.self, "siptrack_water") { $0.removeAll { $0.eventId == id } }
+        edit(FoodEntry.self, "siptrack_food") { $0.removeAll { $0.eventId == id } }
         // Forget that its ceiling haptic fired, or that file only ever grows. Written
         // only when the id is there, so a night that never fired creates nothing.
         var crossed = loadCeilingCrossedEventIds()
         if crossed.remove(id) != nil { saveCeilingCrossedEventIds(crossed) }
     }
 
+    // MARK: - Cloud ledger
+
+    /// Which nights and drinks the account holds, and which changes are on their way (`CloudLedger`).
+    func loadCloudLedger() -> CloudLedger { load(CloudLedger.self, key: "siptrack_cloud_ledger") ?? CloudLedger() }
+
+    func saveCloudLedger(_ ledger: CloudLedger) { save(ledger, key: "siptrack_cloud_ledger") }
+
     // MARK: - Drink Entries
 
-    func loadEntries() -> [DrinkEntry] {
-        load([DrinkEntry].self, key: "siptrack_entries") ?? []
-    }
+    func loadEntries() -> [DrinkEntry] { loadList(DrinkEntry.self, key: "siptrack_entries") }
 
-    func saveEntries(_ entries: [DrinkEntry]) {
-        save(entries, key: "siptrack_entries")
-    }
+    func saveEntries(_ entries: [DrinkEntry]) { save(entries, key: "siptrack_entries") }
 
-    func addEntry(_ entry: DrinkEntry) {
-        var entries = loadEntries()
-        entries.append(entry)
-        saveEntries(entries)
-    }
+    func addEntry(_ entry: DrinkEntry) { edit(DrinkEntry.self, "siptrack_entries") { $0.append(entry) } }
 
-    func updateEntry(_ entry: DrinkEntry) {
-        var entries = loadEntries()
-        if let idx = entries.firstIndex(where: { $0.id == entry.id }) {
-            entries[idx] = entry
-        }
-        saveEntries(entries)
-    }
+    func updateEntry(_ entry: DrinkEntry) { edit(DrinkEntry.self, "siptrack_entries") { $0.replace(entry) } }
 
-    func deleteEntry(_ id: String) {
-        var entries = loadEntries()
-        entries.removeAll { $0.id == id }
-        saveEntries(entries)
-    }
+    func deleteEntry(_ id: String) { edit(DrinkEntry.self, "siptrack_entries") { $0.removeAll { $0.id == id } } }
 
     // MARK: - Water Entries
 
-    func loadWaterEntries() -> [WaterEntry] {
-        load([WaterEntry].self, key: "siptrack_water") ?? []
-    }
+    func loadWaterEntries() -> [WaterEntry] { loadList(WaterEntry.self, key: "siptrack_water") }
 
-    func saveWaterEntries(_ entries: [WaterEntry]) {
-        save(entries, key: "siptrack_water")
-    }
+    func saveWaterEntries(_ entries: [WaterEntry]) { save(entries, key: "siptrack_water") }
 
-    func addWaterEntry(_ entry: WaterEntry) {
-        var entries = loadWaterEntries()
-        entries.append(entry)
-        saveWaterEntries(entries)
-    }
+    func addWaterEntry(_ entry: WaterEntry) { edit(WaterEntry.self, "siptrack_water") { $0.append(entry) } }
 
-    func deleteWaterEntry(_ id: String) {
-        var entries = loadWaterEntries()
-        entries.removeAll { $0.id == id }
-        saveWaterEntries(entries)
-    }
+    func deleteWaterEntry(_ id: String) { edit(WaterEntry.self, "siptrack_water") { $0.removeAll { $0.id == id } } }
 
     // MARK: - Food Entries
 
-    func loadFoodEntries() -> [FoodEntry] {
-        load([FoodEntry].self, key: "siptrack_food") ?? []
-    }
+    func loadFoodEntries() -> [FoodEntry] { loadList(FoodEntry.self, key: "siptrack_food") }
 
-    func saveFoodEntries(_ entries: [FoodEntry]) {
-        save(entries, key: "siptrack_food")
-    }
+    func saveFoodEntries(_ entries: [FoodEntry]) { save(entries, key: "siptrack_food") }
 
-    func addFoodEntry(_ entry: FoodEntry) {
-        var entries = loadFoodEntries()
-        entries.append(entry)
-        saveFoodEntries(entries)
-    }
+    func addFoodEntry(_ entry: FoodEntry) { edit(FoodEntry.self, "siptrack_food") { $0.append(entry) } }
 
-    func deleteFoodEntry(_ id: String) {
-        var entries = loadFoodEntries()
-        entries.removeAll { $0.id == id }
-        saveFoodEntries(entries)
-    }
+    func deleteFoodEntry(_ id: String) { edit(FoodEntry.self, "siptrack_food") { $0.removeAll { $0.id == id } } }
 
     // MARK: - Drink Types
 
-    func loadCustomDrinkTypes() -> [DrinkType] {
-        load([DrinkType].self, key: "siptrack_drink_types") ?? []
-    }
+    func loadCustomDrinkTypes() -> [DrinkType] { loadList(DrinkType.self, key: "siptrack_drink_types") }
 
-    func saveCustomDrinkTypes(_ types: [DrinkType]) {
-        save(types, key: "siptrack_drink_types")
-    }
+    func saveCustomDrinkTypes(_ types: [DrinkType]) { save(types, key: "siptrack_drink_types") }
 
     // MARK: - User Profile
 
-    func loadUserProfile() -> UserProfile {
-        load(UserProfile.self, key: "siptrack_profile") ?? UserProfile()
-    }
+    func loadUserProfile() -> UserProfile { load(UserProfile.self, key: "siptrack_profile") ?? UserProfile() }
 
-    func saveUserProfile(_ profile: UserProfile) {
-        save(profile, key: "siptrack_profile")
-    }
+    func saveUserProfile(_ profile: UserProfile) { save(profile, key: "siptrack_profile") }
 
     // MARK: - Challenges
 
-    func loadChallenges() -> [Challenge] {
-        load([Challenge].self, key: "siptrack_challenges") ?? []
-    }
+    func loadChallenges() -> [Challenge] { loadList(Challenge.self, key: "siptrack_challenges") }
 
-    func saveChallenges(_ challenges: [Challenge]) {
-        save(challenges, key: "siptrack_challenges")
-    }
+    func saveChallenges(_ challenges: [Challenge]) { save(challenges, key: "siptrack_challenges") }
 
     // MARK: - Coach Reports
 
-    func loadCoachReports() -> [CoachReport] {
-        load([CoachReport].self, key: "siptrack_coach_reports") ?? []
-    }
+    func loadCoachReports() -> [CoachReport] { loadList(CoachReport.self, key: "siptrack_coach_reports") }
 
-    func saveCoachReports(_ reports: [CoachReport]) {
-        save(reports, key: "siptrack_coach_reports")
-    }
+    func saveCoachReports(_ reports: [CoachReport]) { save(reports, key: "siptrack_coach_reports") }
 
     // MARK: - Night Recoveries
 
-    func loadNightRecoveries() -> [NightRecovery] {
-        load([NightRecovery].self, key: "siptrack_night_recoveries") ?? []
-    }
+    func loadNightRecoveries() -> [NightRecovery] { loadList(NightRecovery.self, key: "siptrack_night_recoveries") }
 
-    func saveNightRecoveries(_ recoveries: [NightRecovery]) {
-        save(recoveries, key: "siptrack_night_recoveries")
-    }
+    func saveNightRecoveries(_ recoveries: [NightRecovery]) { save(recoveries, key: "siptrack_night_recoveries") }
 
     // MARK: - Morning plans
 
@@ -257,9 +267,7 @@ final class DataStore {
         load([String: MorningRecord].self, key: "siptrack_morning_plans") ?? [:]
     }
 
-    func saveMorningPlans(_ plans: [String: MorningRecord]) {
-        save(plans, key: "siptrack_morning_plans")
-    }
+    func saveMorningPlans(_ plans: [String: MorningRecord]) { save(plans, key: "siptrack_morning_plans") }
     #endif
 
     // MARK: - Ceiling Crossings
@@ -269,13 +277,9 @@ final class DataStore {
     // and deliberately not a field on NightEvent, whose shape is the Firestore
     // document.
 
-    func loadCeilingCrossedEventIds() -> Set<String> {
-        load(Set<String>.self, key: "siptrack_ceiling_crossed") ?? []
-    }
+    func loadCeilingCrossedEventIds() -> Set<String> { load(Set<String>.self, key: "siptrack_ceiling_crossed") ?? [] }
 
-    func saveCeilingCrossedEventIds(_ ids: Set<String>) {
-        save(ids, key: "siptrack_ceiling_crossed")
-    }
+    func saveCeilingCrossedEventIds(_ ids: Set<String>) { save(ids, key: "siptrack_ceiling_crossed") }
 
     // MARK: - Local night stories
 
@@ -330,7 +334,11 @@ final class DataStore {
     }
 
     private nonisolated static func sha256Hex(_ text: String) -> String {
-        SHA256.hash(data: Data(text.utf8)).map { String(format: "%02x", $0) }.joined()
+        sha256Hex(Data(text.utf8))
+    }
+
+    private nonisolated static func sha256Hex(_ data: Data) -> String {
+        SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
     }
 
     /// The folder of one night's photos. Not private so that a test can put a file in it.
@@ -373,9 +381,13 @@ final class DataStore {
     /// The rendered story videos go: they are made again from the photos, and they
     /// are the largest files. `deleteNightMedia()` removes what this keeps.
     func clearForSignOut() {
-        let keys = ["siptrack_events","siptrack_entries","siptrack_water","siptrack_drink_types","siptrack_challenges","siptrack_profile","siptrack_coach_reports","siptrack_night_recoveries","siptrack_morning_plans","siptrack_morning_allowance","siptrack_food","siptrack_ceiling_crossed"]
+        let keys = ["siptrack_events","siptrack_entries","siptrack_water","siptrack_drink_types","siptrack_challenges","siptrack_profile","siptrack_coach_reports","siptrack_night_recoveries","siptrack_morning_plans","siptrack_morning_allowance","siptrack_food","siptrack_ceiling_crossed","siptrack_cloud_ledger"]
         for key in keys {
             try? FileManager.default.removeItem(at: url(key: key))
+        }
+        // The account's records kept from files that did not read whole go with it.
+        for copy in unreadableCopies() {
+            try? FileManager.default.removeItem(at: copy)
         }
         try? FileManager.default.removeItem(at: nightStoryVideoFolder)
     }
@@ -386,5 +398,21 @@ final class DataStore {
         try? FileManager.default.removeItem(at: url(key: "siptrack_night_stories"))
         try? FileManager.default.removeItem(at: nightStoryVideoFolder)
         try? FileManager.default.removeItem(at: Self.nightPhotosRoot(in: mediaContainerURL))
+    }
+}
+
+private extension Array where Element: Identifiable {
+    /// Puts `record` in place of the one with its id, if there is one.
+    mutating func replace(_ record: Element) {
+        if let i = firstIndex(where: { $0.id == record.id }) { self[i] = record }
+    }
+}
+
+/// One record of a list, or nil when it no longer decodes, so the rest still read.
+private struct Lossy<Value: Decodable>: Decodable {
+    let value: Value?
+
+    init(from decoder: Decoder) throws {
+        value = try? Value(from: decoder)
     }
 }

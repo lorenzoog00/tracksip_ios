@@ -68,7 +68,7 @@ struct IdleNightTests {
     }
 
     @Test func aServerIdleEndReadsLikeThisPhonesOwn() {
-        #expect(AppState.cloudEndHow(endedIdle: true) == .quiet)
-        #expect(AppState.cloudEndHow(endedIdle: false) == .elsewhere)
+        #expect(LiveNightController.cloudEndHow(endedIdle: true) == .quiet)
+        #expect(LiveNightController.cloudEndHow(endedIdle: false) == .elsewhere)
     }
 }

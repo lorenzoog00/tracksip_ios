@@ -45,12 +45,14 @@ extension GoalRow {
     }
 }
 
-/// A goal the empty screen suggests.
+/// A goal the empty screen suggests; tapped, it opens New Goal with its kind and target.
 struct GoalSuggestion: Identifiable, Equatable {
     var id: String { title }
     let icon: String
     let title: String
     let detail: String
+    let type: ChallengeType
+    let target: Double
 }
 
 /// How Goals words and bounds each kind of goal.
@@ -89,7 +91,7 @@ enum GoalFormat {
         case .maxDrinksPerNight: "Cap any single night at \(Int(target)) drinks."
         case .maxCaloriesPerWeek: "Keep drink calories under \(Int(target)) this week."
         case .maxMonthlyAvgBAC:
-            String(format: "Your avg BAC across all events this month stays under %.3f%%.", target)
+            "Your avg BAC across all events this month stays under \(BACFormat.percent(target))."
         }
     }
 
@@ -138,21 +140,25 @@ enum GoalFormat {
     static func value(_ value: Double, for type: ChallengeType) -> String {
         switch type {
         case .maxCaloriesPerWeek: "\(Int(value)) cal"
-        case .maxMonthlyAvgBAC: String(format: "%.3f%%", value)
+        case .maxMonthlyAvgBAC: BACFormat.percent(value)
         default: "\(Int(value))"
         }
     }
 
     static func suggestions(showsCalories: Bool) -> [GoalSuggestion] {
         var all = [
-            GoalSuggestion(icon: "wineglass", title: "10 drinks / week", detail: "A solid start for most people"),
-            GoalSuggestion(icon: "moon.fill", title: "3 nights / month", detail: "Keep nights out intentional"),
+            GoalSuggestion(icon: "wineglass", title: "10 drinks / week", detail: "A solid start for most people",
+                           type: .maxDrinksPerWeek, target: 10),
+            GoalSuggestion(icon: "moon.fill", title: "3 nights / month", detail: "Keep nights out intentional",
+                           type: .maxNightsPerMonth, target: 3),
         ]
         if showsCalories {
-            all.append(GoalSuggestion(icon: "flame.fill", title: "1,200 cal / week", detail: "Mind what you drink"))
+            all.append(GoalSuggestion(icon: "flame.fill", title: "1,200 cal / week", detail: "Mind what you drink",
+                                      type: .maxCaloriesPerWeek, target: 1200))
         }
         all.append(GoalSuggestion(icon: "waveform.path.ecg", title: "Avg BAC under 0.05%",
-                                  detail: "A measured night, every night."))
+                                  detail: "A measured night, every night.",
+                                  type: .maxMonthlyAvgBAC, target: 0.05))
         return all
     }
 }

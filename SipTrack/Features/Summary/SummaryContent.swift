@@ -1,16 +1,17 @@
 import SwiftUI
 import UIKit
 
-/// Where a row of the Summary leads. `SummaryView` pushes it.
+/// Where a row of the Summary leads. `SummaryScreen` pushes it.
 enum SummaryDestination: Hashable {
     case story
     case morningPlan
+    /// The night's report or recovery brief from before the morning plan.
     case analysis
     case enableAIReports
     case log
 }
 
-/// What the Summary asks for when it is touched. `SummaryView` answers; a picture of the
+/// What the Summary asks for when it is touched. `SummaryScreen` answers; a picture of the
 /// screen answers with nothing.
 struct SummaryActions {
     /// Opens the full chart, at a moment if one was touched.
@@ -417,22 +418,6 @@ struct SummaryLogScreen: View {
         }
         .background(DSColor.background)
         .navigationTitle("Log")
-        .navigationBarTitleDisplayMode(.inline)
-    }
-}
-
-/// An old night's report or recovery brief, as it has always looked, on a page of its own.
-struct SummaryAnalysisScreen: View {
-    let eventId: String
-
-    var body: some View {
-        ScrollView {
-            NightAnalysisCard(eventId: eventId)
-                .padding(.horizontal, DSSpacing.m)
-                .padding(.vertical, DSSpacing.s)
-        }
-        .background(DSColor.background)
-        .navigationTitle("Night analysis")
         .navigationBarTitleDisplayMode(.inline)
     }
 }

@@ -91,7 +91,7 @@ extension LearnContent.Model {
 
     /// A stage as the guide lists it: "0.08–0.15%".
     static func stage(_ stage: IntoxicationStage) -> Stage {
-        Stage(name: stage.name, range: String(format: "%.2f–%.2f%%", stage.minBAC, stage.maxBAC),
+        Stage(name: stage.name, range: BACFormat.text(stage.minBAC, .limit) + "–" + BACFormat.percent(stage.maxBAC, .limit),
               blurb: stage.blurb, color: stage.color)
     }
 

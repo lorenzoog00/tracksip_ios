@@ -70,7 +70,7 @@ func buildWarnings(context: WarningContext) -> [DrinkWarning] {
             warnings.append(DrinkWarning(
                 kind: .bacApproach,
                 title: "Approaching Your Limit",
-                message: "Your estimated BAC (\(String(format: "%.3f", context.currentBAC))%) is nearing your driving limit.",
+                message: "Your estimated BAC (\(BACFormat.percent(context.currentBAC))) is nearing your driving limit.",
                 severity: .warn
             ))
         }

@@ -2,7 +2,7 @@ import SwiftUI
 
 /// The row on Nights that opens Getting Started, while a step is left.
 struct GettingStartedCard: View {
-    @EnvironmentObject private var appState: AppState
+    @Environment(ProfileStore.self) private var profile
     @AppStorage private var progress: Int
 
     init(userID: String) {
@@ -10,8 +10,8 @@ struct GettingStartedCard: View {
     }
 
     var body: some View {
-        let remaining = SetupStep.remaining(in: progress, showsCalories: appState.showsCalories).count
-        let total = SetupStep.steps(showsCalories: appState.showsCalories).count
+        let remaining = SetupStep.remaining(in: progress, showsCalories: profile.showsCalories).count
+        let total = SetupStep.steps(showsCalories: profile.showsCalories).count
         if remaining > 0 {
             DSListGroup {
                 NavigationLink(value: Route.gettingStarted) {
@@ -30,7 +30,8 @@ struct GettingStartedCard: View {
 /// Getting Started: five things to set up, each with a link to where it is done and "Mark
 /// done". A celebration replaces the list when the last one is checked off.
 struct GettingStartedView: View {
-    @EnvironmentObject private var appState: AppState
+    @Environment(NightStore.self) private var nights
+    @Environment(ProfileStore.self) private var profile
     @Environment(Router.self) private var router
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dismiss) private var dismiss
@@ -79,16 +80,16 @@ struct GettingStartedView: View {
         .navigationTitle("Getting Started")
         .navigationBarTitleDisplayMode(.inline)
         .onAppear {
-            if expandedStep == .calories && !appState.showsCalories { expandedStep = remaining.first }
+            if expandedStep == .calories && !profile.showsCalories { expandedStep = remaining.first }
         }
         .sheet(item: $newNightGuide) { target in
-            CreateEventView(guideTarget: target)
+            NewNightScreen(guideTarget: target)
         }
     }
 
-    private var steps: [SetupStep] { SetupStep.steps(showsCalories: appState.showsCalories) }
+    private var steps: [SetupStep] { SetupStep.steps(showsCalories: profile.showsCalories) }
     private var remaining: [SetupStep] {
-        SetupStep.remaining(in: progress, showsCalories: appState.showsCalories)
+        SetupStep.remaining(in: progress, showsCalories: profile.showsCalories)
     }
 
     // MARK: - The list
@@ -172,7 +173,7 @@ struct GettingStartedView: View {
     /// Into the live night; without one, how to start a night, with the same place marked.
     @ViewBuilder
     private func nightLink(_ title: String, to target: EventGuideTarget) -> some View {
-        if let active = appState.activeEvent {
+        if let active = nights.activeEvent {
             guideLink(title, to: .guidedEvent(active.id, target))
         } else {
             Button { newNightGuide = target } label: {
@@ -230,7 +231,7 @@ struct GettingStartedView: View {
     }
 
     private func complete(_ step: SetupStep) {
-        let result = SetupStep.checkingOff(step, in: progress, showsCalories: appState.showsCalories)
+        let result = SetupStep.checkingOff(step, in: progress, showsCalories: profile.showsCalories)
         withAnimation(reduceMotion ? nil : .spring(duration: 0.42)) {
             progress = result.progress
             expandedStep = result.next

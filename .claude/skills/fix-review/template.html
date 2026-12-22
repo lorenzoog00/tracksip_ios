@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="es"><head><meta charset="utf-8"><title>TrackSip · Arreglos de la revisión N</title>
+<!-- Template for the fix-review skill. Replace every {{…}} and delete the example rows.
+     Render with: scripts/render-pdf.sh build/review/arreglos-revision-N.html -->
+<style>
+  @page { size: Letter; margin: 18mm 16mm; }
+  body { font: 10.5pt/1.45 -apple-system, "SF Pro Text", Helvetica, sans-serif; color: #1c1c1e; }
+  h1 { font-size: 22pt; margin: 0 0 2px; }
+  h2 { font-size: 13pt; margin: 22px 0 6px; border-bottom: 1px solid #d1d1d6; padding-bottom: 3px; }
+  .sub { color: #636366; margin-bottom: 14px; }
+  .grade { display: flex; gap: 14px; margin: 12px 0 4px; }
+  .box { flex: 1; border: 1px solid #d1d1d6; border-radius: 10px; padding: 10px 12px; }
+  .box b { display: block; font-size: 20pt; }
+  .box span { color: #636366; font-size: 9pt; }
+  table { width: 100%; border-collapse: collapse; margin-top: 6px; font-size: 9.5pt; }
+  th, td { text-align: left; vertical-align: top; padding: 5px 6px; border-bottom: 1px solid #e5e5ea; }
+  th { color: #636366; font-weight: 600; font-size: 8.5pt; text-transform: uppercase; }
+  .hi { color: #b3261e; font-weight: 600; } .md { color: #a86a00; font-weight: 600; } .lo { color: #636366; font-weight: 600; }
+  code { font: 9pt ui-monospace, Menlo, monospace; background: #f2f2f7; padding: 0 3px; border-radius: 3px; }
+  ul { margin: 4px 0; padding-left: 18px; }
+  .note { background: #fff8e6; border: 1px solid #f0d48a; border-radius: 8px; padding: 8px 10px; margin: 10px 0; }
+  .foot { color: #8e8e93; font-size: 8.5pt; margin-top: 18px; }
+  .ok { color: #1b7f3b; font-weight: 600; } .part { color: #a86a00; font-weight: 600; } .no { color: #636366; font-weight: 600; }
+</style></head><body>
+<h1>Arreglos de la revisión {{N}}</h1>
+<div class="sub">TrackSip iOS · {{fecha}} · qué se hizo con cada hallazgo de la revisión {{calificación}}</div>
+
+<div class="grade">
+  <div class="box"><b>{{x}} de {{y}}</b><span>Hallazgos resueltos{{, contando los altos}}</span></div>
+  <div class="box"><b>{{parciales · pendientes}}</b><span>{{cuáles y por qué}}</span></div>
+  <div class="box"><b>{{tests}}</b><span>Tests de la suite completa en el iPhone 17e</span></div>
+</div>
+
+<div class="note"><b>Dónde quedó cada cosa:</b> {{qué PR lleva qué, en qué orden se mergean, el candado}}</div>
+
+<h2>Hallazgo por hallazgo</h2>
+<table>
+<tr><th>#</th><th>Prioridad</th><th>Problema</th><th>Qué se hizo</th><th>Estado</th></tr>
+<tr><td>1</td><td class="hi">Alta</td><td>{{el problema, como en la revisión}}</td><td>{{qué se cambió, en palabras de quien usa la app; un nombre de código si ayuda}}</td><td class="ok">Resuelto</td></tr>
+<tr><td>2</td><td class="lo">Baja</td><td>{{…}}</td><td>{{qué falta y con qué PR se completa}}</td><td class="part">Parcial</td></tr>
+<tr><td>3</td><td class="lo">Baja</td><td>{{…}}</td><td>{{por qué no se tocó}}</td><td class="no">Pendiente</td></tr>
+</table>
+
+<h2>Tests nuevos</h2>
+<ul>
+  <li>{{cada escenario que ahora tiene test, como frase}}</li>
+</ul>
+
+<h2>Lo que sigue</h2>
+<ul>
+  <li>{{lo pendiente, y una nueva revisión independiente cuando esté mergeado}}</li>
+</ul>
+
+<div class="foot">Generado por Claude Code · arreglos de la revisión senior · TrackSip iOS</div>
+</body></html>

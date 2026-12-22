@@ -102,9 +102,16 @@ extension View {
     }
 
     /// A BAC in one of the type styles, in SF Pro Rounded with digits of one width, so it
-    /// reads friendly and does not jump as it changes. Write it with `BACText.friendly`.
+    /// reads friendly and does not jump as it changes. Write it with `BACFormat`.
     func dsNumber(_ style: DSTextStyle, weight: Font.Weight? = nil, color: Color? = nil) -> some View {
         modifier(DSTextStyleModifier(style, weight: weight, color: color, design: .rounded))
             .monospacedDigit()
+    }
+
+    /// Type sized by the picture it sits in rather than by the person's text size: the BAC
+    /// on a story card, which scales with the card, the same in the player and the video.
+    func dsPictureFont(size: CGFloat, weight: Font.Weight = .regular,
+                       design: Font.Design = .default) -> some View {
+        font(.system(size: size, weight: weight, design: design))
     }
 }

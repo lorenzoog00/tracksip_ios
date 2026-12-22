@@ -15,7 +15,7 @@ enum HapticPattern {
     case ceilingCrossed
     case peak
     // The confirmation tap for a logged drink. Named for the pour it used to
-    // close, but it no longer belongs to the pour: `AppState.addDrink` plays it,
+    // close, but it no longer belongs to the pour: `NightOperations.addDrink` plays it,
     // so every logged drink gets it on every path (tile, sized pour, the add
     // behind the limit-warning sheet, deep link, Watch) and a press cancelled by
     // a scroll gets nothing. It is the app's most frequent haptic.
@@ -37,7 +37,7 @@ enum HapticSpec {
 
     // A ceiling BELOW this is treated as no ceiling for the crossing beat; a
     // ceiling of exactly this value is honoured (the guards use `>=`).
-    // `AppState.ceiling(for:)` is `event.targetBAC ?? event.bacLimit`, and the
+    // `LiveNightController.ceiling(for:)` is `event.targetBAC ?? event.bacLimit`, and the
     // boundary has to answer for both terms:
     //   - `bacLimit`: `LegalBACLimit` carries plenty of exact 0.00 entries —
     //     novice tiers in Australia, Brazil, Canada and Chile, commercial in
@@ -47,7 +47,7 @@ enum HapticSpec {
     //     in (0, 0.005) today, so for this term it suppresses exactly the 0.00
     //     tiers; a future non-zero row under 0.005 would be silenced too.
     //   - `targetBAC`: the ceiling slider's lowest notch is exactly 0.005
-    //     (`snap` in CreateEventView, which keeps that notch rather than
+    //     (`snap` in NightCeilingMeter, which keeps that notch rather than
     //     clearing it to nil). It is the lowest ceiling a user can deliberately
     //     set, so it is allowed through and gets its haptic.
     // The country table alone does not justify this boundary; the slider term

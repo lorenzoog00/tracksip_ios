@@ -195,11 +195,11 @@ extension NightPhotoRecovery {
 
     /// The pass, once a launch, off the main thread. Waits up to a minute for the first
     /// cloud merge, so that the folder of a night not loaded yet is not taken for an orphan.
-    @MainActor static func adoptOnce(appState: AppState) async {
+    @MainActor static func adoptOnce(nights store: NightStore, sharedNight: SharedNightSync) async {
         guard !hasRun else { return }
         hasRun = true
         var waited = 0
-        while !appState.hasAppliedCloudData, waited < 60 {
+        while !sharedNight.hasAppliedCloudData, waited < 60 {
             try? await Task.sleep(for: .seconds(1))
             waited += 1
             if Task.isCancelled {
@@ -207,7 +207,7 @@ extension NightPhotoRecovery {
                 return
             }
         }
-        let nights = appState.events.map { Night(id: $0.id, start: $0.startTime, end: $0.endTime) }
+        let nights = store.events.map { Night(id: $0.id, start: $0.startTime, end: $0.endTime) }
         let root = NightPhotoStore.rootFolder
         let report = await Task.detached(priority: .utility) {
             // Up to 1.0.31 the folder was left out of the iCloud backup.
@@ -215,11 +215,11 @@ extension NightPhotoRecovery {
             return NightPhotoRecovery.adopt(root: root, nights: nights)
         }.value
         saveLastSearch(LastSearch(at: .now, nights: nights.count,
-                                  hadCloudNights: appState.hasAppliedCloudData, report: report))
+                                  hadCloudNights: sharedNight.hasAppliedCloudData, report: report))
         NSLog("NIGHT_PHOTOS adopted %ld photos from %ld folders; %ld folders, %ld of %ld known nights holding %ld photos; %ld orphan folders with %ld photos, %ld left in place (in no night), %ld moves failed, %ld other files",
               report.adopted, report.adoptedFromFolders, report.folders, report.knownFolders, nights.count,
               report.photosInKnownFolders, report.orphanFolders, report.orphanPhotos, report.leftInPlace,
               report.failedMoves, report.otherFiles)
-        if report.adopted > 0 { appState.nightPhotoRevision += 1 }
+        if report.adopted > 0 { store.photoRevision += 1 }
     }
 }

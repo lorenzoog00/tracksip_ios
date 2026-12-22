@@ -16,6 +16,9 @@ struct CoachFormatTests {
         #expect(split.rest == "Keep the water, and 0.05% stays far.")
         #expect(CoachFormat.firstSentence(of: "Only one sentence").rest == nil)
         #expect(CoachFormat.firstSentence(of: "Peak 0.094% at 1 a.m.").sentence == "Peak 0.094% at 1 a.m.")
+        let abbreviated = CoachFormat.firstSentence(of: "3 U.S. standard drinks by 1 a.m. on Friday. Then water.")
+        #expect(abbreviated.sentence == "3 U.S. standard drinks by 1 a.m. on Friday.")
+        #expect(abbreviated.rest == "Then water.")
     }
 
     @Test func leadsWithTheOverallSectionAndListsTheRest() {
@@ -52,7 +55,7 @@ struct CoachFormatTests {
 
     @Test func givesEachReportItsStateNewestFirst() {
         let snapshot = CoachSnapshot.make(
-            reports: CoachSamples.reports, events: CoachSamples.events, generatingId: "w-49", failedIds: ["m-11"],
+            reports: CoachSamples.reports, events: CoachSamples.events, generatingIds: ["w-49"], failedIds: ["m-11"],
             showsCalories: true, reportsEnabled: true,
             facts: { _ in CoachSnapshot.NightFacts(drinks: 4, peak: 0.07) }
         )
@@ -112,9 +115,15 @@ struct GoalFormatTests {
         #expect(GoalFormat.suggestions(showsCalories: true).count == 4)
     }
 
+    @Test func aPopularGoalOpensNewGoalOnItsKindAndTarget() {
+        let picks = GoalFormat.suggestions(showsCalories: true).map { "\($0.type.rawValue) \($0.target)" }
+        #expect(picks == ["max_drinks_per_week 10.0", "max_nights_per_month 3.0",
+                          "max_calories_per_week 1200.0", "max_monthly_avg_bac 0.05"])
+    }
+
     @Test func turnsProgressIntoARow() {
         let rows = CoachSamples.challenges.map {
-            GoalRow(ChallengeUtils.progress(challenge: $0, events: CoachSamples.events, entries: CoachSamples.entries,
+            GoalRow(ChallengeUtils.progress(challenge: $0, events: CoachSamples.events, entries: CoachSamples.entries, foods: [],
                                             drinkTypes: DrinkType.presets, profile: UserProfile()))
         }
         let dry = rows.first { $0.id == "g-dry" }

@@ -2,7 +2,6 @@ import ActivityKit
 import Foundation
 import SipTrackActivityKit
 
-@available(iOS 16.2, *)
 @MainActor
 final class LiveActivityManager {
 
@@ -51,20 +50,19 @@ final class LiveActivityManager {
 
     func start(eventName: String, eventId: String, quickDrinks: [SipTrackActivityAttributes.QuickDrink]) {
         let info = ActivityAuthorizationInfo()
-        guard info.areActivitiesEnabled else {
-            #if DEBUG
-            print("[LiveActivity] Activities disabled by user in Settings")
-            #endif
-            return
-        }
+        // Switched off for the app in Settings: nothing to show the night on.
+        guard info.areActivitiesEnabled else { return }
         end()
 
         let attrs = SipTrackActivityAttributes(eventName: eventName)
+        // A night starts at zero: its stage's name and colour come from the stage itself, as
+        // every later update's do, so the lock screen never shows a colour the app doesn't.
+        let sober = IntoxicationStage.stage(for: 0)
         let state = SipTrackActivityAttributes.ContentState(
             bac: 0,
             drinkCount: 0,
-            stageName: "Sober",
-            stageColorHex: "#2ED573",
+            stageName: sober.name,
+            stageColorHex: sober.colorHex,
             elapsedMinutes: 0,
             eventId: eventId,
             quickDrinks: quickDrinks,
@@ -81,18 +79,8 @@ final class LiveActivityManager {
                 // it just updates only when the app runs.
                 activity = try Activity.request(attributes: attrs, content: content, pushType: nil)
             }
-            #if DEBUG
-            let startedId = activity?.id ?? "nil"
-            print("[LiveActivity] Started: \(startedId), state: \(String(describing: activity?.activityState))")
-            print("[LiveActivity] attributesType: \(String(reflecting: SipTrackActivityAttributes.self))")
-            let all = Activity<SipTrackActivityAttributes>.activities
-            print("[LiveActivity] Total activities after request: \(all.count)")
-            for a in all { print("[LiveActivity]   id=\(a.id) state=\(a.activityState)") }
-            #endif
         } catch {
-            #if DEBUG
-            print("[LiveActivity] Failed to start: \(error)")
-            #endif
+            NSLog("Could not start the Live Activity: %@", error.localizedDescription)
         }
     }
 
@@ -111,30 +99,29 @@ final class LiveActivityManager {
         return activity
     }
 
-    /// `quickDrinks` replaces the lock-screen buttons; nil keeps the current ones.
-    /// `pushSamples` is the projected curve from now on, passed only when it has
-    /// changed (a drink, food or a profile edit); nil keeps the one already sent.
-    func update(bac: Double, drinkCount: Int, stageName: String, stageColorHex: String, elapsedMinutes: Int, safeToDriveAt: Date?, soberAt: Date?, startedAt: Date?, hydrationBalance: Int? = nil, currentDrink: (name: String, symbol: String, startedAt: Date, minutes: Int)? = nil, quickDrinks: [SipTrackActivityAttributes.QuickDrink]? = nil, photoNudgeUntil: Date? = nil, pushSamples: [[String: Any]]? = nil) {
+    /// Shows the night on the lock screen. Its `pushSamples`, the projected curve from now on,
+    /// come only when it has changed (a drink, food or a profile edit); nil keeps the one sent.
+    func update(_ night: LockScreenNight) {
         guard let activity = currentActivity() else { return }
         let state = SipTrackActivityAttributes.ContentState(
-            bac: bac,
-            drinkCount: drinkCount,
-            stageName: stageName,
-            stageColorHex: stageColorHex,
-            elapsedMinutes: elapsedMinutes,
+            bac: night.bac,
+            drinkCount: night.drinkCount,
+            stageName: night.stage.name,
+            stageColorHex: night.stage.colorHex,
+            elapsedMinutes: night.elapsedMinutes,
             eventId: activity.content.state.eventId,
-            quickDrinks: quickDrinks ?? activity.content.state.quickDrinks,
-            safeToDriveAt: safeToDriveAt,
-            soberAt: soberAt,
-            startedAt: startedAt,
+            quickDrinks: night.quickDrinks,
+            safeToDriveAt: night.safeToDriveAt,
+            soberAt: night.soberAt,
+            startedAt: night.startedAt,
             updatedAt: Date(),
-            hydrationBalance: hydrationBalance,
-            currentDrinkName: currentDrink?.name,
-            currentDrinkSymbol: currentDrink?.symbol,
-            currentDrinkStartedAt: currentDrink?.startedAt,
-            currentDrinkMinutes: currentDrink?.minutes,
+            hydrationBalance: night.hydrationBalance,
+            currentDrinkName: night.currentDrink?.name,
+            currentDrinkSymbol: night.currentDrink?.symbol,
+            currentDrinkStartedAt: night.currentDrink?.startedAt,
+            currentDrinkMinutes: night.currentDrink?.minutes,
             actionText: actionText,
-            photoNudgeUntil: photoNudgeUntil
+            photoNudgeUntil: night.photoNudgeUntil
         )
         let content = ActivityContent(state: state, staleDate: Date().addingTimeInterval(600))
         if let alert = pendingAlert {
@@ -145,7 +132,7 @@ final class LiveActivityManager {
             pendingAlert = nil
             let config = AlertConfiguration(
                 title: LocalizedStringResource(stringLiteral: alert),
-                body: LocalizedStringResource(stringLiteral: String(format: "BAC %.3f%%", bac)),
+                body: LocalizedStringResource(stringLiteral: "BAC " + BACFormat.percent(night.bac)),
                 sound: .default
             )
             pendingUpdate = Task { await activity.update(content, alertConfiguration: config) }
@@ -153,7 +140,7 @@ final class LiveActivityManager {
             pendingUpdate = Task { await activity.update(content) }
         }
         lastTemplate = state
-        if let pushSamples {
+        if let pushSamples = night.pushSamples {
             lastSamples = pushSamples
             syncPush()
         } else if pushToken != nil,
@@ -162,9 +149,6 @@ final class LiveActivityManager {
         }
     }
 
-    /// Waits for the last lock-screen update and server sync to finish. A
-    /// lock-screen button runs in a background launch that iOS ends as soon as
-    /// the intent returns, so the intent waits on this first.
     /// Takes the "added" message off the card, keeping everything else.
     func clearAction() async {
         actionText = nil
@@ -176,6 +160,9 @@ final class LiveActivityManager {
         await activity.update(ActivityContent(state: state, staleDate: Date().addingTimeInterval(600)))
     }
 
+    /// Waits for the last lock-screen update and server sync to finish. A
+    /// lock-screen button runs in a background launch that iOS ends as soon as
+    /// the intent returns, so the intent waits on this first.
     func flush() async {
         await pendingUpdate?.value
         await pendingSync?.value

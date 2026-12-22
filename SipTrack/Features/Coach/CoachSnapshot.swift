@@ -43,7 +43,8 @@ struct CoachReportItem: Identifiable, Equatable {
     }
 
     let id: String
-    /// "Nov 30 – Dec 6", "November 2026" or "Wedding vs Night Out".
+    /// "Nov 30 – Dec 6", "November 2026", "Wedding vs Night Out", or an old night report's
+    /// "Wedding · Sat 5".
     let period: String
     let status: Status
     /// While it is being written, the menu offers Cancel instead of Delete.
@@ -87,24 +88,24 @@ extension CoachSnapshot {
         let peak: Double
     }
 
-    static func make(reports: [CoachReport], events: [NightEvent], generatingId: String?,
+    static func make(reports: [CoachReport], events: [NightEvent], generatingIds: Set<String>,
                      failedIds: Set<String>, showsCalories: Bool, reportsEnabled: Bool,
                      facts: (NightEvent) -> NightFacts) -> CoachSnapshot {
         func items(_ type: ReportType) -> [CoachReportItem] {
             reports.filter { $0.type == type }
                 .sorted { $0.createdAt > $1.createdAt }
-                .map { item(for: $0, events: events, generatingId: generatingId, failedIds: failedIds,
+                .map { item(for: $0, events: events, generatingIds: generatingIds, failedIds: failedIds,
                             showsCalories: showsCalories, facts: facts) }
         }
         return CoachSnapshot(reportsEnabled: reportsEnabled, weekly: items(.weekly), monthly: items(.monthly),
                              comparisons: items(.comparison))
     }
 
-    static func item(for report: CoachReport, events: [NightEvent], generatingId: String?,
+    static func item(for report: CoachReport, events: [NightEvent], generatingIds: Set<String>,
                      failedIds: Set<String>, showsCalories: Bool,
                      facts: (NightEvent) -> NightFacts) -> CoachReportItem {
         let status: CoachReportItem.Status
-        if generatingId == report.id {
+        if generatingIds.contains(report.id) {
             status = .writing
         } else if failedIds.contains(report.id) {
             status = .failed
@@ -131,12 +132,12 @@ extension CoachSnapshot {
                 let found = facts(event)
                 return CoachReportItem.Night(
                     title: CoachFormat.nightTitle(event.displayName, start: event.startTime),
-                    peak: NightFormat.bac(found.peak),
+                    peak: BACFormat.percent(found.peak),
                     detail: CoachFormat.nightDetail(drinks: found.drinks, start: event.startTime, end: event.endTime)
                 )
             }
         }
-        return CoachReportItem(id: report.id, period: period, status: status, canCancel: generatingId == report.id,
+        return CoachReportItem(id: report.id, period: period, status: status, canCancel: generatingIds.contains(report.id),
                                headline: body.headline, summary: body.summary, sections: body.sections,
                                nights: nights)
     }
@@ -174,14 +175,16 @@ enum CoachFormat {
     }
 
     /// The first sentence of `text` and what follows it. A text of one sentence has no rest.
+    /// A stop before a lowercase word ("3 U.S. standard drinks", "1 a.m. on") ends no sentence.
     static func firstSentence(of text: String) -> (sentence: String, rest: String?) {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         var index = trimmed.startIndex
         while index < trimmed.endIndex {
             let next = trimmed.index(after: index)
             if ".!?".contains(trimmed[index]), next < trimmed.endIndex, trimmed[next].isWhitespace {
+                // Never empty: `trimmed` ends in something other than a space.
                 let rest = trimmed[next...].trimmingCharacters(in: .whitespacesAndNewlines)
-                return (String(trimmed[...index]), rest.isEmpty ? nil : rest)
+                if rest.first?.isLowercase == false { return (String(trimmed[...index]), rest) }
             }
             index = next
         }

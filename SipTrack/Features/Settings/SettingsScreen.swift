@@ -173,10 +173,10 @@ struct SettingsHeaderCard: View {
 /// What shapes the tracking of a night: the body the estimate uses, the drink-drive limit,
 /// the Lock Screen's drinks, the coach, and two switches for the whole app.
 private struct YourNightSection: View {
-    @EnvironmentObject private var appState: AppState
+    @Environment(ProfileStore.self) private var profileStore
 
     var body: some View {
-        let profile = appState.userProfile
+        let profile = profileStore.userProfile
         SettingsSection("Your night") {
             SettingsLinkRow("Your body", icon: "figure.stand", value: SettingsCopy.bodyDetail(profile)) {
                 BodyScreen()
@@ -192,11 +192,11 @@ private struct YourNightSection: View {
                             value: SettingsCopy.aiDetail(enabled: profile.aiReportsEnabled)) {
                 CoachScreen()
             }
-            SettingsToggleRow("Calories", subtitle: "Off hides them everywhere in the app", icon: "flame.fill",
-                              isOn: appState.settingBinding(\.showCalories))
-            SettingsToggleRow("Haptics", subtitle: "Vibration as you log drinks and track your night",
+            DSToggleRow("Calories", subtitle: "Off hides them everywhere in the app", icon: "flame.fill",
+                              isOn: profileStore.binding(\.showCalories))
+            DSToggleRow("Haptics", subtitle: "Vibration as you log drinks and track your night",
                               icon: "iphone.radiowaves.left.and.right",
-                              isOn: appState.settingBinding(\.hapticsEnabled))
+                              isOn: profileStore.binding(\.hapticsEnabled))
         }
     }
 }

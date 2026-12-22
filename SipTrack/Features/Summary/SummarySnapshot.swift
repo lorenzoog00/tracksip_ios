@@ -1,7 +1,7 @@
 import Foundation
 import UIKit
 
-/// Everything a past night's Summary screen draws, as plain values. `SummaryView` builds it
+/// Everything a past night's Summary screen draws, as plain values. `SummaryScreen` builds it
 /// from app state; a picture of the screen builds it by hand.
 struct SummarySnapshot {
     /// The night's highest estimated level, the screen's headline number.
@@ -90,7 +90,7 @@ extension SummarySnapshot {
                      morning: Morning, story: Story?) -> SummarySnapshot {
         let drinks = review.drinkCount
         let peak = drinks > 0 ? review.peak.map {
-            Peak(value: NightFormat.bac($0.bac), detail: SummaryFormat.peakDetail(bac: $0.bac, at: $0.date))
+            Peak(value: BACFormat.percent($0.bac), detail: SummaryFormat.peakDetail(bac: $0.bac, at: $0.date))
         } : nil
         let showsCalories = review.showsCalories && review.calories > 0
         return SummarySnapshot(
@@ -127,7 +127,7 @@ extension SummarySnapshot {
     }
 }
 
-/// How the Summary writes its headline and dates; its numbers are `NightFormat`'s.
+/// How the Summary writes its headline and dates; its numbers are `NightFormat`'s and `BACFormat`'s.
 enum SummaryFormat {
     /// "Drunk · at 12:40 AM": the level's stage and when it was reached.
     static func peakDetail(bac: Double, at date: Date) -> String {

@@ -10,7 +10,7 @@ import UIKit
 @testable import siptrack
 
 /// Draws every Settings page at the default text size and at a large accessibility one, for
-/// a look without a device. The pages run on a fresh `AppState` and the real Firebase
+/// a look without a device. The pages run on a fresh `AppLifecycle` and the real Firebase
 /// manager, signed out as CI is; the signed-in Account and the permissions are drawn from
 /// their content views. The PNGs land in `build/screenshots/settings/after/`, uploaded with
 /// the `screenshots` artifact; the first run of phase 3's second pull request drew the old
@@ -35,8 +35,8 @@ struct SettingsScreenshotTests {
         let connected = await Self.windowScene()
         let scene = try #require(connected, "Tests must run hosted in the app")
         let directory = try Self.outputDirectory()
-        let state = AppState()
-        let friends = FriendsStore(appState: state)
+        let state = TestApp().state
+        let friends = FriendsStore(links: state.friendsLinks, service: FakeFriendsService(), social: FakeSocialService())
         let router = Router()
         let detector = LocationCountryDetector()
         let pages = Self.pages()
@@ -45,11 +45,15 @@ struct SettingsScreenshotTests {
             for size in Self.sizes {
                 let content = page.view
                     .environment(\.dynamicTypeSize, size.text)
-                    .environmentObject(state)
+                    .appStores(state)
                     .environmentObject(friends)
                     .environmentObject(FirebaseManager.shared)
                     .environmentObject(detector)
                     .environment(router)
+                    .environment(state.session)
+                    .environment(state.profileStore)
+                    .environment(state.drinkCatalog)
+                    .environment(state.nightStore)
                     .environment(SettingsEnvironment.inert)
                     .preferredColorScheme(.dark)
                 let image = try await Self.render(AnyView(content), category: size.category, in: scene)

@@ -19,7 +19,7 @@ import UIKit
 struct SummaryScreenshotTests {
     @Test func rendersEveryKindOfNight() async throws {
         let pages = Self.pages()
-        #expect(pages.count == 5)
+        #expect(pages.count == 6)
         // Each page as tall as its content.
         try await ScreenshotRig.shoot(pages.map { (name: $0.name, view: AnyView($0.view.fixedSize(horizontal: false, vertical: true))) },
                                       into: "summary")
@@ -70,15 +70,16 @@ struct SummaryScreenshotTests {
         return NightCurve(values: values, drinks: drinks.map { time($0) }, start: time(0), end: time(end))
     }
 
+    /// The moments in the words and times `NightReview.highlights` writes them.
     private static let moments: [SummarySnapshot.Moment] = [
         SummarySnapshot.Moment(id: "fast", icon: "bolt.fill", title: "Fastest stretch",
                                detail: "3 drinks in 40 min · 45% of the night's alcohol",
                                time: time(1.2), relatedTime: time(1.85)),
         SummarySnapshot.Moment(id: "peak", icon: "chart.line.uptrend.xyaxis", title: "Estimated peak",
-                               detail: "0.094% at 12:40 AM · 20 min after the last drink logged",
+                               detail: "\(BACFormat.percent(0.094)) at \(NightReview.time(time(3.5))) · 20 min after the last drink logged",
                                time: time(3.5), relatedTime: nil),
-        SummarySnapshot.Moment(id: "water", icon: "drop.fill", title: "Longest stretch without water",
-                               detail: "1h 50m between 10:30 PM and 12:20 AM",
+        SummarySnapshot.Moment(id: "water", icon: "drop.fill", title: "Longest gap without logged water",
+                               detail: "1h 50m · \(NightReview.time(time(1.33))) to \(NightReview.time(time(3.17)))",
                                time: time(1.33), relatedTime: time(3.17)),
     ]
 
@@ -114,7 +115,7 @@ struct SummaryScreenshotTests {
         return SummarySnapshot(
             title: "Wedding",
             dateLine: SummaryFormat.dateLine(start: time(0), end: time(5.5)),
-            peak: SummarySnapshot.Peak(value: NightFormat.bac(0.094),
+            peak: SummarySnapshot.Peak(value: BACFormat.percent(0.094),
                                        detail: SummaryFormat.peakDetail(bac: 0.094, at: time(3.5))),
             curve: curve(until: 5.5, drinks: typicalDrinks),
             stats: [
@@ -150,7 +151,7 @@ struct SummaryScreenshotTests {
         SummarySnapshot(
             title: "Friday drinks",
             dateLine: SummaryFormat.dateLine(start: time(0), end: time(3)),
-            peak: SummarySnapshot.Peak(value: NightFormat.bac(0.061),
+            peak: SummarySnapshot.Peak(value: BACFormat.percent(0.061),
                                        detail: SummaryFormat.peakDetail(bac: 0.061, at: time(2))),
             curve: curve(until: 3, drinks: [0, 0.7, 1.4, 2], peak: 0.061, peakAt: 2),
             stats: [
@@ -225,6 +226,13 @@ struct SummaryScreenshotTests {
                                              notesSaved: false, actions: .inert))),
             ("long-name", AnyView(SummaryContent(snapshot: longName, notes: .constant(""),
                                                  notesSaved: false, actions: .inert))),
+            // What the "Night analysis" row opens on a night from before the morning plan.
+            ("old-report", AnyView(CoachReportBody(
+                item: OldNightReport.item(night: OldReportSamples.night(report: OldReportSamples.nightReport),
+                                          brief: OldReportSamples.brief(OldReportSamples.recoveryBrief),
+                                          showsCalories: true),
+                actions: .inert)
+                .padding(.horizontal, DSSpacing.m))),
         ]
     }
 }
@@ -240,7 +248,7 @@ struct SummaryFormatTests {
     }
 
     @Test func writesTheLevelWithThreeDecimals() {
-        #expect(NightFormat.bac(0.0941) == "0.094%")
+        #expect(BACFormat.percent(0.0941) == "0.094%")
         #expect(SummaryFormat.peakDetail(bac: 0.17, at: Date()).hasPrefix("Drunk · at "))
     }
 

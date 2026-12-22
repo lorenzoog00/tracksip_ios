@@ -16,7 +16,7 @@ nonisolated struct NightSummary: Equatable, Sendable {
 extension NightSummary {
     /// The user's finished nights. A night still running is left out until it ends.
     /// Drinks are named the way SharedNight names them: by the first type with that id
-    /// in `drinkTypes` (pass `AppState.allDrinkTypes`, presets plus custom types).
+    /// in `drinkTypes` (pass `DrinkCatalogStore.allDrinkTypes`, presets plus custom types).
     @MainActor
     static func summaries(
         events: [NightEvent],
@@ -192,20 +192,5 @@ extension ProfileStats {
         default: return nil
         }
         return value.isFinite ? value : nil
-    }
-}
-
-enum ProfileStatsPublisher {
-    /// Off never writes (the caller deletes the doc instead). Otherwise only a change is
-    /// written: `ProfileStats` has no `updated_at`, so equal stats mean nothing changed.
-    nonisolated static func shouldWrite(new: ProfileStats, last: ProfileStats?, enabled: Bool) -> Bool {
-        guard enabled else { return false }
-        return new != last
-    }
-
-    /// True when the stats were never computed this session, or a day or more ago.
-    nonisolated static func isStale(checkedAt: Date?, now: Date) -> Bool {
-        guard let checkedAt else { return true }
-        return now.timeIntervalSince(checkedAt) >= ProfileStats.refreshInterval
     }
 }

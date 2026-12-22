@@ -52,6 +52,8 @@ nonisolated struct DSAvatarFill: Equatable, Sendable {
 /// VoiceOver skips it: the name it stands for is always beside it.
 struct DSAvatar: View {
     nonisolated enum Size {
+        /// As small as an icon: in the tab bar, or two overlapping in a row.
+        case small
         /// In a row.
         case regular
         /// On a card about one person.
@@ -61,6 +63,7 @@ struct DSAvatar: View {
 
         var side: CGFloat {
             switch self {
+            case .small: DSSize.avatarSmall
             case .regular: DSSize.avatar
             case .large: DSSize.avatarLarge
             case .profile: DSSize.avatarProfile
@@ -69,6 +72,7 @@ struct DSAvatar: View {
 
         var initialStyle: DSTextStyle {
             switch self {
+            case .small: .caption
             case .regular: .body
             case .large: .title
             case .profile: .display

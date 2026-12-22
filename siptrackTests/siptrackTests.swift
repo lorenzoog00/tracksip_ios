@@ -59,9 +59,9 @@ struct siptrackTests {
     }
 
     @Test func toneDecidesTheColourRatherThanEachCallSite() {
-        #expect(Notice.Tone.danger.color == AppColors.danger)
-        #expect(Notice.Tone.water.color == AppColors.water)
-        #expect(Notice.Tone.accent.color == AppColors.accent)
+        #expect(Notice.Tone.danger.color == DSColor.danger)
+        #expect(Notice.Tone.water.color == DSColor.water)
+        #expect(Notice.Tone.accent.color == DSColor.accent)
     }
 
     // MARK: - Which build this is

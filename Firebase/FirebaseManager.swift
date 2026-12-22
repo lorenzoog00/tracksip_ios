@@ -2,12 +2,10 @@ import Foundation
 import UIKit
 import FirebaseAuth
 import FirebaseFirestore
-import FirebaseCrashlytics
 import Combine
 import AuthenticationServices
 import GoogleSignIn
 import FirebaseCore
-import FirebaseAppCheck
 
 @MainActor
 final class FirebaseManager: ObservableObject {
@@ -20,6 +18,8 @@ final class FirebaseManager: ObservableObject {
 
     private let auth = Auth.auth()
     private let db = Firestore.firestore()
+    /// The project and App Check token every callable is made with.
+    private let appCheck: any AppCheckTokenProvider = FirebaseAppCheckTokenProvider()
 
     @Published var isSignedIn = false
     /// Firebase has said whether someone is signed in: false until the auth listener's
@@ -36,6 +36,10 @@ final class FirebaseManager: ObservableObject {
     @Published private(set) var isDeletingAccount = false
     /// When `warmPostNightPhoto` last went out.
     private var lastPostWarmUp: Date?
+    /// Set by `AppContainer` before anything calls the backend. Silent until then.
+    var monitoring: any Monitoring = SilentMonitoring() {
+        didSet { monitoring.setUser(isSignedIn ? currentUserId() : nil) }
+    }
 
     /// Fires only when the *user* ends their session — Sign Out or Delete Account.
     /// The verification flow signs in and out behind the scenes (see `signUp`);
@@ -79,6 +83,7 @@ final class FirebaseManager: ObservableObject {
         isSignedIn = usable
         userEmail = usable ? user?.email : nil
         phoneNumber = usable ? user?.phoneNumber : nil
+        monitoring.setUser(usable ? user?.uid : nil)
         if !sessionKnown { sessionKnown = true }
     }
 
@@ -97,7 +102,7 @@ final class FirebaseManager: ObservableObject {
         }
         isSignedIn = true
         userEmail = result.user.email
-        Crashlytics.crashlytics().setUserID(result.user.uid)
+        monitoring.setUser(result.user.uid)
     }
 
     @discardableResult
@@ -193,7 +198,7 @@ final class FirebaseManager: ObservableObject {
     func signOut(unregisterPush: Bool = true) async {
         // While still signed in: the callable needs this account's ID token.
         if unregisterPush { await unregisterPushToken() }
-        Crashlytics.crashlytics().setUserID("")
+        monitoring.setUser(nil)
         try? auth.signOut()
         userDidSignOut.send()
     }
@@ -204,7 +209,34 @@ final class FirebaseManager: ObservableObject {
         let result = try await auth.signIn(with: credential)
         isSignedIn = true
         userEmail = result.user.email
-        Crashlytics.crashlytics().setUserID(result.user.uid)
+        monitoring.setUser(result.user.uid)
+    }
+
+    /// "Continue with Google": Google's sheet over the top-most screen, then that account
+    /// in Firebase. Backing out of the sheet throws Google's cancel error
+    /// (`googleSignInErrorDomain`, code -5).
+    func signInWithGoogle() async throws {
+        // The top-most controller, once anything mid-dismissal has gone: the root alone is
+        // wrong whenever the button is itself inside a sheet.
+        let anchor = try await Self.presentationAnchor()
+        try await signInWithCredential(Self.googleCredential(presenting: anchor))
+    }
+
+    /// Google's sheet over `anchor`, and the Firebase credential of the account picked in it.
+    private static func googleCredential(presenting anchor: UIViewController) async throws -> AuthCredential {
+        let plistPath = Bundle.main.path(forResource: "GoogleService-Info", ofType: "plist")
+        let plistDict = plistPath.flatMap { NSDictionary(contentsOfFile: $0) }
+        guard let clientID = plistDict?["CLIENT_ID"] as? String else {
+            throw NSError(domain: "FirebaseManager", code: 500,
+                          userInfo: [NSLocalizedDescriptionKey: "Google sign-in is not configured in this build."])
+        }
+        GIDSignIn.sharedInstance.configuration = GIDConfiguration(clientID: clientID)
+        let result = try await GIDSignIn.sharedInstance.signIn(withPresenting: anchor)
+        guard let idToken = result.user.idToken?.tokenString else {
+            throw NSError(domain: "FirebaseManager", code: 400,
+                          userInfo: [NSLocalizedDescriptionKey: "Google did not return an ID token. Please try again."])
+        }
+        return GoogleAuthProvider.credential(withIDToken: idToken, accessToken: result.user.accessToken.tokenString)
     }
 
     // MARK: - Phone number (finding friends)
@@ -214,6 +246,25 @@ final class FirebaseManager: ObservableObject {
     /// falls back to a reCAPTCHA page it presents itself. The SMS is written in
     /// the phone's language (see `smsLanguageCode`).
     func sendPhoneCode(to e164: String) async throws -> String {
+        monitoring.event(.smsCodeRequested)
+        do {
+            let verificationID = try await requestPhoneCode(to: e164)
+            monitoring.event(.smsCodeSent)
+            return verificationID
+        } catch {
+            reportSMSFailure(step: "send", error)
+            throw error
+        }
+    }
+
+    /// An event for the funnel and a non-fatal for Crashlytics: domain and code only, as
+    /// Firebase's own description can quote the number.
+    private func reportSMSFailure(step: String, _ error: Error) {
+        monitoring.event(.smsFailed(step: step, code: MonitoringPrivacy.code(of: error)))
+        monitoring.error(error, where: "sms.\(step)")
+    }
+
+    private func requestPhoneCode(to e164: String) async throws -> String {
         // Every phone-auth call traps inside Firebase when its managers are missing
         // (see `phoneAuth`): say "not available" instead of crashing.
         guard let phoneAuth = await preparePhoneAuth() else {
@@ -240,6 +291,16 @@ final class FirebaseManager: ObservableObject {
     /// phone is never a way to sign in here, only a second identity on the
     /// Apple, Google or email account.
     func confirmPhoneCode(_ code: String, verificationID: String) async throws {
+        do {
+            try await linkPhone(code: code, verificationID: verificationID)
+            monitoring.event(.smsVerified)
+        } catch {
+            reportSMSFailure(step: "verify", error)
+            throw error
+        }
+    }
+
+    private func linkPhone(code: String, verificationID: String) async throws {
         guard let user = auth.currentUser else {
             throw NSError(domain: "FirebaseManager", code: 401,
                           userInfo: [NSLocalizedDescriptionKey: "Please sign in and try again."])
@@ -377,9 +438,11 @@ final class FirebaseManager: ObservableObject {
         readyPhoneAuths.contains { $0.canHandleNotification(userInfo) }
     }
 
-    /// Whether the URL is Firebase phone auth's reCAPTCHA return.
+    /// Whether the URL is a sign-in's return, and taken: Firebase phone auth's reCAPTCHA, then
+    /// Google's.
     func handlesAuthURL(_ url: URL) -> Bool {
         [auth, phoneAuthInstance].compactMap { $0 }.contains { $0.canHandle(url) }
+            || GIDSignIn.sharedInstance.handle(url)
     }
 
     /// Re-reads the account so a number added, changed or removed on another
@@ -449,6 +512,11 @@ final class FirebaseManager: ObservableObject {
 
     // MARK: - Firestore helpers
 
+    /// The value, or a delete of the field when there is none (`setData(merge:)`).
+    private static func orDelete(_ value: Any?) -> Any {
+        value ?? FieldValue.delete()
+    }
+
     private func col(_ name: String) -> CollectionReference? {
         guard let uid = currentUserId() else { return nil }
         return db.collection("users").document(uid).collection(name)
@@ -476,22 +544,55 @@ final class FirebaseManager: ObservableObject {
     /// `incognito` is only sent when true, or when the user just turned it off
     /// (`explicitIncognito`). An ordinary push from a device whose copy is stale must
     /// never downgrade a night another device made incognito; merge keeps the cloud value.
-    func pushEvent(_ event: NightEvent, explicitIncognito: Bool = false) async throws {
+    /// The night's water and food (`logs`) ride on its document: they belong to it and go with it.
+    func pushEvent(_ event: NightEvent, logs: CloudNightLogs, explicitIncognito: Bool = false) async throws {
         guard let col = col("night_events") else { return }
         var data: [String: Any] = [
             "started_at": event.startTime.timeIntervalSince1970 * 1000,
             "driving_mode": event.drivingMode,
             "created_at": event.createdAt.timeIntervalSince1970 * 1000
         ]
-        if let n = event.name          { data["name"]       = n }
+        // A field emptied here is deleted there, or the next pull would bring the old value
+        // back (`setData(merge:)` leaves the fields it is not given). `ended_at` only ever
+        // goes on: a stale copy of a running night must not reopen one ended elsewhere.
+        data["name"]      = Self.orDelete(event.name)
+        data["bac_limit"] = Self.orDelete(event.bacLimit)
+        data["notes"]     = Self.orDelete(event.notes)
         if let e = event.endTime       { data["ended_at"]   = e.timeIntervalSince1970 * 1000 }
-        if let b = event.bacLimit      { data["bac_limit"]  = b }
-        if let n = event.notes         { data["notes"]      = n }
         if event.isIncognito || explicitIncognito { data["incognito"] = event.isIncognito }
-        try await col.document(event.id).setData(data, merge: true)
+        let legacy = data
+        data["stomach_state"] = Self.orDelete(event.stomachState?.rawValue)
+        data["stomach_at"]    = Self.orDelete(event.stomachStateTimestamp.map { $0.timeIntervalSince1970 * 1000 })
+        data["target_bac"]    = Self.orDelete(event.targetBAC)
+        data["water"] = logs.water.map { ["id": $0.id, "at": $0.timestamp.timeIntervalSince1970 * 1000, "ml": $0.volumeMl] }
+        data["food"]  = logs.food.map { ["id": $0.id, "at": $0.timestamp.timeIntervalSince1970 * 1000, "type": $0.type.rawValue] }
+        do {
+            try await col.document(event.id).setData(data, merge: true)
+        } catch let error as NSError where error.domain == FirestoreErrorDomain
+            && error.code == FirestoreErrorCode.permissionDenied.rawValue {
+            // Rules from before these fields (a build ahead of the backend deploy) reject the
+            // whole write: the night goes again without them.
+            try await col.document(event.id).setData(legacy, merge: true)
+        }
     }
 
-    /// The running night's last activity (`AppState.idleSince`), which the server's
+    /// A night's water and food from its document; nil when an older app wrote it without them.
+    static func nightLogs(_ d: [String: Any], eventId: String) -> CloudNightLogs? {
+        guard let water = d["water"] as? [[String: Any]], let food = d["food"] as? [[String: Any]] else { return nil }
+        func at(_ item: [String: Any]) -> Date? { (item["at"] as? Double).map { Date(timeIntervalSince1970: $0 / 1000) } }
+        return CloudNightLogs(
+            water: water.compactMap { w in
+                guard let id = w["id"] as? String, let time = at(w), let ml = w["ml"] as? Double else { return nil }
+                return WaterEntry(id: id, eventId: eventId, timestamp: time, volumeMl: ml)
+            },
+            food: food.compactMap { f in
+                guard let id = f["id"] as? String, let time = at(f),
+                      let type = (f["type"] as? String).flatMap(StomachState.init(rawValue:)) else { return nil }
+                return FoodEntry(id: id, eventId: eventId, type: type, timestamp: time)
+            })
+    }
+
+    /// The running night's last activity (`LiveNightController.idleSince`), which the server's
     /// `endIdleNights` reads to end a night after 7 quiet hours when this phone never
     /// opens the app again. `updateData`: it never creates a night document by itself.
     /// Callers ignore its errors: it is its own write, so a server whose rules don't
@@ -514,7 +615,7 @@ final class FirebaseManager: ObservableObject {
     func writeSharedNight(_ night: SharedNight) async throws {
         guard let uid = currentUserId() else { return }
         let main = db.collection("shared_nights").document(uid)
-        let data = night.firestoreData()
+        let data = FirestoreValues.encoded(night.firestoreData())
         let batch = db.batch()
         batch.setData(data, forDocument: main)
         if night.endedAt != nil {
@@ -539,7 +640,7 @@ final class FirebaseManager: ObservableObject {
     /// doc. An open night has no copy.
     func writeEndedSharedNight(_ night: SharedNight) async throws {
         guard let uid = currentUserId(), night.endedAt != nil else { return }
-        try await endedSharedNight(uid: uid, startedAtMs: night.startedAtMs).setData(night.firestoreData())
+        try await endedSharedNight(uid: uid, startedAtMs: night.startedAtMs).setData(FirestoreValues.encoded(night.firestoreData()))
     }
 
     /// Takes one earlier night's ended copy off friends' feeds (that night was deleted or
@@ -614,8 +715,16 @@ final class FirebaseManager: ObservableObject {
         try await db.collection("notification_prefs").document(uid).setData([key: on], merge: true)
     }
 
+    /// The night and its drinks, in one batch: drinks left behind stayed in the account and
+    /// came down with every pull.
     func deleteEvent(_ id: String) async throws {
-        try await col("night_events")?.document(id).delete()
+        guard let nights = col("night_events"), let drinks = col("drink_entries") else { return }
+        let batch = db.batch()
+        for drink in try await drinks.whereField("event_id", isEqualTo: id).getDocuments().documents {
+            batch.deleteDocument(drink.reference)
+        }
+        batch.deleteDocument(nights.document(id))
+        try await batch.commit()
     }
 
     func pushEntry(_ entry: DrinkEntry) async throws {
@@ -626,9 +735,11 @@ final class FirebaseManager: ObservableObject {
             "timestamp_ms":  entry.timestamp.timeIntervalSince1970 * 1000,
             "quantity":      entry.quantity
         ]
-        if let c = entry.comment          { data["comment"]           = c }
-        if let v = entry.volumeOverrideMl { data["volume_override_ml"] = v }
-        if let a = entry.abvOverride      { data["abv_override"]       = a }
+        // An emptied field is deleted there, as in `pushEvent`: a cleared ABV would otherwise
+        // come back with the next pull and change the night's BAC.
+        data["comment"]            = Self.orDelete(entry.comment)
+        data["volume_override_ml"] = Self.orDelete(entry.volumeOverrideMl)
+        data["abv_override"]       = Self.orDelete(entry.abvOverride)
         try await col.document(entry.id).setData(data, merge: true)
     }
 
@@ -671,8 +782,16 @@ final class FirebaseManager: ObservableObject {
             case .delete: data[key] = FieldValue.delete()
             }
         }
-        try await db.collection("users").document(uid).collection("profiles").document(uid)
-            .setData(data, merge: true)
+        let doc = db.collection("users").document(uid).collection("profiles").document(uid)
+        do {
+            try await doc.setData(data, merge: true)
+        } catch let error as NSError where error.domain == FirestoreErrorDomain
+            && error.code == FirestoreErrorCode.permissionDenied.rawValue && data["birth_year"] != nil {
+            // Rules from before `birth_year` (a build ahead of the backend deploy) reject the
+            // whole write: it goes again without it.
+            data["birth_year"] = nil
+            try await doc.setData(data, merge: true)
+        }
     }
 
     /// The fields `pushProfile` merges into `users/{uid}/profiles/{uid}`. Pure, but on the
@@ -689,6 +808,8 @@ final class FirebaseManager: ObservableObject {
         ]
         if let h = profile.heightCm             { data["height_cm"]              = h }
         if let b = profile.birthYear            { data["age"]                    = currentYear - b }
+        // Exact, as `age` alone drifts a year every year; `age` stays for older builds.
+        if let b = profile.birthYear            { data["birth_year"]             = b }
         if let d = profile.disclaimerAcceptedAt { data["disclaimer_accepted_at"] = d.timeIntervalSince1970 * 1000 }
         if let c = profile.countryCode                           { data["country_code"]                       = c }
         if let d = profile.countryDetectionLastDismissedCode     { data["country_detection_last_dismissed"]   = d }
@@ -735,8 +856,20 @@ final class FirebaseManager: ObservableObject {
         /// True only when the server itself says the account has no profile document:
         /// not when the read failed, and not from the offline cache.
         var profileMissing: Bool = false
+        /// `CloudLedger.writeCount` when the read started: a record written here after it
+        /// keeps this phone's copy (`CloudLedger.isBusy`).
+        var writeFence: Int? = nil
         /// Nights the server ended after 7 quiet hours (`idleEndedIds`).
         var idleEndedIds: Set<String> = []
+        /// The id of every night and drink document, read from the server (nil when the read
+        /// failed or came from the offline cache): what is missing was deleted.
+        var eventIds: Set<String>? = nil
+        var entryIds: Set<String>? = nil
+        /// The profile holds `birth_year`. Without it, its birth year is worked out from `age`
+        /// and may be a year or more off: this phone's own wins (`ProfileStore.mergeAccountCopy`).
+        var profileHasBirthYear: Bool = true
+        /// Each night's water and food, by night; a night an older app wrote has none here.
+        var nightLogs: [String: CloudNightLogs] = [:]
     }
 
     func pullUserData() async -> PulledData {
@@ -764,13 +897,19 @@ final class FirebaseManager: ObservableObject {
                 endTime: (d["ended_at"] as? Double).map { Date(timeIntervalSince1970: $0 / 1000) },
                 drivingMode: d["driving_mode"] as? Bool ?? false,
                 bacLimit: d["bac_limit"] as? Double,
+                targetBAC: d["target_bac"] as? Double,
                 notes: d["notes"] as? String,
                 aiReport: d["ai_report"] as? String,
                 createdAt: (d["created_at"] as? Double).map { Date(timeIntervalSince1970: $0 / 1000) }
                     ?? Date(timeIntervalSince1970: startMs / 1000),
+                stomachState: (d["stomach_state"] as? String).flatMap(StomachState.init(rawValue:)),
+                stomachStateTimestamp: (d["stomach_at"] as? Double).map { Date(timeIntervalSince1970: $0 / 1000) },
                 incognito: d["incognito"] as? Bool
             )
         } ?? []
+        let nightLogs = eDocs?.documents.reduce(into: [String: CloudNightLogs]()) { logs, doc in
+            logs[doc.documentID] = Self.nightLogs(doc.data(), eventId: doc.documentID)
+        } ?? [:]
 
         let entries: [DrinkEntry] = entDocs?.documents.compactMap { doc in
             let d = doc.data()
@@ -822,12 +961,15 @@ final class FirebaseManager: ObservableObject {
         } ?? []
 
         var profile: UserProfile? = nil
-        if let pDoc, pDoc.exists, let d = pDoc.data() {
+        // A copy from the phone's cache may be older than an edit made here: only the server's.
+        var profileHasBirthYear = false
+        if let pDoc, pDoc.exists, !pDoc.metadata.isFromCache, let d = pDoc.data() {
             var up = UserProfile()
             if let s = d["sex"] as? String, let sex = Sex(rawValue: s) { up.sex = sex }
             if let w = d["weight_kg"] as? Double { up.weightKg = w }
             up.heightCm  = d["height_cm"] as? Double
-            up.birthYear = (d["age"] as? Int).map { currentYear - $0 }
+            profileHasBirthYear = d["birth_year"] is Int
+            up.birthYear = d["birth_year"] as? Int ?? (d["age"] as? Int).map { currentYear - $0 }
             up.onboardingComplete = d["onboarding_complete"] as? Bool ?? false
             if let ts  = d["disclaimer_accepted_at"] as? Double  { up.disclaimerAcceptedAt = Date(timeIntervalSince1970: ts / 1000) }
             up.countryCode = d["country_code"] as? String
@@ -867,7 +1009,15 @@ final class FirebaseManager: ObservableObject {
                           challenges: challenges, profile: profile, coachReports: coachReports,
                           succeeded: eDocs.map { !$0.metadata.isFromCache } ?? false,
                           profileMissing: pDoc.map { !$0.exists && !$0.metadata.isFromCache } ?? false,
-                          idleEndedIds: Self.idleEndedIds(eDocs?.documents.map { (id: $0.documentID, data: $0.data()) } ?? []))
+                          idleEndedIds: Self.idleEndedIds(eDocs?.documents.map { (id: $0.documentID, data: $0.data()) } ?? []),
+                          eventIds: Self.serverIds(eDocs), entryIds: Self.serverIds(entDocs),
+                          profileHasBirthYear: profileHasBirthYear, nightLogs: nightLogs)
+    }
+
+    /// Every document id of a server read; nil for a failed or cached one.
+    private static func serverIds(_ snapshot: QuerySnapshot?) -> Set<String>? {
+        guard let snapshot, !snapshot.metadata.isFromCache else { return nil }
+        return Set(snapshot.documents.map(\.documentID))
     }
 
     // MARK: - AI Coach Report (Firestore trigger)
@@ -877,11 +1027,7 @@ final class FirebaseManager: ObservableObject {
                                 payload: data["request_data"] as? [String: Any] ?? [:], metadata: data)
     }
 
-    func requestRecoveryBrief(eventId: String, data: [String: Any]) async throws {
-        try await requestReport(kind: "recovery", id: eventId,
-                                payload: data["request_data"] as? [String: Any] ?? [:])
-    }
-
+    /// A night's old recovery brief, or nil while its doc still has a `status` (pending).
     func fetchRecoveryBrief(eventId: String) async -> String? {
         guard let uid = currentUserId() else { return nil }
         let doc = try? await db.collection("users").document(uid)
@@ -949,12 +1095,6 @@ final class FirebaseManager: ObservableObject {
         return doc?.data()?["report"] as? String
     }
 
-    // MARK: - AI Report (Firestore trigger)
-
-    func requestAiReport(eventId: String, data: [String: Any]) async throws {
-        try await requestReport(kind: "night", id: eventId, payload: data)
-    }
-
     // MARK: - Lock-screen live BAC
 
     /// Hands the server the lock screen's push token and this night's projected
@@ -991,6 +1131,7 @@ final class FirebaseManager: ObservableObject {
         }
         var data: [String: Any] = ["kind": kind, "id": id, "payload": payload]
         data["metadata"] = metadata.filter { ["period_start", "period_end", "event_a_id", "event_b_id"].contains($0.key) }
+        monitoring.event(.reportRequested(kind: kind))
         return try await callFunction("requestReport", data: data)
     }
 
@@ -1042,11 +1183,50 @@ final class FirebaseManager: ObservableObject {
     /// (they read only the uid; `deleteAccount` reads `auth_time` from the
     /// token it is handed), so pass `forcingTokenRefresh: true` only for a
     /// call that needs claims minted after a sign-in or link.
+    ///
+    /// Every backend call goes through here, and so does every failure report: an event
+    /// and a non-fatal named after the function, with its code (`shouldReportCallFailure`).
     private func callFunction(
         _ name: String, data: [String: Any], idToken: String? = nil,
         forcingTokenRefresh: Bool = false
     ) async throws -> [String: Any] {
-        guard let project = FirebaseApp.app()?.options.projectID,
+        do {
+            return try await performCall(name, data: data, idToken: idToken,
+                                         forcingTokenRefresh: forcingTokenRefresh)
+        } catch {
+            if Self.shouldReportCallFailure(function: name, data: data, error: error) {
+                monitoring.event(Self.callFailedEvent(function: name, error: error))
+                monitoring.error(error, where: "backend.\(name)")
+            }
+            throw error
+        }
+    }
+
+    /// Not the camera's warm-up, which would drown the real failures, nor a call the app
+    /// itself gave up on, nor one made with the phone offline: nobody can fix those.
+    nonisolated static func shouldReportCallFailure(function: String, data: [String: Any], error: Error) -> Bool {
+        if function == "postNightPhoto", data["warm"] != nil { return false }
+        if error is CancellationError { return false }
+        let error = error as NSError
+        guard error.domain == NSURLErrorDomain else { return true }
+        return error.code != NSURLErrorCancelled && error.code != NSURLErrorNotConnectedToInternet
+    }
+
+    /// The callable's own code when it gave one ("INTERNAL"), else the error's domain and
+    /// code; the HTTP status for our own errors, 0 for the others.
+    nonisolated static func callFailedEvent(function: String, error: Error) -> MonitoringEvent {
+        let nsError = error as NSError
+        return .backendCallFailed(
+            function: function,
+            code: nsError.userInfo[callableStatusKey] as? String ?? MonitoringPrivacy.code(of: error),
+            status: nsError.domain == "FirebaseManager" ? nsError.code : 0)
+    }
+
+    private func performCall(
+        _ name: String, data: [String: Any], idToken: String?,
+        forcingTokenRefresh: Bool
+    ) async throws -> [String: Any] {
+        guard let project = appCheck.projectID,
               let url = URL(string: "https://us-central1-\(project).cloudfunctions.net/\(name)") else {
             throw NSError(domain: "FirebaseManager", code: 500,
                           userInfo: [NSLocalizedDescriptionKey: "This build is misconfigured. Please reinstall the app."])
@@ -1061,12 +1241,12 @@ final class FirebaseManager: ObservableObject {
             }
             token = try await user.getIDToken(forcingRefresh: forcingTokenRefresh)
         }
-        let appCheck = try await appCheckToken()
+        let appCheckHeader = try await appCheckToken()
         var request = URLRequest(url: url, timeoutInterval: 130)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-        request.setValue(appCheck, forHTTPHeaderField: "X-Firebase-AppCheck")
+        request.setValue(appCheckHeader, forHTTPHeaderField: "X-Firebase-AppCheck")
         request.httpBody = try JSONSerialization.data(withJSONObject: ["data": data])
         let (body, response) = try await URLSession.shared.data(for: request)
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
@@ -1111,7 +1291,7 @@ final class FirebaseManager: ObservableObject {
     /// in this Firebase project fails here rather than at the server.
     private func appCheckToken() async throws -> String {
         do {
-            return try await AppCheck.appCheck().token(forcingRefresh: false).token
+            return try await appCheck.token()
         } catch {
             throw NSError(domain: "FirebaseManager", code: 419,
                           userInfo: [NSLocalizedDescriptionKey: Self.appCheckFailureMessage])
@@ -1132,12 +1312,6 @@ final class FirebaseManager: ObservableObject {
         default:
             return "Unexpected server response (\(status)). Please try again."
         }
-    }
-
-    func fetchAiReport(eventId: String) async -> String? {
-        guard let col = col("night_events") else { return nil }
-        let doc = try? await col.document(eventId).getDocument()
-        return doc?.data()?["ai_report"] as? String
     }
 
     // MARK: - Account deletion
@@ -1236,23 +1410,7 @@ final class FirebaseManager: ObservableObject {
             }
             return code
         } else if providerIDs.contains("google.com") {
-            let plistPath = Bundle.main.path(forResource: "GoogleService-Info", ofType: "plist")
-            let plistDict = plistPath.flatMap { NSDictionary(contentsOfFile: $0) }
-            guard let clientID = plistDict?["CLIENT_ID"] as? String else {
-                throw NSError(domain: "FirebaseManager", code: 500,
-                              userInfo: [NSLocalizedDescriptionKey: "Google sign-in is not configured in this build."])
-            }
-            GIDSignIn.sharedInstance.configuration = GIDConfiguration(clientID: clientID)
-            let result = try await GIDSignIn.sharedInstance.signIn(withPresenting: anchor)
-            guard let idToken = result.user.idToken?.tokenString else {
-                throw NSError(domain: "FirebaseManager", code: 400,
-                              userInfo: [NSLocalizedDescriptionKey: "Google did not return an ID token. Please try again."])
-            }
-            let credential = GoogleAuthProvider.credential(
-                withIDToken: idToken,
-                accessToken: result.user.accessToken.tokenString
-            )
-            try await user.reauthenticate(with: credential)
+            try await user.reauthenticate(with: Self.googleCredential(presenting: anchor))
         } else if providerIDs.contains("password") {
             guard let email = user.email, let password, !password.isEmpty else {
                 throw NSError(domain: "FirebaseManager", code: 401,
@@ -1321,11 +1479,9 @@ func friendlyAuthError(_ error: Error) -> String {
     }
 }
 
-/// Crashlytics throws if Firebase was never configured, which is the case in
-/// the test target, so check before reaching for it.
+/// A non-fatal: its domain and code, never its message.
 private func recordUnclassifiedAuthError(_ error: NSError) {
-    guard FirebaseApp.app() != nil else { return }
-    Crashlytics.crashlytics().record(error: error)
+    FirebaseManager.shared.monitoring.error(error, where: "auth.unclassified")
 }
 
 // MARK: - Social callables
@@ -1394,11 +1550,13 @@ extension FirebaseManager {
     @discardableResult
     func sendFriendRequest(toUid: String) async throws -> String {
         let r = try await callFunction("sendFriendRequest", data: ["toUid": toUid])
+        monitoring.event(.friendRequestSent)
         return r["status"] as? String ?? "requested"
     }
 
     func respondToFriendRequest(fromUid: String, accept: Bool) async throws {
         _ = try await callFunction("respondToFriendRequest", data: ["fromUid": fromUid, "accept": accept])
+        if accept { monitoring.event(.friendRequestAccepted) }
     }
 
     /// What this app can do with a push beyond friend requests. "threads": it opens
@@ -1578,19 +1736,6 @@ extension FirebaseManager {
         Task { _ = try? await self.callFunction("postNightPhoto", data: ["warm": true]) }
     }
 
-    /// Sends the post trace lines the server hasn't had (`PostTrace`) with the warm-up call.
-    /// They go only once the server says it logged them; anything else leaves them for the
-    /// next try.
-    func sendPostTrace() {
-        guard PostTrace.enabled, isSignedIn, let batch = PostTrace.unsent() else { return }
-        Task {
-            do {
-                let answer = try await self.callFunction("postNightPhoto", data: ["warm": true, "trace": batch.text])
-                PostTrace.handleAnswer(answer, lines: batch.lines)
-            } catch {}
-        }
-    }
-
     /// One of my posts as stored, straight from the server (never the cache), or nil while
     /// it isn't there. The owner may always read their own photos.
     func storedNightPhoto(startedAt: Int64, photoId: String) async throws -> PhotoPost? {
@@ -1600,7 +1745,7 @@ extension FirebaseManager {
             .collection("photos").document(photoId)
             .getDocument(source: .server)
         guard let data = snapshot.data() else { return nil }
-        return PhotoPost.parse(data, id: photoId, owner: uid, startedAt: startedAt)
+        return PhotoPost.parse(FirestoreValues.decoded(data), id: photoId, owner: uid, startedAt: startedAt)
     }
 
     /// Deletes one of my posts. Deleting one that is already gone is fine.

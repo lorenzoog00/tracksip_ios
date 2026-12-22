@@ -15,12 +15,16 @@ struct PendingCheckIn: Identifiable, Equatable {
 /// a notification or another tab has asked to open. `open` is the one door for everything
 /// that arrives from outside the screen (`DeepLink`).
 ///
-/// Step 1 of two: this state came from `AppState` as it was, and the views that answered it
+/// Step 1 of two: this state came from the old app state as it was, and the views that answered it
 /// there answer it here. Each tab's stack and every sheet still belongs to its view.
 @Observable
 final class Router {
     /// The tab on screen, switched by the bottom bar (`AppTabBar`).
-    var selectedTab: AppTab = .launch
+    var selectedTab: AppTab = .launch {
+        didSet { if selectedTab != oldValue { onTabChange?(selectedTab) } }
+    }
+    /// Told of each switch: `AppContainer` keeps the tab with every crash (`Monitoring`).
+    @ObservationIgnored var onTabChange: ((AppTab) -> Void)?
     /// Bumped each time Social is tapped in the bar while it is already showing; the hub
     /// feed answers by popping what it pushed and going back to its top.
     var socialReselect = 0

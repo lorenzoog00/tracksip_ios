@@ -400,7 +400,7 @@ struct ProfileStatsTests {
 
     /// Every key `pushProfile` sends for `fullProfile`, the switch aside.
     private static let profileKeys: Set<String> = [
-        "weight_kg", "sex", "onboarding_complete", "height_cm", "age", "disclaimer_accepted_at",
+        "weight_kg", "sex", "onboarding_complete", "height_cm", "age", "birth_year", "disclaimer_accepted_at",
         "country_code", "country_detection_last_dismissed", "country_detection_disabled",
         "favorite_drink_ids", "ai_reports_enabled", "incognito_by_default"
     ]
@@ -431,6 +431,7 @@ struct ProfileStatsTests {
         #expect(data["onboarding_complete"] as? Bool == true)
         #expect(data["height_cm"] as? Double == 168)
         #expect(data["age"] as? Int == Calendar.current.component(.year, from: now) - 1998)
+        #expect(data["birth_year"] as? Int == 1998)
         #expect(data["disclaimer_accepted_at"] as? Double == 1_700_000_000_000)
         #expect(data["country_code"] as? String == "MX")
         #expect(data["country_detection_last_dismissed"] as? String == "US")

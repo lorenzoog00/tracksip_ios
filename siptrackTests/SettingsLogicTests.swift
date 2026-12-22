@@ -67,17 +67,11 @@ struct SettingsLogicTests {
 
     // MARK: - Notification numbers
 
-    /// A fresh `AppState` with its saves kept off this simulator's files.
-    private func withAppState(_ body: (AppState) throws -> Void) throws {
-        let store = DataStore.shared
-        let held = store.holdsWrites
-        store.holdsWrites = true
-        defer {
-            store.holdsWrites = held
-            // `updateUserProfile` hands the switch to Haptics; give it back the saved one.
-            Haptics.shared.setEnabled(store.loadUserProfile().hapticsEnabled)
-        }
-        let state = AppState()
+    /// A fresh `AppLifecycle` over a folder of its own (`TestApp`).
+    private func withAppState(_ body: (AppLifecycle) throws -> Void) throws {
+        // `updateUserProfile` hands the switch to Haptics; give it back the saved one.
+        defer { Haptics.shared.setEnabled(DataStore.shared.loadUserProfile().hapticsEnabled) }
+        let state = TestApp().state
         try #require(state.localDataReady)
         try body(state)
     }
@@ -88,21 +82,21 @@ struct SettingsLogicTests {
             profile.notifications.drinksPerHour = 2
             profile.notifications.caloriesPerNight = 800
             profile.waterReminderIntervalMinutes = nil
-            state.updateUserProfile(profile)
+            state.profileStore.update(profile)
 
             let numbers = NotificationNumbers(settle: .seconds(60))
-            numbers.load(from: state)
+            numbers.load(from: state.profileStore)
             #expect(numbers.waterInterval == 25)
             numbers.set(.drinksPerHour, to: 4)
             numbers.set(.waterInterval, to: 40)
             // Changed on the other tab meanwhile: not written back by this page.
-            state.updateSetting { $0.notifications.caloriesPerNight = 900 }
+            state.profileStore.updateSetting { $0.notifications.caloriesPerNight = 900 }
             numbers.flush()
 
-            #expect(state.userProfile.notifications.drinksPerHour == 4)
-            #expect(state.userProfile.notifications.caloriesPerNight == 900)
+            #expect(state.profileStore.userProfile.notifications.drinksPerHour == 4)
+            #expect(state.profileStore.userProfile.notifications.caloriesPerNight == 900)
             // Push reminders are off, so the interval is not kept.
-            #expect(state.userProfile.waterReminderIntervalMinutes == nil)
+            #expect(state.profileStore.userProfile.waterReminderIntervalMinutes == nil)
         }
     }
 }

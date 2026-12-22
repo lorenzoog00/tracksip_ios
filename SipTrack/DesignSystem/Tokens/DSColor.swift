@@ -2,30 +2,55 @@ import SwiftUI
 
 /// The app's colours, named for what they mean. The app is dark only, so each is one value.
 ///
-/// Amber (`accent`) is for the alcohol level and for something new the person has not seen
-/// yet, and nothing else: not buttons, not decoration. "Live" is `success`. The colours of
+/// Amber (`accent`) is for the alcohol level, for something new the person has not seen
+/// yet, and for the one main action of a screen (`brand`), and nothing else: not decoration. "Live" is `success`. The colours of
 /// the alcohol stages are information, in `Stage`, and reach screens through
 /// `IntoxicationStage`.
 nonisolated enum DSColor {
-    static let background = rgb(0x000000)
+    // The ones the Lock Screen, the Dynamic Island and the Watch share are set in `Glance`.
+    static let background = Glance.background
     /// Groups, cards and controls that sit on the background.
-    static let surface = rgb(0x1C1C1E)
+    static let surface = Glance.surface
     /// What sits on a surface: a neutral pill, an icon tile, the selected segment.
-    static let surfaceRaised = rgb(0x2C2C2E)
-    static let separator = rgb(0xFFFFFF, opacity: 0.08)
+    static let surfaceRaised = Color(rgb: 0x2C2C2E)
+    static let separator = Color(rgb: 0xFFFFFF, opacity: 0.08)
+    /// Darkens a photo under text or a spinner drawn on it.
+    static let scrim = Color(rgb: 0x000000, opacity: 0.6)
 
-    static let textPrimary = rgb(0xFFFFFF)
-    static let textSecondary = rgb(0xEBEBF5, opacity: 0.62)
-    static let textTertiary = rgb(0xEBEBF5, opacity: 0.32)
+    static let textPrimary = Glance.textPrimary
+    static let textSecondary = Glance.textSecondary
+    static let textTertiary = Color(rgb: 0xEBEBF5, opacity: 0.32)
 
-    static let accent = rgb(0xF0A830)
-    static let success = rgb(0x30D158)
-    static let danger = rgb(0xFF453A)
-    static let water = rgb(0x40AAFF)
+    static let accent = Glance.accent
+    static let success = Glance.success
+    static let danger = Glance.danger
+    static let water = Glance.water
+    /// Food on the night screen, beside water's blue and End's red: the night's quick
+    /// actions are told apart by colour.
+    static let food = accent
 
-    /// The primary button is white, with its label in the background colour.
+    /// A selected chip, check or row is white, with its content in the background colour.
     static let primaryFill = textPrimary
     static let onPrimary = background
+    /// The brand's amber on a screen's main action (`.dsPrimary`, `.dsPill(.primary)`), with
+    /// its label in black: Start Night, Post, Accept.
+    static let brand = accent
+    static let onBrand = background
+
+    /// A drink's colour when it has none of its own, by its icon (`DrinkType.color`).
+    nonisolated enum Drink {
+        static let beer = Color(rgb: 0xF0A830)
+        static let redWine = Color(rgb: 0xC0392B)
+        static let whiteWine = Color(rgb: 0xECF0F1)
+        static let sparkling = Color(rgb: 0xF1C40F)
+    }
+
+    /// The turtle on the bar of the drink under way: its skin and the lines of its shell,
+    /// which is `success`.
+    nonisolated enum Turtle {
+        static let skin = Color(rgb: 0x7BED9F)
+        static let shellLines = Color(rgb: 0x14804A)
+    }
 
     /// The seven alcohol stages, Sober to Danger, for `IntoxicationStage`. A stage's colour
     /// paints its BAC, its word and the camera on a live night. Sober is teal, so it never
@@ -43,13 +68,13 @@ nonisolated enum DSColor {
             static let danger: UInt32 = 0xB71540
         }
 
-        static let sober = DSColor.rgb(RGB.sober)
-        static let buzzed = DSColor.rgb(RGB.buzzed)
-        static let tipsy = DSColor.rgb(RGB.tipsy)
-        static let impaired = DSColor.rgb(RGB.impaired)
-        static let drunk = DSColor.rgb(RGB.drunk)
-        static let veryDrunk = DSColor.rgb(RGB.veryDrunk)
-        static let danger = DSColor.rgb(RGB.danger)
+        static let sober = Color(rgb: RGB.sober)
+        static let buzzed = Color(rgb: RGB.buzzed)
+        static let tipsy = Color(rgb: RGB.tipsy)
+        static let impaired = Color(rgb: RGB.impaired)
+        static let drunk = Color(rgb: RGB.drunk)
+        static let veryDrunk = Color(rgb: RGB.veryDrunk)
+        static let danger = Color(rgb: RGB.danger)
 
         /// "#5EE0C8".
         static func hex(_ value: UInt32) -> String {
@@ -57,16 +82,8 @@ nonisolated enum DSColor {
         }
 
         /// Text and icons on the six lighter stages.
-        static let onLight = DSColor.rgb(0x000000, opacity: 0.82)
+        static let onLight = Color(rgb: 0x000000, opacity: 0.82)
         /// Text and icons on Danger.
         static let onDanger = DSColor.textPrimary
-    }
-
-    private static func rgb(_ value: UInt32, opacity: Double = 1) -> Color {
-        Color(.sRGB,
-              red: Double((value >> 16) & 0xFF) / 255,
-              green: Double((value >> 8) & 0xFF) / 255,
-              blue: Double(value & 0xFF) / 255,
-              opacity: opacity)
     }
 }

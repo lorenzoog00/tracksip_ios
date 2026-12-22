@@ -121,7 +121,7 @@ struct CalendarDayCell: View {
 
     private var accessibilityValue: String {
         guard let bac = day.peakBAC else { return "" }
-        return bac > 0 ? "Night, peak \(StatsFormat.bac(bac))" : "Night"
+        return bac > 0 ? "Night, peak \(BACFormat.percent(bac))" : "Night"
     }
 }
 
@@ -153,7 +153,7 @@ struct CalendarDayNights: View {
                 DSListRow(night.title, subtitle: Text(night.detail), titleLineLimit: nil, accessory: .chevron,
                           trailing: {
                     VStack(alignment: .trailing, spacing: 0) {
-                        Text(StatsFormat.bac(night.peakBAC))
+                        Text(BACFormat.percent(night.peakBAC))
                             .dsText(.body, weight: .semibold)
                             .monospacedDigit()
                             .foregroundStyle(stage.color)

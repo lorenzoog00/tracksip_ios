@@ -59,7 +59,7 @@ struct CheersPairRow: View {
                 .frame(width: DSSize.avatarLarge + DSSpacing.s)
                 VStack(alignment: .leading, spacing: 0) {
                     Text(Cheers.pairLine(friend: pair.friend.profile.username,
-                                         at: pair.at.formatted(date: .omitted, time: .shortened)))
+                                         at: NightReview.time(pair.at)))
                         .dsText(.body, weight: .semibold)
                         .foregroundStyle(DSColor.textPrimary)
                     Text("Posted at the same time")
@@ -115,7 +115,7 @@ struct CheersScreen: View {
                 }
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
-                Label(Cheers.pairLine(friend: friend, at: pair.at.formatted(date: .omitted, time: .shortened)),
+                Label(Cheers.pairLine(friend: friend, at: NightReview.time(pair.at)),
                       systemImage: "rectangle.stack")
                     .dsText(.footnote, weight: .medium)
                     .foregroundStyle(DSColor.textSecondary)

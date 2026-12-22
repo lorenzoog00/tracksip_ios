@@ -73,7 +73,7 @@ struct FriendsHost<Content: View>: View {
     var body: some View {
         content(friends.snapshot(now: Date()), handlers)
             .friendActionDialogs(coordinator)
-            .confirmationDialog("Cancel request?", isPresented: cancelBinding, titleVisibility: .visible,
+            .confirmationDialog("Cancel request?", isPresented: $cancelTarget.isPresent(), titleVisibility: .visible,
                                 presenting: cancelTarget) { profile in
                 Button("Cancel request", role: .destructive) {
                     run(.pending, on: profile)
@@ -91,26 +91,12 @@ struct FriendsHost<Content: View>: View {
             .sheet(item: $shareDraft) { draft in
                 ShareSheet(items: [draft.text])
             }
-            .navigationDestination(isPresented: openedBinding) {
+            .navigationDestination(isPresented: $opened.isPresent()) {
                 if let opened {
                     FriendProfileScreen(profile: opened.profile, suggestion: opened.reason)
                         .endsAboveAppTabBar()
                 }
             }
-    }
-
-    private var openedBinding: Binding<Bool> {
-        Binding(
-            get: { opened != nil },
-            set: { if !$0 { opened = nil } }
-        )
-    }
-
-    private var cancelBinding: Binding<Bool> {
-        Binding(
-            get: { cancelTarget != nil },
-            set: { if !$0 { cancelTarget = nil } }
-        )
     }
 
     private var handlers: FriendsRowHandlers {

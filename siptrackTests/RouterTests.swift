@@ -22,19 +22,19 @@ struct RouterTests {
     /// An account with only `nights` in it, whatever this simulator has stored, and the
     /// Router the app would connect to it.
     private func app(userId: String?, nights: [NightEvent],
-                     drinksIn nightIds: [String] = []) -> (state: AppState, router: Router) {
-        let state = AppState()
-        state.currentUserId = userId
-        state.events = nights
-        state.entries = nightIds.map { id in
+                     drinksIn nightIds: [String] = []) -> (state: AppLifecycle, router: Router) {
+        let state = TestApp().state
+        state.session.currentUserId = userId
+        state.nightStore.events = nights
+        state.nightStore.entries = nightIds.map { id in
             DrinkEntry(id: "drink-\(id)", eventId: id, drinkTypeId: DrinkType.presets[0].id,
                        timestamp: Date().addingTimeInterval(-39 * 3600), quantity: 2, comment: nil,
                        volumeOverrideMl: nil, abvOverride: nil)
         }
-        state.waterEntries = []
-        state.foodEntries = []
-        state.morningPlans = [:]
-        state.nightRecoveries = []
+        state.nightStore.waterEntries = []
+        state.nightStore.foodEntries = []
+        state.reports.morningPlans = [:]
+        state.reports.nightRecoveries = []
         return (state, AppContainer.router(for: state))
     }
 
@@ -55,7 +55,7 @@ struct RouterTests {
 
     @Test func aMorningNotificationForTheCheckInNightOpensItWithTheAnswerPicked() {
         let (state, router) = app(userId: Self.user, nights: [lastNight("friday")], drinksIn: ["friday"])
-        #expect(state.morningCheckInEventId() == "friday")
+        #expect(state.reports.morningCheckInEventId() == "friday")
 
         router.open(.morningCheckIn(eventId: "friday", preselected: .nausea))
         #expect(router.pendingCheckIn == PendingCheckIn(eventId: "friday", preselected: .nausea))
@@ -68,9 +68,9 @@ struct RouterTests {
 
     @Test func aMorningNotificationForANightWithItsPlanOpensThePlan() {
         let (state, router) = app(userId: Self.user, nights: [lastNight("friday")], drinksIn: ["friday"])
-        state.morningPlans = ["friday": plan(for: "friday")]
+        state.reports.morningPlans = ["friday": plan(for: "friday")]
         // The card is no longer for it, and the quick answer is not picked again.
-        #expect(state.morningCheckInEventId() == nil)
+        #expect(state.reports.morningCheckInEventId() == nil)
 
         router.open(.morningCheckIn(eventId: "friday", preselected: .nausea))
         #expect(router.pendingCheckIn == PendingCheckIn(eventId: "friday", preselected: nil))
@@ -102,52 +102,48 @@ struct RouterTests {
 
     /// A night running for half an hour, on an account nobody is signed in to, so nothing
     /// is sent anywhere.
-    private func appWithRunningNight() -> (state: AppState, router: Router) {
+    /// `system` keeps the answers, as the lock screen and notifications would.
+    private func appWithRunningNight() -> (state: AppLifecycle, router: Router, system: FakeLiveNightSystem) {
         let start = Date().addingTimeInterval(-30 * 60)
-        return app(userId: nil, nights: [night(Self.nightId, userId: nil, start: start, end: nil)])
+        let app = TestApp()
+        let state = app.state
+        state.session.currentUserId = nil
+        state.nightStore.events = [night(Self.nightId, userId: nil, start: start, end: nil)]
+        return (state, AppContainer.router(for: state), app.liveNight)
     }
 
-    /// What answering leaves on this simulator: the answer's time and the next question.
-    private func forgetAnswers() {
-        UserDefaults.standard.removeObject(forKey: "siptrack.idle-night.answered.\(Self.nightId)")
-        UNUserNotificationCenter.current()
-            .removePendingNotificationRequests(withIdentifiers: [IdleNight.notificationId])
-    }
 
     @Test func tappingStillOutOpensTheRunningNight() {
-        let (state, router) = appWithRunningNight()
-        defer { forgetAnswers() }
-        #expect(state.activeEvent?.id == Self.nightId)
+        let (state, router, system) = appWithRunningNight()
+        #expect(state.nightStore.activeEvent?.id == Self.nightId)
 
         router.open(.idleNight(eventId: Self.nightId, answer: .open))
         #expect(router.pendingEventRoute == .event(Self.nightId))
         // The tap counts as an answer: the quiet clock starts again.
-        #expect(IdleNight.answered(eventId: Self.nightId) != nil)
-        #expect(state.activeEvent?.id == Self.nightId)
+        #expect(system.stillOutAnswer(eventId: Self.nightId) != nil)
+        #expect(state.nightStore.activeEvent?.id == Self.nightId)
     }
 
     @Test func answeringStillOutKeepsTheNightAndOpensNothing() {
-        let (state, router) = appWithRunningNight()
-        defer { forgetAnswers() }
+        let (state, router, system) = appWithRunningNight()
 
         router.open(.idleNight(eventId: Self.nightId, answer: .stillOut))
         #expect(router.pendingEventRoute == nil)
-        #expect(IdleNight.answered(eventId: Self.nightId) != nil)
-        #expect(state.activeEvent?.id == Self.nightId)
+        #expect(system.stillOutAnswer(eventId: Self.nightId) != nil)
+        #expect(state.nightStore.activeEvent?.id == Self.nightId)
     }
 
     @Test func anAnswerAboutANightThatIsNotRunningDoesNothing() {
-        let (state, router) = appWithRunningNight()
-        defer { forgetAnswers() }
+        let (state, router, system) = appWithRunningNight()
 
         let answers: [IdleNight.Answer] = [.open, .stillOut, .end]
         for answer in answers {
             router.open(.idleNight(eventId: "another-night", answer: answer))
         }
         #expect(router.pendingEventRoute == nil)
-        #expect(IdleNight.answered(eventId: "another-night") == nil)
-        #expect(IdleNight.answered(eventId: Self.nightId) == nil)
-        #expect(state.activeEvent?.id == Self.nightId)
+        #expect(system.stillOutAnswer(eventId: "another-night") == nil)
+        #expect(system.stillOutAnswer(eventId: Self.nightId) == nil)
+        #expect(state.nightStore.activeEvent?.id == Self.nightId)
     }
 
     // MARK: - What each link leaves on the Router
@@ -161,6 +157,16 @@ struct RouterTests {
     private func routerOver(running: String?, asked: Asked) -> Router {
         Router(context: { DeepLinkContext(activeEventId: running) },
                night: { asked.commands.append($0) })
+    }
+
+    /// What Crashlytics keeps as the tab on screen (`AppContainer` connects it).
+    @Test func eachTabSwitchIsReported() {
+        let router = Router()
+        var tabs: [AppTab] = []
+        router.onTabChange = { tabs.append($0) }
+        router.selectedTab = .home
+        router.showFriendsAtTop()
+        #expect(tabs == [.home, .search])
     }
 
     @Test func aRouterStartsOnTheLaunchTabWithNothingToOpen() {

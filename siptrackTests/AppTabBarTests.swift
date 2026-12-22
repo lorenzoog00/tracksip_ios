@@ -234,7 +234,7 @@ struct AppTabBarTests {
     }
 
     @Test func startNightGoldIsTheAccent() {
-        #expect(AppTabBar.startNightColor == AppColors.accent)
+        #expect(AppTabBar.startNightColor == DSColor.accent)
     }
 
     // MARK: - Tabs
@@ -371,8 +371,8 @@ struct AppTabBarTests {
 
     @Test func pillShowsTheBACAndHowLongTheNightHasRun() {
         let start = Date(timeIntervalSince1970: 1_000_000)
-        #expect(LiveNightPillText.bac(0.0351) == "0.03")
-        #expect(LiveNightPillText.bac(-0.01) == "0.00")
+        #expect(BACFormat.text(0.0351, .glance) == "0.03")
+        #expect(BACFormat.text(-0.01, .glance) == "0.00")
         #expect(LiveNightPillText.elapsed(since: start, now: start.addingTimeInterval(89 * 60 + 30)) == "1h 29m")
         #expect(LiveNightPillText.elapsed(since: start, now: start.addingTimeInterval(35 * 60)) == "35m")
         // A start still ahead: the phone's clock moved back.

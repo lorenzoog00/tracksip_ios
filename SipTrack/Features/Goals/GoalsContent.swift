@@ -2,12 +2,13 @@ import SwiftUI
 
 /// The Goals screen: the goals that run, then the finished ones, each with its bar. A goal
 /// is deleted with a swipe or from its long-press menu. With no goals, an empty state with
-/// a few popular ones and a button to make one.
+/// a few popular ones, each opening New Goal set to it, and a button to make one.
 struct GoalsContent: View {
     let active: [GoalRow]
     let history: [GoalRow]
     let suggestions: [GoalSuggestion]
     let onCreate: () -> Void
+    let onPick: (GoalSuggestion) -> Void
     let onDelete: (String) -> Void
 
     var body: some View {
@@ -77,8 +78,12 @@ struct GoalsContent: View {
                 DSSectionLabel("Popular goals")
                 DSListGroup {
                     ForEach(suggestions) { suggestion in
-                        DSListRow(suggestion.title, subtitle: Text(suggestion.detail), subtitleLineLimit: nil,
-                                  leading: { DSIconTile(systemName: suggestion.icon) })
+                        Button { onPick(suggestion) } label: {
+                            DSListRow(suggestion.title, subtitle: Text(suggestion.detail), subtitleLineLimit: nil,
+                                      accessory: .chevron,
+                                      leading: { DSIconTile(systemName: suggestion.icon) })
+                        }
+                        .buttonStyle(.dsListRow)
                     }
                 }
                 Button("Create a goal", action: onCreate)

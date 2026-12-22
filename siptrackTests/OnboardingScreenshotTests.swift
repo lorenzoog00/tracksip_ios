@@ -58,7 +58,7 @@ struct OnboardingScreenshotTests {
     private static func hosted(_ view: some View) -> AnyView {
         let container = AppContainer.shared
         return AnyView(view
-            .environmentObject(container.appState)
+            .appStores(container.app)
             .environmentObject(container.friends)
             .environmentObject(FirebaseManager.shared)
             .environment(container.router))

@@ -14,6 +14,8 @@ nonisolated struct SocialServices {
     }
     /// A post's tiny preview, decoded and blurred, for the photo posted at the URL.
     var preview: @MainActor (Data, URL) -> UIImage? = { _, _ in nil }
+    /// Starts loading these posts' photos, at `pixels`, before their cards ask for them.
+    var prefetch: @MainActor ([PhotoPost], CGSize) -> Void = { _, _ in }
     var haptic: @MainActor (HapticPattern) -> Void = { _ in }
 }
 

@@ -6,22 +6,22 @@ import SwiftUI
 /// no country is set, and whether to look for the country on launch. Each choice saves at
 /// once.
 struct DrinkDriveLimitScreen: View {
-    @EnvironmentObject private var appState: AppState
+    @Environment(ProfileStore.self) private var profileStore
 
-    private var profile: UserProfile { appState.userProfile }
+    private var profile: UserProfile { profileStore.userProfile }
 
     var body: some View {
         SettingsScrollPage("Drink-drive limit") {
             SettingsSection {
                 countryRow
-                SettingsPickerRow("Driver type", selection: appState.settingBinding(\.driverType),
+                DSPickerRow("Driver type", selection: profileStore.binding(\.driverType),
                                   segments: DriverType.allCases.map { (value: $0, title: $0.displayName) },
                                   note: profile.driverType.sub)
                 if let country = LegalBACLimits.find(profile.countryCode) {
                     resolvedLimitRow(country)
                 } else {
-                    SettingsPickerRow("BAC limit", selection: appState.settingBinding(\.bacLimit),
-                                      segments: Self.manualLimits.map { (value: $0, title: String(format: "%.2f%%", $0)) })
+                    DSPickerRow("BAC limit", selection: profileStore.binding(\.bacLimit),
+                                      segments: LegalBACLimits.manualChoices.map { (value: $0, title: BACFormat.percent($0, .limit)) })
                 }
             } footer: {
                 if let note = LegalBACLimits.find(profile.countryCode)?.note {
@@ -31,7 +31,7 @@ struct DrinkDriveLimitScreen: View {
                 }
             }
             SettingsSection {
-                SettingsToggleRow("Detect my country",
+                DSToggleRow("Detect my country",
                                   subtitle: "When you open Tracksip in another country, offer to switch to its limit.",
                                   isOn: detectCountryBinding)
             }
@@ -41,16 +41,16 @@ struct DrinkDriveLimitScreen: View {
     private var countryRow: some View {
         Menu {
             Button {
-                appState.updateSetting { $0.countryCode = nil }
+                profileStore.updateSetting { $0.countryCode = nil }
             } label: {
                 Label("Not set", systemImage: "globe")
             }
             Divider()
             ForEach(LegalBACLimits.all) { c in
                 Button {
-                    appState.updateSetting { $0.countryCode = c.countryCode }
+                    profileStore.updateSetting { $0.countryCode = c.countryCode }
                 } label: {
-                    Text("\(c.flagEmoji)  \(c.name)   \(String(format: "%.2f%%", c.general))")
+                    Text("\(c.flagEmoji)  \(c.name)   \(BACFormat.percent(c.general, .limit))")
                 }
             }
         } label: {
@@ -69,18 +69,15 @@ struct DrinkDriveLimitScreen: View {
     private func resolvedLimitRow(_ country: LegalBACLimit) -> some View {
         let resolved = country.limit(for: profile.driverType)
         return DSListRow("Your limit", size: .compact, trailing: {
-            DSListValue(resolved == 0 ? "Zero tolerance" : String(format: "%.2f%% BAC", resolved))
+            DSListValue(resolved == 0 ? "Zero tolerance" : BACFormat.percent(resolved, .limit) + " BAC")
         })
         .accessibilityElement(children: .combine)
     }
-
-    /// The limits that can be chosen by hand, as the old picker offered them.
-    private static let manualLimits: [Double] = [0.00, 0.02, 0.03, 0.05, 0.08]
 
     /// The inverse of `countryDetectionDisabled`, which "Don't check again" on the
     /// detected-country sheet sets.
     private var detectCountryBinding: Binding<Bool> {
         Binding(get: { !profile.countryDetectionDisabled },
-                set: { on in appState.updateSetting { $0.countryDetectionDisabled = !on } })
+                set: { on in profileStore.updateSetting { $0.countryDetectionDisabled = !on } })
     }
 }

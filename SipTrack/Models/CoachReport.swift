@@ -19,26 +19,12 @@ struct CoachReport: Codable, Identifiable, Hashable {
 
 // MARK: - Night Recovery
 
+/// How hard an old recovery brief judged the morning after. Kept so stored briefs still decode.
 enum RecoverySeverity: String, Codable {
     case mild, moderate, rough
-
-    var label: String {
-        switch self {
-        case .mild:     return "MILD"
-        case .moderate: return "MODERATE"
-        case .rough:    return "ROUGH"
-        }
-    }
-
-    var icon: String {
-        switch self {
-        case .mild:     return "checkmark.circle.fill"
-        case .moderate: return "exclamationmark.circle.fill"
-        case .rough:    return "xmark.octagon.fill"
-        }
-    }
 }
 
+/// A night's recovery brief from before the morning plan. A pending one has no report.
 struct NightRecovery: Codable, Identifiable {
     var id: String
     var severity: RecoverySeverity

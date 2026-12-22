@@ -302,6 +302,63 @@ struct PhotoPostsTests {
         #expect(harness.uploader.posted.count == 1)
     }
 
+    // MARK: - Monitoring
+
+    @Test func eachAttemptReportsItsStartAndItsOutcome() async throws {
+        let harness = PostHarness()
+        harness.uploader.postError = callableError("UNAVAILABLE")
+        try #require(harness.post() != nil)
+        await harness.center.waitUntilIdle()
+        harness.uploader.postError = nil
+        harness.now = harness.now.addingTimeInterval(20)
+        harness.center.resume()
+        await harness.center.waitUntilIdle()
+        #expect(harness.monitor.events == [
+            .photoUploadStarted, .photoUploadFailed(step: "call", code: "UNAVAILABLE"),
+            .photoUploadStarted, .photoUploadOK,
+        ])
+        // A retry on its way is not given up on: nothing for Crashlytics.
+        #expect(harness.monitor.errors.isEmpty)
+    }
+
+    @Test func aPostFoundStoredAfterAFailedCallIsReportedAsPosted() async throws {
+        let harness = PostHarness()
+        harness.uploader.postError = NSError(domain: NSURLErrorDomain, code: NSURLErrorNetworkConnectionLost)
+        harness.uploader.keepsPosts = true
+        try #require(harness.post() != nil)
+        await harness.center.waitUntilIdle()
+        #expect(harness.monitor.events == [.photoUploadStarted, .photoUploadOK])
+    }
+
+    /// A post the queue gives up on is a non-fatal in Crashlytics, as its domain and code.
+    @Test func aRejectedPostGoesToCrashlytics() async throws {
+        let harness = PostHarness()
+        harness.uploader.postError = callableError("INVALID_ARGUMENT", message: "what someone typed")
+        try #require(harness.post() != nil)
+        await harness.center.waitUntilIdle()
+        #expect(harness.monitor.errors == [
+            RecordingMonitoring.RecordedError(domain: "FirebaseManager", code: 400, place: "photo.upload"),
+        ])
+    }
+
+    /// An account without a username was never meant to post: not a failure.
+    @Test func aPostWithoutAUsernameIsNoFailure() async throws {
+        let harness = PostHarness()
+        harness.uploader.postError = callableError("PERMISSION_DENIED", message: "Pick a username first.")
+        try #require(harness.post() != nil)
+        await harness.center.waitUntilIdle()
+        #expect(harness.monitor.errors.isEmpty)
+        #expect(!harness.monitor.events.contains { $0.name == "photo_upload_failed" })
+    }
+
+    @Test func eachStepOfAPostLeavesABreadcrumb() async throws {
+        let harness = PostHarness()
+        try #require(harness.post() != nil)
+        await harness.center.waitUntilIdle()
+        let steps = harness.monitor.steps.map { $0.split(separator: " ").first.map(String.init) ?? "" }
+        #expect(steps.starts(with: ["enqueue", "upload", "answer", "posted"]))
+    }
+
     @Test func aPostNotOnTheServerKeepsWaiting() async throws {
         let harness = PostHarness()
         harness.uploader.postError = NSError(domain: NSURLErrorDomain, code: NSURLErrorNetworkConnectionLost)
@@ -1741,12 +1798,6 @@ struct PhotoPostsTests {
         #expect(PhotoStamp(drinkName: "Beer", drinkIcon: "beer", drinkNumber: 2, bac: nil).glyph == "🍺")
     }
 
-    @Test func liveTextDropsTheDotTheHeaderDraws() {
-        let taken = Date(timeIntervalSince1970: 1_800_000_000)
-        #expect(PostStatusLabel.liveText(takenAt: taken, now: taken.addingTimeInterval(4 * 60)) == "Live · 4m")
-        #expect(PostStatusLabel.liveText(takenAt: taken, now: taken) == "Live · just now")
-    }
-
     // MARK: - Double tap
 
     @Test func aDoubleTapReactsQuietly() {
@@ -1856,7 +1907,7 @@ struct PhotoPostsTests {
 
         // "Posted" with VoiceOver on: still up after its usual 5 s, gone at 20.
         var queue = ToastQueue()
-        queue.show(UUID(), duration: ToastQueue.duration(NightPhotoCapture.undoSeconds, voiceOverRunning: true),
+        queue.show(UUID(), duration: ToastQueue.duration(NightCameraStore.undoSeconds, voiceOverRunning: true),
                    now: toastStart)
         let atUsualEnd = expires(&queue, at: 5)
         #expect(!atUsualEnd)
@@ -1930,6 +1981,18 @@ struct PhotoPostsTests {
         #expect(FriendActionCoordinator.reportKey(uid: "a") == "a")
         #expect(FriendActionCoordinator.reportKey(uid: "a", postId: "p1") != "a")
     }
+
+    @Test func aFailedReportIsKeptForTheDialogsToShowAndThanksNobody() async {
+        let coordinator = FriendActionCoordinator()
+        let friend = FriendProfile(uid: "a", username: "a", photoURL: nil, avatarColor: "#fff")
+        coordinator.submitReport(friend) { throw URLError(.notConnectedToInternet) }
+        for _ in 0..<200 where !coordinator.busy.isEmpty {
+            try? await Task.sleep(for: .milliseconds(5))
+        }
+        #expect(coordinator.failure?.title == "Couldn't send report")
+        #expect(coordinator.failure?.message == URLError(.notConnectedToInternet).localizedDescription)
+        #expect(coordinator.thanksTarget == nil)
+    }
 }
 
 /// What the reports in a test sent.
@@ -1943,7 +2006,7 @@ private final class ReportRecorder {
 /// Records calls instead of reaching Firebase. `holdPosts` keeps each post call out until
 /// `releasePosts()`.
 @MainActor
-private final class FakeUploader: PhotoUploading {
+final class FakeUploader: PhotoUploading {
     private(set) var posted: [PostPayload] = []
     /// Deletes that went through.
     private(set) var deleted: [PendingDelete] = []
@@ -2002,7 +2065,7 @@ private final class FakeUploader: PhotoUploading {
 /// A center on a temp folder with a fake uploader and a clock that moves only when told.
 /// The composite "save" only records ids, so no test touches the real Night Photos folder.
 @MainActor
-private final class PostHarness {
+final class PostHarness {
     let folder = FileManager.default.temporaryDirectory
         .appendingPathComponent("PhotoPostsTests-\(UUID().uuidString)", isDirectory: true)
     let uploader = FakeUploader()
@@ -2024,6 +2087,8 @@ private final class PostHarness {
     /// How soon a center looks for a post on the server while its call is out.
     var storedCheck = StoredPostCheck.standard
     let photoCache = PostedPhotoCache()
+    /// What the center reported: events, non-fatals and breadcrumbs.
+    let monitor = RecordingMonitoring()
 
     init() {
         let start = Date(timeIntervalSince1970: 1_799_990_000.4567)
@@ -2063,7 +2128,8 @@ private final class PostHarness {
             },
             storedCheck: storedCheck,
             // Its own, so parallel tests never evict each other's photos.
-            photoCache: photoCache
+            photoCache: photoCache,
+            monitoring: monitor
         )
     }
 
@@ -2379,19 +2445,6 @@ extension PhotoPostsTests {
         // VoiceOver's action says what it does next.
         #expect(PostWholePhoto.actionName(showingWhole: false) == "Show whole photo")
         #expect(PostWholePhoto.actionName(showingWhole: true) == "Show both photos")
-    }
-
-    @Test func aDraggedSmallPhotoSpringsBackOnlyIfItMovedAndNeverUnderReduceMotion() {
-        let sideways = PostInsetDrag(firstMove: CGSize(width: 30, height: 5), reduceMotion: false)
-        #expect(sideways.sideways)
-        #expect(sideways.offset == 0)
-        #expect(sideways.springsBack)
-        // Under Reduce Motion it goes straight back.
-        #expect(!PostInsetDrag(firstMove: CGSize(width: 30, height: 5), reduceMotion: true).springsBack)
-        // A drag up or down is the feed scrolling: it never moved the photo.
-        let scroll = PostInsetDrag(firstMove: CGSize(width: 5, height: 30), reduceMotion: false)
-        #expect(!scroll.sideways)
-        #expect(!scroll.springsBack)
     }
 }
 

@@ -126,6 +126,70 @@ class Scopes(unittest.TestCase):
         self.assertEqual(offences(text, 'SipTrack/Features/Friends/FriendsView.swift'), [])
 
 
+class Layers(unittest.TestCase):
+    """The rules counted in whole files: each file counts once, whatever it holds."""
+
+    def files(self, name, files):
+        return lock.offending_files(files)[name]
+
+    def test_firebase_imports_count_outside_the_services(self):
+        imports = 'import FirebaseFirestore\nimport FirebaseAuth\n@preconcurrency import FirebaseStorage'
+        files = {'SipTrack/Social/FriendsStore.swift': imports,
+                 'SipTrack/SipTrackApp.swift': 'import struct FirebaseFirestore.Timestamp',
+                 'SipTrack/Services/Friends/FriendsService.swift': 'import FirebaseFirestore',
+                 'Firebase/FirebaseManager.swift': 'import Firebase'}
+        self.assertEqual(self.files('firebase_imports_outside_services', files),
+                         ['SipTrack/SipTrackApp.swift', 'SipTrack/Social/FriendsStore.swift'])
+        self.assertEqual(lock.measure(files)[0]['firebase_imports_outside_services'], 2)
+
+    def test_what_only_looks_like_a_firebase_import_does_not_count(self):
+        text = '\n'.join(['// import FirebaseAuth', 'let manager = FirebaseManager.shared',
+                          'let note = "import Firebase later"'])
+        self.assertEqual(self.files('firebase_imports_outside_services', {OLD_VIEW: text}), [])
+
+    def test_app_state_counts_in_features_only(self):
+        files = {'SipTrack/Features/Stats/StatsScreen.swift': '@Environment(AppState.self) var appState',
+                 'SipTrack/Features/Calendar/CalendarScreen.swift': 'let s: AppState\nappState: AppState',
+                 'SipTrack/Features/Night/NightStore.swift': '/// Counted as `AppState.totalDrinks(for:)` does.',
+                 'SipTrack/Features/Night/NightScreen.swift': 'let state = AppStateSnapshot()\nlet appState = 1',
+                 OLD_VIEW: '@EnvironmentObject var appState: AppState'}
+        self.assertEqual(self.files('app_state_in_features', files),
+                         ['SipTrack/Features/Calendar/CalendarScreen.swift', 'SipTrack/Features/Stats/StatsScreen.swift'])
+
+    def test_app_state_in_a_feature_is_counted_not_refused(self):
+        counts, refused = lock.measure({'SipTrack/Features/Stats/StatsScreen.swift': 'import SwiftUI\nAppState.self'})
+        self.assertEqual(refused, [])
+        self.assertEqual(counts['app_state_in_features'], 1)
+
+    def test_ui_imports_count_in_core_and_models(self):
+        files = {'SipTrack/Core/Haptics.swift': 'import UIKit',
+                 'SipTrack/Models/DrinkType.swift': 'import Foundation\nimport SwiftUI',
+                 'SipTrack/Core/BAC.swift': 'import Foundation\n// import SwiftUI once',
+                 'SipTrack/Core/Combined.swift': 'import Combine\nimport SwiftUIIntrospect',
+                 OLD_VIEW: 'import SwiftUI'}
+        self.assertEqual(self.files('ui_imports_in_core_models', files),
+                         ['SipTrack/Core/Haptics.swift', 'SipTrack/Models/DrinkType.swift'])
+
+
+class FileReport(unittest.TestCase):
+    paths = ['SipTrack/Ads/TikTokSecret.swift', 'SipTrack/Features/Feed/FeedView.swift']
+
+    def test_new_files_are_marked_first(self):
+        lines = lock.file_report('firebase_imports_outside_services', self.paths, {'SipTrack/Ads/TikTokSecret.swift'})
+        self.assertEqual(lines[0], 'firebase_imports_outside_services: 1 new file breaks it:')
+        self.assertEqual(lines[1], '  + SipTrack/Features/Feed/FeedView.swift')
+        self.assertEqual(lines[2], '    SipTrack/Ads/TikTokSecret.swift')
+        self.assertTrue(lines[-1].startswith('  Fix: only SipTrack/Services/'))
+
+    def test_without_a_base_every_file_is_listed(self):
+        lines = lock.file_report('app_state_in_features', self.paths, None)
+        self.assertIn('could not be read', lines[0])
+        self.assertEqual(lines[1:3], [f'    {path}' for path in self.paths])
+
+    def test_a_missing_ref_reads_as_no_base(self):
+        self.assertIsNone(lock.read_at('refs/heads/no-such-branch-for-the-lock', ['SipTrack/SipTrackApp.swift']))
+
+
 class Ratchet(unittest.TestCase):
     baseline = {'literal_paddings': 10, 'color_hex': 5}
 

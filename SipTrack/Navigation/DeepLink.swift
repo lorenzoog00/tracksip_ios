@@ -97,7 +97,7 @@ nonisolated struct DeepLinkContext: Equatable {
     var activeEventId: String? = nil
     /// The nights whose morning plan already exists.
     var nightsWithMorningPlan: Set<String> = []
-    /// The night the Home check-in card is for (`AppState.morningCheckInEventId`).
+    /// The night the Home check-in card is for (`ReportsStore.morningCheckInEventId`).
     var checkInEventId: String? = nil
 }
 
@@ -202,7 +202,7 @@ nonisolated enum PendingLinkGate: Equatable {
     /// Switch to Social, which shows it and clears it.
     case showSocial
 
-    /// `sessionStored`: an account is known on this phone (`AppState.currentUserId`).
+    /// `sessionStored`: an account is known on this phone (`SessionStore.currentUserId`).
     static func decide(signedIn: Bool, sessionStored: Bool, tabsShowing: Bool) -> PendingLinkGate {
         if !signedIn && sessionStored { return .wait }
         guard tabsShowing, signedIn else { return .hold }

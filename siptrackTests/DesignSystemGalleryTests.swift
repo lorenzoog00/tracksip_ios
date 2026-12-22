@@ -334,6 +334,13 @@ private struct GalleryList: View {
                 }
             }
             DSListGroup {
+                DSToggleRow("Incognito", subtitle: "Friends won't see this night", icon: "eyeglasses",
+                            isOn: .constant(true))
+                DSPickerRow("Driver type", selection: .constant(0),
+                            segments: [(value: 0, title: "General"), (value: 1, title: "Novice")],
+                            note: "The limit most drivers have.")
+            }
+            DSListGroup {
                 DSListRow("Edit profile", size: .compact, accessory: .chevron, leading: {
                     DSIconTile(systemName: "person")
                 })

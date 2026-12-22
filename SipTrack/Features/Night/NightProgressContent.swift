@@ -13,9 +13,6 @@ struct NightProgressActions {
 /// night's Summary: the level now over the night's curve, in one card that opens the full
 /// chart; the numbers, the Summary's cells with the peak first; then the timeline.
 struct NightProgressContent: View {
-    /// Where the sheet scrolls when it opens at the timeline.
-    static let timelineAnchor = "timeline"
-
     private let snapshot: NightProgressSnapshot
     private let actions: NightProgressActions
 
@@ -35,7 +32,6 @@ struct NightProgressContent: View {
             }
             .padding(.top, DSSpacing.s)
             DSSectionLabel("Timeline")
-                .id(Self.timelineAnchor)
             timeline
             Text("Estimates from what you logged, not a breath test.")
                 .dsText(.footnote)
@@ -72,7 +68,7 @@ struct NightProgressContent: View {
     private var timeline: some View {
         if snapshot.timeline.isEmpty {
             DSEmptyState(systemImage: "wineglass", title: "Nothing logged yet",
-                         message: "Drinks and water show here as you log them.")
+                         message: "Drinks, water and food show here as you log them.")
                 .background(DSColor.surface, in: RoundedRectangle(cornerRadius: DSRadius.card, style: .continuous))
         } else {
             DSListGroup {
@@ -91,7 +87,7 @@ struct NightProgressContent: View {
                       leading: { tile },
                       trailing: {
                           HStack(spacing: DSSpacing.xs) {
-                              DSListValue(row.value)
+                              value(row)
                               Menu {
                                   removeButton(row)
                               } label: {
@@ -107,8 +103,15 @@ struct NightProgressContent: View {
         } else {
             DSListRow(row.title, subtitle: Text(row.subtitle),
                       leading: { tile },
-                      trailing: { DSListValue(row.value) })
+                      trailing: { value(row) })
                 .accessibilityElement(children: .combine)
+        }
+    }
+
+    @ViewBuilder
+    private func value(_ row: NightProgressSnapshot.Row) -> some View {
+        if let value = row.value {
+            DSListValue(value)
         }
     }
 

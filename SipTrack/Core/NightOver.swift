@@ -3,10 +3,11 @@
 //  SipTrack
 //
 //  The end of a night: which one just ended and how, what its "Night over" screen says,
-//  and when each part of the animation plays. `NightOverView` draws it.
+//  and when each part of the animation plays. `NightOverContent` draws it.
 //
 
-import SwiftUI
+import CoreGraphics
+import Foundation
 
 /// A night that just ended, waiting for its "Night over" screen.
 nonisolated struct NightEnding: Codable, Equatable, Sendable {
@@ -63,6 +64,11 @@ nonisolated enum NightOverTiming {
 
     static func ease(_ x: Double) -> Double {
         x < 0.5 ? 2 * x * x : 1 - pow(-2 * x + 2, 2) / 2
+    }
+
+    /// Returns when the animation that started at `start` has played to its end.
+    static func played(since start: Date) async {
+        try? await Task.sleep(for: .seconds(max(0, length - Date().timeIntervalSince(start))))
     }
 }
 
@@ -143,10 +149,6 @@ struct NightOverSummary {
         path.point(at: moment.time, bac: moment.bac, in: size, yMax: path.yMax(ceiling: nil))
     }
 
-    func curve(in size: CGSize) -> Path {
-        Path(path.cgPath(in: size, yMax: path.yMax(ceiling: nil)))
-    }
-
     /// Why it ended, when it wasn't the person who ended it here.
     var reason: String? {
         switch how {
@@ -163,7 +165,7 @@ struct NightOverSummary {
     /// An emptied glass mustn't read as sober.
     var stillDrunk: String? {
         guard bacNow > 0 else { return nil }
-        let level = String(format: "%.3f", bacNow)
+        let level = BACFormat.text(bacNow)
         let now = isRising ? "\(level) and still rising" : "Still \(level)"
         guard let soberAt else { return now }
         return "\(now) · sober around \(NightReview.time(soberAt))"

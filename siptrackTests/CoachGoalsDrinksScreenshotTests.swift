@@ -54,7 +54,7 @@ struct CoachGoalsDrinksScreenshotTests {
     private static func coach(_ reports: [CoachReport]? = nil, generating: String? = nil,
                               failed: Set<String> = [], enabled: Bool = true) -> CoachSnapshot {
         CoachSnapshot.make(
-            reports: reports ?? CoachSamples.reports, events: CoachSamples.events, generatingId: generating, failedIds: failed,
+            reports: reports ?? CoachSamples.reports, events: CoachSamples.events, generatingIds: generating.map { [$0] } ?? [], failedIds: failed,
             showsCalories: true, reportsEnabled: enabled,
             facts: { event in
                 let drinks = CoachSamples.entries.filter { $0.eventId == event.id }.reduce(0) { $0 + $1.quantity }
@@ -65,7 +65,7 @@ struct CoachGoalsDrinksScreenshotTests {
 
     private static var goalRows: [GoalRow] {
         CoachSamples.challenges.map {
-            GoalRow(ChallengeUtils.progress(challenge: $0, events: CoachSamples.events, entries: CoachSamples.entries,
+            GoalRow(ChallengeUtils.progress(challenge: $0, events: CoachSamples.events, entries: CoachSamples.entries, foods: [],
                                             drinkTypes: DrinkType.mergedWith(custom: CoachSamples.custom),
                                             profile: UserProfile()))
         }
@@ -73,7 +73,7 @@ struct CoachGoalsDrinksScreenshotTests {
 
     private static func goals(_ rows: [GoalRow]) -> AnyView {
         AnyView(GoalsContent(active: rows.filter { $0.tone == .active }, history: rows.filter { $0.tone != .active },
-                             suggestions: GoalFormat.suggestions(showsCalories: true), onCreate: {}, onDelete: { _ in }))
+                             suggestions: GoalFormat.suggestions(showsCalories: true), onCreate: {}, onPick: { _ in }, onDelete: { _ in }))
     }
 
     private static func drinks(highlights: Bool = false) -> AnyView {

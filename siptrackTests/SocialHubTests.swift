@@ -7,6 +7,7 @@ import Testing
 import Foundation
 import CoreGraphics
 import UIKit
+import SwiftUI
 @testable import siptrack
 
 @MainActor
@@ -180,7 +181,6 @@ struct SocialHubTests {
         #expect(DriveCountdown(hoursRemaining: 0.25).compactText == "~15m")
         #expect(DriveCountdown(hoursRemaining: 0.25).spokenText == "15 minutes")
         #expect(DriveCountdown(hoursRemaining: 2).spokenText == "2 hours")
-        #expect(DriveCountdown(hoursRemaining: 0).isZero)
     }
 
     // MARK: - Post inset corner
@@ -189,39 +189,72 @@ struct SocialHubTests {
     private let postSize = CGSize(width: 360, height: 480)
     private let topLeftInset = CGRect(x: 16, y: 16, width: 100, height: 133)
 
-    @Test func insetMirrorsIntoTheTopRight() {
+    @Test func insetMirrorsIntoEachCorner() {
         #expect(PostInsetCorner.topLeading.rect(from: topLeftInset, in: postSize) == topLeftInset)
         #expect(PostInsetCorner.topTrailing.rect(from: topLeftInset, in: postSize)
                 == CGRect(x: 244, y: 16, width: 100, height: 133))
-        #expect(PostInsetCorner.topLeading.opposite == .topTrailing)
-        #expect(PostInsetCorner.topTrailing.opposite == .topLeading)
+        #expect(PostInsetCorner.bottomTrailing.rect(from: topLeftInset, in: postSize)
+                == CGRect(x: 244, y: 331, width: 100, height: 133))
+        #expect(PostInsetCorner.bottomLeading.rect(from: topLeftInset, in: postSize)
+                == CGRect(x: 16, y: 331, width: 100, height: 133))
+        // VoiceOver moves it round, clockwise, through all four and back.
+        #expect(PostInsetCorner.topLeading.next == .topTrailing)
+        #expect(PostInsetCorner.topTrailing.next == .bottomTrailing)
+        #expect(PostInsetCorner.bottomTrailing.next == .bottomLeading)
+        #expect(PostInsetCorner.bottomLeading.next == .topLeading)
     }
 
-    @Test func insetDragStaysBetweenTheCorners() {
-        // From the left: rightwards only, at most to the other corner, 228 pt across.
-        #expect(PostInsetCorner.topLeading.dragOffset(50, from: topLeftInset, in: postSize) == 50)
-        #expect(PostInsetCorner.topLeading.dragOffset(-20, from: topLeftInset, in: postSize) == 0)
-        #expect(PostInsetCorner.topLeading.dragOffset(500, from: topLeftInset, in: postSize) == 228)
-        // From the right: leftwards only.
-        #expect(PostInsetCorner.topTrailing.dragOffset(-50, from: topLeftInset, in: postSize) == -50)
-        #expect(PostInsetCorner.topTrailing.dragOffset(20, from: topLeftInset, in: postSize) == 0)
-        #expect(PostInsetCorner.topTrailing.dragOffset(-500, from: topLeftInset, in: postSize) == -228)
+    @Test func insetDragFollowsTheFingerInsideTheMargins() {
+        let from = PostInsetCorner.topLeading
+        #expect(from.dragOffset(CGSize(width: 50, height: 80), from: topLeftInset, in: postSize)
+                == CGSize(width: 50, height: 80))
+        // Never out past the margins: 228 pt across, 315 pt down at most.
+        #expect(from.dragOffset(CGSize(width: -20, height: 900), from: topLeftInset, in: postSize)
+                == CGSize(width: 0, height: 315))
+        #expect(PostInsetCorner.bottomTrailing.dragOffset(CGSize(width: -500, height: -500),
+                                                          from: topLeftInset, in: postSize)
+                == CGSize(width: -228, height: -315))
+        // Each edge holds from where it is: no further left, up, right or down.
+        #expect(from.dragOffset(CGSize(width: -40, height: -40), from: topLeftInset, in: postSize) == .zero)
+        #expect(PostInsetCorner.topTrailing.dragOffset(CGSize(width: 40, height: -40), from: topLeftInset, in: postSize)
+                == .zero)
+        #expect(PostInsetCorner.bottomTrailing.dragOffset(CGSize(width: 40, height: 40), from: topLeftInset, in: postSize)
+                == .zero)
+        #expect(PostInsetCorner.bottomLeading.dragOffset(CGSize(width: -40, height: 40), from: topLeftInset, in: postSize)
+                == .zero)
     }
 
-    @Test func insetSettlesInTheCornerItIsHeadingFor() {
-        // Its middle starts 66 pt in; the post's middle is at 180.
-        #expect(PostInsetCorner.topLeading.settled(projectedX: 40, from: topLeftInset, in: postSize) == .topLeading)
-        #expect(PostInsetCorner.topLeading.settled(projectedX: 150, from: topLeftInset, in: postSize) == .topTrailing)
-        // From the right, its middle at 294: back past the post's middle, or not far enough.
-        #expect(PostInsetCorner.topTrailing.settled(projectedX: -150, from: topLeftInset, in: postSize) == .topLeading)
-        #expect(PostInsetCorner.topTrailing.settled(projectedX: -100, from: topLeftInset, in: postSize) == .topTrailing)
+    @Test func aLetGoInsetSpringsHomeOnlyWithoutReduceMotion() {
+        var spring = Transaction()
+        PostInsetDrag.reset(PostInsetDrag(reduceMotion: false), &spring)
+        #expect(spring.animation != nil)
+        var still = Transaction()
+        PostInsetDrag.reset(PostInsetDrag(reduceMotion: true), &still)
+        #expect(still.animation == nil)
+        // No drag, nothing to animate.
+        var none = Transaction()
+        PostInsetDrag.reset(nil, &none)
+        #expect(none.animation == nil)
     }
 
-    @Test func onlyASidewaysDragMovesTheInset() {
-        #expect(PostInsetCorner.isSideways(CGSize(width: 30, height: 5)))
-        #expect(PostInsetCorner.isSideways(CGSize(width: -30, height: 10)))
-        #expect(!PostInsetCorner.isSideways(CGSize(width: 5, height: 30)))
-        #expect(!PostInsetCorner.isSideways(CGSize(width: 10, height: -30)))
+    @Test func insetSettlesInTheNearestCorner() {
+        // Its middle starts at (66, 82); the post's middle is at (180, 240).
+        let from = PostInsetCorner.topLeading
+        #expect(from.settled(projected: CGSize(width: 40, height: 40), from: topLeftInset, in: postSize) == .topLeading)
+        #expect(from.settled(projected: CGSize(width: 150, height: 0), from: topLeftInset, in: postSize) == .topTrailing)
+        #expect(from.settled(projected: CGSize(width: 150, height: 200), from: topLeftInset, in: postSize)
+                == .bottomTrailing)
+        #expect(from.settled(projected: CGSize(width: 0, height: 200), from: topLeftInset, in: postSize)
+                == .bottomLeading)
+        // From the bottom right (middle at (294, 397.5)): a flick home, or not far enough.
+        let far = PostInsetCorner.bottomTrailing
+        #expect(far.settled(projected: CGSize(width: -250, height: -300), from: topLeftInset, in: postSize) == .topLeading)
+        #expect(far.settled(projected: CGSize(width: -50, height: -50), from: topLeftInset, in: postSize) == .bottomTrailing)
+        #expect(PostInsetCorner.bottomLeading.settled(projected: CGSize(width: 200, height: 0), from: topLeftInset,
+                                                      in: postSize) == .bottomTrailing)
+        // Exactly on the middle lines, (180, 240), it stays top-left.
+        #expect(from.settled(projected: CGSize(width: 114, height: 157.5), from: topLeftInset, in: postSize) == .topLeading)
+        #expect(PostInsetCorner.topTrailing.spokenName == "top right")
     }
 
     // MARK: - Settings
@@ -318,42 +351,16 @@ struct SocialHubTests {
         #expect(AppOrientation.mask(isPad: true, allowed: .portrait) == .all)
     }
 
-    // MARK: - The post trace
+    // MARK: - The old post trace
 
-    /// Only while the trace is on (`PostTrace.enabled`).
-    @Test(.enabled(if: PostTrace.enabled))
-    func thePostTraceKeepsLinesUntilTheyAreSent() throws {
-        // Other tests' lines first, so this one is in the next batch.
-        for _ in 0..<100 {
-            guard let earlier = PostTrace.unsent() else { break }
-            PostTrace.markSent(lines: earlier.lines)
-        }
-        let tag = "trace-test-\(UUID().uuidString.prefix(8))"
-        PostTrace.log(tag, "photo=abc123")
-        let batch = try #require(PostTrace.unsent())
-        #expect(batch.text.contains("\(tag) photo=abc123"))
-        #expect(batch.text.count <= PostTrace.maxSend)
-        // A server that doesn't log traces answers without `traced`: the lines stay.
-        PostTrace.handleAnswer(["warm": true], lines: batch.lines)
-        #expect(PostTrace.unsent()?.text.contains(tag) == true)
-        // One that logged them says so: exactly those lines go.
-        PostTrace.handleAnswer(["warm": true, "traced": true], lines: batch.lines)
-        #expect(PostTrace.unsent()?.text.contains(tag) != true)
-    }
-
-    /// Off, it keeps nothing and sends nothing, and an earlier build's lines go.
-    @Test(.disabled(if: PostTrace.enabled))
-    func thePostTraceOffKeepsNothing() {
-        PostTrace.log("trace-off-test", "photo=abc123")
-        #expect(PostTrace.unsent() == nil)
-        PostTrace.removeLeftovers()
+    /// The lines an earlier build kept on the phone go (the trace is now breadcrumbs in
+    /// Crashlytics, `Monitoring.step`).
+    @Test func theOldPostTraceFolderIsRemoved() throws {
         let folder = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("PostTrace", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        FirebaseMonitoring.removeOldPostTrace()
         #expect(FileManager.default.fileExists(atPath: folder.path) == false)
-    }
-
-    @Test func thePostTraceKeepsOnlyTheEndOfAnId() {
-        #expect(PostTrace.short("AbCdEfGhIjKlMnOpQrSt") == "OpQrSt")
     }
 
     // MARK: - The feed's rows
@@ -554,6 +561,29 @@ struct SocialHubTests {
         #expect(GuidedSetup.optionalEntryIsValid("  ", hasValue: false))
         #expect(GuidedSetup.optionalEntryIsValid("180", hasValue: true))
         #expect(!GuidedSetup.optionalEntryIsValid("18", hasValue: false))
+    }
+
+    @Test func socialPostsOnlyFromANightThatIsNotIncognitoWithAnAccountThatMayPost() {
+        let start = Date(timeIntervalSince1970: 1_700_000_000)
+        var night = NightEvent(id: "n", userId: nil, name: nil, startTime: start, endTime: nil, drivingMode: false,
+                               bacLimit: nil, notes: nil, aiReport: nil, createdAt: start)
+        #expect(PostingIdentity.username.canPost(during: night))
+        #expect(PostingIdentity.unknown.canPost(during: night))
+        #expect(!PostingIdentity.noUsername.canPost(during: night))
+        #expect(!PostingIdentity.username.canPost(during: nil))
+        night.incognito = true
+        #expect(!PostingIdentity.username.canPost(during: night))
+    }
+
+    @Test func aChoiceIsPresentedUntilTheBindingIsSetToFalse() {
+        var chosen: String? = "leo"
+        let presented = Binding(get: { chosen }, set: { chosen = $0 }).isPresent()
+        #expect(presented.wrappedValue)
+        presented.wrappedValue = true
+        #expect(chosen == "leo")
+        presented.wrappedValue = false
+        #expect(chosen == nil)
+        #expect(!presented.wrappedValue)
     }
 
     @Test func socialSignedOutAsksForAnAccountInsteadOfConnecting() {

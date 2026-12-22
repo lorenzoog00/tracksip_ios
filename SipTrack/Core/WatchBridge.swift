@@ -6,7 +6,8 @@ final class WatchBridge: NSObject, WCSessionDelegate {
 
     static let shared = WatchBridge()
 
-    weak var appState: AppState?
+    /// The night's stores and its changes. Set by `AppContainer`.
+    weak var app: AppLifecycle?
 
     private override init() {
         super.init()
@@ -17,34 +18,34 @@ final class WatchBridge: NSObject, WCSessionDelegate {
 
     // MARK: - Push state to Watch
 
+    /// Sends the Watch the night as it is now. It keeps the latest, so a Watch that was
+    /// away catches up when it wakes.
     func pushState() {
-        guard WCSession.default.isPaired,
+        guard WCSession.default.activationState == .activated,
+              WCSession.default.isPaired,
               WCSession.default.isWatchAppInstalled else { return }
-        guard let appState else { return }
+        try? WCSession.default.updateApplicationContext(WatchLink.message(snapshot()))
+    }
 
-        let drinkTypes = appState.allDrinkTypes.prefix(16).map { dt -> [String: Any] in
-            ["id": dt.id, "name": dt.name, "icon": dt.sfSymbol, "abv": dt.defaultAbv]
+    /// The night as the Watch shows it: its name, its drinks and its projected curve.
+    func snapshot(now: Date = .now) -> WatchLink.Snapshot {
+        guard let app else { return .empty }
+        let drinkTypes = app.drinkCatalog.allDrinkTypes
+        let choices = drinkTypes.prefix(16).map {
+            WatchLink.DrinkChoice(id: $0.id, name: $0.name, icon: $0.sfSymbol, abv: $0.defaultAbv)
         }
-
-        var ctx: [String: Any] = [
-            "hasActiveEvent": false,
-            "drinkTypes": drinkTypes
-        ]
-
-        if let event = appState.activeEvent {
-            let bac  = appState.currentBAC(for: event.id)
-            let beta = BACCalculator.eliminationRate(profile: appState.userProfile)
-            ctx["hasActiveEvent"]  = true
-            ctx["eventId"]         = event.id
-            ctx["eventName"]       = event.displayName
-            ctx["eventStart"]      = event.startTime.timeIntervalSince1970
-            ctx["drinkCount"]      = appState.totalDrinks(for: event.id)
-            ctx["currentBAC"]      = bac
-            ctx["bacTimestamp"]    = Date().timeIntervalSince1970
-            ctx["eliminationRate"] = beta
+        guard let event = app.nightStore.activeEvent else {
+            return WatchLink.Snapshot(night: nil, drinkTypes: choices)
         }
-
-        try? WCSession.default.updateApplicationContext(ctx)
+        let profile = app.profileStore.userProfile
+        let timeline = NightStats.timeline(app.nightStore.log(for: event), drinkTypes: drinkTypes, profile: profile)
+        let curve = BACCalculator.lockScreenSchedule(timeline, from: now,
+                                                     currentBAC: app.nightStore.currentBAC(for: event.id))
+        let night = WatchLink.Night(
+            id: event.id, name: event.displayName, drinkCount: app.nightStore.totalDrinks(for: event.id),
+            curve: curve.map { WatchLink.Sample(date: $0.date, bac: $0.bac) }
+        )
+        return WatchLink.Snapshot(night: night, drinkTypes: choices)
     }
 
     // MARK: - Incoming messages from Watch
@@ -52,56 +53,46 @@ final class WatchBridge: NSObject, WCSessionDelegate {
     nonisolated func session(_ session: WCSession,
                              didReceiveMessage message: [String: Any],
                              replyHandler: @escaping ([String: Any]) -> Void) {
-        guard let action = message["action"] as? String else {
-            replyHandler(["ok": false]); return
-        }
+        let request = WatchLink.read(WatchLink.Request.self, from: message)
         Task { @MainActor in
-            guard let appState else { replyHandler(["ok": false]); return }
-            switch action {
+            handle(request)
+            replyHandler(WatchLink.message(snapshot()))
+        }
+    }
 
-            case "startEvent":
-                // A night is already running (a double tap, or a second message before
-                // the Watch saw the new state), or nobody is signed in: start nothing,
-                // just send the Watch the current state.
-                let started = WatchBridge.mayStartNight(
-                    hasActiveNight: appState.activeEvent != nil,
-                    signedInUid: FirebaseManager.shared.currentUserId()
-                )
-                if started {
-                    appState.createEvent(name: nil, drivingMode: false, bacLimit: nil)
-                }
-                pushState()
-                replyHandler(["ok": started, "hasActiveEvent": appState.activeEvent != nil])
+    /// A message sent without waiting for an answer still counts.
+    nonisolated func session(_ session: WCSession, didReceiveMessage message: [String: Any]) {
+        let request = WatchLink.read(WatchLink.Request.self, from: message)
+        Task { @MainActor in
+            handle(request)
+            pushState()
+        }
+    }
 
-            case "addDrink":
-                guard let eventId = appState.activeEvent?.id,
-                      let typeId  = message["drinkTypeId"] as? String else {
-                    replyHandler(["ok": false]); return
-                }
-                appState.addDrink(eventId: eventId, drinkTypeId: typeId)
-                pushState()
-                replyHandler(["ok": true])
-
-            case "addWater":
-                guard let eventId = appState.activeEvent?.id else {
-                    replyHandler(["ok": false]); return
-                }
-                appState.addWater(eventId: eventId)
-                replyHandler(["ok": true])
-
-            case "endEvent":
-                let eventId = message["eventId"] as? String ?? appState.activeEvent?.id
-                if let id = eventId { appState.endEvent(id) }
-                pushState()
-                replyHandler(["ok": true])
-
-            case "requestState":
-                pushState()
-                replyHandler(["ok": true])
-
-            default:
-                replyHandler(["ok": false])
+    /// Does what the Watch asked. The night's own changes push the new state to the Watch.
+    func handle(_ request: WatchLink.Request?) {
+        guard let app, let request else { return }
+        let activeId = app.nightStore.activeEvent?.id
+        switch request {
+        case .requestState:
+            break
+        case .startNight:
+            // A night is already running (a double tap, or a second message before the
+            // Watch saw the new state), or nobody is signed in: start nothing.
+            if WatchBridge.mayStartNight(hasActiveNight: activeId != nil,
+                                         signedInUid: FirebaseManager.shared.currentUserId()) {
+                app.nightOps.createEvent(name: nil, drivingMode: false, bacLimit: nil)
             }
+        case .addDrink(let typeId):
+            guard let activeId, app.drinkCatalog.allDrinkTypes.contains(where: { $0.id == typeId }) else { return }
+            app.nightOps.addDrink(eventId: activeId, drinkTypeId: typeId)
+        case .addWater:
+            guard let activeId else { return }
+            app.nightOps.addWater(eventId: activeId)
+        case .endNight(let id):
+            // Only the night the Watch shows, and only while it is still running.
+            guard id == activeId else { return }
+            app.nightOps.endEvent(id)
         }
     }
 

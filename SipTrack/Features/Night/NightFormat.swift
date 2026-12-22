@@ -1,12 +1,7 @@
 import Foundation
 
-/// How a night's numbers are written, the same on the night in progress and on its Summary.
+/// How a night's numbers are written, the same on the night in progress, its Summary and Stats.
 nonisolated enum NightFormat {
-    /// "0.094%".
-    static func bac(_ value: Double) -> String {
-        String(format: "%.3f%%", value)
-    }
-
     /// "2.4": standard drinks, glasses, a pace.
     static func decimal(_ value: Double) -> String {
         String(format: "%.1f", value)

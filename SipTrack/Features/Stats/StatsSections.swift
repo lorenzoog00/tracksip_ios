@@ -15,7 +15,7 @@ struct AllTimeSection: View {
             DSStatGrid {
                 DSStatCell(value: "\(stats.totalEvents)", label: "Nights")
                 DSStatCell(value: "\(stats.totalDrinks)", label: "Drinks")
-                DSStatCell(value: StatsFormat.decimal(stats.avgDrinksPerNight), label: "Drinks per night")
+                DSStatCell(value: NightFormat.decimal(stats.avgDrinksPerNight), label: "Drinks per night")
                 DSStatCell(value: StatsFormat.minutes(stats.avgMinutesPerDrink), label: "Per drink")
                 DSStatCell(value: StatsFormat.grams(stats.totalAlcoholG), label: "Alcohol")
                 if showsCalories {
@@ -116,7 +116,7 @@ struct TypicalWeekCard: View {
                     StatsBarRow(
                         id: day.id, label: day.label,
                         fraction: highest > 0 ? day.value / highest : 0,
-                        value: day.nights > 0 ? StatsFormat.decimal(day.value) : "",
+                        value: day.nights > 0 ? NightFormat.decimal(day.value) : "",
                         emphasis: day.nights == 0 ? .empty : day.id == top?.id ? .top : .regular
                     )
                 },
@@ -167,7 +167,7 @@ struct MonthlySection: View {
                 DSStatGrid {
                     DSStatCell(value: "\(stats.totalEvents)", label: "Nights")
                     DSStatCell(value: "\(stats.totalDrinks)", label: "Drinks")
-                    DSStatCell(value: StatsFormat.decimal(stats.avgDrinksPerNight), label: "Drinks per night")
+                    DSStatCell(value: NightFormat.decimal(stats.avgDrinksPerNight), label: "Drinks per night")
                     if showsCalories {
                         DSStatCell(value: StatsFormat.whole(stats.totalCalories), label: "Calories")
                     } else {
@@ -175,7 +175,7 @@ struct MonthlySection: View {
                     }
                 }
                 if let record = stats.recordNight {
-                    DSSectionLabel("Best night")
+                    DSSectionLabel("Record night")
                     StatsNightRow(name: record.name, date: record.date, drinks: record.total)
                 }
                 if !stats.drinksByType.isEmpty {

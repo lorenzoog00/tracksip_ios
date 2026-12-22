@@ -137,6 +137,7 @@ struct NightStoreTests {
 
     @Test func theCloudOnlyAddsDrinksThisPhoneLacks() {
         let night = store()
+        night.events = [event("n1")]
         night.entries = [drink("d1", on: "n1", quantity: 1)]
 
         night.mergeCloudEntries([drink("d1", on: "n1", quantity: 9), drink("d2", on: "n1")])
@@ -162,9 +163,96 @@ struct NightStoreTests {
         #expect(NightStats.totalDrinks(log.entries) == 2)
         #expect(abs(NightStats.totalCalories(log.entries, drinkTypes: DrinkType.presets) - 306) < 1e-9)
 
-        night.removeLogs(ofEvent: "n1")
+        night.deleteEvent("n1")
         #expect(night.entries.map(\.id) == ["d2"])
         #expect(night.foodEntries.isEmpty)
         #expect(night.waterEntries.map(\.id) == ["w1"])
+    }
+
+    // MARK: - Nights
+
+    private func ended(_ id: String, userId: String?, startedHoursAgo hours: Double) -> NightEvent {
+        let start = Date().addingTimeInterval(-hours * 3600)
+        return NightEvent(id: id, userId: userId, name: nil, startTime: start, endTime: start.addingTimeInterval(3600),
+                          drivingMode: false, bacLimit: nil, notes: nil, aiReport: nil, createdAt: start)
+    }
+
+    @Test func aNightIsStartedChangedAndRemovedWithItsLogs() throws {
+        let night = store()
+        let started = night.createEvent(name: "Out", drivingMode: true, bacLimit: 0.05, userId: "me",
+                                        startTime: Date()) { $0.targetBAC = 0.06 }
+        _ = night.addDrink(eventId: started.id, drinkTypeId: "beer", quantity: 1, comment: nil,
+                           volumeOverride: nil, abvOverride: nil, servingSizeLabel: nil)
+        #expect(disk.loadEvents().map(\.targetBAC) == [0.06])
+
+        let changed = try #require(night.updateEvent(id: started.id) { $0.notes = "n" })
+        #expect(changed.notes == "n")
+        #expect(disk.loadEvents().first?.notes == "n")
+        #expect(night.updateEvent(id: "unknown") { $0.notes = "x" } == nil)
+
+        night.deleteEvent(started.id)
+        #expect(night.events.isEmpty && night.entries.isEmpty)
+        #expect(disk.loadEvents().isEmpty && disk.loadEntries().isEmpty)
+    }
+
+    @Test func theCloudAddsNightsAndMakesThemIncognitoButNeverPublic() {
+        let night = store()
+        var mine = event("n1")
+        mine.incognito = true
+        var shared = event("n2")
+        shared.notes = "local"
+        night.events = [mine, shared]
+        var cloudShared = shared
+        cloudShared.notes = "cloud"
+        cloudShared.incognito = true
+        var cloudMine = mine
+        cloudMine.incognito = false
+
+        #expect(night.mergeCloudEvents([cloudMine, cloudShared, event("n3")]).incognitoChanged)
+
+        #expect(night.events.map(\.id) == ["n1", "n2", "n3"])
+        #expect(night.events.map(\.incognito) == [true, true, nil])
+        #expect(night.events[1].notes == "local")
+        #expect(disk.loadEvents().map(\.id) == ["n1", "n2", "n3"])
+        #expect(!night.mergeCloudEvents([cloudShared]).incognitoChanged)
+    }
+
+    @Test func theRunningAndEndedNightsAreTheSignedInAccounts() {
+        let night = store()
+        var uid: String? = "me"
+        night.sources = NightSources(uid: { uid })
+        var running = event("live")
+        running.userId = "me"
+        var someoneElses = event("theirs")
+        someoneElses.userId = "them"
+        night.events = [someoneElses, running, ended("old", userId: "me", startedHoursAgo: 48),
+                        ended("recent", userId: "me", startedHoursAgo: 24), ended("other", userId: "them", startedHoursAgo: 30)]
+
+        #expect(night.activeEvent?.id == "live")
+        #expect(night.visibleEvents.map(\.id) == ["recent", "old"])
+
+        uid = nil
+        #expect(night.activeEvent == nil)
+        #expect(night.visibleEvents.isEmpty)
+    }
+
+    @Test func aNightsNumbersAreItsStatsWithTheSourcesProfileAndDrinks() throws {
+        let night = store()
+        var profile = UserProfile()
+        profile.weightKg = 60
+        night.sources = NightSources(profile: { profile })
+        let n = event("n1")
+        night.events = [n]
+        night.entries = [drink("d1", on: "n1", quantity: 2), drink("d2", on: "n2")]
+        let log = try #require(night.log(forEventId: "n1"))
+
+        #expect(night.currentBAC(for: "n1") == NightStats.currentBAC(log, drinkTypes: DrinkType.presets, profile: profile))
+        #expect(night.peakBAC(for: n) == NightStats.peakBAC(log, drinkTypes: DrinkType.presets, profile: profile))
+        #expect(night.totalDrinks(for: "n1") == 2)
+        #expect(night.currentBAC(for: "unknown") == 0)
+        #expect(night.log(forEventId: "unknown") == nil)
+        #expect(night.removalImpact(ofEntry: "d1") != nil)
+        #expect(night.removalImpact(ofEntry: "unknown") == nil)
+        #expect(night.nightReview(for: n).drinkCount == 2)
     }
 }

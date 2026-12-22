@@ -18,15 +18,16 @@ enum LockScreenDrinks {
 /// The drinks the Lock Screen and the Dynamic Island offer after the night's own: the ones
 /// chosen, numbered in their order, then the rest with a "+".
 struct LockScreenDrinksScreen: View {
-    @EnvironmentObject private var appState: AppState
+    @Environment(ProfileStore.self) private var profileStore
+    @Environment(DrinkCatalogStore.self) private var catalog
 
     private var chosenIds: [String] {
-        Array(appState.userProfile.liveActivityDrinkIds.prefix(LockScreenDrinks.limit))
+        Array(profileStore.userProfile.liveActivityDrinkIds.prefix(LockScreenDrinks.limit))
     }
 
     var body: some View {
-        let chosen = chosenIds.compactMap { id in appState.allDrinkTypes.first { $0.id == id } }
-        let more = appState.allDrinkTypes.filter { !chosenIds.contains($0.id) }
+        let chosen = chosenIds.compactMap { id in catalog.allDrinkTypes.first { $0.id == id } }
+        let more = catalog.allDrinkTypes.filter { !chosenIds.contains($0.id) }
         SettingsScrollPage("Lock Screen drinks") {
             SettingsSection("On your Lock Screen") {
                 if chosen.isEmpty {
@@ -81,8 +82,6 @@ struct LockScreenDrinksScreen: View {
 
     /// As the old picker did: the whole profile, not `updateSetting`.
     private func save(_ ids: [String]) {
-        var profile = appState.userProfile
-        profile.liveActivityDrinkIds = ids
-        appState.updateUserProfile(profile)
+        profileStore.edit { $0.liveActivityDrinkIds = ids }
     }
 }

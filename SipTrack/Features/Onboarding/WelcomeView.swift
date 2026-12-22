@@ -5,7 +5,7 @@ import SwiftUI
 /// small "Not now" that leaves for the tabs' signed-out screens. Signing in moves RootView
 /// on by itself, to the guided sign-up or straight to the app.
 struct WelcomeView: View {
-    @EnvironmentObject private var appState: AppState
+    @Environment(SessionStore.self) private var session
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @State private var isLoading = false
@@ -92,7 +92,7 @@ struct WelcomeView: View {
                     .multilineTextAlignment(.center)
             }
             SignInProviderButtons(isLoading: $isLoading, errorMessage: $errorMessage) {
-                appState.shouldShowAuth = false
+                session.shouldShowAuth = false
             }
 
             Button {
@@ -105,7 +105,7 @@ struct WelcomeView: View {
             .disabled(isLoading)
 
             OnboardingTextButton("Not now") {
-                appState.shouldShowAuth = false
+                session.shouldShowAuth = false
             }
             .disabled(isLoading)
 

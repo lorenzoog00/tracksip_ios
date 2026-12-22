@@ -39,6 +39,8 @@ struct NightReview {
     var standardDrinks: Double { BACCalculator.standardDrinks(alcoholGrams: alcoholGrams) }
     var peak: BACDataPoint? { NightStats.peak(timeline) }
     var path: BACPath { BACPath(timeline: timeline, start: event.startTime, end: end) }
+    /// The logs the review reads, up to its end.
+    var log: NightLog { NightLog(event: event, entries: entries, water: waters, food: foods) }
 
     init(event: NightEvent, entries: [DrinkEntry], waters: [WaterEntry], foods: [FoodEntry],
          drinkTypes: [DrinkType], profile: UserProfile, previousEvents: [NightEvent], now: Date = .now) {
@@ -51,10 +53,8 @@ struct NightReview {
         self.waters = water
         let food = foods.filter { $0.eventId == event.id && $0.timestamp <= end }
         self.foods = food
-        self.timeline = BACCalculator.bacTimeline(
-            entries: logged, drinkTypes: drinkTypes, profile: profile, eventStart: event.startTime,
-            stomachState: event.stomachState ?? .empty, stomachStateTimestamp: event.stomachStateTimestamp, foodEntries: food
-        )
+        self.timeline = NightStats.timeline(NightLog(event: event, entries: logged, water: water, food: food),
+                                            drinkTypes: drinkTypes, profile: profile)
         let doses = logged.map { (time: $0.timestamp, grams: Self.grams($0, drinkTypes: drinkTypes)) }.filter { $0.grams > 0 }
         self.dose = doses
         self.calories = NightStats.totalCalories(logged, drinkTypes: drinkTypes)
@@ -102,7 +102,7 @@ struct NightReview {
             let note = minutes > 0 ? " · \(minutes) min after the last drink logged" : ""
             let title = peak.date > end ? "Projected peak after close" : "Estimated peak"
             result.append(Highlight(id: "peak", icon: "waveform.path.ecg", title: title,
-                detail: String(format: "%.3f%% at %@", peak.bac, Self.time(peak.date)) + note,
+                detail: "\(BACFormat.percent(peak.bac)) at \(Self.time(peak.date))" + note,
                 time: peak.date, relatedTime: last == peak.date ? nil : last))
         }
         if let first = dose.first?.time, let last = dose.last?.time, last > first {
@@ -280,10 +280,7 @@ struct BACPath {
     }
 }
 
-extension AppState {
-    /// A night's review as of `now`: a night in progress ends there.
-    func nightReview(for event: NightEvent, now: Date = .now) -> NightReview {
-        NightReview(event: event, entries: entries, waters: waterEntries, foods: foodEntries,
-                    drinkTypes: allDrinkTypes, profile: userProfile, previousEvents: visibleEvents, now: now)
-    }
+extension String {
+    /// The text closed with one period: a time that ends in "a.m." gets no second one.
+    var sentence: String { hasSuffix(".") ? self : self + "." }
 }

@@ -203,7 +203,7 @@ struct BACCalculatorKineticsTests {
 
     // MARK: - M-M-consistent time-to-sober
 
-    @Test func hoursToZeroBAC_isLongerThanLinear() {
+    @Test func hoursToReduceBAC_isLongerThanLinear() {
         // The M-M tail means clearing the last stretch takes longer than ΔC/β.
         let beta = 0.015
         let mm = BACCalculator.hoursToReduceBAC(from: 0.08, to: BACCalculator.michaelisKm, beta: beta)
@@ -211,9 +211,12 @@ struct BACCalculatorKineticsTests {
         #expect(mm > linear)
     }
 
-    @Test func hoursToZeroBAC_belowFloor_returnsZero() {
-        #expect(BACCalculator.hoursToZeroBAC(0) == 0)
-        #expect(BACCalculator.hoursToZeroBAC(0.0003) == 0)
+    @Test func hoursUntilSober_belowFloor_returnsZero() {
+        let now = Date()
+        for bac in [0, 0.0003] {
+            #expect(BACCalculator.hoursUntilUnder(BACCalculator.bacFloor, curve: [], from: now,
+                                                  currentBAC: bac, beta: 0.015) == 0)
+        }
     }
 
     // MARK: - Zero-tolerance driving threshold
@@ -258,26 +261,6 @@ struct BACCalculatorKineticsTests {
         #expect(BACCalculator.drinksInLastHour(entries: entries) == 1)
     }
 
-    // MARK: - Peak BAC uses the caller's elimination rate
-
-    @Test func estimatePeakBAC_honoursExplicitBeta() {
-        let profile = maleProfile(weight: 80)
-        let start = Date().addingTimeInterval(-3600)
-        let entries = [
-            beer("a", at: start),
-            beer("b", at: start.addingTimeInterval(1800))
-        ]
-        let r = BACCalculator.profileR(profile: profile)
-        let fastMetaboliser = BACCalculator.estimatePeakBAC(
-            entries: entries, drinkTypes: DrinkType.presets, weightKg: profile.weightKg,
-            sex: profile.sex, eventStart: start, r: r, beta: 0.030
-        )
-        let slowMetaboliser = BACCalculator.estimatePeakBAC(
-            entries: entries, drinkTypes: DrinkType.presets, weightKg: profile.weightKg,
-            sex: profile.sex, eventStart: start, r: r, beta: 0.008
-        )
-        #expect(slowMetaboliser > fastMetaboliser)
-    }
     // MARK: - Per-drink contributions
 
     @Test func contributions_differForEqualGramsShotAndBeer() {
