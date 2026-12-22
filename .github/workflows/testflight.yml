@@ -113,8 +113,16 @@ jobs:
           security list-keychains -d user | tr -d '"' | awk '{$1=$1};1' > "$RUNNER_TEMP/keychains-before.txt"
           echo "SIGNING_KEYCHAIN=$KEYCHAIN" >> "$GITHUB_ENV"
 
+          # The archive and export unlock it again, and the archive signs only from it
+          # (--keychain): the owner's login keychain holds other "Apple Development: Lorenzo
+          # Orozco" identities, and codesign picking one of them while the screen is locked
+          # fails with errSecInternalComponent (release 1.0.37).
+          echo "::add-mask::$KEYCHAIN_PASSWORD"
+          echo "SIGNING_KEYCHAIN_PASSWORD=$KEYCHAIN_PASSWORD" >> "$GITHUB_ENV"
+
           security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
-          security set-keychain-settings -lut 3600 "$KEYCHAIN"
+          # -u and -t, not -l: no lock when the Mac sleeps, only after an hour unused.
+          security set-keychain-settings -ut 3600 "$KEYCHAIN"
           security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
 
           # import_p12 SECRET_NAME BASE64 PASSWORD
@@ -242,6 +250,12 @@ jobs:
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
         run: |
           set -o pipefail
+          security unlock-keychain -p "$SIGNING_KEYCHAIN_PASSWORD" "$SIGNING_KEYCHAIN"
+          # Keeps the display, and so the screen lock, away until the archive is signed.
+          caffeinate -dimsu -w $$ &
+          # Only the run's keychain while signing, so Xcode cannot pick a same-named identity
+          # from the owner's login keychain; "Remove the signing keychain" puts the list back.
+          security list-keychains -d user -s "$SIGNING_KEYCHAIN"
           xcodebuild archive \
             -project "$PROJECT" \
             -scheme "$SCHEME" \
@@ -254,7 +268,9 @@ jobs:
             -authenticationKeyIssuerID "$ASC_ISSUER_ID" \
             CURRENT_PROJECT_VERSION=${{ steps.version.outputs.build }} \
             DEVELOPMENT_TEAM="$TEAM_ID" \
+            OTHER_CODE_SIGN_FLAGS="--keychain $SIGNING_KEYCHAIN" \
             -quiet
+          security list-keychains -d user -s "$SIGNING_KEYCHAIN" login.keychain-db
 
       - name: Export IPA
         env:
@@ -276,6 +292,8 @@ jobs:
           PLIST
 
           set -o pipefail
+          security unlock-keychain -p "$SIGNING_KEYCHAIN_PASSWORD" "$SIGNING_KEYCHAIN"
+          caffeinate -dimsu -w $$ &
           xcodebuild -exportArchive \
             -archivePath "$RUNNER_TEMP/SipTrack.xcarchive" \
             -exportOptionsPlist "$RUNNER_TEMP/ExportOptions.plist" \
