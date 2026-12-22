@@ -76,17 +76,41 @@ final class DataStore {
 
     /// A list read one record at a time: a record that no longer decodes (a field a newer
     /// version wrote, a file cut short) is left out on its own, not the whole list with it.
-    private func loadList<Element: Codable>(_ type: Element.Type, key: String) -> [Element] {
-        guard let data = try? Data(contentsOf: url(key: key)) else { return [] }
-        guard let records = try? decoder.decode([Lossy<Element>].self, from: data) else {
-            keepUnreadable(data, key: key, dropped: nil)
-            return []
+    /// Records kept aside earlier that read now (an update taught the app a new field) come back
+    /// on their own (`recoverUnreadable`).
+    private func loadList<Element: Codable & Identifiable>(_ type: Element.Type, key: String) -> [Element] {
+        var kept: [Element] = []
+        if let data = try? Data(contentsOf: url(key: key)) {
+            if let records = try? decoder.decode([Lossy<Element>].self, from: data) {
+                kept = records.compactMap(\.value)
+                if kept.count < records.count { keepUnreadable(data, key: key, dropped: records.count - kept.count) }
+            } else {
+                keepUnreadable(data, key: key, dropped: nil)
+            }
         }
-        let kept = records.compactMap(\.value)
-        if kept.count < records.count {
-            keepUnreadable(data, key: key, dropped: records.count - kept.count)
+        return recoverUnreadable(into: kept, key: key)
+    }
+
+    /// The records of `key`'s kept copies that read now and `list` lacks join it, and leave the
+    /// copy: it holds only what still does not read, and goes once empty. The list is saved first,
+    /// so a record is never in neither. Nothing happens while writes are held.
+    private func recoverUnreadable<Element: Codable & Identifiable>(into list: [Element], key: String) -> [Element] {
+        guard !holdsWrites else { return list }
+        var list = list
+        for copy in unreadableCopies() where copy.lastPathComponent.hasPrefix(key + Self.unreadableMarker) {
+            guard let data = try? Data(contentsOf: copy),
+                  let raw = (try? JSONSerialization.jsonObject(with: data)) as? [Any] else { continue }
+            var unread: [Any] = []
+            for item in raw {
+                let record = (try? JSONSerialization.data(withJSONObject: item)).flatMap { try? decoder.decode(Element.self, from: $0) }
+                if let record { if !list.contains(where: { $0.id == record.id }) { list.append(record) } } else { unread.append(item) }
+            }
+            guard unread.count < raw.count else { continue }
+            save(list, key: key)
+            if unread.isEmpty { try? FileManager.default.removeItem(at: copy) }
+            else { try? JSONSerialization.data(withJSONObject: unread).write(to: copy, options: .atomic) }
         }
-        return kept
+        return list
     }
 
     /// Keeps a copy of a file that did not read whole beside it, once per content, and reports
@@ -105,6 +129,13 @@ final class DataStore {
     func unreadableCopies() -> [URL] {
         let files = (try? FileManager.default.contentsOfDirectory(at: containerURL, includingPropertiesForKeys: nil)) ?? []
         return files.filter { $0.lastPathComponent.contains(Self.unreadableMarker) }
+    }
+
+    /// Reads the list at `key`, changes it and saves it.
+    private func edit<Element: Codable & Identifiable>(_ type: Element.Type, _ key: String, _ change: (inout [Element]) -> Void) {
+        var list = loadList(type, key: key)
+        change(&list)
+        save(list, key: key)
     }
 
     private func save<T: Codable>(_ value: T, key: String) {
@@ -141,18 +172,10 @@ final class DataStore {
         return event
     }
 
-    func updateEvent(_ event: NightEvent) {
-        var events = loadEvents()
-        if let idx = events.firstIndex(where: { $0.id == event.id }) {
-            events[idx] = event
-        }
-        saveEvents(events)
-    }
+    func updateEvent(_ event: NightEvent) { edit(NightEvent.self, "siptrack_events") { $0.replace(event) } }
 
     func deleteEvent(_ id: String) {
-        var events = loadEvents()
-        events.removeAll { $0.id == id }
-        saveEvents(events)
+        edit(NightEvent.self, "siptrack_events") { $0.removeAll { $0.id == id } }
         var stories = load([String: NightStoryState].self, key: "siptrack_night_stories") ?? [:]
         if stories.removeValue(forKey: id) != nil { saveNightStories(stories) }
         if let video = savedNightStoryVideo(eventId: id) {
@@ -160,15 +183,9 @@ final class DataStore {
         }
         try? FileManager.default.removeItem(at: nightPhotoFolder(eventId: id))
         // Cascade-delete entries and water
-        var entries = loadEntries()
-        entries.removeAll { $0.eventId == id }
-        saveEntries(entries)
-        var water = loadWaterEntries()
-        water.removeAll { $0.eventId == id }
-        saveWaterEntries(water)
-        var food = loadFoodEntries()
-        food.removeAll { $0.eventId == id }
-        saveFoodEntries(food)
+        edit(DrinkEntry.self, "siptrack_entries") { $0.removeAll { $0.eventId == id } }
+        edit(WaterEntry.self, "siptrack_water") { $0.removeAll { $0.eventId == id } }
+        edit(FoodEntry.self, "siptrack_food") { $0.removeAll { $0.eventId == id } }
         // Forget that its ceiling haptic fired, or that file only ever grows. Written
         // only when the id is there, so a night that never fired creates nothing.
         var crossed = loadCeilingCrossedEventIds()
@@ -196,25 +213,11 @@ final class DataStore {
         save(entries, key: "siptrack_entries")
     }
 
-    func addEntry(_ entry: DrinkEntry) {
-        var entries = loadEntries()
-        entries.append(entry)
-        saveEntries(entries)
-    }
+    func addEntry(_ entry: DrinkEntry) { edit(DrinkEntry.self, "siptrack_entries") { $0.append(entry) } }
 
-    func updateEntry(_ entry: DrinkEntry) {
-        var entries = loadEntries()
-        if let idx = entries.firstIndex(where: { $0.id == entry.id }) {
-            entries[idx] = entry
-        }
-        saveEntries(entries)
-    }
+    func updateEntry(_ entry: DrinkEntry) { edit(DrinkEntry.self, "siptrack_entries") { $0.replace(entry) } }
 
-    func deleteEntry(_ id: String) {
-        var entries = loadEntries()
-        entries.removeAll { $0.id == id }
-        saveEntries(entries)
-    }
+    func deleteEntry(_ id: String) { edit(DrinkEntry.self, "siptrack_entries") { $0.removeAll { $0.id == id } } }
 
     // MARK: - Water Entries
 
@@ -226,17 +229,9 @@ final class DataStore {
         save(entries, key: "siptrack_water")
     }
 
-    func addWaterEntry(_ entry: WaterEntry) {
-        var entries = loadWaterEntries()
-        entries.append(entry)
-        saveWaterEntries(entries)
-    }
+    func addWaterEntry(_ entry: WaterEntry) { edit(WaterEntry.self, "siptrack_water") { $0.append(entry) } }
 
-    func deleteWaterEntry(_ id: String) {
-        var entries = loadWaterEntries()
-        entries.removeAll { $0.id == id }
-        saveWaterEntries(entries)
-    }
+    func deleteWaterEntry(_ id: String) { edit(WaterEntry.self, "siptrack_water") { $0.removeAll { $0.id == id } } }
 
     // MARK: - Food Entries
 
@@ -248,17 +243,9 @@ final class DataStore {
         save(entries, key: "siptrack_food")
     }
 
-    func addFoodEntry(_ entry: FoodEntry) {
-        var entries = loadFoodEntries()
-        entries.append(entry)
-        saveFoodEntries(entries)
-    }
+    func addFoodEntry(_ entry: FoodEntry) { edit(FoodEntry.self, "siptrack_food") { $0.append(entry) } }
 
-    func deleteFoodEntry(_ id: String) {
-        var entries = loadFoodEntries()
-        entries.removeAll { $0.id == id }
-        saveFoodEntries(entries)
-    }
+    func deleteFoodEntry(_ id: String) { edit(FoodEntry.self, "siptrack_food") { $0.removeAll { $0.id == id } } }
 
     // MARK: - Drink Types
 
@@ -457,6 +444,13 @@ final class DataStore {
         try? FileManager.default.removeItem(at: url(key: "siptrack_night_stories"))
         try? FileManager.default.removeItem(at: nightStoryVideoFolder)
         try? FileManager.default.removeItem(at: Self.nightPhotosRoot(in: mediaContainerURL))
+    }
+}
+
+private extension Array where Element: Identifiable {
+    /// Puts `record` in place of the one with its id, if there is one.
+    mutating func replace(_ record: Element) {
+        if let i = firstIndex(where: { $0.id == record.id }) { self[i] = record }
     }
 }
 
