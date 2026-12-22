@@ -14,7 +14,7 @@ struct CoachReportsScreen: View {
     var body: some View {
         let snapshot = CoachSnapshot.make(
             reports: coach.coachReports, events: nights.events,
-            generatingId: coach.generatingCoachReportId, failedIds: coach.failedCoachReportIds,
+            generatingIds: coach.generatingCoachReportIds, failedIds: coach.failedCoachReportIds,
             showsCalories: profile.showsCalories, reportsEnabled: profile.userProfile.aiReportsEnabled == true,
             facts: { CoachSnapshot.NightFacts(drinks: nights.totalDrinks(for: $0.id), peak: nights.peakBAC(for: $0)) }
         )

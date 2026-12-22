@@ -29,6 +29,18 @@ final class DataStore {
     /// exist only on this phone) with them. Saves are skipped while it is set.
     var holdsWrites = false
 
+    /// Told when a file could not be read whole: some of its records, or all of it, were left
+    /// out. A copy of the file as it was is kept beside it first (`<key>.unreadable-<hash>.json`),
+    /// so the next save does not lose them for good. Set by `AppContainer`.
+    var reportUnreadable: (Unreadable) -> Void = { _ in }
+
+    /// A file that did not read whole, for Monitoring: which one, and how many records were
+    /// left out (nil: none could be read).
+    struct Unreadable: Error, Equatable {
+        let key: String
+        let droppedRecords: Int?
+    }
+
     private init() {
         directory = nil
         encoder.dateEncodingStrategy = .iso8601
@@ -50,9 +62,49 @@ final class DataStore {
         containerURL.appendingPathComponent("\(key).json")
     }
 
+    /// A missing file is nil. A file that no longer decodes is nil too, after a copy of it is
+    /// kept (`keepUnreadable`).
     private func load<T: Codable>(_ type: T.Type, key: String) -> T? {
         guard let data = try? Data(contentsOf: url(key: key)) else { return nil }
-        return try? decoder.decode(type, from: data)
+        do {
+            return try decoder.decode(type, from: data)
+        } catch {
+            keepUnreadable(data, key: key, dropped: nil)
+            return nil
+        }
+    }
+
+    /// A list read one record at a time: a record that no longer decodes (a field a newer
+    /// version wrote, a file cut short) is left out on its own, not the whole list with it.
+    private func loadList<Element: Codable>(_ type: Element.Type, key: String) -> [Element] {
+        guard let data = try? Data(contentsOf: url(key: key)) else { return [] }
+        guard let records = try? decoder.decode([Lossy<Element>].self, from: data) else {
+            keepUnreadable(data, key: key, dropped: nil)
+            return []
+        }
+        let kept = records.compactMap(\.value)
+        if kept.count < records.count {
+            keepUnreadable(data, key: key, dropped: records.count - kept.count)
+        }
+        return kept
+    }
+
+    /// Keeps a copy of a file that did not read whole beside it, once per content, and reports
+    /// it. Every load reads the file again, so the same content is copied and reported once.
+    private func keepUnreadable(_ data: Data, key: String, dropped: Int?) {
+        let copy = containerURL.appendingPathComponent(
+            "\(key)\(Self.unreadableMarker)\(Self.sha256Hex(data).prefix(12)).json")
+        guard !FileManager.default.fileExists(atPath: copy.path) else { return }
+        try? data.write(to: copy, options: .atomic)
+        reportUnreadable(Unreadable(key: key, droppedRecords: dropped))
+    }
+
+    private static let unreadableMarker = ".unreadable-"
+
+    /// The copies `keepUnreadable` kept, for a test or a support request.
+    func unreadableCopies() -> [URL] {
+        let files = (try? FileManager.default.contentsOfDirectory(at: containerURL, includingPropertiesForKeys: nil)) ?? []
+        return files.filter { $0.lastPathComponent.contains(Self.unreadableMarker) }
     }
 
     private func save<T: Codable>(_ value: T, key: String) {
@@ -64,7 +116,7 @@ final class DataStore {
     // MARK: - Events
 
     func loadEvents() -> [NightEvent] {
-        load([NightEvent].self, key: "siptrack_events") ?? []
+        loadList(NightEvent.self, key: "siptrack_events")
     }
 
     func saveEvents(_ events: [NightEvent]) {
@@ -126,7 +178,7 @@ final class DataStore {
     // MARK: - Drink Entries
 
     func loadEntries() -> [DrinkEntry] {
-        load([DrinkEntry].self, key: "siptrack_entries") ?? []
+        loadList(DrinkEntry.self, key: "siptrack_entries")
     }
 
     func saveEntries(_ entries: [DrinkEntry]) {
@@ -156,7 +208,7 @@ final class DataStore {
     // MARK: - Water Entries
 
     func loadWaterEntries() -> [WaterEntry] {
-        load([WaterEntry].self, key: "siptrack_water") ?? []
+        loadList(WaterEntry.self, key: "siptrack_water")
     }
 
     func saveWaterEntries(_ entries: [WaterEntry]) {
@@ -178,7 +230,7 @@ final class DataStore {
     // MARK: - Food Entries
 
     func loadFoodEntries() -> [FoodEntry] {
-        load([FoodEntry].self, key: "siptrack_food") ?? []
+        loadList(FoodEntry.self, key: "siptrack_food")
     }
 
     func saveFoodEntries(_ entries: [FoodEntry]) {
@@ -200,7 +252,7 @@ final class DataStore {
     // MARK: - Drink Types
 
     func loadCustomDrinkTypes() -> [DrinkType] {
-        load([DrinkType].self, key: "siptrack_drink_types") ?? []
+        loadList(DrinkType.self, key: "siptrack_drink_types")
     }
 
     func saveCustomDrinkTypes(_ types: [DrinkType]) {
@@ -220,7 +272,7 @@ final class DataStore {
     // MARK: - Challenges
 
     func loadChallenges() -> [Challenge] {
-        load([Challenge].self, key: "siptrack_challenges") ?? []
+        loadList(Challenge.self, key: "siptrack_challenges")
     }
 
     func saveChallenges(_ challenges: [Challenge]) {
@@ -230,7 +282,7 @@ final class DataStore {
     // MARK: - Coach Reports
 
     func loadCoachReports() -> [CoachReport] {
-        load([CoachReport].self, key: "siptrack_coach_reports") ?? []
+        loadList(CoachReport.self, key: "siptrack_coach_reports")
     }
 
     func saveCoachReports(_ reports: [CoachReport]) {
@@ -240,7 +292,7 @@ final class DataStore {
     // MARK: - Night Recoveries
 
     func loadNightRecoveries() -> [NightRecovery] {
-        load([NightRecovery].self, key: "siptrack_night_recoveries") ?? []
+        loadList(NightRecovery.self, key: "siptrack_night_recoveries")
     }
 
     func saveNightRecoveries(_ recoveries: [NightRecovery]) {
@@ -330,7 +382,11 @@ final class DataStore {
     }
 
     private nonisolated static func sha256Hex(_ text: String) -> String {
-        SHA256.hash(data: Data(text.utf8)).map { String(format: "%02x", $0) }.joined()
+        sha256Hex(Data(text.utf8))
+    }
+
+    private nonisolated static func sha256Hex(_ data: Data) -> String {
+        SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
     }
 
     /// The folder of one night's photos. Not private so that a test can put a file in it.
@@ -377,6 +433,10 @@ final class DataStore {
         for key in keys {
             try? FileManager.default.removeItem(at: url(key: key))
         }
+        // The account's records kept from files that did not read whole go with it.
+        for copy in unreadableCopies() {
+            try? FileManager.default.removeItem(at: copy)
+        }
         try? FileManager.default.removeItem(at: nightStoryVideoFolder)
     }
 
@@ -386,5 +446,14 @@ final class DataStore {
         try? FileManager.default.removeItem(at: url(key: "siptrack_night_stories"))
         try? FileManager.default.removeItem(at: nightStoryVideoFolder)
         try? FileManager.default.removeItem(at: Self.nightPhotosRoot(in: mediaContainerURL))
+    }
+}
+
+/// One record of a list, or nil when it no longer decodes, so the rest still read.
+private struct Lossy<Value: Decodable>: Decodable {
+    let value: Value?
+
+    init(from decoder: Decoder) throws {
+        value = try? Value(from: decoder)
     }
 }

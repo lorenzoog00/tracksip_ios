@@ -55,7 +55,7 @@ struct CoachFormatTests {
 
     @Test func givesEachReportItsStateNewestFirst() {
         let snapshot = CoachSnapshot.make(
-            reports: CoachSamples.reports, events: CoachSamples.events, generatingId: "w-49", failedIds: ["m-11"],
+            reports: CoachSamples.reports, events: CoachSamples.events, generatingIds: ["w-49"], failedIds: ["m-11"],
             showsCalories: true, reportsEnabled: true,
             facts: { _ in CoachSnapshot.NightFacts(drinks: 4, peak: 0.07) }
         )

@@ -21,6 +21,8 @@ final class CloudSync {
     private let nightOps: NightOperations
     /// False while the phone's files are unread (`AppLifecycle.localDataReady`).
     private let isReady: () -> Bool
+    /// The "Retry" under way, if any.
+    private var retry: Task<Void, Never>?
 
     init(service: any CloudSyncService, nights: NightStore, catalog: DrinkCatalogStore, challenges: ChallengesStore,
          profile: ProfileStore, session: SessionStore, coach: CoachStore, liveNight: LiveNightController,
@@ -46,9 +48,12 @@ final class CloudSync {
     }
 
     /// The push every store uses: a change that still fails after the retries lights "Sync failed".
+    /// The changes go out one at a time, in the order they were made, so a delete and its
+    /// undo, or two quick edits of one night, reach the account as they happened.
     static func push(_ service: any CloudSyncService, failed: @escaping @MainActor () -> Void) -> NightOperations.Push {
-        { operation in
-            Task {
+        let queue = CloudWriteQueue()
+        return { operation in
+            queue.enqueue {
                 let ok = await service.attempt(operation)
                 if !ok { failed() }
             }
@@ -70,10 +75,14 @@ final class CloudSync {
         session.refreshQuietly()
     }
 
+    /// "Retry": pulls the account, then sends everything on this phone again. A tap while it
+    /// runs starts nothing more.
     func retrySync() {
+        guard retry == nil else { return }
         session.syncFailed = false
         sharedNight.resend()
-        Task {
+        retry = Task {
+            defer { retry = nil }
             apply(await service.pullUserData())
             var failed = false
             let fb = service
@@ -127,5 +136,25 @@ final class CloudSync {
         // A stats publish held for this merge (sign-in, launch, a stale foreground, or a
         // night ended before it) goes now. A failed pull keeps it held.
         if profileStats.held { profileStats.publish() }
+    }
+}
+
+/// Runs the account writes one after another, each after the one before it has finished,
+/// retries included.
+@MainActor
+final class CloudWriteQueue {
+    private var last: Task<Void, Never>?
+
+    func enqueue(_ work: @escaping @MainActor () async -> Void) {
+        let previous = last
+        last = Task {
+            await previous?.value
+            await work()
+        }
+    }
+
+    /// Waits for every write enqueued so far. For tests.
+    func drain() async {
+        await last?.value
     }
 }

@@ -88,24 +88,24 @@ extension CoachSnapshot {
         let peak: Double
     }
 
-    static func make(reports: [CoachReport], events: [NightEvent], generatingId: String?,
+    static func make(reports: [CoachReport], events: [NightEvent], generatingIds: Set<String>,
                      failedIds: Set<String>, showsCalories: Bool, reportsEnabled: Bool,
                      facts: (NightEvent) -> NightFacts) -> CoachSnapshot {
         func items(_ type: ReportType) -> [CoachReportItem] {
             reports.filter { $0.type == type }
                 .sorted { $0.createdAt > $1.createdAt }
-                .map { item(for: $0, events: events, generatingId: generatingId, failedIds: failedIds,
+                .map { item(for: $0, events: events, generatingIds: generatingIds, failedIds: failedIds,
                             showsCalories: showsCalories, facts: facts) }
         }
         return CoachSnapshot(reportsEnabled: reportsEnabled, weekly: items(.weekly), monthly: items(.monthly),
                              comparisons: items(.comparison))
     }
 
-    static func item(for report: CoachReport, events: [NightEvent], generatingId: String?,
+    static func item(for report: CoachReport, events: [NightEvent], generatingIds: Set<String>,
                      failedIds: Set<String>, showsCalories: Bool,
                      facts: (NightEvent) -> NightFacts) -> CoachReportItem {
         let status: CoachReportItem.Status
-        if generatingId == report.id {
+        if generatingIds.contains(report.id) {
             status = .writing
         } else if failedIds.contains(report.id) {
             status = .failed
@@ -137,7 +137,7 @@ extension CoachSnapshot {
                 )
             }
         }
-        return CoachReportItem(id: report.id, period: period, status: status, canCancel: generatingId == report.id,
+        return CoachReportItem(id: report.id, period: period, status: status, canCancel: generatingIds.contains(report.id),
                                headline: body.headline, summary: body.summary, sections: body.sections,
                                nights: nights)
     }

@@ -77,6 +77,12 @@ final class AppContainer {
         monitoring.set(.appVersion(AppVersion.current))
         // Before anything calls the backend: every call reports its failures through it.
         FirebaseManager.shared.monitoring = monitoring
+        // Before the stores load: a file that does not read whole is copied aside and reported.
+        DataStore.shared.reportUnreadable = { unreadable in
+            monitoring.step("storage.unreadable",
+                            "file=\(unreadable.key) dropped=\(unreadable.droppedRecords.map(String.init) ?? "all")")
+            monitoring.error(unreadable, where: "storage.load")
+        }
         FirebaseMonitoring.removeOldPostTrace()
         let auth = FirebaseAuthService()
         let state = AppLifecycle(profile: ProfileStore(storage: DataStore.shared), session: SessionStore(auth: auth),

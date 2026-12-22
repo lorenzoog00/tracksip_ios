@@ -31,7 +31,8 @@ struct CoachSources {
 @Observable
 final class CoachStore {
     var coachReports: [CoachReport] = []
-    var generatingCoachReportId: String?
+    /// The reports being written now: a weekly and a monthly can be at once.
+    var generatingCoachReportIds: Set<String> = []
     var failedCoachReportIds: Set<String> = []
 
     @ObservationIgnored private let storage: any CoachReportStorage
@@ -230,9 +231,9 @@ final class CoachStore {
     /// Asks for the report, waits for the model to write it, and keeps it. `ready`: once it is in.
     private func request(_ reportId: String, payload: [String: Any], ready: @escaping () -> Void = {}) {
         Task {
-            generatingCoachReportId = reportId
+            generatingCoachReportIds.insert(reportId)
             failedCoachReportIds.remove(reportId)
-            defer { generatingCoachReportId = nil }
+            defer { generatingCoachReportIds.remove(reportId) }
             do {
                 try await service.requestCoachReport(reportId: reportId, data: payload)
                 let report = await pollCoachReport(id: reportId)
@@ -294,7 +295,7 @@ final class CoachStore {
     func cancelCoachReport(id: String) {
         coachReports.removeAll { $0.id == id }
         storage.saveCoachReports(coachReports)
-        if generatingCoachReportId == id { generatingCoachReportId = nil }
+        generatingCoachReportIds.remove(id)
     }
 
     /// Reports this phone lacks are added; a report still being written here takes the

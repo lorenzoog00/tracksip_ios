@@ -169,6 +169,18 @@ struct CloudSyncTests {
         }
     }
 
+    @Test func aSecondRetryWhileOneRunsStartsNothing() async throws {
+        try await withAppState { state in
+            state.nightStore.events = [night("n1")]
+            let pulls = cloud.pulls
+            state.cloudSync.retrySync()
+            state.cloudSync.retrySync()
+            await settle { cloud.calls.contains(.profile(explicitShareStats: false)) }
+            #expect(cloud.pulls == pulls + 1)
+            #expect(cloud.calls.filter { $0 == .event("n1") }.count == 1)
+        }
+    }
+
     @Test func aRetryThatStillFailsLightsSyncFailedAgain() async throws {
         try await withAppState { state in
             cloud.fails = true
@@ -197,5 +209,32 @@ struct CloudSyncTests {
             await settle { state.session.syncFailed }
             #expect(state.session.syncFailed)
         }
+    }
+}
+
+/// The account's writes leave one at a time, in the order they were made, however long each
+/// one takes.
+@MainActor
+struct CloudWriteQueueTests {
+    final class Log { var done: [Int] = [] }
+
+    @Test func writesFinishInTheOrderTheyWereMade() async {
+        let queue = CloudWriteQueue()
+        let log = Log()
+        queue.enqueue { try? await Task.sleep(for: .milliseconds(30)); log.done.append(1) }
+        queue.enqueue { log.done.append(2) }
+        queue.enqueue { try? await Task.sleep(for: .milliseconds(5)); log.done.append(3) }
+        await queue.drain()
+        #expect(log.done == [1, 2, 3])
+    }
+
+    /// A delete and its undo reach the account as they happened, even when the delete is slow.
+    @Test func aDeleteAndItsUndoArriveInOrder() async {
+        let log = Log()
+        let push = CloudSync.push(FakeCloudSync()) {}
+        push { try await Task.sleep(for: .milliseconds(30)); log.done.append(1) }
+        push { log.done.append(2) }
+        for _ in 0..<100 where log.done.count < 2 { try? await Task.sleep(for: .milliseconds(5)) }
+        #expect(log.done == [1, 2])
     }
 }
