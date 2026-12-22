@@ -47,12 +47,15 @@ expect 0 "unstaged print( is not committed" "git commit -m 'Drop the -a shortcut
 expect 2 "git add && git commit" "git add -A && git commit -m x"
 expect 2 "commit -qam" "git commit -qam x"
 git add "$APP"
-expect 2 "staged print(" "git commit -m x"
-expect 2 "git -c … commit" "git -c commit.gpgsign=false commit -m x"
-expect 2 "git --no-pager commit" "git --no-pager commit -m x"
-expect 2 "an earlier git -C elsewhere" "git -C /tmp status; git commit -m x"
-expect 2 "relative cd from the session's folder" "cd repo && git commit -m x" "$TMP"
-expect 2 "git -C on the commit" "git -C $REPO commit -m x" "/"
+expect "2:adds print(" "staged print(" "git commit -m x"
+expect "2:adds print(" "git -c … commit" "git -c commit.gpgsign=false commit -m x"
+expect "2:adds print(" "git --no-pager commit" "git --no-pager commit -m x"
+expect "2:adds print(" "an earlier git -C elsewhere" "git -C /tmp status; git commit -m x"
+expect "2:adds print(" "relative cd from the session's folder" "cd repo && git commit -m x" "$TMP"
+expect "2:adds print(" "git -C on the commit" "git -C $REPO commit -m x" "/"
+# A cd inside a ( subshell ) ends with it: the commit after it runs here.
+expect "2:adds print(" "a cd in a subshell before the commit" "(cd /tmp && ls); git commit -m x"
+expect "2:adds print(" "a commit in a subshell after a cd" "(cd repo && git commit -m x)" "$TMP"
 # Paths with spaces, quoted: the folder is parsed like the shell does, never guessed.
 ln -s "$REPO" "$TMP/my repo"
 expect "2:adds print(" "cd to a quoted path with a space" "cd \"$TMP/my repo\" && git commit -m x" "/"
@@ -69,6 +72,15 @@ x && git add y
 EOF"
 expect "2:adds print(" "a commit with redirections" "git commit -m x > /dev/null 2>&1"
 expect "2:adds print(" "commit --author with a space in it" "git commit --author 'A B <a@b>' -m x"
+expect "2:adds print(" "a \$(cat <<EOF) message" "git commit -m \"\$(cat <<'EOF'
+x; y
+EOF
+)\""
+expect "2:adds print(" "a line continuation" "git commit -m x \\
+  --no-verify"
+expect "2:adds print(" "a comment after the commit" "git commit -m x # done"
+expect "2:adds print(" "a # inside a word is not a comment" "git commit -m issue#3"
+expect "2:adds print(" "commit --amend --no-edit -v -S" "git commit --amend --no-edit -v -S"
 # git commit that stages by itself.
 expect "2:stages and commits at once" "commit with a path" "git commit -m x $APP"
 expect "2:stages and commits at once" "commit -- path" "git commit -m x -- $APP"
@@ -76,6 +88,8 @@ expect "2:stages and commits at once" "commit -i" "git commit -i -m x"
 expect "2:stages and commits at once" "commit --include" "git commit --include -m x"
 expect "2:stages and commits at once" "commit -o" "git commit -o -m x"
 expect "2:stages and commits at once" "commit --only" "git commit --only -m x"
+expect "2:stages and commits at once" "commit --pathspec-from-file" "git commit -m x --pathspec-from-file=list.txt"
+expect "2:stages and commits at once" "commit --pathspec-from-file, its value apart" "git commit -m x --pathspec-from-file list.txt"
 reset
 
 # A design literal in Features/, where the lock's limit is zero (a plain line might fit the
@@ -114,6 +128,9 @@ for f in scripts/architecture-lock.py scripts/pre-pr-check.sh scripts/pre-pr-che
   expect "2:this hook on fix/probe" "$f from an app branch" "git commit -m x"
   reset
 done
+git rm -q scripts/architecture-lock.py
+expect "2:this hook on fix/probe" "deleting the lock's script does not switch the hook off" "git commit -m x"
+reset
 on tools/probe
 echo '# x' >> scripts/architecture-lock.py; git add scripts
 expect 0 "the lock's script from a tools branch" "git commit -m x"
@@ -134,6 +151,7 @@ mkdir -p .github; echo x > .github/probe
 echo >> scripts/architecture-lock.json
 sed -i '' '1s/.*/func probe() { print("x") }/' "$APP"
 "${GIT[@]}" add -A && "${GIT[@]}" commit -qm "dev moved on" --no-verify
+DEV_BEFORE=$(git rev-parse origin/dev); git update-ref refs/remotes/origin/dev side   # side is dev now
 git checkout -q fix/probe
 printf '// branch work\n' >> siptrackTests/TestApp.swift; git add siptrackTests
 "${GIT[@]}" commit -qm "branch work" --no-verify
@@ -141,7 +159,35 @@ git merge -q --no-ff --no-commit side > /dev/null 2>&1
 expect 0 "completing a merge that brings a version, CI, the baseline and code from dev" "git commit -m merge"
 sed -i '' '2s/.*/func resolved() { print("x") }/' "$APP"; git add "$APP"
 expect "2:adds print(" "a line added while resolving a merge" "git commit -m merge"
-reset; git branch -qD side; on fix/probe
+reset; git merge -q --no-ff --no-commit side > /dev/null 2>&1
+sed -i '' -E 's/MARKETING_VERSION = [^;]+;/MARKETING_VERSION = 8.8.8;/g' "$PBX"; git add "$PBX"
+expect "2:changes MARKETING_VERSION" "a version written while resolving a merge" "git commit -m merge"
+reset; git merge -q --no-ff --no-commit side > /dev/null 2>&1
+mkdir -p functions; echo x > functions/probe.js; git add functions
+expect "2:changes the backend, CI" "a backend file written while resolving a merge" "git commit -m merge"
+reset; git merge -q --no-ff --no-commit side > /dev/null 2>&1
+F=$(grep -lE '^[[:space:]]*@Test' siptrackTests/*.swift | head -1)
+L=$(grep -nE '^[[:space:]]*@Test' "$F" | head -1 | cut -d: -f1)
+sed -i '' "${L}s/@Test//" "$F"; git add "$F"
+expect "2:Tests-removed" "a test deleted while resolving a merge" "git commit -m merge"
+reset
+# Merge mode is for the commit only: a PR opened in the same command is judged in full.
+printf 'func mine() { print("x") }\n' > SipTrack/Features/ZZPrint.swift; git add SipTrack/Features/ZZPrint.swift
+"${GIT[@]}" commit -qm "branch print" --no-verify
+git merge -q --no-ff --no-commit side > /dev/null 2>&1
+expect "2:The pull request adds print(" "a merge commit and a PR in one command" "git commit --no-edit && git push && gh pr create --title t --body '$GOOD'"
+reset; git update-ref refs/remotes/origin/dev "$DEV_BEFORE"; git branch -qD side; on fix/probe
+# A merge of something that is not in dev, or a fake MERGE_HEAD, is judged like any commit.
+git checkout -q -b other origin/dev
+mkdir -p .github; echo x > .github/probe; "${GIT[@]}" add .github && "${GIT[@]}" commit -qm other --no-verify
+git checkout -q fix/probe
+git merge -q --no-ff --no-commit other > /dev/null 2>&1
+expect "2:changes the backend, CI" "completing a merge of a branch that is not in dev" "git commit -m merge"
+reset; git branch -qD other; on fix/probe
+sed -i '' '1s/.*/func probe() { print("x") }/' "$APP"; git add "$APP"
+git rev-parse "$("${GIT[@]}" stash create)" > "$(git rev-parse --git-path MERGE_HEAD)"
+expect "2:adds print(" "a fake MERGE_HEAD" "git commit -m x"
+rm -f "$(git rev-parse --git-path MERGE_HEAD)"; reset
 
 expect "2:Senior review:" "a PR without Checks or Senior review" "gh pr create --title t --body hi"
 expect "2:**Checks:**" "a PR whose body mentions git commit" "gh pr create --title t --body 'Run git commit first'"

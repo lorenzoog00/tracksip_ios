@@ -17,8 +17,7 @@
 # or a path: before it runs, nothing is staged yet, so the check could not see what is
 # committed. Stage first, then commit. A commit or PR in a folder it cannot find (a cd to a
 # path that does not exist yet, or written with a variable) is blocked, never let through.
-# Completing a merge skips the branch rules and the test count, and only judges the lines
-# the merge itself adds.
+# Completing a merge of dev judges only what the resolution writes (the lock still runs whole).
 #
 # Try it by hand:
 #   echo '{"tool_input":{"command":"git commit -m x"},"cwd":"'"$PWD"'"}' | scripts/pre-pr-check.sh
@@ -35,8 +34,10 @@ bare = re.sub(r"<<-?\s*[\x27\"]?(\w+)[\x27\"]?.*?\n\1\b", " ", command, flags=re
 
 
 def segments(text):
-    """The simple commands of a command line: split on && || ; | and newlines outside quotes."""
-    parts, current, quote, i = [], "", None, 0
+    """The simple commands of a command line, split on && || ; | and newlines outside quotes,
+    each with how deep in ( subshells ) it runs. A line continuation is a space, a # that
+    starts a word starts a comment."""
+    parts, current, quote, i, depth, start = [], "", None, 0, 0, 0
     while i < len(text):
         c = text[i]
         if quote:
@@ -48,15 +49,24 @@ def segments(text):
         elif c in "\x27\"":
             quote = c; current += c
         elif c == "\\" and i + 1 < len(text):
-            current += c + text[i + 1]; i += 1
+            current += " " if text[i + 1] == "\n" else c + text[i + 1]; i += 1
+        elif c == "#" and (not current or current[-1] in " \t({"):
+            while i + 1 < len(text) and text[i + 1] != "\n":
+                i += 1
         elif text.startswith(("&&", "||"), i):
-            parts.append(current); current = ""; i += 1
+            parts.append((current, start)); current = ""; start = depth; i += 1
         elif c in ";|\n" or (c == "&" and not current.endswith((">", "<")) and not text.startswith(">", i + 1)):
-            parts.append(current); current = ""
+            parts.append((current, start)); current = ""; start = depth
         else:
+            if c == "(":
+                depth += 1
+                if not current.strip(" \t({"):   # ( opens the subshell this command runs in
+                    start = depth
+            elif c == ")":
+                depth = max(depth - 1, 0)
             current += c
         i += 1
-    parts.append(current)
+    parts.append((current, start))
     return parts
 
 
@@ -117,7 +127,7 @@ def commit_stages(args):
             return i + 1 < len(args)
         if a.startswith("--"):
             name = a.split("=", 1)[0]
-            if name in ("--all", "--include", "--only", "--interactive", "--patch"):
+            if name in ("--all", "--include", "--only", "--interactive", "--patch", "--pathspec-from-file"):
                 return True
             if name in COMMIT_VALUE_LONG and "=" not in a and name not in COMMIT_OPTIONAL:
                 i += 1
@@ -138,14 +148,24 @@ def commit_stages(args):
 
 
 commit = pr = staged_here = stages = False
+# The folder at each subshell depth: a cd inside ( … ) ends with its subshell.
+folders = [(0, cwd)]
 folder = cwd
-for segment in segments(bare):
+for segment, depth in segments(bare):
+    while len(folders) > 1 and folders[-1][0] > depth:
+        folders.pop()
+    if not (commit or pr):
+        folder = folders[-1][1]
     w = words(segment)
     if not w:
         continue
     if w[0] == "cd" and not (commit or pr):
         target = w[1] if len(w) > 1 and w[1] != "--" else (w[2] if len(w) > 2 else "~")
         folder = os.path.join(folder, os.path.expanduser(target))
+        if folders[-1][0] == depth:
+            folders[-1] = (depth, folder)
+        else:
+            folders.append((depth, folder))
         continue
     g = git_command(w)
     if g:
@@ -190,7 +210,9 @@ cd "$FOLDER" 2>/dev/null || blocked_folder "which does not exist (yet), or is wr
 ROOT=$(git rev-parse --show-toplevel 2>/dev/null) || blocked_folder "which is not in a git repository"
 cd "$ROOT"
 # Only this repository: another one that happens to be open in the session is not ours to judge.
-[ -f scripts/architecture-lock.py ] && [ -d SipTrack ] || exit 0
+# Known by HEAD as well as the disk, so staging the lock's deletion does not switch the hook off.
+{ [ -f scripts/architecture-lock.py ] || git cat-file -e HEAD:scripts/architecture-lock.py 2>/dev/null; } \
+  && [ -d SipTrack ] || exit 0
 BRANCH=$(git branch --show-current)
 case "$BRANCH" in dev|main|"") exit 0 ;; esac   # merges and releases are made by the scripts
 
@@ -202,22 +224,43 @@ PROBLEMS=()
 problem() { PROBLEMS+=("$1"); }
 TMP=$(mktemp -d); trap 'rm -rf "$TMP"' EXIT
 GIT_DIR_ABS=$(cd "$(git rev-parse --git-dir)" && pwd)
-# Completing a merge (of origin/dev, say): what the merge brings in was checked on its own
-# branch, and dev legitimately carries a new version, a lowered baseline or a tools/ change.
-# So the test count and the branch rules (3, 4) are skipped, and the code checks only look at
-# lines the merge itself adds: added against both parents, that is, written while resolving it.
-MERGING=false
-[ "$COMMIT" = true ] && [ -f "$(git rev-parse --git-path MERGE_HEAD)" ] && MERGING=true
+# Completing a merge of dev (MERGE_HEAD is in origin/dev): what dev brings in was checked on its
+# own branch, and dev legitimately carries a new version, a lowered baseline or a tools/ change.
+# So for that commit every rule but the lock looks only at what the merge itself writes: lines
+# and files changed against both parents, that is, written while resolving it. A merge of
+# anything else is judged like any commit.
+MERGE_COMMIT=false
+if [ "$COMMIT" = true ] && git rev-parse -q --verify MERGE_HEAD > /dev/null \
+   && git merge-base --is-ancestor MERGE_HEAD origin/dev 2>/dev/null; then
+  MERGE_COMMIT=true
+fi
 
-# added <diff range…>: "file: line" for every line the range adds to the app.
-added() {
-  git diff "$@" -U0 -- SipTrack Firebase | awk '/^\+\+\+ /{f=substr($0,7); next} /^\+/{print f": "substr($0,2)}'
+# diff_lines <git diff args…>: "file: +line" or "file: -line" for each line added or removed.
+diff_lines() {
+  git diff -U0 "$@" | awk '/^\+\+\+ /{f=substr($0,7); next} /^--- /{next} /^[-+]/{print f": "$0}'
+}
+# lines <paths…> and names [options] -- <paths…>: the lines and the file names the change being
+# checked (check's RANGE, or a merge's resolution when MERGE is true) changes in those paths.
+lines() {
+  if [ "$MERGE" = true ]; then
+    comm -12 <(diff_lines --cached HEAD -- "$@" | LC_ALL=C sort) <(diff_lines --cached MERGE_HEAD -- "$@" | LC_ALL=C sort)
+  else
+    diff_lines "${RANGE[@]}" -- "$@"
+  fi
+}
+names() {
+  if [ "$MERGE" = true ]; then
+    comm -12 <(git diff --cached HEAD --name-only "$@" | LC_ALL=C sort) <(git diff --cached MERGE_HEAD --name-only "$@" | LC_ALL=C sort)
+  else
+    git diff "${RANGE[@]}" --name-only "$@"
+  fi
 }
 
-# check <label> <diff range…>: every rule on one set of changes.
+# check <label> <true|false: a merge of dev being completed> <diff range…>: every rule on one
+# set of changes.
 check() {
-  local label=$1; shift
-  local range=("$@")
+  local label=$1 MERGE=$2; shift 2
+  local RANGE=("$@") range=("$@")
 
   # 1. The architecture lock, on exactly the files this commit or PR holds.
   local tree="$TMP/$label"; mkdir -p "$tree"
@@ -236,15 +279,8 @@ $(printf '%s\n' "$lock" | grep -vE 'below the baseline|^[a-z_]+ +0 +baseline|^$'
 
   # 2. What it adds to the app's code (comments aside for the code patterns).
   local app_added code h new_files
-  if [ "$MERGING" = true ]; then
-    app_added=$(comm -12 <(added --cached HEAD | LC_ALL=C sort) <(added --cached MERGE_HEAD | LC_ALL=C sort) \
-      | grep -E '^[^:]+\.swift: ' || true)
-    new_files=$(comm -12 <(git diff --cached HEAD --name-only --diff-filter=A -- SipTrack Firebase | LC_ALL=C sort) \
-                         <(git diff --cached MERGE_HEAD --name-only --diff-filter=A -- SipTrack Firebase | LC_ALL=C sort))
-  else
-    app_added=$(added "${range[@]}" | grep -E '^[^:]+\.swift: ' || true)
-    new_files=$(git diff "${range[@]}" --name-only --diff-filter=A -- SipTrack Firebase)
-  fi
+  app_added=$(lines SipTrack Firebase | sed -n 's/^\([^:]*\.swift\): +/\1: /p')
+  new_files=$(names --diff-filter=A -- SipTrack Firebase)
   code=$(printf '%s\n' "$app_added" | grep -vE '^[^:]+: [[:space:]]*(//|\*|/\*)' || true)
   h=$(printf '%s\n' "$app_added" | grep -E '(TEMPORARY|DO NOT COMMIT|[Nn]ever (be )?committed|[Nn]ot to be committed|[Hh]arness)' | head -5)
   [ -z "$h" ] || problem "$label adds a temporary harness or a do-not-commit marker. Take it out (it may stay on disk, unstaged):
@@ -261,20 +297,18 @@ $h"
   [ -z "$h" ] || problem "$label adds try! or as! to the app: handle the failure (guard, switch, do/catch):
 $h"
 
-  [ "$MERGING" = true ] && return   # 3-4 judge the branch's own work, not what the merge brings in
-
   # 3. Tests are replaced, not deleted.
-  local tests removed added
-  tests=$(git diff "${range[@]}" -U0 -- siptrackTests siptrackUITests)
-  removed=$(printf '%s\n' "$tests" | grep -cE '^-[[:space:]]*(@Test|func test[A-Z_])' || true)
-  added=$(printf '%s\n' "$tests" | grep -cE '^\+[[:space:]]*(@Test|func test[A-Z_])' || true)
-  if [ "$removed" -gt "$added" ] && ! printf '%s' "$COMMAND_TEXT" | grep -q 'Tests-removed:'; then
-    problem "$label removes $removed tests and adds $added. Replace each one that guarded behaviour that still exists with an equivalent test. If the behaviour itself is gone, say so in the message or PR body: a line \"Tests-removed: <what and why>\"."
+  local tests removed gained
+  tests=$(lines siptrackTests siptrackUITests)
+  removed=$(printf '%s\n' "$tests" | grep -cE '^[^:]+: -[[:space:]]*(@Test|func test[A-Z_])' || true)
+  gained=$(printf '%s\n' "$tests" | grep -cE '^[^:]+: \+[[:space:]]*(@Test|func test[A-Z_])' || true)
+  if [ "$removed" -gt "$gained" ] && ! printf '%s' "$COMMAND_TEXT" | grep -q 'Tests-removed:'; then
+    problem "$label removes $removed tests and adds $gained. Replace each one that guarded behaviour that still exists with an equivalent test. If the behaviour itself is gone, say so in the message or PR body: a line \"Tests-removed: <what and why>\"."
   fi
 
   # 4. Files this kind of branch never changes.
   local changed
-  changed=$(git diff "${range[@]}" --name-only)
+  changed=$(names --)
   if printf '%s\n' "$changed" | grep -qx 'scripts/architecture-lock.json'; then
     problem "$label changes scripts/architecture-lock.json. A branch never changes the baseline: git checkout origin/dev -- scripts/architecture-lock.json"
   fi
@@ -286,7 +320,7 @@ $h" ;;
   esac
   case "$BRANCH" in
     release/*) ;;
-    *) if git diff "${range[@]}" -U0 -- siptrack.xcodeproj/project.pbxproj | grep -qE '^[-+].*MARKETING_VERSION'; then
+    *) if lines siptrack.xcodeproj/project.pbxproj | grep -q 'MARKETING_VERSION'; then
          problem "$label changes MARKETING_VERSION. Only make release (a release/ branch) sets the version."
        fi ;;
   esac
@@ -298,14 +332,14 @@ if [ "$COMMIT" = true ]; then
     problem "This command stages and commits at once (git add … && git commit, or commit -a, -i, -o or a path after commit), so the check cannot see what will be committed. Run git add in one command, then git commit in the next."
   else
     COMMAND_TEXT=$(field command)
-    check "The commit" --cached
+    check "The commit" "$MERGE_COMMIT" --cached
   fi
 fi
 if [ "$PR" = true ]; then
   BASE=$(git merge-base HEAD origin/dev 2>/dev/null) || BASE=origin/dev
   BODY=$(field body)
   COMMAND_TEXT=$BODY
-  check "The pull request" "$BASE" HEAD
+  check "The pull request" false "$BASE" HEAD
   printf '%s' "$BODY" | grep -q '\*\*Checks:\*\*' \
     || problem "The PR body has no \"**Checks:**\" line: full suite count, the lock, and what was not verified (ship-pr skill)."
   printf '%s' "$BODY" | grep -qi 'Senior review:' \
