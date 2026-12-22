@@ -39,6 +39,7 @@ Title: what it does, in the imperative ("Bring back kept records once they read 
 **Now:** what changes, as short bullets.
 **Not covered:** what it leaves out on purpose, and why.
 **Checks:** full suite N tests passed on iPhone 17e; architecture lock passed (M below the baseline); anything not verified.
+Senior review: N findings from an independent reviewer, all fixed (or what is left, and why).
 
 🤖 Generated with [Claude Code](https://claude.com/claude-code)
 ```

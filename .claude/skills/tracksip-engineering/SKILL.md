@@ -30,6 +30,16 @@ Other skills: `new-screen` (a screen), `senior-review` (an independent review an
 5. **Every change is tried, not just compiled.** A fix to something the owner can see is run in the simulator and looked at. Logic gets a test that fails without the fix.
 6. **Only facts in reports.** "Passed" means you saw the test result. A failure you did not cause is still reported, with what it was.
 7. **No new features while the refactor is open** (`docs/REFACTOR_PLAN.md`), unless the owner asks for one by name.
+8. **Reuse before you write.** Before a new type, helper or engine, search for the one that exists (`grep -rn`, the stores in `reference/architecture.md`). A second video encoder, formatter or BAC rule is a defect, even if it works.
+9. **Never remove what the owner asked for to make a finding go away.** A review finding on a feature is fixed in the feature. Dropping the feature needs the owner's yes, in their words.
+10. **Nothing temporary is committed.** A harness, a debug screen, a launch switch or a `print(` used to try something stays on disk, unstaged, and is deleted before the PR.
+11. **A deleted test is replaced.** If the behaviour it guarded still exists, an equivalent test comes in the same commit; if the behaviour is gone, the commit says so (`Tests-removed: …`).
+12. **No crash shortcuts.** No `!` force unwrap on a value that can be nil, no `try!`, no `as!`: `guard`, `switch` or `do/catch`.
+13. **What the app writes, it cleans up.** Temporary files and folders are deleted when their sheet closes or the work is cancelled. Names built from what the person typed are sanitized.
+14. **Media made to be shared follows the platform's safe zones** (Instagram Reels and Stories: nothing important in the bottom 232 pt or the right 60 pt of a 1080x1920 frame; use `DSSize.Reel.margins`).
+15. **An independent review before every PR.** Run the `senior-review` skill on the diff with a subagent that has not seen your reasoning, fix what it finds, and write the result in the PR's `Senior review:` line.
+
+`scripts/pre-pr-check.sh` enforces 2, 10, 11, 12 (`try!`, `as!`) and 15 mechanically: the hook in `.claude/settings.json` runs it before every `git commit` and `gh pr create`, and a blocked command shows why. Fix the cause; never work around the hook (another shell, `--no-verify`, a rename to dodge a pattern).
 
 ## The loop, for every change
 
