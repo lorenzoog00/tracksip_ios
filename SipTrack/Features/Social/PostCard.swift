@@ -10,6 +10,9 @@ struct PostSocial: Equatable {
     var preview = CommentPreview()
 }
 
+/// How tall a post may be to show whole on the feed's screen; nil off the feed.
+extension EnvironmentValues { @Entry var feedVisibleHeight: CGFloat? = nil }
+
 /// What a post's card asks of the screen it is on.
 struct PostActions {
     /// The comment button: the comments, keyboard up.
@@ -31,10 +34,9 @@ struct PostActions {
     var zoom: (Bool) -> Void = { _ in }
 }
 
-/// One photo on the feed, after BeReal: who posted it, "● Live" while their night is on and how
-/// long ago, the photo and its stamp, the reactions and comments under them, and the newest
-/// comments. An ended night's photos share one card, a swipe apart with dots under them, and
-/// its header says when the night ended. ⋯ holds Delete on mine, Report and Block on a friend's.
+/// One photo on the feed, after BeReal: who, "● Live" and how long ago, the photo and its stamp,
+/// reactions, comments and the newest of them. An ended night's photos share one card, a swipe
+/// apart with dots, its header saying when it ended. ⋯: Delete on mine, Report and Block.
 struct PostCard: View {
     let item: PhotoFeedItem
     let now: Date
@@ -51,6 +53,9 @@ struct PostCard: View {
     @State private var shownPage: Int?
     /// A photo is pinched: the pager holds still and lets it grow past its edges.
     @State private var zooming = false
+    @Environment(\.feedVisibleHeight) private var visibleHeight
+    /// The card's width, and its height but its 3:4 photo's.
+    @State private var measured: CGSize?
 
     init(item: PhotoFeedItem, now: Date, social: PostSocial, actions: PostActions, pager: PhotoPager? = nil) {
         self.item = item
@@ -69,8 +74,7 @@ struct PostCard: View {
                        saysNightEnd: pager != nil) {
                 menu
             }
-            // The photo and its stamp, one card; an ended night's photos side by side in the
-            // system's pager, which tells a sideways swipe from the feed's scroll.
+            // An ended night's photos in the system's pager: it tells a sideways swipe from the scroll.
             Group {
                 if let pager {
                     pages(pager, live: live)
@@ -89,13 +93,17 @@ struct PostCard: View {
             footer
             CommentPreviewLines(preview: social.preview, open: actions.readThread)
         }
+        // Card and photo in one reading: two, a layout apart, chased each other forever.
+        .onGeometryChange(for: CGSize.self) { let w = $0.size.width
+            return CGSize(width: w.rounded(), height: ($0.size.height - min(photoWidth ?? w, w) * 4 / 3).rounded())
+        } action: { size in if measured.map({ abs($0.height - size.height) > 1 || $0.width != size.width }) ?? true { measured = size } }
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: social.preview)
     }
 
     // MARK: - The photos
 
-    /// A photo and its stamp: each page of a night has its own, so the stamp follows the swipe.
-    /// `pager` says which page this is, so VoiceOver reads each page's own number.
+    /// A photo and its stamp, each page its own (`pager`: VoiceOver reads its number); narrower
+    /// when a whole photo would push the rest of the post off the screen (2026-12-22).
     private func photoCard(_ post: PhotoPost, live: Bool, pager: PhotoPager?) -> some View {
         VStack(spacing: .zero) {
             PostPhoto(post: post, accessibilityText: photoText(post, live: live), pop: bump?.id ?? 0,
@@ -103,10 +111,11 @@ struct PostCard: View {
                 .zIndex(1)
             PostStamp(row: PostStampRow(post, night: item.night))
         }
+        .frame(maxWidth: photoWidth)
+        .frame(maxWidth: .infinity)
     }
 
-    /// The night's photos in the order they were taken, a swipe apart; the header, reactions
-    /// and comments are those of the photo the pager rests on (`pager.select`).
+    /// The night's photos a swipe apart; the rest is the one the pager rests on's (`pager.select`).
     private func pages(_ pager: PhotoPager, live: Bool) -> some View {
         ScrollView(.horizontal) {
             LazyHStack(alignment: .top, spacing: DSSpacing.xl) {
@@ -132,6 +141,12 @@ struct PostCard: View {
             guard shownPage != page else { return }
             withAnimation(reduceMotion ? nil : .snappy(duration: 0.3)) { shownPage = page }
         }
+    }
+
+    /// nil: as wide as the feed. Never under 60% of it: at the largest text the post scrolls.
+    private var photoWidth: CGFloat? {
+        guard let visibleHeight, let measured else { return nil }
+        return max((visibleHeight - measured.height) * 3 / 4, measured.width * 0.6).rounded(.down)
     }
 
     private func zoom(_ on: Bool) {
