@@ -174,6 +174,16 @@ nonisolated enum PostInsetCorner: Equatable {
         }
     }
 
+    /// Where it is, for VoiceOver.
+    var spokenName: String {
+        switch self {
+        case .topLeading: "top left"
+        case .topTrailing: "top right"
+        case .bottomTrailing: "bottom right"
+        case .bottomLeading: "bottom left"
+        }
+    }
+
     private var isTrailing: Bool { self == .topTrailing || self == .bottomTrailing }
     private var isBottom: Bool { self == .bottomLeading || self == .bottomTrailing }
 

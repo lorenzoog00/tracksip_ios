@@ -246,6 +246,15 @@ struct SocialHubTests {
                 == .bottomTrailing)
         #expect(from.settled(projected: CGSize(width: 0, height: 200), from: topLeftInset, in: postSize)
                 == .bottomLeading)
+        // From the bottom right (middle at (294, 397.5)): a flick home, or not far enough.
+        let far = PostInsetCorner.bottomTrailing
+        #expect(far.settled(projected: CGSize(width: -250, height: -300), from: topLeftInset, in: postSize) == .topLeading)
+        #expect(far.settled(projected: CGSize(width: -50, height: -50), from: topLeftInset, in: postSize) == .bottomTrailing)
+        #expect(PostInsetCorner.bottomLeading.settled(projected: CGSize(width: 200, height: 0), from: topLeftInset,
+                                                      in: postSize) == .bottomTrailing)
+        // Exactly on the middle lines, (180, 240), it stays top-left.
+        #expect(from.settled(projected: CGSize(width: 114, height: 157.5), from: topLeftInset, in: postSize) == .topLeading)
+        #expect(PostInsetCorner.topTrailing.spokenName == "top right")
     }
 
     // MARK: - Settings

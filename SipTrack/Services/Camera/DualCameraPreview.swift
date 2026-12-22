@@ -30,12 +30,12 @@ struct DualCameraPreview: UIViewRepresentable {
 
     func updateUIView(_ view: DualPreviewView, context: Context) {
         let scale = DualCaptureLayout.scale(for: size)
-        let frontIsMain = hasFront && frontIsMain
-        let main = frontIsMain ? camera.frontPreviewLayer : camera.backPreviewLayer
-        let inset = frontIsMain ? camera.backPreviewLayer : camera.frontPreviewLayer
+        // The same arrangement as the shot the shutter takes (`CapturePair`).
+        let layers = CapturePair.ordered(back: camera.backPreviewLayer,
+                                         front: hasFront ? camera.frontPreviewLayer : nil, frontIsMain: frontIsMain)
         view.show(
-            main: main,
-            inset: hasFront ? inset : nil,
+            main: layers.main,
+            inset: layers.inset,
             insetFrame: DualCaptureLayout.insetRect(in: size),
             insetCornerRadius: DualCaptureLayout.cornerRadius * scale,
             insetBorderWidth: DualCaptureLayout.borderWidth * scale,

@@ -18,11 +18,8 @@ struct PostPhoto: View {
     let onZoom: (Bool) -> Void
     /// Where this photo is among its night's, in the card's pager; nil when it is the only one.
     var pager: PhotoPager? = nil
-    /// For the screenshot tests only (`SocialPhotoScreenshotTests`); no screen of the app
-    /// sets them: where the small photo sits until it is dragged, and whether it is out of
-    /// sight as in a pinch.
-    var startCorner = PostInsetCorner.topLeading
-    var startsPinched = false
+    /// Where the small photo sits until it is dragged: top-left, where the camera put it.
+    var initialCorner = PostInsetCorner.topLeading
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
@@ -34,10 +31,12 @@ struct PostPhoto: View {
     @State private var wholeForVoiceOver = false
     @AccessibilityFocusState private var focused: Bool
     @State private var movedCorner: PostInsetCorner?
-    private var corner: PostInsetCorner { movedCorner ?? startCorner }
+    private var corner: PostInsetCorner { movedCorner ?? initialCorner }
     @GestureState(reset: PostInsetDrag.reset) private var drag: PostInsetDrag? = nil
     /// The lift that ends a drag of the inset isn't a tap.
     @State private var dragEndedAt: Date?
+    /// A pinch ran during this drag of the inset: its finger isn't moving the photo.
+    @State private var dragSawPinch = false
     @State private var pinchHides = false
     @GestureState(resetTransaction: Transaction(animation: .spring(response: 0.35, dampingFraction: 0.82)))
     private var pinch: PhotoPinch? = nil
@@ -47,7 +46,7 @@ struct PostPhoto: View {
 
     private var insetHidden: Bool {
         PostWholePhoto.hidesInset(hasInset: post.insetURL != nil, held: holding,
-                                  voiceOver: wholeForVoiceOver, pinching: pinchHides || startsPinched)
+                                  voiceOver: wholeForVoiceOver, pinching: pinchHides)
     }
 
     var body: some View {
@@ -206,10 +205,17 @@ struct PostPhoto: View {
         DragGesture(minimumDistance: 8, coordinateSpace: .global)
             .updating($drag) { value, drag, _ in
                 if drag == nil { drag = PostInsetDrag(reduceMotion: reduceMotion) }
+                // A pinch that began with a finger on the inset grows the photo; the inset stays.
+                guard pinch == nil else { return }
                 drag?.offset = corner.dragOffset(value.translation, from: topLeft, in: size)
+            }
+            .onChanged { _ in
+                if pinch != nil, !dragSawPinch { dragSawPinch = true }
             }
             .onEnded { value in
                 dragEndedAt = Date()
+                defer { dragSawPinch = false }
+                guard !dragSawPinch, pinch == nil else { return }
                 settle(in: corner.settled(projected: value.predictedEndTranslation, from: topLeft, in: size))
             }
     }
@@ -218,6 +224,13 @@ struct PostPhoto: View {
     private func settle(in corner: PostInsetCorner) {
         if corner != self.corner { services.haptic(.selection) }
         withAnimation(reduceMotion ? nil : PostInsetDrag.settle) { movedCorner = corner }
+    }
+
+    /// VoiceOver's move: the next corner round, said aloud, since nothing else tells where it went.
+    private func moveForVoiceOver() {
+        let corner = self.corner.next
+        settle(in: corner)
+        UIAccessibility.post(notification: .announcement, argument: "Small photo \(corner.spokenName)")
     }
 
     /// The small photo fades out or back in; at once under Reduce Motion.
@@ -239,7 +252,7 @@ struct PostPhoto: View {
             Button(PostWholePhoto.actionName(showingWhole: wholeForVoiceOver)) {
                 fade { wholeForVoiceOver.toggle() }
             }
-            Button("Move small photo") { settle(in: corner.next) }
+            Button("Move small photo", action: moveForVoiceOver)
         }
         if !failed.isEmpty {
             Button("Reload photo") {
