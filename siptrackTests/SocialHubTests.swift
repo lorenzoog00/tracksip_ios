@@ -189,39 +189,72 @@ struct SocialHubTests {
     private let postSize = CGSize(width: 360, height: 480)
     private let topLeftInset = CGRect(x: 16, y: 16, width: 100, height: 133)
 
-    @Test func insetMirrorsIntoTheTopRight() {
+    @Test func insetMirrorsIntoEachCorner() {
         #expect(PostInsetCorner.topLeading.rect(from: topLeftInset, in: postSize) == topLeftInset)
         #expect(PostInsetCorner.topTrailing.rect(from: topLeftInset, in: postSize)
                 == CGRect(x: 244, y: 16, width: 100, height: 133))
-        #expect(PostInsetCorner.topLeading.opposite == .topTrailing)
-        #expect(PostInsetCorner.topTrailing.opposite == .topLeading)
+        #expect(PostInsetCorner.bottomTrailing.rect(from: topLeftInset, in: postSize)
+                == CGRect(x: 244, y: 331, width: 100, height: 133))
+        #expect(PostInsetCorner.bottomLeading.rect(from: topLeftInset, in: postSize)
+                == CGRect(x: 16, y: 331, width: 100, height: 133))
+        // VoiceOver moves it round, clockwise, through all four and back.
+        #expect(PostInsetCorner.topLeading.next == .topTrailing)
+        #expect(PostInsetCorner.topTrailing.next == .bottomTrailing)
+        #expect(PostInsetCorner.bottomTrailing.next == .bottomLeading)
+        #expect(PostInsetCorner.bottomLeading.next == .topLeading)
     }
 
-    @Test func insetDragStaysBetweenTheCorners() {
-        // From the left: rightwards only, at most to the other corner, 228 pt across.
-        #expect(PostInsetCorner.topLeading.dragOffset(50, from: topLeftInset, in: postSize) == 50)
-        #expect(PostInsetCorner.topLeading.dragOffset(-20, from: topLeftInset, in: postSize) == 0)
-        #expect(PostInsetCorner.topLeading.dragOffset(500, from: topLeftInset, in: postSize) == 228)
-        // From the right: leftwards only.
-        #expect(PostInsetCorner.topTrailing.dragOffset(-50, from: topLeftInset, in: postSize) == -50)
-        #expect(PostInsetCorner.topTrailing.dragOffset(20, from: topLeftInset, in: postSize) == 0)
-        #expect(PostInsetCorner.topTrailing.dragOffset(-500, from: topLeftInset, in: postSize) == -228)
+    @Test func insetDragFollowsTheFingerInsideTheMargins() {
+        let from = PostInsetCorner.topLeading
+        #expect(from.dragOffset(CGSize(width: 50, height: 80), from: topLeftInset, in: postSize)
+                == CGSize(width: 50, height: 80))
+        // Never out past the margins: 228 pt across, 315 pt down at most.
+        #expect(from.dragOffset(CGSize(width: -20, height: 900), from: topLeftInset, in: postSize)
+                == CGSize(width: 0, height: 315))
+        #expect(PostInsetCorner.bottomTrailing.dragOffset(CGSize(width: -500, height: -500),
+                                                          from: topLeftInset, in: postSize)
+                == CGSize(width: -228, height: -315))
+        // Each edge holds from where it is: no further left, up, right or down.
+        #expect(from.dragOffset(CGSize(width: -40, height: -40), from: topLeftInset, in: postSize) == .zero)
+        #expect(PostInsetCorner.topTrailing.dragOffset(CGSize(width: 40, height: -40), from: topLeftInset, in: postSize)
+                == .zero)
+        #expect(PostInsetCorner.bottomTrailing.dragOffset(CGSize(width: 40, height: 40), from: topLeftInset, in: postSize)
+                == .zero)
+        #expect(PostInsetCorner.bottomLeading.dragOffset(CGSize(width: -40, height: 40), from: topLeftInset, in: postSize)
+                == .zero)
     }
 
-    @Test func insetSettlesInTheCornerItIsHeadingFor() {
-        // Its middle starts 66 pt in; the post's middle is at 180.
-        #expect(PostInsetCorner.topLeading.settled(projectedX: 40, from: topLeftInset, in: postSize) == .topLeading)
-        #expect(PostInsetCorner.topLeading.settled(projectedX: 150, from: topLeftInset, in: postSize) == .topTrailing)
-        // From the right, its middle at 294: back past the post's middle, or not far enough.
-        #expect(PostInsetCorner.topTrailing.settled(projectedX: -150, from: topLeftInset, in: postSize) == .topLeading)
-        #expect(PostInsetCorner.topTrailing.settled(projectedX: -100, from: topLeftInset, in: postSize) == .topTrailing)
+    @Test func aLetGoInsetSpringsHomeOnlyWithoutReduceMotion() {
+        var spring = Transaction()
+        PostInsetDrag.reset(PostInsetDrag(reduceMotion: false), &spring)
+        #expect(spring.animation != nil)
+        var still = Transaction()
+        PostInsetDrag.reset(PostInsetDrag(reduceMotion: true), &still)
+        #expect(still.animation == nil)
+        // No drag, nothing to animate.
+        var none = Transaction()
+        PostInsetDrag.reset(nil, &none)
+        #expect(none.animation == nil)
     }
 
-    @Test func onlyASidewaysDragMovesTheInset() {
-        #expect(PostInsetCorner.isSideways(CGSize(width: 30, height: 5)))
-        #expect(PostInsetCorner.isSideways(CGSize(width: -30, height: 10)))
-        #expect(!PostInsetCorner.isSideways(CGSize(width: 5, height: 30)))
-        #expect(!PostInsetCorner.isSideways(CGSize(width: 10, height: -30)))
+    @Test func insetSettlesInTheNearestCorner() {
+        // Its middle starts at (66, 82); the post's middle is at (180, 240).
+        let from = PostInsetCorner.topLeading
+        #expect(from.settled(projected: CGSize(width: 40, height: 40), from: topLeftInset, in: postSize) == .topLeading)
+        #expect(from.settled(projected: CGSize(width: 150, height: 0), from: topLeftInset, in: postSize) == .topTrailing)
+        #expect(from.settled(projected: CGSize(width: 150, height: 200), from: topLeftInset, in: postSize)
+                == .bottomTrailing)
+        #expect(from.settled(projected: CGSize(width: 0, height: 200), from: topLeftInset, in: postSize)
+                == .bottomLeading)
+        // From the bottom right (middle at (294, 397.5)): a flick home, or not far enough.
+        let far = PostInsetCorner.bottomTrailing
+        #expect(far.settled(projected: CGSize(width: -250, height: -300), from: topLeftInset, in: postSize) == .topLeading)
+        #expect(far.settled(projected: CGSize(width: -50, height: -50), from: topLeftInset, in: postSize) == .bottomTrailing)
+        #expect(PostInsetCorner.bottomLeading.settled(projected: CGSize(width: 200, height: 0), from: topLeftInset,
+                                                      in: postSize) == .bottomTrailing)
+        // Exactly on the middle lines, (180, 240), it stays top-left.
+        #expect(from.settled(projected: CGSize(width: 114, height: 157.5), from: topLeftInset, in: postSize) == .topLeading)
+        #expect(PostInsetCorner.topTrailing.spokenName == "top right")
     }
 
     // MARK: - Settings

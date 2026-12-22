@@ -158,52 +158,64 @@ nonisolated enum PostWholePhoto {
     }
 }
 
-/// Which top corner of a post the small photo sits in. It starts top-left, where the camera
-/// put it (`DualCaptureLayout`); dragged sideways it follows the finger between the two
-/// corners and settles in the one its middle is heading for.
+/// Which corner of a post the small photo sits in, like BeReal. It starts top-left, where the
+/// camera put it (`DualCaptureLayout`); dragged, it follows the finger anywhere on the big
+/// photo and settles in the corner nearest where it is heading.
 nonisolated enum PostInsetCorner: Equatable {
-    case topLeading
-    case topTrailing
+    case topLeading, topTrailing, bottomTrailing, bottomLeading
 
-    var opposite: PostInsetCorner {
-        self == .topLeading ? .topTrailing : .topLeading
+    /// The next corner round, clockwise: VoiceOver's "Move small photo".
+    var next: PostInsetCorner {
+        switch self {
+        case .topLeading: .topTrailing
+        case .topTrailing: .bottomTrailing
+        case .bottomTrailing: .bottomLeading
+        case .bottomLeading: .topLeading
+        }
     }
+
+    /// Where it is, for VoiceOver.
+    var spokenName: String {
+        switch self {
+        case .topLeading: "top left"
+        case .topTrailing: "top right"
+        case .bottomTrailing: "bottom right"
+        case .bottomLeading: "bottom left"
+        }
+    }
+
+    private var isTrailing: Bool { self == .topTrailing || self == .bottomTrailing }
+    private var isBottom: Bool { self == .bottomLeading || self == .bottomTrailing }
 
     /// The small photo's frame here: `topLeft` (`DualCaptureLayout.insetRect`), or its mirror
-    /// image in the top right, as far in from that edge.
+    /// image in another corner, as far in from those edges.
     func rect(from topLeft: CGRect, in size: CGSize) -> CGRect {
-        switch self {
-        case .topLeading:
-            return topLeft
-        case .topTrailing:
-            return CGRect(x: size.width - topLeft.maxX, y: topLeft.minY,
-                          width: topLeft.width, height: topLeft.height)
+        CGRect(x: isTrailing ? size.width - topLeft.maxX : topLeft.minX,
+               y: isBottom ? size.height - topLeft.maxY : topLeft.minY,
+               width: topLeft.width, height: topLeft.height)
+    }
+
+    /// How far a drag of `translation` moves the small photo from this corner: with the
+    /// finger, but never out of the margins the corners keep.
+    func dragOffset(_ translation: CGSize, from topLeft: CGRect, in size: CGSize) -> CGSize {
+        let start = rect(from: topLeft, in: size)
+        let x = min(max(start.minX + translation.width, topLeft.minX), size.width - topLeft.maxX)
+        let y = min(max(start.minY + translation.height, topLeft.minY), size.height - topLeft.maxY)
+        return CGSize(width: x - start.minX, height: y - start.minY)
+    }
+
+    /// Where the small photo settles once a drag ends: the corner of the quarter its middle
+    /// is heading for, `projected` being the drag's predicted end, so a flick carries it.
+    func settled(projected: CGSize, from topLeft: CGRect, in size: CGSize) -> PostInsetCorner {
+        let start = rect(from: topLeft, in: size)
+        let right = start.midX + projected.width > size.width / 2
+        let bottom = start.midY + projected.height > size.height / 2
+        switch (right, bottom) {
+        case (false, false): return .topLeading
+        case (true, false): return .topTrailing
+        case (true, true): return .bottomTrailing
+        case (false, true): return .bottomLeading
         }
-    }
-
-    /// How far a sideways drag of `translationX` moves the small photo from this corner:
-    /// with the finger, but never past the other corner nor back past this one.
-    func dragOffset(_ translationX: CGFloat, from topLeft: CGRect, in size: CGSize) -> CGFloat {
-        let travel = max(0, size.width - topLeft.maxX - topLeft.minX)
-        switch self {
-        case .topLeading:
-            return min(max(translationX, 0), travel)
-        case .topTrailing:
-            return min(max(translationX, -travel), 0)
-        }
-    }
-
-    /// Where the small photo settles once a drag ends: the corner on the side its middle is
-    /// heading for, `projectedX` being the drag's predicted end, so a flick carries it across.
-    func settled(projectedX: CGFloat, from topLeft: CGRect, in size: CGSize) -> PostInsetCorner {
-        let middle = rect(from: topLeft, in: size).midX + projectedX
-        return middle > size.width / 2 ? .topTrailing : .topLeading
-    }
-
-    /// A drag moves the small photo only when it runs more sideways than up or down;
-    /// anything steeper is the feed scrolling.
-    static func isSideways(_ translation: CGSize) -> Bool {
-        abs(translation.width) > abs(translation.height)
     }
 }
 
@@ -211,33 +223,16 @@ nonisolated enum PostInsetCorner: Equatable {
 /// clears the moment the drag ends or the system cuts it off, so the photo is never left
 /// between corners.
 nonisolated struct PostInsetDrag: Equatable {
-    var sideways: Bool
-    var offset: CGFloat = 0
+    var offset: CGSize = .zero
     /// Reduce Motion was on: cleared, the photo goes straight back instead of springing.
     var reduceMotion: Bool
-
-    init(firstMove translation: CGSize, reduceMotion: Bool) {
-        sideways = PostInsetCorner.isSideways(translation)
-        self.reduceMotion = reduceMotion
-    }
-
-    /// Cleared, the photo springs back to its corner: only after a drag that moved it, and
-    /// never under Reduce Motion.
-    var springsBack: Bool { sideways && !reduceMotion }
 
     static var settle: Animation { .spring(response: 0.35, dampingFraction: 0.78) }
 
     /// The transaction SwiftUI clears a drag in.
     static func reset(_ drag: PostInsetDrag?, _ transaction: inout Transaction) {
-        if drag?.springsBack == true { transaction.animation = settle }
+        if drag?.reduceMotion == false { transaction.animation = settle }
     }
-}
-
-/// How a drag on a post's small photo began: where the finger went down, which tells one drag
-/// from the next, and whether its first move ran sideways.
-nonisolated struct PostInsetDragStart: Equatable {
-    var location: CGPoint
-    var sideways: Bool
 }
 
 /// The line under "Delete photo?", saying what deleting does to this photo.
