@@ -41,6 +41,8 @@ struct TestApp {
         state = AppLifecycle(services: AppServices(
             storage: storage, auth: auth, reports: reports, liveNight: self.liveNight,
             friendsPublishing: friends, cloud: cloud, coach: coach, coachReminders: coachReminders,
-            drinkLookup: FakeDrinkLookup()))
+            drinkLookup: FakeDrinkLookup(), monitoring: SilentMonitoring(), friends: FakeFriendsService(),
+            social: FakeSocialService(), activity: FakeActivityService(), threads: FakeThreadService(),
+            photos: FakePhotoService(), profileReads: FriendProfileReads(publicProfile: { _ in nil }, stats: { _ in nil })))
     }
 }

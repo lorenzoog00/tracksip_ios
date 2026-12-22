@@ -193,6 +193,11 @@
 			path = Firebase;
 			sourceTree = "<group>";
 		};
+		0A0A00012FF0000000000020 /* Demo */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = Demo;
+			sourceTree = "<group>";
+		};
 		0A0A00012FF0000000000003 /* siptrackTests */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
 			path = siptrackTests;
@@ -306,6 +311,7 @@
 				B15DA9392FA938B200345F64 /* PrivacyInfo.xcprivacy */,
 				B101B4CC2F9C2F32009F7DDD /* tracksip_ios */,
 				0A0A00012FF0000000000002 /* Firebase */,
+				0A0A00012FF0000000000020 /* Demo */,
 				0A0A00012FF0000000000001 /* SipTrack */,
 				0A0A00012FF0000000000003 /* siptrackTests */,
 				0A0A00012FF0000000000004 /* siptrackUITests */,
@@ -373,6 +379,7 @@
 			);
 			fileSystemSynchronizedGroups = (
 				0A0A00012FF0000000000002 /* Firebase */,
+				0A0A00012FF0000000000020 /* Demo */,
 				0A0A00012FF0000000000001 /* SipTrack */,
 			);
 			name = siptrack;
@@ -746,6 +753,7 @@
 		B101B4812F9C2B29009F7DDD /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				TRACKSIP_BUNDLE_SUFFIX = "";
 				ALWAYS_SEARCH_USER_PATHS = NO;
 				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = YES;
 				CLANG_ANALYZER_NONNULL = YES;
@@ -892,7 +900,7 @@
 					"@executable_path/Frameworks",
 				);
 				MARKETING_VERSION = 1.0.38;
-				PRODUCT_BUNDLE_IDENTIFIER = com.lorenzoog.siptrack;
+				PRODUCT_BUNDLE_IDENTIFIER = "com.lorenzoog.siptrack$(TRACKSIP_BUNDLE_SUFFIX)";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				STRING_CATALOG_GENERATE_SYMBOLS = YES;
 				SWIFT_APPROACHABLE_CONCURRENCY = YES;
@@ -918,6 +926,10 @@
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = 6T5DB8M42N;
 				ENABLE_PREVIEWS = YES;
+				EXCLUDED_SOURCE_FILE_NAMES = (
+					"$(SRCROOT)/Demo/*",
+					"demo-*.jpg",
+				);
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = SipTrack/Info.plist;
 				OTHER_LDFLAGS = (
@@ -1044,13 +1056,13 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_CFBundleDisplayName = Tracksip;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown";
-				INFOPLIST_KEY_WKCompanionAppBundleIdentifier = com.lorenzoog.siptrack;
+				INFOPLIST_KEY_WKCompanionAppBundleIdentifier = "com.lorenzoog.siptrack$(TRACKSIP_BUNDLE_SUFFIX)";
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
 				MARKETING_VERSION = 1.0.38;
-				PRODUCT_BUNDLE_IDENTIFIER = com.lorenzoog.siptrack.watchkitapp;
+				PRODUCT_BUNDLE_IDENTIFIER = "com.lorenzoog.siptrack$(TRACKSIP_BUNDLE_SUFFIX).watchkitapp";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = watchos;
 				SKIP_INSTALL = YES;
@@ -1210,7 +1222,7 @@
 					"@executable_path/../../Frameworks",
 				);
 				MARKETING_VERSION = 1.0.38;
-				PRODUCT_BUNDLE_IDENTIFIER = com.lorenzoog.siptrack.SipTrackWidgets;
+				PRODUCT_BUNDLE_IDENTIFIER = "com.lorenzoog.siptrack$(TRACKSIP_BUNDLE_SUFFIX).SipTrackWidgets";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SKIP_INSTALL = YES;
 				STRING_CATALOG_GENERATE_SYMBOLS = YES;

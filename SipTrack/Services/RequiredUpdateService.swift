@@ -14,6 +14,9 @@ struct FirestoreRequiredUpdateService: RequiredUpdateService {
     nonisolated init() {}
 
     func minimumVersion() async throws -> String? {
+        #if DEBUG
+        if DemoWorld.isOn { return nil }
+        #endif
         let snapshot = try await Firestore.firestore().collection("app_config").document("ios").getDocument()
         return snapshot.get("minimum_version") as? String
     }

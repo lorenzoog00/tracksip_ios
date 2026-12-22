@@ -15,12 +15,34 @@ struct AppServices {
     var coach: any CoachService
     var coachReminders: any CoachReminders
     var drinkLookup: any DrinkLookupService
+    // What `AppContainer` builds the friends, the feed, threads, profiles and Crashlytics on.
+    var monitoring: any Monitoring
+    var friends: any FriendsService
+    var social: any SocialService
+    var activity: any ActivityService
+    var threads: any ThreadService
+    var photos: any PhotoService
+    var profileReads: FriendProfileReads
 
     /// The app's own: its Documents folder, Firebase, ActivityKit and the notification center.
     static func live() -> AppServices {
-        AppServices(storage: .shared, auth: FirebaseAuthService(), reports: FirebaseReportsService(),
-                    liveNight: SystemLiveNight(), friendsPublishing: FirebaseFriendsPublishing(),
-                    cloud: FirebaseCloudSync(), coach: FirebaseManager.shared,
-                    coachReminders: SystemCoachReminders(), drinkLookup: FirebaseManager.shared)
+        let firebase = FirebaseManager.shared
+        return AppServices(
+            storage: .shared, auth: FirebaseAuthService(), reports: FirebaseReportsService(),
+            liveNight: SystemLiveNight(), friendsPublishing: FirebaseFriendsPublishing(), cloud: FirebaseCloudSync(),
+            coach: firebase, coachReminders: SystemCoachReminders(), drinkLookup: firebase,
+            monitoring: FirebaseMonitoring(analytics: MonitoringSwitch.analytics), friends: FirebaseFriendsService(),
+            social: FirebaseSocialService(), activity: FirebaseActivityService(), threads: FirebaseThreadService(),
+            photos: FirebasePhotoService(), profileReads: FriendProfileReads(
+                publicProfile: { try await FirebaseManager.shared.fetchPublicProfile(uid: $0) },
+                stats: { try await FirebaseManager.shared.fetchProfileStats(uid: $0) }))
+    }
+
+    /// `live()`, or the demo's world (`Demo/`) when a debug build is launched with `-TracksipDemo YES`.
+    static func launch() -> AppServices {
+        #if DEBUG
+        if let demo = DemoWorld.services() { return demo }
+        #endif
+        return live()
     }
 }
