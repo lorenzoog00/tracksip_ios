@@ -46,15 +46,21 @@ service cloud.firestore {
             && d.get('bac_limit', 0) is number
             && text(d.get('notes', ''), 4000)
             && d.get('incognito', false) is bool
-            && d.get('active_at', 0) is number;
+            && d.get('active_at', 0) is number
+            && d.get('stomach_state', 'empty') in ['empty', 'snack', 'fullMeal']
+            && d.get('stomach_at', 0) is number
+            && d.get('target_bac', 0) is number
+            && d.get('water', []) is list && d.get('water', []).size() <= 500
+            && d.get('food', []) is list && d.get('food', []).size() <= 500;
         }
         allow read, delete: if owner(uid);
         allow create: if owner(uid) && request.resource.data.keys().hasOnly([
-          'started_at', 'driving_mode', 'created_at', 'name', 'ended_at', 'bac_limit', 'notes', 'incognito'
+          'started_at', 'driving_mode', 'created_at', 'name', 'ended_at', 'bac_limit', 'notes', 'incognito',
+          'stomach_state', 'stomach_at', 'target_bac', 'water', 'food'
         ]) && validEvent(request.resource.data);
         allow update: if owner(uid) && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
           'started_at', 'driving_mode', 'created_at', 'name', 'ended_at', 'bac_limit', 'notes', 'incognito',
-          'active_at'
+          'active_at', 'stomach_state', 'stomach_at', 'target_bac', 'water', 'food'
         ]) && validEvent(request.resource.data);
       }
 

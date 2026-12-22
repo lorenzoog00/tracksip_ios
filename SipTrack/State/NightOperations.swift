@@ -65,7 +65,7 @@ final class NightOperations {
         monitoring.event(.nightStarted)
         monitoring.step("night", "event=\(Breadcrumb.short(event.id)) start=\(SharedNight.startMs(ofLocalNight: event.startTime))")
         Haptics.shared.play(.light)
-        send(.night(event.id)) { try await FirebaseManager.shared.pushEvent(event) }
+        sendNight(event)
         WatchBridge.shared.pushState()
         liveNight.nightStarted(event)
         sharedNight.sync()
@@ -129,7 +129,18 @@ final class NightOperations {
     private func updateEvent(id: String, explicitIncognito: Bool = false,
                              mutate: (inout NightEvent) -> Void) {
         guard let updated = nightStore.updateEvent(id: id, mutate: mutate) else { return }
-        send(.night(id)) { try await FirebaseManager.shared.pushEvent(updated, explicitIncognito: explicitIncognito) }
+        sendNight(updated, explicitIncognito: explicitIncognito)
+    }
+
+    /// The night's document, which carries its water and food as they are now.
+    private func sendNight(_ night: NightEvent, explicitIncognito: Bool = false) {
+        let logs = nightStore.logs(of: night.id)
+        send(.night(night.id)) { try await FirebaseManager.shared.pushEvent(night, logs: logs, explicitIncognito: explicitIncognito) }
+    }
+
+    /// Water or food changed: the night goes up again with them.
+    private func logsChanged(on eventId: String?) {
+        if let night = nightStore.events.first(where: { $0.id == eventId }) { sendNight(night) }
     }
 
     /// Sends one write of a night or a drink, marked in the ledger until the account has it
@@ -246,6 +257,7 @@ final class NightOperations {
         let entry = nightStore.addWater(eventId: eventId, volumeMl: volumeMl ?? nightStore.usualWaterMl)
         Haptics.shared.play(.light)
         nightStore.waterUndo.offer(entry)
+        logsChanged(on: eventId)
         if activeEvent?.id == eventId {
             liveNight.refreshWaterReminder()
             liveNight.updateLiveActivity(for: eventId)
@@ -261,13 +273,16 @@ final class NightOperations {
 
     func deleteWaterEntry(_ id: String) {
         // Its "added" toast goes with it.
+        let eventId = nightStore.waterEntries.first { $0.id == id }?.eventId
         nightStore.deleteWater(id)
+        logsChanged(on: eventId)
         liveNight.refreshWaterReminder()
         if let active = activeEvent { liveNight.updateLiveActivity(for: active.id) }
     }
 
     func restoreWaterEntry(_ entry: WaterEntry) {
         guard hasNight(entry.eventId), nightStore.restoreWater(entry) else { return }
+        logsChanged(on: entry.eventId)
         liveNight.refreshWaterReminder()
         if activeEvent?.id == entry.eventId { liveNight.updateLiveActivity(for: entry.eventId) }
     }
@@ -276,17 +291,21 @@ final class NightOperations {
 
     func addFoodEntry(eventId: String, type: StomachState) {
         nightStore.addFood(eventId: eventId, type: type)
+        logsChanged(on: eventId)
         sharedNight.sync()
         liveNight.refreshIdleReminder()
     }
 
     func deleteFoodEntry(_ id: String) {
+        let eventId = nightStore.foodEntries.first { $0.id == id }?.eventId
         nightStore.deleteFood(id)
+        logsChanged(on: eventId)
         sharedNight.sync()
     }
 
     func restoreFoodEntry(_ entry: FoodEntry) {
         guard hasNight(entry.eventId), nightStore.restoreFood(entry) else { return }
+        logsChanged(on: entry.eventId)
         sharedNight.sync()
         liveNight.refreshIdleReminder()
     }
