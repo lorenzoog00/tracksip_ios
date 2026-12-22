@@ -183,13 +183,30 @@ content to review.
 Privacy Policy: https://tracksip.online/policy
 Terms of Use (EULA): https://www.apple.com/legal/internet-services/itunes/dev/stdeula/
 
-ABOUT THE APP
+ABOUT THE APP (Guideline 1.4)
 
-Tracksip tracks alcohol consumption and estimates BAC using the Widmark
-formula. Age rating 17+ due to alcohol content. The estimates are informational
-only: the app is not a medical device, is not a substitute for a breathalyser,
-and never tells anyone they are fit to drive. The disclaimer is shown during
-onboarding and must be accepted before tracking.
+Tracksip is a drink tracker for nights out. Users log what they drink and
+water as they go, see the night on their lock screen, share it with friends,
+and get a recovery plan the next morning. It is rated 18+.
+
+The app shows an estimated alcohol level as one part of that log. It is an
+estimate, not a measurement, and the app says so wherever it appears:
+
+- Before any tracking, every user must accept a disclaimer that says the
+  estimate comes from published formulas (Widmark and Watson), does not
+  account for individual metabolism, food or medication, may differ
+  significantly from a real blood alcohol reading, and must never be used to
+  decide whether to drive.
+- The method and its margin of error are disclosed in the app, as Guideline
+  1.4.1 asks: the in-app guide (Learn) explains the formula, its inputs, and
+  that a figure can be off by about 20% either way.
+- The app is not a medical device and does not claim to replace a
+  breathalyser or medical advice.
+- The estimate is used to protect users, not to encourage drinking: a "Do Not
+  Drive" warning when it rises, a "get medical help" warning with the warning
+  signs at dangerous levels, and "don't drive this morning" the next day while
+  alcohol may remain. There are no rankings, competitions or rewards for
+  drinking more.
 ```
 
 > The version above is what is currently in the Notes field for 1.0. Keep the
@@ -199,6 +216,24 @@ onboarding and must be accepted before tracking.
 ---
 
 ## Part 2 — Internal
+
+### Guideline 1.4: the BAC rejection of 1.0.36 (December 22, 2026)
+
+1.0.36 was rejected under 1.4 with Apple's stock paragraph: an app marketed as
+a blood alcohol content calculator without associated hardware is not allowed,
+whether it uses Widmark or another formula. The published guideline does not
+say this; it is an internal review policy, applied unevenly, which is why 35
+earlier versions passed.
+
+- Do not describe the app to Apple as a "BAC calculator" or lead with
+  "Widmark", in these notes or in the App Store description. The old ABOUT
+  paragraph did both, and the rejection repeats its words.
+- Do not claim the app "never tells anyone they are fit to drive" while the
+  night screen shows "Under the limit around …" and "Under the limit: Now"
+  (`NightProgressSnapshot.swift`) and the description advertises a driving
+  limit. Remove those first, or leave the claim out.
+- Do not hide the estimate from reviewers (a flag, a server switch, a review
+  build). That breaks 2.3.1 and risks the developer account.
 
 ### If the reviewer still cites 5.1.1(v)
 
