@@ -105,7 +105,10 @@ jobs:
       # job, and hashFiles('**/Package.resolved') then walked the whole build folder and
       # timed out after 120 s, failing a job whose build and tests had passed (PR 169).
       # The key names the one Package.resolved, so it hashes to the same key as before.
+      # Only on GitHub's Macs, which start empty. The owner's Mac keeps its packages on
+      # disk, and moving this ~6.7 GB cache to and from GitHub cost it ~12 min a run.
       - name: Restore SwiftPM cache
+        if: ${{ runner.environment == 'github-hosted' }}
         id: spm-cache
         uses: actions/cache/restore@v4
         with:
@@ -149,10 +152,21 @@ jobs:
       # every run, and that download sometimes fails for a moment (twice on 2026-12-01,
       # "badResponseStatusCode(618)"), which failed a TestFlight release each time: this
       # job is also the release's checks. So it is retried, like the archive's own resolve.
+      # The build folder. On the owner's Mac it lives outside the checkout, which
+      # actions/checkout wipes on every run, so its packages and compiled modules carry
+      # over and a build only recompiles what changed. Its old test results go first, so
+      # "Copy test results" only takes this run's. One runner there: no two jobs share it.
+      - name: Build folder
+        run: |
+          if [ "$RUNNER_ENVIRONMENT" = self-hosted ]; then dir="$HOME/actions-runner/_derived/tracksip-ci"; else dir="$PWD/build"; fi
+          mkdir -p "$dir"
+          rm -rf "$dir/Logs/Test"
+          echo "DERIVED=$dir" >> "$GITHUB_ENV"
+
       - name: Resolve packages
         run: |
           for attempt in 1 2 3 4; do
-            if xcodebuild -resolvePackageDependencies -project siptrack.xcodeproj -scheme siptrack; then
+            if xcodebuild -resolvePackageDependencies -project siptrack.xcodeproj -scheme siptrack -derivedDataPath "$DERIVED"; then
               exit 0
             fi
             if [ "$attempt" -lt 4 ]; then
@@ -165,7 +179,7 @@ jobs:
 
       # A cache that cannot be saved only makes the next run slower, so it never fails the job.
       - name: Save SwiftPM cache
-        if: ${{ steps.spm-cache.outputs.cache-hit != 'true' }}
+        if: ${{ runner.environment == 'github-hosted' && steps.spm-cache.outputs.cache-hit != 'true' }}
         continue-on-error: true
         uses: actions/cache/save@v4
         with:
@@ -191,7 +205,7 @@ jobs:
             -project siptrack.xcodeproj \
             -scheme siptrack \
             -destination "id=${{ steps.sim.outputs.udid }}" \
-            -derivedDataPath build \
+            -derivedDataPath "$DERIVED" \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
             -quiet
@@ -244,7 +258,7 @@ jobs:
             -project siptrack.xcodeproj \
             -scheme siptrack \
             -destination "id=${{ steps.sim.outputs.udid }}" \
-            -derivedDataPath build \
+            -derivedDataPath "$DERIVED" \
             -skip-testing:siptrackUITests \
             -parallel-testing-enabled NO \
             -collect-test-diagnostics never \
@@ -290,7 +304,7 @@ jobs:
             -project siptrack.xcodeproj \
             -scheme siptrack \
             -destination "id=$UDID" \
-            -derivedDataPath build \
+            -derivedDataPath "$DERIVED" \
             -only-testing:siptrackUITests \
             -parallel-testing-enabled NO \
             -collect-test-diagnostics never \
@@ -327,7 +341,7 @@ jobs:
         timeout-minutes: 3
         run: |
           mkdir -p "$RUNNER_TEMP/test-results"
-          cp -R build/Logs/Test/*.xcresult "$RUNNER_TEMP/test-results/" || echo "::warning::Some test results could not be copied; uploading what was."
+          cp -R "$DERIVED"/Logs/Test/*.xcresult "$RUNNER_TEMP/test-results/" || echo "::warning::Some test results could not be copied; uploading what was."
 
       - name: Upload test results
         if: ${{ failure() || steps.walkthrough.outcome == 'failure' }}
@@ -374,7 +388,7 @@ jobs:
             -scheme siptrack \
             -configuration Release \
             -destination 'generic/platform=iOS' \
-            -derivedDataPath build \
+            -derivedDataPath "$DERIVED" \
             -archivePath "$RUNNER_TEMP/unsigned.xcarchive" \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
