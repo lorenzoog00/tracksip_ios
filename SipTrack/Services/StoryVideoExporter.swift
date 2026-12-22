@@ -96,9 +96,9 @@ nonisolated private enum StoryVideoError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .emptyStory: "This night has no story to export."
-        case .missingPhoto: "A photo or clip could not be loaded. Check your Photos access or internet connection and try again."
-        case .encoding: "The video could not be created. Try again."
+        case .emptyStory: String(localized: "This night has no story to export.")
+        case .missingPhoto: String(localized: "A photo or clip could not be loaded. Check your Photos access or internet connection and try again.")
+        case .encoding: String(localized: "The video could not be created. Try again.")
         }
     }
 }

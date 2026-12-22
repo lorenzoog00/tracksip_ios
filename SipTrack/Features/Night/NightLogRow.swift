@@ -86,10 +86,10 @@ struct NightLogRow: View {
     private var title: String {
         switch item {
         case .drink(let entry):
-            let name = drinkType?.name ?? "Drink"
+            let name = drinkType?.name ?? String(localized: "Drink")
             return entry.quantity > 1 ? "\(entry.quantity) × \(name)" : name
         case .water:
-            return "Water"
+            return String(localized: "Water")
         case .food(let entry):
             return entry.type.displayName
         }
@@ -99,7 +99,7 @@ struct NightLogRow: View {
         switch item {
         case .drink(let entry):
             var parts: [String] = []
-            if let size = entry.servingSizeLabel { parts.append(size) }
+            if let size = entry.servingSizeLabel { parts.append(String(localized: String.LocalizationValue(size))) }
             if let volume = entry.volumeOverrideMl ?? drinkType?.defaultVolumeMl { parts.append("\(Int(volume)) ml") }
             if let abv = entry.abvOverride ?? drinkType?.defaultAbv, abv > 0 {
                 parts.append(String(format: "%.0f%%", abv))

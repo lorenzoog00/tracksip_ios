@@ -137,20 +137,20 @@ final class NightCameraStore {
             // "Posted · Undo" comes when the server confirms it (`posted`), never before:
             // until then its card on the hub says "Posting…".
             effects.playHaptic(.light)
-            Self.announce("Posting")
+            Self.announce(String(localized: "Posting"))
         case .savedPrivately:
             effects.playHaptic(.light)
             // No toast on an incognito night, so VoiceOver hears it said.
-            Self.announce("Saved to your night")
+            Self.announce(String(localized: "Saved to your night"))
         case .savedNotQueued:
             effects.playHaptic(.warning)
             effects.showToast(Toast(icon: "exclamationmark.circle.fill", tone: .danger,
-                                    message: "Couldn't post this photo. It's saved in your night."),
+                                    message: String(localized: "Couldn't post this photo. It's saved in your night.")),
                               Toast.defaultSeconds)
         case .notSaved:
             effects.playHaptic(.warning)
             effects.showToast(Toast(icon: "exclamationmark.circle.fill", tone: .danger,
-                                    message: "Couldn't save this photo."), Toast.defaultSeconds)
+                                    message: String(localized: "Couldn't save this photo.")), Toast.defaultSeconds)
         }
         return outcome
     }
@@ -170,14 +170,14 @@ final class NightCameraStore {
     /// "Posted · Undo".
     private func showPosted(_ notice: PostedNotice) {
         step("toast", "photo=\(Breadcrumb.short(notice.photoId))")
-        let undo = ToastAction("Undo") { [posting, nights] in
+        let undo = ToastAction(String(localized: "Undo")) { [posting, nights] in
             Task { @MainActor in
                 // Takes the photo off the night and the post off the feed.
                 await posting.delete(localAssetId: notice.localAssetId)
                 nights.photoRevision += 1
             }
         }
-        effects.showToast(Toast(icon: "checkmark", tone: .success, message: "Posted", action: undo), Self.undoSeconds)
+        effects.showToast(Toast(icon: "checkmark", tone: .success, message: String(localized: "Posted"), action: undo), Self.undoSeconds)
     }
 
     /// Queued behind what VoiceOver is saying already, such as the screen the camera closed

@@ -63,8 +63,8 @@ nonisolated enum IdleNight {
         UNNotificationCategory(
             identifier: categoryId,
             actions: [
-                UNNotificationAction(identifier: stillOutAction, title: "I'm still out", options: []),
-                UNNotificationAction(identifier: endAction, title: "End night", options: [.foreground])
+                UNNotificationAction(identifier: stillOutAction, title: String(localized: "I'm still out"), options: []),
+                UNNotificationAction(identifier: endAction, title: String(localized: "End night"), options: [.foreground])
             ],
             intentIdentifiers: [], options: []
         )
@@ -72,8 +72,8 @@ nonisolated enum IdleNight {
 
     static func notificationRequest(eventId: String, delay: TimeInterval) -> UNNotificationRequest {
         let content = UNMutableNotificationContent()
-        content.title = "Still out?"
-        content.body = "Nothing logged for 2 hours. With no answer, your night ends on its own."
+        content.title = String(localized: "Still out?")
+        content.body = String(localized: "Nothing logged for 2 hours. With no answer, your night ends on its own.")
         content.sound = .default
         content.categoryIdentifier = categoryId
         content.userInfo = ["eventId": eventId]

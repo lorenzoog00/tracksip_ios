@@ -142,6 +142,7 @@
 				"DesignSystem/IntoxicationStage+Color.swift",
 				DesignSystem/Tokens/DSColor.swift,
 				Glance/GlanceTokens.swift,
+				Localizable.xcstrings,
 				Models/Challenge.swift,
 				Models/CoachReport.swift,
 				Models/DrinkType.swift,
@@ -165,6 +166,7 @@
 			membershipExceptions = (
 				Core/BACFormat.swift,
 				Glance/GlanceTokens.swift,
+				Localizable.xcstrings,
 			);
 			target = B1AE99102FA02308001DD5F8 /* SipTrackWidgetsExtension */;
 		};
@@ -574,6 +576,7 @@
 			knownRegions = (
 				en,
 				Base,
+				es,
 			);
 			mainGroup = B101B4592F9C2B24009F7DDD;
 			minimizedProjectReferenceProxies = 1;

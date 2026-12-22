@@ -15,11 +15,11 @@ enum SettingsLinks {
 enum SettingsCopy {
     /// The pill on the profile card while there is something to do in Account.
     static func headerPill(isSignedIn: Bool, hasPhone: Bool) -> String? {
-        isSignedIn && !hasPhone ? "Add phone" : nil
+        isSignedIn && !hasPhone ? String(localized: "Add phone") : nil
     }
 
     static func aiDetail(enabled: Bool?) -> String {
-        enabled == true ? "On" : "Off"
+        enabled == true ? String(localized: "On") : String(localized: "Off")
     }
 
     /// "62 kg": the weight the alcohol estimate uses.
@@ -36,12 +36,12 @@ enum SettingsCopy {
     /// Under the name on the profile card. With no name the @username is the title, so
     /// it isn't repeated here.
     static func headerSubtitle(username: String, hasName: Bool) -> String {
-        hasName ? "@\(username)" : "Account"
+        hasName ? "@\(username)" : String(localized: "Account")
     }
 
     /// "2 of 3": how many of the Lock Screen's places are taken.
     static func lockScreenDetail(chosen: Int) -> String {
-        "\(min(chosen, LockScreenDrinks.limit)) of \(LockScreenDrinks.limit)"
+        String(localized: "\(min(chosen, LockScreenDrinks.limit)) of \(LockScreenDrinks.limit)")
     }
 }
 

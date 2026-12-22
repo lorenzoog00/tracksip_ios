@@ -14,11 +14,11 @@ enum SetupStep: Int, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .water: return "Water reminders"
-        case .calories: return "Drink calories"
-        case .analysis: return "AI night analysis"
-        case .firstNight: return "Track your first night"
-        case .logDrink: return "Log a drink"
+        case .water: return String(localized: "Water reminders")
+        case .calories: return String(localized: "Drink calories")
+        case .analysis: return String(localized: "AI night analysis")
+        case .firstNight: return String(localized: "Track your first night")
+        case .logDrink: return String(localized: "Log a drink")
         }
     }
 
@@ -35,11 +35,11 @@ enum SetupStep: Int, CaseIterable, Identifiable {
     /// What the step is, above its links.
     var explanation: String {
         switch self {
-        case .water: return "Set an interval, like 25 minutes. Logging water restarts the timer."
-        case .calories: return "Enter calories per serving from the label, or set a nightly calorie warning."
-        case .analysis: return "Turn on AI reports to review your drinking pace in the night summary."
-        case .firstNight: return "Start a night to track drinks, water and food. End it to see your summary."
-        case .logDrink: return "Tap to log. Hold any drink for Standard, Large, or Other (mL)."
+        case .water: return String(localized: "Set an interval, like 25 minutes. Logging water restarts the timer.")
+        case .calories: return String(localized: "Enter calories per serving from the label, or set a nightly calorie warning.")
+        case .analysis: return String(localized: "Turn on AI reports to review your drinking pace in the night summary.")
+        case .firstNight: return String(localized: "Start a night to track drinks, water and food. End it to see your summary.")
+        case .logDrink: return String(localized: "Tap to log. Hold any drink for Standard, Large, or Other (mL).")
         }
     }
 

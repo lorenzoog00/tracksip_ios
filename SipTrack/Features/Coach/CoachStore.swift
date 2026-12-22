@@ -141,7 +141,7 @@ final class CoachStore {
         ]
         payload["week_start_label"] = fmt.string(from: weekStart)
         payload["week_end_label"]   = fmt.string(from: weekEnd)
-        let label = payload["week_start_label"] as? String ?? "this week"
+        let label = payload["week_start_label"] as? String ?? String(localized: "this week")
         request(reportId, payload: payload) { [reminders] in reminders.reportReady(.weekly, periodLabel: label) }
     }
 
@@ -183,7 +183,7 @@ final class CoachStore {
 
     func generateComparisonReport(eventA: NightEvent, eventB: NightEvent) {
         guard userProfile.aiReportsEnabled == true else {
-            sources.failed("Enable AI reports in Settings to share your night data with Anthropic.")
+            sources.failed(String(localized: "Enable AI reports in Settings to share your night data with Anthropic."))
             return
         }
         guard currentUserId != nil else { return }

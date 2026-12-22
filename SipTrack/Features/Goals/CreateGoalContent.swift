@@ -21,7 +21,7 @@ struct CreateGoalContent: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                DSSectionLabel("Goal type")
+                DSSectionLabel(String(localized: "Goal type"))
                 DSListGroup {
                     ForEach(ChallengeType.choices(showsCalories: showsCalories), id: \.self) { choice in
                         Button {
@@ -37,7 +37,7 @@ struct CreateGoalContent: View {
                     }
                 }
                 if type != .dryWeek {
-                    DSSectionLabel("Target")
+                    DSSectionLabel(String(localized: "Target"))
                     targetPicker
                 }
                 Text(GoalFormat.description(type, target: target))
@@ -82,14 +82,14 @@ struct CreateGoalContent: View {
                 VStack(alignment: .leading, spacing: DSSpacing.xs) { presetButtons }
             }
             HStack(spacing: DSSpacing.s) {
-                stepButton(-1, systemName: "minus", label: "Lower target")
+                stepButton(-1, systemName: "minus", label: String(localized: "Lower target"))
                 Text(GoalFormat.value(target, for: type))
                     .dsText(.largeTitle)
                     .monospacedDigit()
                     .foregroundStyle(DSColor.textPrimary)
                     .frame(maxWidth: .infinity)
                     .accessibilityLabel("Target \(GoalFormat.value(target, for: type))")
-                stepButton(1, systemName: "plus", label: "Raise target")
+                stepButton(1, systemName: "plus", label: String(localized: "Raise target"))
             }
         }
         .dsCard()

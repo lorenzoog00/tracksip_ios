@@ -104,8 +104,8 @@ final class WaterReminderManager: NSObject, UNUserNotificationCenterDelegate {
                     && (info["lastWaterEntryId"] as? String) == schedule.lastWaterEntryId
                 if !matches {
                     let content = UNMutableNotificationContent()
-                    content.title = "Hydration check"
-                    content.body = "Time for a glass of water! 💧"
+                    content.title = String(localized: "Hydration check")
+                    content.body = String(localized: "Time for a glass of water! 💧")
                     content.sound = .default
                     content.userInfo = ["eventId": schedule.eventId, "lastWaterEntryId": schedule.lastWaterEntryId]
                     let request = UNNotificationRequest(

@@ -15,8 +15,8 @@ nonisolated struct PhotoStamp: Equatable {
     /// the name ("Margarita"), the rest of the drink part (" · drink 3") and the BAC
     /// ("0.061%", nil when not shown). Before the first drink: "Night just started", "", nil.
     var parts: (name: String, count: String, bac: String?) {
-        guard drinkNumber > 0 else { return ("Night just started", "", nil) }
-        return (drinkName ?? "Drink", " · drink \(drinkNumber)", bac.map { BACFormat.percent($0) })
+        guard drinkNumber > 0 else { return (String(localized: "Night just started"), "", nil) }
+        return (drinkName ?? String(localized: "Drink"), String(localized: " · drink \(drinkNumber)"), bac.map { BACFormat.percent($0) })
     }
 
     /// The emoji in front of the stamp ("🍸 Margarita · drink 3"), nil before the first
@@ -48,8 +48,8 @@ nonisolated struct PhotoStamp: Equatable {
     /// The last drink's name is nil when its drink type has been deleted; it reads
     /// "Drink" then. "Night just started" only before the first drink.
     nonisolated static func text(drinkName: String?, drinkNumber: Int, bac: Double?) -> String {
-        guard drinkNumber > 0 else { return "Night just started" }
-        var line = "\(drinkName ?? "Drink") · drink \(drinkNumber)"
+        guard drinkNumber > 0 else { return String(localized: "Night just started") }
+        var line = String(localized: "\(drinkName ?? String(localized: "Drink")) · drink \(drinkNumber)")
         if let bac {
             line += " · " + BACFormat.percent(bac)
         }
@@ -59,10 +59,10 @@ nonisolated struct PhotoStamp: Equatable {
     /// "Margarita, drink 3, BAC 0.061 percent": commas for VoiceOver's pauses, and the
     /// BAC named and said as a percentage rather than "0.061%" read symbol by symbol.
     nonisolated static func spokenText(drinkName: String?, drinkNumber: Int, bac: Double?) -> String {
-        guard drinkNumber > 0 else { return "Night just started" }
-        var line = "\(drinkName ?? "Drink"), drink \(drinkNumber)"
+        guard drinkNumber > 0 else { return String(localized: "Night just started") }
+        var line = String(localized: "\(drinkName ?? String(localized: "Drink")), drink \(drinkNumber)")
         if let bac {
-            line += ", BAC " + BACFormat.spoken(bac)
+            line += String(localized: ", BAC ") + BACFormat.spoken(bac)
         }
         return line
     }

@@ -8,16 +8,16 @@ enum FriendNightFormat {
     /// "42m" or "3h 12m".
     nonisolated static func duration(_ interval: TimeInterval) -> String {
         let minutes = wholeMinutes(interval)
-        if minutes < 60 { return "\(minutes)m" }
-        return "\(minutes / 60)h \(minutes % 60)m"
+        if minutes < 60 { return String(localized: "\(minutes)m") }
+        return String(localized: "\(minutes / 60)h \(minutes % 60)m")
     }
 
     /// "just now", "12m ago", "3h ago".
     nonisolated static func ago(_ interval: TimeInterval) -> String {
         let minutes = wholeMinutes(interval)
-        if minutes < 1 { return "just now" }
-        if minutes < 60 { return "\(minutes)m ago" }
-        return "\(minutes / 60)h ago"
+        if minutes < 1 { return String(localized: "just now") }
+        if minutes < 60 { return String(localized: "\(minutes)m ago") }
+        return String(localized: "\(minutes / 60)h ago")
     }
 
     /// Whole minutes, 0 for negative or non-finite input, capped at 100 days so the Int
@@ -28,7 +28,7 @@ enum FriendNightFormat {
     }
 
     static func drinkLabel(_ count: Int) -> String {
-        count == 1 ? "1 drink" : "\(count) drinks"
+        count == 1 ? String(localized: "1 drink") : String(localized: "\(count) drinks")
     }
 
     /// Same icon keys as DrinkType; reuse its SF Symbol mapping.
@@ -45,9 +45,9 @@ enum FriendNightFormat {
 nonisolated enum PostStatusLabel {
     static func text(takenAt: Date, nightIsLive: Bool, now: Date) -> String {
         let minutes = FriendNightFormat.wholeMinutes(now.timeIntervalSince(takenAt))
-        let age = minutes < 1 ? "just now" : (minutes < 60 ? "\(minutes)m" : "\(minutes / 60)h")
-        if nightIsLive { return "● Live · \(age)" }
-        return minutes < 1 ? age : "\(age) ago"
+        let age = minutes < 1 ? String(localized: "just now") : (minutes < 60 ? String(localized: "\(minutes)m") : String(localized: "\(minutes / 60)h"))
+        if nightIsLive { return String(localized: "● Live · \(age)") }
+        return minutes < 1 ? age : String(localized: "\(age) ago")
     }
 
     /// The same for VoiceOver, which reads "4m" letter by letter: "live, 4 minutes ago".
@@ -55,14 +55,14 @@ nonisolated enum PostStatusLabel {
         let minutes = FriendNightFormat.wholeMinutes(now.timeIntervalSince(takenAt))
         let age: String
         if minutes < 1 {
-            age = "just now"
+            age = String(localized: "just now")
         } else if minutes < 60 {
-            age = minutes == 1 ? "1 minute ago" : "\(minutes) minutes ago"
+            age = minutes == 1 ? String(localized: "1 minute ago") : String(localized: "\(minutes) minutes ago")
         } else {
             let hours = minutes / 60
-            age = hours == 1 ? "1 hour ago" : "\(hours) hours ago"
+            age = hours == 1 ? String(localized: "1 hour ago") : String(localized: "\(hours) hours ago")
         }
-        return nightIsLive ? "live, \(age)" : age
+        return nightIsLive ? String(localized: "live, \(age)") : age
     }
 }
 
@@ -71,7 +71,7 @@ nonisolated enum PostStatusLabel {
 nonisolated enum PhotoDoubleTap {
     static let reaction: Reaction = .beer
     /// The VoiceOver action that does the same.
-    static let actionName = "React"
+    static let actionName = String(localized: "React")
 }
 
 /// A nudge for one reaction's pill from outside the pills (a double tap): it pulses once.
@@ -93,8 +93,8 @@ extension Reaction {
     /// What VoiceOver says for it.
     var spokenName: String {
         switch self {
-        case .beer: "Cheers"
-        case .water: "Water"
+        case .beer: String(localized: "Cheers")
+        case .water: String(localized: "Water")
         }
     }
 }
@@ -154,7 +154,7 @@ nonisolated enum PostWholePhoto {
 
     /// VoiceOver's action, named for what it does next.
     static func actionName(showingWhole: Bool) -> String {
-        showingWhole ? "Show both photos" : "Show whole photo"
+        showingWhole ? String(localized: "Show both photos") : String(localized: "Show whole photo")
     }
 }
 
@@ -177,10 +177,10 @@ nonisolated enum PostInsetCorner: Equatable {
     /// Where it is, for VoiceOver.
     var spokenName: String {
         switch self {
-        case .topLeading: "top left"
-        case .topTrailing: "top right"
-        case .bottomTrailing: "bottom right"
-        case .bottomLeading: "bottom left"
+        case .topLeading: String(localized: "top left")
+        case .topTrailing: String(localized: "top right")
+        case .bottomTrailing: String(localized: "bottom right")
+        case .bottomLeading: String(localized: "bottom left")
         }
     }
 
@@ -240,8 +240,8 @@ nonisolated enum PhotoDeleteCopy {
     /// `isLocal`: taken on this phone, so its copy in my night here goes too. `isPending`:
     /// still on its way, so nobody has it yet.
     static func message(isLocal: Bool, isPending: Bool) -> String {
-        if isPending { return "It won't be posted, and it's removed from your night." }
-        return isLocal ? "It's removed for your friends and from your night." : "It's removed for your friends."
+        if isPending { return String(localized: "It won't be posted, and it's removed from your night.") }
+        return isLocal ? String(localized: "It's removed for your friends and from your night.") : String(localized: "It's removed for your friends.")
     }
 }
 

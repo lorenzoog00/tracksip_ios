@@ -5,7 +5,7 @@ import SwiftUI
 struct DSPageDots: View {
     let count: Int
     let index: Int
-    var noun = "Photo"
+    var noun = String(localized: "Photo")
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 

@@ -190,7 +190,7 @@ struct StatsAverageHero: View {
 
     var body: some View {
         if bac > 0 {
-            DSStatHero(label: "Average BAC", value: BACFormat.percent(bac),
+            DSStatHero(label: String(localized: "Average BAC"), value: BACFormat.percent(bac),
                        detail: Text(StatsFormat.averageDetail(bac: bac, nights: nights)))
                 .padding(.bottom, DSSpacing.m)
         }
@@ -205,14 +205,14 @@ struct MonthStepper: View {
 
     var body: some View {
         HStack(spacing: DSSpacing.s) {
-            DSIconButton(systemName: "chevron.left", label: "Previous month") { onStep(-1) }
+            DSIconButton(systemName: "chevron.left", label: String(localized: "Previous month")) { onStep(-1) }
             Text(title)
                 .dsText(.headline)
                 .foregroundStyle(DSColor.textPrimary)
                 .multilineTextAlignment(.center)
                 .frame(maxWidth: .infinity)
                 .accessibilityAddTraits(.isHeader)
-            DSIconButton(systemName: "chevron.right", label: "Next month") { onStep(1) }
+            DSIconButton(systemName: "chevron.right", label: String(localized: "Next month")) { onStep(1) }
                 .disabled(!canGoForward)
         }
         .padding(.vertical, DSSpacing.xs)

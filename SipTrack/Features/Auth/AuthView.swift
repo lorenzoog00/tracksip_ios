@@ -49,14 +49,14 @@ struct AuthView: View {
             // Which form, said up front and one tap to change: the old link to
             // the other form sat under the fold, below the keyboard.
             DSSegmentedControl<Bool>(selection: $isSignUp, segments: [
-                (value: true, title: "Create Account"),
-                (value: false, title: "Sign In"),
+                (value: true, title: String(localized: "Create Account")),
+                (value: false, title: String(localized: "Sign In")),
             ])
             .accessibilityLabel("Account")
 
-            OnboardingHeading(title: isSignUp ? "Create your account" : "Welcome back",
-                              message: isSignUp ? "Save your nights and find your friends."
-                                                : "Pick up where you left off.")
+            OnboardingHeading(title: isSignUp ? String(localized: "Create your account") : String(localized: "Welcome back"),
+                              message: isSignUp ? String(localized: "Save your nights and find your friends.")
+                                                : String(localized: "Pick up where you left off."))
 
             if showsProviders {
                 // MARK: Apple and Google
@@ -72,7 +72,7 @@ struct AuthView: View {
         } footer: {
             // No "Not now" here any more: signed out, the welcome is the gate
             // and has its own, and this form is always pushed, with Back.
-            OnboardingPrimaryButton(isSignUp ? "Create Account" : "Sign In", isLoading: isLoading) {
+            OnboardingPrimaryButton(isSignUp ? String(localized: "Create Account") : String(localized: "Sign In"), isLoading: isLoading) {
                 Task { await submit() }
             }
             .disabled(!canSubmit)
@@ -160,7 +160,7 @@ struct AuthView: View {
                 OnboardingFieldError(errorMsg)
             }
             if !isSignUp {
-                OnboardingTextButton("Forgot password?") {
+                OnboardingTextButton(String(localized: "Forgot password?")) {
                     showForgotPassword = true
                 }
             }
@@ -191,7 +191,7 @@ struct AuthView: View {
             }
         } catch {
             let msg = friendlyAuthError(error)
-            if msg.contains("verify your email") {
+            if (error as NSError).domain == "FirebaseManager", (error as NSError).code == 17095 {
                 verificationJustSent = false
                 showVerification = true
             } else {

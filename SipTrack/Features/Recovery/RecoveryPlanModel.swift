@@ -47,7 +47,7 @@ struct RecoveryPlanModel: Equatable {
         }
         var sections: [Section] = []
         if !plan.rightNow.isEmpty {
-            sections.append(Section(title: "Right now", items: plan.rightNow.map {
+            sections.append(Section(title: String(localized: "Right now"), items: plan.rightNow.map {
                 item($0.title, $0.title, $0.why, .symbol($0.symbolName))
             }, note: nil))
         }
@@ -56,7 +56,7 @@ struct RecoveryPlanModel: Equatable {
             items: [photo(plan.breakfast, "fork.knife")],
             note: plan.fallback.map { MorningPlanDisplay.fallbackLine(title: $0.title, firstFood: firstFood) }))
         if !plan.activities.isEmpty {
-            sections.append(Section(title: "Today", items: plan.activities.map { photo($0, "sun.max.fill") },
+            sections.append(Section(title: String(localized: "Today"), items: plan.activities.map { photo($0, "sun.max.fill") },
                                     note: nil))
         }
         return RecoveryPlanModel(

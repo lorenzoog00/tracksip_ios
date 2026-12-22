@@ -54,7 +54,7 @@ struct NightCurveCard: View {
     }
 
     private func spoken(_ curve: NightCurve) -> String {
-        let span = "Alcohol curve, \(NightReview.time(curve.start)) to \(NightReview.time(curve.end))"
+        let span = String(localized: "Alcohol curve, \(NightReview.time(curve.start)) to \(NightReview.time(curve.end))")
         return headline.map { "\($0.spoken.sentence) \(span)" } ?? span
     }
 

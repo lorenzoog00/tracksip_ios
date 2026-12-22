@@ -41,16 +41,16 @@ struct NewNightContent: View {
                     if let country = model.country {
                         countryRow(country)
                     }
-                    DSSectionLabel("Event name (optional)")
+                    DSSectionLabel(String(localized: "Event name (optional)"))
                     DSListGroup { nameField }
-                    DSSectionLabel("Tonight")
+                    DSSectionLabel(String(localized: "Tonight"))
                     DSListGroup {
-                        DSToggleRow("Driving Mode", subtitle: "Warnings when approaching your BAC limit",
+                        DSToggleRow(String(localized: "Driving Mode"), subtitle: String(localized: "Warnings when approaching your BAC limit"),
                                     icon: "car.fill", isOn: $draft.drivingMode)
                         if draft.drivingMode {
                             drivingLimit
                         }
-                        DSToggleRow("Incognito", subtitle: "Friends won't see this night", icon: "eyeglasses",
+                        DSToggleRow(String(localized: "Incognito"), subtitle: String(localized: "Friends won't see this night"), icon: "eyeglasses",
                                     isOn: $draft.incognito)
                     }
                     .animation(.easeInOut(duration: 0.2), value: draft.drivingMode)
@@ -59,7 +59,7 @@ struct NewNightContent: View {
                             .dsCard()
                             .padding(.top, DSSpacing.m)
                     }
-                    DSSectionLabel("How full is your stomach?")
+                    DSSectionLabel(String(localized: "How full is your stomach?"))
                     stomach
                     if model.hasActiveNight {
                         activeNightNotice
@@ -82,7 +82,7 @@ struct NewNightContent: View {
     private func countryRow(_ country: Model.Country) -> some View {
         DSListGroup {
             Button(action: actions.changeCountry) {
-                DSListRow("Located in \(country.name)", subtitle: countrySubtitle(country), subtitleLineLimit: 3,
+                DSListRow(String(localized: "Located in \(country.name)"), subtitle: countrySubtitle(country), subtitleLineLimit: 3,
                           accessory: .chevron, leading: {
                     Text(country.flag)
                         .dsText(.largeTitle)
@@ -131,7 +131,7 @@ struct NewNightContent: View {
                 .frame(minHeight: DSSize.rowCompact)
             }
             if !draft.useCountryLimit || model.country == nil {
-                DSPickerRow("BAC limit", selection: $draft.manualLimit,
+                DSPickerRow(String(localized: "BAC limit"), selection: $draft.manualLimit,
                             segments: LegalBACLimits.manualChoices.map { (value: $0, title: BACFormat.percent($0, .limit)) })
             }
             Text(drivingNote)
@@ -145,11 +145,11 @@ struct NewNightContent: View {
 
     private var drivingNote: String {
         guard model.country != nil else {
-            return "Set your country in Settings so we can auto-apply the local drink-drive limit."
+            return String(localized: "Set your country in Settings so we can auto-apply the local drink-drive limit.")
         }
         return draft.useCountryLimit
-            ? "Auto-applied from your country and driver tier."
-            : "Manual override — used only for this night."
+            ? String(localized: "Auto-applied from your country and driver tier.")
+            : String(localized: "Manual override — used only for this night.")
     }
 
     private var stomach: some View {

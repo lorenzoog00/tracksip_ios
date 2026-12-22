@@ -25,7 +25,7 @@ nonisolated enum SocialFeedFooter: Equatable {
 /// "1 friend request", "3 friend requests".
 nonisolated enum FriendRequestsCopy {
     static func title(count: Int) -> String {
-        count == 1 ? "1 friend request" : "\(count) friend requests"
+        count == 1 ? String(localized: "1 friend request") : String(localized: "\(count) friend requests")
     }
 }
 
@@ -200,14 +200,14 @@ struct SocialFeedContent<Card: View>: View {
         case .none:
             EmptyView()
         case .noFriends:
-            DSEmptyState(systemImage: "person.2", title: "See your friends' nights",
-                         message: "Add friends to see their photos while they're out. Only friends ever see yours.") {
+            DSEmptyState(systemImage: "person.2", title: String(localized: "See your friends' nights"),
+                         message: String(localized: "Add friends to see their photos while they're out. Only friends ever see yours.")) {
                 Button("Add a friend", action: actions.addFriend)
                     .buttonStyle(.dsPrimary)
             }
         case .noFriendPhotos:
-            DSEmptyState(systemImage: "photo.on.rectangle.angled", title: "No photos from friends yet",
-                         message: "Your friends' photos show up here as their nights get going.")
+            DSEmptyState(systemImage: "photo.on.rectangle.angled", title: String(localized: "No photos from friends yet"),
+                         message: String(localized: "Your friends' photos show up here as their nights get going."))
         case .loading:
             VStack(alignment: .leading, spacing: DSSpacing.xl) {
                 PostSkeletonCard()

@@ -20,15 +20,15 @@ struct BodyScreen: View {
     @State private var fieldError: String?
 
     var body: some View {
-        SettingsScrollPage("Your body") {
+        SettingsScrollPage(String(localized: "Your body")) {
             SettingsSection {
-                DSPickerRow("Biological sex", selection: profileStore.binding(\.sex),
-                                  segments: Sex.allCases.map { (value: $0, title: $0.rawValue) })
-                numberRow("Weight", unit: "kg", placeholder: "70", field: .weight)
-                numberRow("Height", unit: "cm", placeholder: "175", field: .height, optional: true)
-                numberRow("Birth year", unit: nil, placeholder: "1995", field: .birthYear, optional: true)
+                DSPickerRow(String(localized: "Biological sex"), selection: profileStore.binding(\.sex),
+                                  segments: Sex.allCases.map { (value: $0, title: String(localized: String.LocalizationValue($0.rawValue))) })
+                numberRow(String(localized: "Weight"), unit: "kg", placeholder: "70", field: .weight)
+                numberRow(String(localized: "Height"), unit: "cm", placeholder: "175", field: .height, optional: true)
+                numberRow(String(localized: "Birth year"), unit: nil, placeholder: "1995", field: .birthYear, optional: true)
             } footer: {
-                SettingsFooterText("Tracksip works out your blood alcohol from these.", error: fieldError)
+                SettingsFooterText(String(localized: "Tracksip works out your blood alcohol from these."), error: fieldError)
             }
         }
         .scrollDismissesKeyboard(.immediately)
@@ -173,9 +173,9 @@ enum BodyFieldRules {
     /// Why a field's text wasn't saved, under the fields.
     static func refusal(_ field: BodyScreen.Field, currentYear: Int) -> String {
         switch field {
-        case .weight: "Weight must be between 30 and 300 kg."
-        case .height: "Height must be between 100 and 250 cm."
-        case .birthYear: "Birth year must be between 1901 and \(currentYear - 1)."
+        case .weight: String(localized: "Weight must be between 30 and 300 kg.")
+        case .height: String(localized: "Height must be between 100 and 250 cm.")
+        case .birthYear: String(localized: "Birth year must be between 1901 and \(currentYear - 1).")
         }
     }
 

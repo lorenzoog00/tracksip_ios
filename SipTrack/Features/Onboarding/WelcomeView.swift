@@ -15,9 +15,9 @@ struct WelcomeView: View {
     @State private var featuresShown = false
 
     private static let features: [(icon: String, text: String)] = [
-        ("chart.line.uptrend.xyaxis", "See your estimated BAC as the night goes on"),
-        ("drop.fill", "Get water and pace reminders before it's too much"),
-        ("person.2.fill", "Post photos from your nights for your friends"),
+        ("chart.line.uptrend.xyaxis", String(localized: "See your estimated BAC as the night goes on")),
+        ("drop.fill", String(localized: "Get water and pace reminders before it's too much")),
+        ("person.2.fill", String(localized: "Post photos from your nights for your friends")),
     ]
 
     var body: some View {
@@ -104,7 +104,7 @@ struct WelcomeView: View {
             .buttonStyle(.dsSecondary)
             .disabled(isLoading)
 
-            OnboardingTextButton("Not now") {
+            OnboardingTextButton(String(localized: "Not now")) {
                 session.shouldShowAuth = false
             }
             .disabled(isLoading)
@@ -123,15 +123,15 @@ struct WelcomeView: View {
 
     /// "By continuing, you agree to the Terms of Use and Privacy Policy.", both linked.
     private var legal: AttributedString {
-        var terms = AttributedString("Terms of Use")
+        var terms = AttributedString(String(localized: "Terms of Use"))
         terms.link = SettingsLinks.termsOfUse
         terms.foregroundColor = DSColor.textSecondary
-        var privacy = AttributedString("Privacy Policy")
+        var privacy = AttributedString(String(localized: "Privacy Policy"))
         privacy.link = SettingsLinks.privacyPolicy
         privacy.foregroundColor = DSColor.textSecondary
-        var text = AttributedString("By continuing, you agree to the ")
+        var text = AttributedString(String(localized: "By continuing, you agree to the "))
         text.append(terms)
-        text.append(AttributedString(" and "))
+        text.append(AttributedString(String(localized: " and ")))
         text.append(privacy)
         text.append(AttributedString("."))
         return text

@@ -113,9 +113,9 @@ struct AboutYouEntry: Equatable {
     /// Why a field's text is not accepted, or nil. An empty field says nothing yet.
     func problem(with field: Field, currentYear: Int) -> String? {
         let check: (text: String, accepted: Bool, message: String) = switch field {
-        case .weight: (weight, weightKg != nil, "Enter a weight between 30 and 300 kg.")
-        case .height: (height, heightCm != nil, "Enter a height between 100 and 250 cm.")
-        case .birthYear: (birthYear, birthYearValue(currentYear: currentYear) != nil, "Enter a year like 1995.")
+        case .weight: (weight, weightKg != nil, String(localized: "Enter a weight between 30 and 300 kg."))
+        case .height: (height, heightCm != nil, String(localized: "Enter a height between 100 and 250 cm."))
+        case .birthYear: (birthYear, birthYearValue(currentYear: currentYear) != nil, String(localized: "Enter a year like 1995."))
         }
         return GuidedSetup.optionalEntryIsValid(check.text, hasValue: check.accepted) ? nil : check.message
     }

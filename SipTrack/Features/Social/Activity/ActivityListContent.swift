@@ -47,8 +47,8 @@ struct ActivityListContent: View {
 
     var body: some View {
         if rows.isEmpty {
-            DSEmptyState(systemImage: "bell", title: "No activity yet",
-                         message: "Reactions, comments and friend requests show up here.")
+            DSEmptyState(systemImage: "bell", title: String(localized: "No activity yet"),
+                         message: String(localized: "Reactions, comments and friend requests show up here."))
                 .frame(maxHeight: .infinity)
         } else {
             list
@@ -74,7 +74,7 @@ struct ActivityListContent: View {
             },
             parts: ActivityText.parts(row),
             time: dated ? ActivityText.ago(now.timeIntervalSince(row.at)) : nil,
-            spoken: dated ? "\(words), \(ActivityText.spokenAgo(now.timeIntervalSince(row.at)))" : words,
+            spoken: dated ? String(localized: "\(words), \(ActivityText.spokenAgo(now.timeIntervalSince(row.at)))") : words,
             photo: { if case .item(let item) = row { item.photo } else { nil } }()
         )
     }
@@ -107,8 +107,8 @@ struct ActivityListContent: View {
         return ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0) {
-                    section("New", new)
-                    section("Earlier", earlier)
+                    section(String(localized: "New"), new)
+                    section(String(localized: "Earlier"), earlier)
                 }
                 .padding(.bottom, DSSpacing.m)
                 // A declined request leaves, an accepted one says so, a new row comes in.

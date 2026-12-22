@@ -39,9 +39,9 @@ nonisolated enum LiveNowLabel {
     /// "ended now", "ended 12m", "ended 2h".
     static func ended(since end: Date, now: Date) -> String {
         let minutes = FriendNightFormat.wholeMinutes(now.timeIntervalSince(end))
-        if minutes < 1 { return "ended now" }
-        if minutes < 60 { return "ended \(minutes)m" }
-        return "ended \(minutes / 60)h"
+        if minutes < 1 { return String(localized: "ended now") }
+        if minutes < 60 { return String(localized: "ended \(minutes)m") }
+        return String(localized: "ended \(minutes / 60)h")
     }
 }
 
@@ -119,9 +119,9 @@ struct LiveNowRow: View {
     /// "@ana, Buzzed, out for 2 hours" or "@ana, ended 2h ago".
     private func spokenLabel(_ item: FeedItem, live: Bool, level: String) -> String {
         let who = "@\(item.profile.username)"
-        if live { return "\(who), \(level), \(OutTonightCopy.spokenTimeOut(since: item.night.startedAt, now: now))" }
+        if live { return String(localized: "\(who), \(level), \(OutTonightCopy.spokenTimeOut(since: item.night.startedAt, now: now))") }
         let ago = FriendNightFormat.ago(now.timeIntervalSince(item.night.endedAt ?? item.night.lastDrinkAt))
-        return ago == "just now" ? "\(who), ended just now" : "\(who), ended \(ago)"
+        return ago == String(localized: "just now") ? String(localized: "\(who), ended just now") : String(localized: "\(who), ended \(ago)")
     }
 }
 
@@ -155,17 +155,17 @@ nonisolated enum FriendNightPeek {
 
     /// "1 drink", "3 drinks".
     static func total(_ count: Int) -> String {
-        count == 1 ? "1 drink" : "\(count) drinks"
+        count == 1 ? String(localized: "1 drink") : String(localized: "\(count) drinks")
     }
 
     /// "Live · 1h 35m" or "Ended 2h ago"; with its length, "Ended 2h ago · 4h 30m".
     static func status(_ night: SharedNight, now: Date, withLength: Bool = false) -> String {
         if night.isLive(now: now) {
-            return "Live · \(FriendNightFormat.duration(now.timeIntervalSince(night.startedAt)))"
+            return String(localized: "Live · \(FriendNightFormat.duration(now.timeIntervalSince(night.startedAt)))")
         }
         let end = night.endedAt ?? night.lastDrinkAt
         let ago = FriendNightFormat.ago(now.timeIntervalSince(end))
-        let status = ago == "just now" ? "Ended just now" : "Ended \(ago)"
+        let status = ago == String(localized: "just now") ? String(localized: "Ended just now") : String(localized: "Ended \(ago)")
         return withLength ? "\(status) · \(FriendNightFormat.duration(end.timeIntervalSince(night.startedAt)))" : status
     }
 }

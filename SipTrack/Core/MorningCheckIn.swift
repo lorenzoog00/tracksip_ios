@@ -38,8 +38,8 @@ enum MorningCheckIn {
     /// Every morning notification's identifier starts with this; the night's
     /// event id follows.
     static let notificationPrefix = "siptrack.morning-"
-    static let notificationTitle = "Rough night? 🥴"
-    static let notificationBody = "Tell us how you feel and get your recovery plan."
+    static let notificationTitle = String(localized: "Rough night? 🥴")
+    static let notificationBody = String(localized: "Tell us how you feel and get your recovery plan.")
 
     /// Nights under this many standard drinks are light: no notification.
     static let lightNightStandardDrinks = 3.0

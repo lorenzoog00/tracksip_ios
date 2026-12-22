@@ -253,9 +253,9 @@ struct NightOverContent: View {
     private func stats(_ moment: NightOverSummary.Moment) -> some View {
         let minutes = Int(moment.time.timeIntervalSince(summary.start) / 60)
         return HStack(spacing: DSSpacing.xs) {
-            stat("\(moment.drinks)", moment.drinks == 1 ? "drink" : "drinks")
-            stat(BACFormat.text(moment.peak), "peak BAC")
-            stat(NightReview.duration(minutes), "out")
+            stat("\(moment.drinks)", moment.drinks == 1 ? String(localized: "drink") : String(localized: "drinks"))
+            stat(BACFormat.text(moment.peak), String(localized: "peak BAC"))
+            stat(NightReview.duration(minutes), String(localized: "out"))
         }
     }
 
@@ -317,7 +317,7 @@ struct NightOverContent: View {
         .allowsHitTesting(settled && summary.hasCurve)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Your BAC through the night")
-        .accessibilityValue("Peak " + BACFormat.spoken(summary.peak))
+        .accessibilityValue(String(localized: "Peak \(BACFormat.spoken(summary.peak))"))
     }
 
     private func place(_ moment: NightOverSummary.Moment, in plot: CGSize) -> CGPoint {

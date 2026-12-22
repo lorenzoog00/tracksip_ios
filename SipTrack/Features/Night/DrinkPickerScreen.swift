@@ -76,12 +76,12 @@ struct DrinkPickerQuery: Equatable {
 
         var label: String {
             switch self {
-            case .favorites: "♥ Favorites"
-            case .all: "All"
-            case .beer: "Beer"
-            case .wine: "Wine"
-            case .spirits: "Spirits"
-            case .cocktail: "Cocktail"
+            case .favorites: String(localized: "♥ Favorites")
+            case .all: String(localized: "All")
+            case .beer: String(localized: "Beer")
+            case .wine: String(localized: "Wine")
+            case .spirits: String(localized: "Spirits")
+            case .cocktail: String(localized: "Cocktail")
             }
         }
 
@@ -151,14 +151,14 @@ struct DrinkPickerContent: View {
         let quickIds = Set(model.quickPicks.map(\.id))
         let catalogue = showsQuickPicks ? shown.filter { !quickIds.contains($0.id) } : shown
         VStack(alignment: .leading, spacing: 0) {
-            DSSectionLabel("Add a drink")
+            DSSectionLabel(String(localized: "Add a drink"))
             Text("Tap to log a serving. Touch and hold for other sizes.")
                 .dsText(.footnote, color: DSColor.textSecondary)
             if showsQuickPicks {
-                DSSectionLabel("Quick picks")
+                DSSectionLabel(String(localized: "Quick picks"))
                 grid(model.quickPicks, showsTime: true)
             }
-            DSSearchField(text: $query.text, prompt: "Search drinks…")
+            DSSearchField(text: $query.text, prompt: String(localized: "Search drinks…"))
                 .padding(.top, DSSpacing.m)
             filters
                 .padding(.vertical, DSSpacing.s)
@@ -166,9 +166,9 @@ struct DrinkPickerContent: View {
                 emptyState
             } else if !catalogue.isEmpty {
                 if query.filter == .favorites {
-                    DSSectionLabel("Your favorites")
+                    DSSectionLabel(String(localized: "Your favorites"))
                 } else if showsQuickPicks {
-                    DSSectionLabel("All drinks")
+                    DSSectionLabel(String(localized: "All drinks"))
                 }
                 grid(catalogue, showsTime: false)
             }
@@ -201,9 +201,9 @@ struct DrinkPickerContent: View {
     @ViewBuilder
     private var emptyState: some View {
         if query.filter == .favorites && query.search.isEmpty {
-            DSEmptyState(title: "No favorites yet", message: "Add them in the Drinks tab.")
+            DSEmptyState(title: String(localized: "No favorites yet"), message: String(localized: "Add them in the Drinks tab."))
         } else {
-            DSEmptyState(title: "No drinks match your search") {
+            DSEmptyState(title: String(localized: "No drinks match your search")) {
                 if query.filter == .all && !query.search.isEmpty {
                     Button(action: actions.createDrink) {
                         Label("Create a drink", systemImage: "plus")

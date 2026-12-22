@@ -21,7 +21,7 @@ struct WaterSheet: View {
                 .dsText(.headline, color: DSColor.textPrimary)
 
             HStack(spacing: DSSpacing.l) {
-                DSIconButton(systemName: "minus", label: "Less water") {
+                DSIconButton(systemName: "minus", label: String(localized: "Less water")) {
                     amount = WaterAmount.stepped(amount, by: -1)
                 }
                 .disabled(amount <= WaterAmount.range.lowerBound)
@@ -32,7 +32,7 @@ struct WaterSheet: View {
                     .lineLimit(1)
                     .minimumScaleFactor(0.6)
                     .frame(maxWidth: .infinity)
-                DSIconButton(systemName: "plus", label: "More water") {
+                DSIconButton(systemName: "plus", label: String(localized: "More water")) {
                     amount = WaterAmount.stepped(amount, by: 1)
                 }
                 .disabled(amount >= WaterAmount.range.upperBound)

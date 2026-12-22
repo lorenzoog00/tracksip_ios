@@ -406,7 +406,7 @@ private struct PhotoRejectionNotice: ViewModifier {
         showToast(Toast(
             icon: "exclamationmark.triangle.fill",
             tone: .danger,
-            message: "\(title) It's still saved in your night."
+            message: String(localized: "\(title) It's still saved in your night.")
         ))
     }
 }

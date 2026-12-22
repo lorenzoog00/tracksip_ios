@@ -35,6 +35,6 @@ nonisolated enum BACFormat {
 
     /// "0.094 percent", for VoiceOver.
     static func spoken(_ bac: Double, _ style: Style = .precise) -> String {
-        text(bac, style) + " percent"
+        String(localized: "\(text(bac, style)) percent")
     }
 }

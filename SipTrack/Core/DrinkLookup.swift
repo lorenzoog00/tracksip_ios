@@ -24,8 +24,8 @@ enum DrinkLookupError: LocalizedError, Equatable {
 
     var errorDescription: String? {
         switch self {
-        case .tooShort: return "Describe the drink in a few words."
-        case .malformedResponse: return "Could not read that drink. Please try again."
+        case .tooShort: return String(localized: "Describe the drink in a few words.")
+        case .malformedResponse: return String(localized: "Could not read that drink. Please try again.")
         }
     }
 }

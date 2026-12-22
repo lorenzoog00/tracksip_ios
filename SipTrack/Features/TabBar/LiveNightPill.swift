@@ -16,9 +16,9 @@ nonisolated enum LiveNightPillText {
         let total = FriendNightFormat.wholeMinutes(now.timeIntervalSince(start))
         let hours = total / 60
         let minutes = total % 60
-        let mins = minutes == 1 ? "1 minute" : "\(minutes) minutes"
+        let mins = minutes == 1 ? String(localized: "1 minute") : String(localized: "\(minutes) minutes")
         guard hours > 0 else { return mins }
-        let hrs = hours == 1 ? "1 hour" : "\(hours) hours"
+        let hrs = hours == 1 ? String(localized: "1 hour") : String(localized: "\(hours) hours")
         return minutes == 0 ? hrs : "\(hrs) \(mins)"
     }
 
@@ -26,9 +26,9 @@ nonisolated enum LiveNightPillText {
     /// driving mode or incognito its icons show.
     static func label(bac: Double, since start: Date, now: Date,
                       drivingMode: Bool, incognito: Bool) -> String {
-        var parts = ["Your night", "BAC " + BACFormat.spoken(bac, .glance), spokenElapsed(since: start, now: now)]
-        if drivingMode { parts.append("driving mode") }
-        if incognito { parts.append("incognito") }
+        var parts = [String(localized: "Your night"), String(localized: "BAC \(BACFormat.spoken(bac, .glance))"), spokenElapsed(since: start, now: now)]
+        if drivingMode { parts.append(String(localized: "driving mode")) }
+        if incognito { parts.append(String(localized: "incognito")) }
         return parts.joined(separator: ", ")
     }
 }

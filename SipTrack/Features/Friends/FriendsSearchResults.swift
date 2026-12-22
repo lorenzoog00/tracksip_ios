@@ -28,9 +28,9 @@ struct FriendsSearchResults: View {
             }
             .padding(.top, DSSpacing.s)
         case .empty(let query):
-            DSEmptyState(title: "No one found for \"\(query)\".")
+            DSEmptyState(title: String(localized: "No one found for \"\(query)\"."))
         case .failed(let message):
-            DSEmptyState(title: "Search failed", message: message)
+            DSEmptyState(title: String(localized: "Search failed"), message: message)
         }
     }
 }

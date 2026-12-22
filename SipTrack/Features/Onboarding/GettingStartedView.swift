@@ -15,7 +15,7 @@ struct GettingStartedCard: View {
         if remaining > 0 {
             DSListGroup {
                 NavigationLink(value: Route.gettingStarted) {
-                    DSListRow("Get started with Tracksip",
+                    DSListRow(String(localized: "Get started with Tracksip"),
                               subtitle: Text("\(total - remaining) of \(total) steps complete"),
                               accessory: .chevron, leading: {
                         DSIconTile(systemName: "checklist")
@@ -98,8 +98,8 @@ struct GettingStartedView: View {
         let total = steps.count
         let done = total - remaining.count
         return VStack(alignment: .leading, spacing: DSSpacing.l) {
-            OnboardingHeading(title: done == total ? "You're set up" : "Make Tracksip yours",
-                              message: "Tap a link, then check off the step.")
+            OnboardingHeading(title: done == total ? String(localized: "You're set up") : String(localized: "Make Tracksip yours"),
+                              message: String(localized: "Tap a link, then check off the step."))
             ProgressView(value: Double(done), total: Double(total)) {
                 Text("\(done) of \(total) steps complete")
                     .dsText(.footnote, weight: .semibold)
@@ -157,16 +157,16 @@ struct GettingStartedView: View {
     private func links(for step: SetupStep) -> some View {
         switch step {
         case .water:
-            guideLink("Show me water reminders", to: .guidedProfile(.water))
+            guideLink(String(localized: "Show me water reminders"), to: .guidedProfile(.water))
         case .calories:
-            guideLink("Show me calories per serving", to: .guidedDrinkCalories)
-            guideLink("Show me the nightly calorie limit", to: .guidedProfile(.calories))
+            guideLink(String(localized: "Show me calories per serving"), to: .guidedDrinkCalories)
+            guideLink(String(localized: "Show me the nightly calorie limit"), to: .guidedProfile(.calories))
         case .analysis:
-            guideLink("Show me where to enable AI reports", to: .guidedProfile(.analysis))
+            guideLink(String(localized: "Show me where to enable AI reports"), to: .guidedProfile(.analysis))
         case .firstNight:
-            nightLink("Show me where to log water", to: .water)
+            nightLink(String(localized: "Show me where to log water"), to: .water)
         case .logDrink:
-            nightLink("Show me where to log a drink", to: .drinks)
+            nightLink(String(localized: "Show me where to log a drink"), to: .drinks)
         }
     }
 
@@ -177,7 +177,7 @@ struct GettingStartedView: View {
             guideLink(title, to: .guidedEvent(active.id, target))
         } else {
             Button { newNightGuide = target } label: {
-                GuideLinkLabel(title: "Show me how to start a night")
+                GuideLinkLabel(title: String(localized: "Show me how to start a night"))
             }
             .buttonStyle(DSPlainButtonStyle())
         }

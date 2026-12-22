@@ -40,14 +40,14 @@ struct MorningCheckInScreen: View {
                 MorningCheckInContent(model: model, actions: actions,
                                       selected: Set([preselected].compactMap { $0 }))
             } else {
-                DSEmptyState(systemImage: "moon.zzz", title: "This night is no longer here")
+                DSEmptyState(systemImage: "moon.zzz", title: String(localized: "This night is no longer here"))
             }
         }
         .background(DSColor.background)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .cancellationAction) {
-                DSIconButton(systemName: "xmark", label: "Close", size: .small, action: close)
+                DSIconButton(systemName: "xmark", label: String(localized: "Close"), size: .small, action: close)
             }
         }
         // Pushed when the plan arrives. The plan view hides its back button.

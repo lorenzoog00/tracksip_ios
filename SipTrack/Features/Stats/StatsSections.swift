@@ -13,42 +13,42 @@ struct AllTimeSection: View {
         VStack(alignment: .leading, spacing: 0) {
             StatsAverageHero(bac: stats.avgMeanBAC, nights: stats.totalEvents)
             DSStatGrid {
-                DSStatCell(value: "\(stats.totalEvents)", label: "Nights")
-                DSStatCell(value: "\(stats.totalDrinks)", label: "Drinks")
-                DSStatCell(value: NightFormat.decimal(stats.avgDrinksPerNight), label: "Drinks per night")
-                DSStatCell(value: StatsFormat.minutes(stats.avgMinutesPerDrink), label: "Per drink")
-                DSStatCell(value: StatsFormat.grams(stats.totalAlcoholG), label: "Alcohol")
+                DSStatCell(value: "\(stats.totalEvents)", label: String(localized: "Nights"))
+                DSStatCell(value: "\(stats.totalDrinks)", label: String(localized: "Drinks"))
+                DSStatCell(value: NightFormat.decimal(stats.avgDrinksPerNight), label: String(localized: "Drinks per night"))
+                DSStatCell(value: StatsFormat.minutes(stats.avgMinutesPerDrink), label: String(localized: "Per drink"))
+                DSStatCell(value: StatsFormat.grams(stats.totalAlcoholG), label: String(localized: "Alcohol"))
                 if showsCalories {
-                    DSStatCell(value: StatsFormat.whole(stats.totalCalories), label: "Calories")
+                    DSStatCell(value: StatsFormat.whole(stats.totalCalories), label: String(localized: "Calories"))
                 } else {
                     DSStatCell(value: String(format: "%.0f", BACCalculator.standardDrinks(alcoholGrams: stats.totalAlcoholG)),
-                               label: "Standard drinks")
+                               label: String(localized: "Standard drinks"))
                 }
             }
 
             if let record = stats.recordNight {
-                DSSectionLabel("Record night")
+                DSSectionLabel(String(localized: "Record night"))
                 StatsNightRow(name: record.name, date: record.date, drinks: record.total)
             }
 
-            DSSectionLabel("Streaks")
+            DSSectionLabel(String(localized: "Streaks"))
             DSStatGrid {
-                DSStatCell(value: "\(stats.weeklyStreak)", label: "Weeks in a row")
-                DSStatCell(value: "\(stats.weekendStreak)", label: "Weekends in a row")
+                DSStatCell(value: "\(stats.weeklyStreak)", label: String(localized: "Weeks in a row"))
+                DSStatCell(value: "\(stats.weekendStreak)", label: String(localized: "Weekends in a row"))
             }
 
             if weeks.contains(where: { $0.value > 0 }) {
-                DSSectionLabel("Weekly activity")
+                DSSectionLabel(String(localized: "Weekly activity"))
                 WeeklyActivityCard(weeks: weeks)
             }
 
             if weekdays.contains(where: { $0.nights > 0 }) {
-                DSSectionLabel("Your typical week")
+                DSSectionLabel(String(localized: "Your typical week"))
                 TypicalWeekCard(days: weekdays)
             }
 
             if !stats.insights.isEmpty {
-                DSSectionLabel("Insights")
+                DSSectionLabel(String(localized: "Insights"))
                 InsightsGroup(insights: stats.insights)
             }
         }
@@ -161,25 +161,25 @@ struct MonthlySection: View {
             MonthStepper(title: title, canGoForward: canGoForward, onStep: onStep)
                 .padding(.bottom, DSSpacing.s)
             if stats.totalEvents == 0 {
-                DSEmptyState(systemImage: "moon.zzz", title: "No nights this month")
+                DSEmptyState(systemImage: "moon.zzz", title: String(localized: "No nights this month"))
             } else {
                 StatsAverageHero(bac: stats.avgMeanBAC, nights: stats.totalEvents)
                 DSStatGrid {
-                    DSStatCell(value: "\(stats.totalEvents)", label: "Nights")
-                    DSStatCell(value: "\(stats.totalDrinks)", label: "Drinks")
-                    DSStatCell(value: NightFormat.decimal(stats.avgDrinksPerNight), label: "Drinks per night")
+                    DSStatCell(value: "\(stats.totalEvents)", label: String(localized: "Nights"))
+                    DSStatCell(value: "\(stats.totalDrinks)", label: String(localized: "Drinks"))
+                    DSStatCell(value: NightFormat.decimal(stats.avgDrinksPerNight), label: String(localized: "Drinks per night"))
                     if showsCalories {
-                        DSStatCell(value: StatsFormat.whole(stats.totalCalories), label: "Calories")
+                        DSStatCell(value: StatsFormat.whole(stats.totalCalories), label: String(localized: "Calories"))
                     } else {
-                        DSStatCell(value: StatsFormat.grams(stats.totalAlcoholG), label: "Alcohol")
+                        DSStatCell(value: StatsFormat.grams(stats.totalAlcoholG), label: String(localized: "Alcohol"))
                     }
                 }
                 if let record = stats.recordNight {
-                    DSSectionLabel("Record night")
+                    DSSectionLabel(String(localized: "Record night"))
                     StatsNightRow(name: record.name, date: record.date, drinks: record.total)
                 }
                 if !stats.drinksByType.isEmpty {
-                    DSSectionLabel("By type")
+                    DSSectionLabel(String(localized: "By type"))
                     StatsCard {
                         StatsBarList(rows: Self.typeRows(stats.drinksByType), labelWidth: DSSize.typeLabel)
                     }

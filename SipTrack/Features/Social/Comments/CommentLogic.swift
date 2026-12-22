@@ -9,10 +9,10 @@ nonisolated struct MentionCandidate: Equatable, Identifiable {
 
         var label: String {
             switch self {
-            case .owner: "Owner"
-            case .reacted: "Reacted"
-            case .commented: "Commented"
-            case .friend: "Friend"
+            case .owner: String(localized: "Owner")
+            case .reacted: String(localized: "Reacted")
+            case .commented: String(localized: "Commented")
+            case .friend: String(localized: "Friend")
             }
         }
     }
@@ -118,22 +118,22 @@ nonisolated enum NightThreadCopy {
     /// "Your photo" / "@beto's photo"; "Comments" when a push opened it before the owner's
     /// name loaded.
     static func title(isOwn: Bool, ownerName: String) -> String {
-        if isOwn { return "Your photo" }
-        return ownerName.isEmpty ? "Comments" : "@\(ownerName)'s photo"
+        if isOwn { return String(localized: "Your photo") }
+        return ownerName.isEmpty ? String(localized: "Comments") : String(localized: "@\(ownerName)'s photo")
     }
 
-    static let unavailable = "This photo is no longer available"
+    static let unavailable = String(localized: "This photo is no longer available")
 
     /// Under "No comments yet".
     static func empty(isOwn: Bool, ownerName: String) -> String {
-        if isOwn { return "Your friends' comments show up here." }
-        return ownerName.isEmpty ? "Say something." : "Say something to @\(ownerName)."
+        if isOwn { return String(localized: "Your friends' comments show up here.") }
+        return ownerName.isEmpty ? String(localized: "Say something.") : String(localized: "Say something to @\(ownerName).")
     }
 
     /// "Reacted: @beto, @lu, you", or "No reactions yet".
     static func reacted(_ names: [String], includingMe: Bool) -> String {
-        let all = names.map { "@\($0)" } + (includingMe ? ["you"] : [])
-        return all.isEmpty ? "No reactions yet" : "Reacted: " + all.joined(separator: ", ")
+        let all = names.map { "@\($0)" } + (includingMe ? [String(localized: "you")] : [])
+        return all.isEmpty ? String(localized: "No reactions yet") : String(localized: "Reacted: \(all.joined(separator: ", "))")
     }
 }
 

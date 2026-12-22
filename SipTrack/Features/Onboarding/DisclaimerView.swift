@@ -13,24 +13,24 @@ struct DisclaimerView: View {
 
     /// The legal text, unchanged. Each paragraph gets a short heading of its own.
     private static let notices = [
-        DisclaimerNoticeRow(icon: "info.circle.fill", title: "An estimate, not a test",
-         text: "Tracksip is a tool for informational purposes only. BAC (Blood Alcohol Content) estimates are approximations based on the Widmark formula and are NOT a substitute for professional medical advice or law enforcement testing."),
-        DisclaimerNoticeRow(icon: "car.fill", title: "Never use it to decide to drive",
-         text: "Do NOT use this app to determine whether you are safe to drive. Impairment can occur at BAC levels below legal limits. Always arrange safe transportation if you have consumed alcohol.", danger: true),
-        DisclaimerNoticeRow(icon: "heart.text.square.fill", title: "Your body is your own",
-         text: "Individual BAC is influenced by many factors including food intake, medications, metabolism, and health conditions that this app cannot account for."),
-        DisclaimerNoticeRow(icon: "hand.raised.fill", title: "At your own risk",
-         text: "By continuing, you agree that you use this app at your own risk and that the developers are not liable for any consequences arising from its use."),
+        DisclaimerNoticeRow(icon: "info.circle.fill", title: String(localized: "An estimate, not a test"),
+         text: String(localized: "Tracksip is a tool for informational purposes only. BAC (Blood Alcohol Content) estimates are approximations based on the Widmark formula and are NOT a substitute for professional medical advice or law enforcement testing.")),
+        DisclaimerNoticeRow(icon: "car.fill", title: String(localized: "Never use it to decide to drive"),
+         text: String(localized: "Do NOT use this app to determine whether you are safe to drive. Impairment can occur at BAC levels below legal limits. Always arrange safe transportation if you have consumed alcohol."), danger: true),
+        DisclaimerNoticeRow(icon: "heart.text.square.fill", title: String(localized: "Your body is your own"),
+         text: String(localized: "Individual BAC is influenced by many factors including food intake, medications, metabolism, and health conditions that this app cannot account for.")),
+        DisclaimerNoticeRow(icon: "hand.raised.fill", title: String(localized: "At your own risk"),
+         text: String(localized: "By continuing, you agree that you use this app at your own risk and that the developers are not liable for any consequences arising from its use.")),
     ]
 
     var body: some View {
-        OnboardingStepLayout("Before you start", message: "Tracksip estimates. It does not measure.") {
+        OnboardingStepLayout(String(localized: "Before you start"), message: String(localized: "Tracksip estimates. It does not measure.")) {
             VStack(alignment: .leading, spacing: 0) {
-                DSSectionLabel("Important safety notice")
+                DSSectionLabel(String(localized: "Important safety notice"))
                 DSListGroup {
                     ForEach(Self.notices, id: \.title) { $0 }
                 }
-                DSSectionLabel("Coach")
+                DSSectionLabel(String(localized: "Coach"))
                 coach
                 Color.clear
                     .frame(height: DSSize.hairline)
@@ -38,7 +38,7 @@ struct DisclaimerView: View {
             }
         } footer: {
             if !scrolledToBottom {
-                OnboardingFieldNote("Read to the end to continue.")
+                OnboardingFieldNote(String(localized: "Read to the end to continue."))
             }
             Button("I understand") { onAccept(coachOn) }
                 .buttonStyle(.dsPrimary)
@@ -49,14 +49,14 @@ struct DisclaimerView: View {
     private var coach: some View {
         VStack(alignment: .leading, spacing: DSSpacing.s) {
             DSListGroup {
-                DSListRow("Coach", subtitle: Text("Night reports, weekly coaching and morning plans"),
+                DSListRow(String(localized: "Coach"), subtitle: Text("Night reports, weekly coaching and morning plans"),
                           subtitleLineLimit: nil, trailing: {
                     Toggle("Coach", isOn: $coachOn)
                         .labelsHidden()
                         .tint(DSColor.success)
                 })
             }
-            OnboardingFieldNote("When Coach is on, your drink logs, BAC estimates, body measurements, night details and how you feel the morning after are sent to Anthropic to write them. You can turn it off at any time in Settings. AI output may be inaccurate and is not medical advice.")
+            OnboardingFieldNote(String(localized: "When Coach is on, your drink logs, BAC estimates, body measurements, night details and how you feel the morning after are sent to Anthropic to write them. You can turn it off at any time in Settings. AI output may be inaccurate and is not medical advice."))
             Link("Anthropic Privacy Policy", destination: SettingsLinks.anthropicPrivacy)
                 .dsText(.footnote, weight: .semibold)
                 .foregroundStyle(DSColor.textPrimary)

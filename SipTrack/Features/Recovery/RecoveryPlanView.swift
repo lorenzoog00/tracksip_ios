@@ -26,7 +26,7 @@ struct RecoveryPlanView: View {
                     playHaptic(.selection)
                 }
             } else {
-                DSEmptyState(title: "No plan for this night yet")
+                DSEmptyState(title: String(localized: "No plan for this night yet"))
             }
         }
         .background(DSColor.background.ignoresSafeArea())

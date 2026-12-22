@@ -261,7 +261,7 @@ struct AppTabBar: View {
 
     private var centerButton: some View {
         let center = AppTabBarCenter.for(nightRunning: nightRunning)
-        let inputLabels: [String] = center == .camera ? ["Take a photo", "Camera"] : ["Start a night"]
+        let inputLabels: [String] = center == .camera ? [String(localized: "Take a photo"), String(localized: "Camera")] : [String(localized: "Start a night")]
         // The moon says what it does: it sits in the row like a tab, its name on the tabs'
         // line. The camera needs no words: a disc in the middle of the bar.
         let named = center == .startNight && AppTabBarLayout.showsLabels(at: dynamicTypeSize)
@@ -277,7 +277,7 @@ struct AppTabBar: View {
                 // In the tabs' icon slot, growing upwards so the name stays level.
                 .frame(height: named ? AppTabBarLayout.iconSlot : size, alignment: .bottom)
             if named {
-                name("Start night")
+                name(String(localized: "Start night"))
                     .foregroundStyle(DSColor.textSecondary)
             }
         }

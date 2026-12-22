@@ -112,7 +112,7 @@ struct StoryCardView: View {
                     .dsPictureFont(size: min(size.width * 0.18, StoryLayout.bacMaxSize), weight: .bold, design: .serif)
                     .monospacedDigit()
                     .contentTransition(reduceMotion ? .identity : .numericText(value: moment.bac * 1000))
-                    .accessibilityLabel("Estimated BAC " + BACFormat.spoken(moment.bac))
+                    .accessibilityLabel(String(localized: "Estimated BAC \(BACFormat.spoken(moment.bac))"))
             }
             Text(description(stage: stage))
                 .font(.subheadline.weight(.semibold))
@@ -164,16 +164,16 @@ struct StoryCardView: View {
 
     private func description(stage: IntoxicationStage) -> String {
         if story.review.timeline.isEmpty {
-            return moment.id == "start" ? "Night start" : "No alcohol logged"
+            return moment.id == "start" ? String(localized: "Night start") : String(localized: "No alcohol logged")
         }
         if moment.id == "start", let limit = story.review.ceiling.line {
-            return "\(story.review.ceiling.name) \(BACFormat.percent(limit)) · Estimated BAC"
+            return String(localized: "\(story.review.ceiling.name) \(BACFormat.percent(limit)) · Estimated BAC")
         }
-        if moment.id == "peak" { return "Estimated peak during the night" }
+        if moment.id == "peak" { return String(localized: "Estimated peak during the night") }
         if let limit = story.review.ceiling.line, moment.bac > limit {
-            return "Estimated BAC above \(story.review.ceiling.name.lowercased())"
+            return String(localized: "Estimated BAC above \(story.review.ceiling.name.lowercased())")
         }
-        return "Estimated BAC · \(stage.name)"
+        return String(localized: "Estimated BAC · \(stage.name)")
     }
 }
 
@@ -246,7 +246,7 @@ private struct StoryEndCardView: View {
                 .dsPictureFont(size: StoryLayout.endTitleSize, weight: .bold, design: .serif)
                 .lineLimit(2)
                 .minimumScaleFactor(0.8)
-            Text(review.event.startTime, format: .dateTime.month(.wide).day().year().english)
+            Text(review.event.startTime, format: .dateTime.month(.wide).day().year().inAppLanguage)
                 .font(.subheadline)
                 .foregroundStyle(DSColor.textSecondary)
             Text(NightReview.duration(Int(review.end.timeIntervalSince(review.event.startTime) / 60)))
@@ -254,15 +254,15 @@ private struct StoryEndCardView: View {
                 .foregroundStyle(DSColor.textSecondary)
 
             HStack(alignment: .top, spacing: 10) {
-                stat("Drinks", value: "\(review.drinkCount)")
+                stat(String(localized: "Drinks"), value: "\(review.drinkCount)")
                 stat(peakLabel, value: review.peak.map { BACFormat.percent($0.bac) } ?? "—")
-                stat("Waters logged", value: "\(review.waters.count)")
+                stat(String(localized: "Waters logged"), value: "\(review.waters.count)")
             }
 
             if review.showsCalories {
-                recapBlock(icon: "figure.run", title: "Estimated exercise equivalents", text: energyText)
+                recapBlock(icon: "figure.run", title: String(localized: "Estimated exercise equivalents"), text: energyText)
             }
-            recapBlock(icon: "waveform.path.ecg", title: "BAC context", text: limitText)
+            recapBlock(icon: "waveform.path.ecg", title: String(localized: "BAC context"), text: limitText)
             if let note = caption ?? reportLine ?? story.suggestions["end"] ?? review.highlights.first?.detail, !note.isEmpty {
                 Text(note).font(.caption).lineLimit(3).foregroundStyle(DSColor.textSecondary)
             }
@@ -277,32 +277,32 @@ private struct StoryEndCardView: View {
     }
 
     private var energyText: String {
-        guard review.calories > 0 else { return "No drink calories logged." }
+        guard review.calories > 0 else { return String(localized: "No drink calories logged.") }
         let activities = ActivityEquivalence.allCases.map { activity in
             "\(activity.name) \(activity.duration(calories: review.calories))"
         }
-        return "\(Int(review.calories)) drink calories\n" + activities.joined(separator: " · ")
+        return String(localized: "\(Int(review.calories)) drink calories\n") + activities.joined(separator: " · ")
     }
 
     private var peakLabel: String {
-        guard let peak = review.peak, peak.date > review.end else { return "Estimated peak" }
-        return "Projected peak"
+        guard let peak = review.peak, peak.date > review.end else { return String(localized: "Estimated peak") }
+        return String(localized: "Projected peak")
     }
 
     private var limitText: String {
-        guard review.drinkCount > 0 else { return "No alcoholic drinks logged during this night." }
-        guard !review.timeline.isEmpty else { return "No BAC estimate available for this log." }
+        guard review.drinkCount > 0 else { return String(localized: "No alcoholic drinks logged during this night.") }
+        guard !review.timeline.isEmpty else { return String(localized: "No BAC estimate available for this log.") }
         guard let limit = review.ceiling.line else {
-            return "\(review.ceiling.name) \(BACFormat.percent(review.ceiling.value)). See the chart for the projected decline."
+            return String(localized: "\(review.ceiling.name) \(BACFormat.percent(review.ceiling.value)). See the chart for the projected decline.")
         }
         let context = review.path.above(limit)
         let line = BACFormat.percent(limit)
         guard context.seconds > 0 else {
-            return "During the logged night, the estimate stayed at or below the \(review.ceiling.name.lowercased()) of \(line)."
+            return String(localized: "During the logged night, the estimate stayed at or below the \(review.ceiling.name.lowercased()) of \(line).")
         }
         let minutes = max(1, Int((context.seconds / 60).rounded()))
-        let detail = context.lastReturn.map { " " + "Estimated below at \(NightReview.time($0))".sentence } ?? " Above the line at close."
-        return "About \(NightReview.duration(minutes)) above the \(line) line during the night." + detail
+        let detail = context.lastReturn.map { " " + String(localized: "Estimated below at \(NightReview.time($0))").sentence } ?? String(localized: " Above the line at close.")
+        return String(localized: "About \(NightReview.duration(minutes)) above the \(line) line during the night.") + detail
     }
 
     /// The first sentence of the night's old report.

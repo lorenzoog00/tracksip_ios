@@ -132,7 +132,7 @@ final class LiveActivityManager {
             pendingAlert = nil
             let config = AlertConfiguration(
                 title: LocalizedStringResource(stringLiteral: alert),
-                body: LocalizedStringResource(stringLiteral: "BAC " + BACFormat.percent(night.bac)),
+                body: LocalizedStringResource(stringLiteral: String(localized: "BAC \(BACFormat.percent(night.bac))")),
                 sound: .default
             )
             pendingUpdate = Task { await activity.update(content, alertConfiguration: config) }

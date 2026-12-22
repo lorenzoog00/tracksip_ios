@@ -5,8 +5,8 @@ import SwiftUI
 struct SocialSignedOutContent: View {
     var body: some View {
         ScrollView {
-            DSEmptyState(systemImage: "person.2", title: "Your friends' nights",
-                         message: "Create an account to track your nights, post photos from them and see your friends'.") {
+            DSEmptyState(systemImage: "person.2", title: String(localized: "Your friends' nights"),
+                         message: String(localized: "Create an account to track your nights, post photos from them and see your friends'.")) {
                 VStack(spacing: DSSpacing.s) {
                     NavigationLink("Create Account") {
                         AuthView(startOnSignUp: true).endsAboveAppTabBar()
@@ -54,8 +54,8 @@ struct SocialCouldNotConnectContent: View {
 
     var body: some View {
         ScrollView {
-            DSEmptyState(systemImage: "wifi.exclamationmark", title: "Couldn't connect",
-                         message: "Check your connection. We'll keep trying, and you can still track a night meanwhile.") {
+            DSEmptyState(systemImage: "wifi.exclamationmark", title: String(localized: "Couldn't connect"),
+                         message: String(localized: "Check your connection. We'll keep trying, and you can still track a night meanwhile.")) {
                 Button("Try Again", action: onRetry)
                     .buttonStyle(.dsPrimary)
             }

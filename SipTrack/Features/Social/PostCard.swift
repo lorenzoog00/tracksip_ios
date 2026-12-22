@@ -147,7 +147,7 @@ struct PostCard: View {
                 Button("Report photo", action: actions.report)
                 Button(role: .destructive, action: actions.block) {
                     // Verbatim, so an underscore in a username is never read as Markdown.
-                    Text(verbatim: "Block @\(item.profile.username)")
+                    Text(String(localized: "Block @\(item.profile.username)"))
                 }
             }
         } label: {
@@ -199,7 +199,7 @@ struct PostCard: View {
 
     /// "@mariana's photo, live, 4 minutes ago": the stamp row under it says the rest.
     private func photoText(_ post: PhotoPost, live: Bool) -> String {
-        let who = item.isMine ? "Your photo" : "@\(item.profile.username)'s photo"
+        let who = item.isMine ? String(localized: "Your photo") : String(localized: "@\(item.profile.username)'s photo")
         let when = PostStatusLabel.spokenText(takenAt: post.takenAt, nightIsLive: live, now: now)
         return "\(who), \(when)"
     }

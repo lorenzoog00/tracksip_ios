@@ -176,7 +176,7 @@ private struct NightCameraHost: View {
         Task {
             guard await session.shoot(stamp: stamp) == .failed else { return }
             playHaptic(.warning)
-            UIAccessibility.post(notification: .announcement, argument: "Couldn't take the photo. Try again.")
+            UIAccessibility.post(notification: .announcement, argument: String(localized: "Couldn't take the photo. Try again."))
         }
     }
 

@@ -163,7 +163,7 @@ struct CommentsSheetContent: View {
     private var noRows: some View {
         switch load {
         case .loaded:
-            DSEmptyState(systemImage: "bubble.left.and.bubble.right", title: "No comments yet", message: emptyMessage)
+            DSEmptyState(systemImage: "bubble.left.and.bubble.right", title: String(localized: "No comments yet"), message: emptyMessage)
         case .loading:
             ProgressView()
                 .tint(DSColor.textSecondary)
@@ -172,14 +172,14 @@ struct CommentsSheetContent: View {
                 .accessibilityLabel("Loading comments")
         case .failed:
             // The host keeps asking every few seconds.
-            DSEmptyState(title: "Couldn't load the comments", message: "Trying again…")
+            DSEmptyState(title: String(localized: "Couldn't load the comments"), message: String(localized: "Trying again…"))
         }
     }
 
     private func commentRow(_ row: CommentRowModel) -> some View {
         let comment = row.comment
         let marked = row.id == markedRowId
-        let when = comment.isPending ? "Sending…" : FriendNightFormat.ago(now.timeIntervalSince(comment.at))
+        let when = comment.isPending ? String(localized: "Sending…") : FriendNightFormat.ago(now.timeIntervalSince(comment.at))
         return HStack(alignment: .top, spacing: DSSpacing.s) {
             DSAvatar(name: row.author.username.isEmpty ? row.name : row.author.username,
                      colorHex: row.author.avatarColor, photoURL: row.author.photoURL)
@@ -245,7 +245,7 @@ struct CommentsSheetContent: View {
             }
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("@\(row.name), \(comment.isPending ? "sending" : when): \(comment.text)")
+        .accessibilityLabel("@\(row.name), \(comment.isPending ? String(localized: "sending") : when): \(comment.text)")
         .accessibilityHint(row.canDelete || row.canReport ? "Long press for options" : "")
         .accessibilityAction(named: "Delete") { if row.canDelete { actions.delete(comment) } }
         .accessibilityAction(named: "Report") { if row.canReport { actions.report(comment) } }
