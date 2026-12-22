@@ -175,6 +175,17 @@ final class DataStore {
         if crossed.remove(id) != nil { saveCeilingCrossedEventIds(crossed) }
     }
 
+    // MARK: - Cloud ledger
+
+    /// Which nights and drinks the account holds, and which changes are on their way (`CloudLedger`).
+    func loadCloudLedger() -> CloudLedger {
+        load(CloudLedger.self, key: "siptrack_cloud_ledger") ?? CloudLedger()
+    }
+
+    func saveCloudLedger(_ ledger: CloudLedger) {
+        save(ledger, key: "siptrack_cloud_ledger")
+    }
+
     // MARK: - Drink Entries
 
     func loadEntries() -> [DrinkEntry] {
@@ -429,7 +440,7 @@ final class DataStore {
     /// The rendered story videos go: they are made again from the photos, and they
     /// are the largest files. `deleteNightMedia()` removes what this keeps.
     func clearForSignOut() {
-        let keys = ["siptrack_events","siptrack_entries","siptrack_water","siptrack_drink_types","siptrack_challenges","siptrack_profile","siptrack_coach_reports","siptrack_night_recoveries","siptrack_morning_plans","siptrack_morning_allowance","siptrack_food","siptrack_ceiling_crossed"]
+        let keys = ["siptrack_events","siptrack_entries","siptrack_water","siptrack_drink_types","siptrack_challenges","siptrack_profile","siptrack_coach_reports","siptrack_night_recoveries","siptrack_morning_plans","siptrack_morning_allowance","siptrack_food","siptrack_ceiling_crossed","siptrack_cloud_ledger"]
         for key in keys {
             try? FileManager.default.removeItem(at: url(key: key))
         }

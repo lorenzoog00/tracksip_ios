@@ -512,6 +512,11 @@ final class FirebaseManager: ObservableObject {
 
     // MARK: - Firestore helpers
 
+    /// The value, or a delete of the field when there is none (`setData(merge:)`).
+    private static func orDelete(_ value: Any?) -> Any {
+        value ?? FieldValue.delete()
+    }
+
     private func col(_ name: String) -> CollectionReference? {
         guard let uid = currentUserId() else { return nil }
         return db.collection("users").document(uid).collection(name)
@@ -546,10 +551,13 @@ final class FirebaseManager: ObservableObject {
             "driving_mode": event.drivingMode,
             "created_at": event.createdAt.timeIntervalSince1970 * 1000
         ]
-        if let n = event.name          { data["name"]       = n }
+        // A field emptied here is deleted there, or the next pull would bring the old value
+        // back (`setData(merge:)` leaves the fields it is not given). `ended_at` only ever
+        // goes on: a stale copy of a running night must not reopen one ended elsewhere.
+        data["name"]      = Self.orDelete(event.name)
+        data["bac_limit"] = Self.orDelete(event.bacLimit)
+        data["notes"]     = Self.orDelete(event.notes)
         if let e = event.endTime       { data["ended_at"]   = e.timeIntervalSince1970 * 1000 }
-        if let b = event.bacLimit      { data["bac_limit"]  = b }
-        if let n = event.notes         { data["notes"]      = n }
         if event.isIncognito || explicitIncognito { data["incognito"] = event.isIncognito }
         try await col.document(event.id).setData(data, merge: true)
     }
@@ -677,8 +685,16 @@ final class FirebaseManager: ObservableObject {
         try await db.collection("notification_prefs").document(uid).setData([key: on], merge: true)
     }
 
+    /// The night and its drinks, in one batch: drinks left behind stayed in the account and
+    /// came down with every pull.
     func deleteEvent(_ id: String) async throws {
-        try await col("night_events")?.document(id).delete()
+        guard let nights = col("night_events"), let drinks = col("drink_entries") else { return }
+        let batch = db.batch()
+        for drink in try await drinks.whereField("event_id", isEqualTo: id).getDocuments().documents {
+            batch.deleteDocument(drink.reference)
+        }
+        batch.deleteDocument(nights.document(id))
+        try await batch.commit()
     }
 
     func pushEntry(_ entry: DrinkEntry) async throws {
@@ -689,9 +705,11 @@ final class FirebaseManager: ObservableObject {
             "timestamp_ms":  entry.timestamp.timeIntervalSince1970 * 1000,
             "quantity":      entry.quantity
         ]
-        if let c = entry.comment          { data["comment"]           = c }
-        if let v = entry.volumeOverrideMl { data["volume_override_ml"] = v }
-        if let a = entry.abvOverride      { data["abv_override"]       = a }
+        // An emptied field is deleted there, as in `pushEvent`: a cleared ABV would otherwise
+        // come back with the next pull and change the night's BAC.
+        data["comment"]            = Self.orDelete(entry.comment)
+        data["volume_override_ml"] = Self.orDelete(entry.volumeOverrideMl)
+        data["abv_override"]       = Self.orDelete(entry.abvOverride)
         try await col.document(entry.id).setData(data, merge: true)
     }
 
@@ -798,8 +816,15 @@ final class FirebaseManager: ObservableObject {
         /// True only when the server itself says the account has no profile document:
         /// not when the read failed, and not from the offline cache.
         var profileMissing: Bool = false
+        /// `CloudLedger.writeCount` when the read started: a record written here after it
+        /// keeps this phone's copy (`CloudLedger.isBusy`).
+        var writeFence: Int? = nil
         /// Nights the server ended after 7 quiet hours (`idleEndedIds`).
         var idleEndedIds: Set<String> = []
+        /// The id of every night and drink document, read from the server (nil when the read
+        /// failed or came from the offline cache): what is missing was deleted.
+        var eventIds: Set<String>? = nil
+        var entryIds: Set<String>? = nil
     }
 
     func pullUserData() async -> PulledData {
@@ -930,7 +955,14 @@ final class FirebaseManager: ObservableObject {
                           challenges: challenges, profile: profile, coachReports: coachReports,
                           succeeded: eDocs.map { !$0.metadata.isFromCache } ?? false,
                           profileMissing: pDoc.map { !$0.exists && !$0.metadata.isFromCache } ?? false,
-                          idleEndedIds: Self.idleEndedIds(eDocs?.documents.map { (id: $0.documentID, data: $0.data()) } ?? []))
+                          idleEndedIds: Self.idleEndedIds(eDocs?.documents.map { (id: $0.documentID, data: $0.data()) } ?? []),
+                          eventIds: Self.serverIds(eDocs), entryIds: Self.serverIds(entDocs))
+    }
+
+    /// Every document id of a server read; nil for a failed or cached one.
+    private static func serverIds(_ snapshot: QuerySnapshot?) -> Set<String>? {
+        guard let snapshot, !snapshot.metadata.isFromCache else { return nil }
+        return Set(snapshot.documents.map(\.documentID))
     }
 
     // MARK: - AI Coach Report (Firestore trigger)

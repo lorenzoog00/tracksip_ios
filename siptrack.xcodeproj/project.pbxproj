@@ -136,6 +136,7 @@
 			membershipExceptions = (
 				Core/BACCalculator.swift,
 				Core/BACFormat.swift,
+				Core/CloudLedger.swift,
 				Core/IntoxicationStage.swift,
 				Core/WatchLink.swift,
 				"DesignSystem/IntoxicationStage+Color.swift",

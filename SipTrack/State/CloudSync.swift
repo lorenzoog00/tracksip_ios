@@ -24,12 +24,12 @@ final class CloudSync {
     /// The "Retry" under way, if any.
     private var retry: Task<Void, Never>?
 
-    init(service: any CloudSyncService, nights: NightStore, catalog: DrinkCatalogStore, challenges: ChallengesStore,
+    init(service: any CloudSyncService, push: @escaping NightOperations.Push, nights: NightStore, catalog: DrinkCatalogStore, challenges: ChallengesStore,
          profile: ProfileStore, session: SessionStore, coach: CoachStore, liveNight: LiveNightController,
          sharedNight: SharedNightSync, profileStats: ProfileStatsPublisher, nightOps: NightOperations,
          isReady: @escaping () -> Bool) {
         self.service = service
-        push = Self.push(service) { [session] in session.syncFailed = true }
+        self.push = push
         nightStore = nights
         self.catalog = catalog
         self.challenges = challenges
@@ -47,17 +47,49 @@ final class CloudSync {
         challenges.onDelete = { [weak self] id in self?.send { try await $0.deleteChallenge(id) } }
     }
 
-    /// The push every store uses: a change that still fails after the retries lights "Sync failed".
-    /// The changes go out one at a time, in the order they were made, so a delete and its
-    /// undo, or two quick edits of one night, reach the account as they happened.
-    static func push(_ service: any CloudSyncService, failed: @escaping @MainActor () -> Void) -> NightOperations.Push {
+    /// The one push every store uses (`AppLifecycle`). Changes go out one at a time, in the order
+    /// they were made; one that still fails after the retries lights "Sync failed", and one made
+    /// under another account than the one signed in when it runs is dropped.
+    static func push(_ service: any CloudSyncService, uid: @escaping @MainActor () -> String?,
+                     failed: @escaping @MainActor () -> Void) -> NightOperations.Push {
         let queue = CloudWriteQueue()
         return { operation in
+            let owner = uid()
             queue.enqueue {
+                guard uid() == owner else { return }
                 let ok = await service.attempt(operation)
                 if !ok { failed() }
             }
         }
+    }
+
+    /// Reads the account, noting the ledger's last write first (`PulledData.writeFence`).
+    static func pull(_ service: any CloudSyncService, nights: NightStore) async -> FirebaseManager.PulledData {
+        let fence = nights.cloudLedger.writeCount
+        var data = await service.pullUserData()
+        data.writeFence = fence
+        return data
+    }
+
+    /// Sends a night or a drink as this phone holds it when its turn in the queue comes, or its
+    /// delete when it is gone by then. "Retry" and the merge use it: a copy taken earlier could
+    /// bring back what was deleted or edited meanwhile.
+    func resend(_ key: CloudLedger.Key) {
+        let number = nightStore.beginCloudWrite(key)
+        push { [weak self] in try await self?.sendCurrent(key, write: number) }
+    }
+
+    private func sendCurrent(_ key: CloudLedger.Key, write number: Int) async throws {
+        var gone = false
+        switch key {
+        case .night(let id):
+            if let event = nightStore.events.first(where: { $0.id == id }) { try await service.pushEvent(event) }
+            else { gone = true; try await service.deleteEvent(id) }
+        case .drink(let id):
+            if let entry = nightStore.entries.first(where: { $0.id == id }) { try await service.pushEntry(entry) }
+            else { gone = true; try await service.deleteEntry(id) }
+        }
+        nightStore.finishCloudWrite(key, write: number, deleted: gone)
     }
 
     /// One write to the account through `push`.
@@ -75,24 +107,22 @@ final class CloudSync {
         session.refreshQuietly()
     }
 
-    /// "Retry": pulls the account, then sends everything on this phone again. A tap while it
-    /// runs starts nothing more.
+    /// "Retry": pulls the account, then sends everything on this phone again through the queue,
+    /// each night and drink as it is when its turn comes. A tap while it runs starts nothing.
     func retrySync() {
         guard retry == nil else { return }
         session.syncFailed = false
         sharedNight.resend()
         retry = Task {
             defer { retry = nil }
-            apply(await service.pullUserData())
-            var failed = false
-            let fb = service
-            for event in nightStore.events { if await !fb.attempt({ try await fb.pushEvent(event) }) { failed = true } }
-            for entry in nightStore.entries { if await !fb.attempt({ try await fb.pushEntry(entry) }) { failed = true } }
-            for dt in catalog.customDrinkTypes { if await !fb.attempt({ try await fb.pushDrinkType(dt) }) { failed = true } }
-            for ch in challenges.challenges { if await !fb.attempt({ try await fb.pushChallenge(ch) }) { failed = true } }
+            apply(await Self.pull(service, nights: nightStore))
+            for event in nightStore.events { resend(.night(event.id)) }
+            for entry in nightStore.entries { resend(.drink(entry.id)) }
+            for key in nightStore.unsentDeletes { resend(key) }
+            for type in catalog.customDrinkTypes { send { try await $0.pushDrinkType(type) } }
+            for goal in challenges.challenges { send { try await $0.pushChallenge(goal) } }
             let current = profile.userProfile
-            if await !fb.attempt({ try await fb.pushProfile(current, explicitShareStats: false) }) { failed = true }
-            if failed { session.syncFailed = true }
+            send { try await $0.pushProfile(current, explicitShareStats: false) }
         }
     }
 
@@ -102,10 +132,18 @@ final class CloudSync {
     func apply(_ data: FirebaseManager.PulledData, full: Bool = false) {
         if full { profileStats.held = true }
         guard isReady() else { return }
-        let incognitoChanged = nightStore.mergeCloudEvents(data.events)
-        nightStore.mergeCloudEntries(data.entries)
+        let nights = nightStore.mergeCloudEvents(data.events, allIds: data.eventIds, fence: data.writeFence)
+        let drinks = nightStore.mergeCloudEntries(data.entries, allIds: data.entryIds, fence: data.writeFence)
+        for id in nights.deletedElsewhere { nightOps.nightDeletedElsewhere(id) }
+        for event in nights.needsSending { resend(.night(event.id)) }
+        for entry in drinks.needsSending { resend(.drink(entry.id)) }
+        // Writes an earlier launch left unconfirmed (closed offline) would otherwise stay pending.
+        if data.succeeded { for key in nightStore.unconfirmedFromBefore { resend(key) } }
+        // Nights added, edited or deleted on another device change the stats too.
+        if nights.changed || drinks.changed || !nights.deletedElsewhere.isEmpty { profileStats.held = true }
+        let incognitoChanged = nights.incognitoChanged
 
-        catalog.mergeCloud(data.drinkTypes)
+        catalog.mergeCloud(data.drinkTypes, inUse: Set(nightStore.entries.map(\.drinkTypeId)))
         challenges.mergeCloud(data.challenges)
 
         let sharedStatsBefore = profile.userProfile.shareStatsWithFriends

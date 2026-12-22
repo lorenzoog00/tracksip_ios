@@ -24,6 +24,9 @@ final class DrinkCatalogStore {
     @ObservationIgnored var onSave: (DrinkType) -> Void = { _ in }
     @ObservationIgnored var onDelete: (String) -> Void = { _ in }
     @ObservationIgnored var onFilled: () -> Void = {}
+    /// A drink's dose is about to change, or the drink to go: logged drinks keep theirs first
+    /// (`NightOperations.keepDose`), or their nights' BAC would change. Set by `AppLifecycle`.
+    @ObservationIgnored var beforeDoseChange: (DrinkType) -> Void = { _ in }
 
     @ObservationIgnored private let storage: any DrinkTypeStorage
     @ObservationIgnored private let lookupService: any DrinkLookupService
@@ -35,6 +38,10 @@ final class DrinkCatalogStore {
 
     /// A new drink is added; an edited one keeps its place.
     func save(_ type: DrinkType) {
+        if let old = allDrinkTypes.first(where: { $0.id == type.id }),
+           old.defaultVolumeMl != type.defaultVolumeMl || old.defaultAbv != type.defaultAbv {
+            beforeDoseChange(old)
+        }
         var types = customDrinkTypes
         if let idx = types.firstIndex(where: { $0.id == type.id }) {
             types[idx] = type
@@ -47,19 +54,21 @@ final class DrinkCatalogStore {
     }
 
     func delete(_ id: String) {
+        if let old = allDrinkTypes.first(where: { $0.id == id }) { beforeDoseChange(old) }
         customDrinkTypes.removeAll { $0.id == id }
         storage.saveCustomDrinkTypes(customDrinkTypes)
         onDelete(id)
     }
 
     /// The account's list replaces this phone's, presets first so the person's own edits win
-    /// in `allDrinkTypes`. An empty one changes nothing.
-    func mergeCloud(_ cloud: [DrinkType]) {
-        let cloudTypes = cloud.sorted { $0.isPreset && !$1.isPreset }
-        if !cloudTypes.isEmpty {
-            customDrinkTypes = cloudTypes
-            storage.saveCustomDrinkTypes(customDrinkTypes)
-        }
+    /// in `allDrinkTypes`; an empty one changes nothing. A drink it lacks stays while a logged
+    /// drink uses it (`inUse`): made offline, it may not have reached the account yet.
+    func mergeCloud(_ cloud: [DrinkType], inUse: Set<String> = []) {
+        guard !cloud.isEmpty else { return }
+        let cloudIds = Set(cloud.map(\.id))
+        let kept = customDrinkTypes.filter { !cloudIds.contains($0.id) && inUse.contains($0.id) }
+        customDrinkTypes = cloud.sorted { $0.isPreset && !$1.isPreset } + kept
+        storage.saveCustomDrinkTypes(customDrinkTypes)
     }
 
     // MARK: - Filling the form in

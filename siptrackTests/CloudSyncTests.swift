@@ -8,6 +8,7 @@ final class FakeCloudSync: CloudSyncService {
     enum Call: Equatable {
         case event(String), entry(String), drinkType(String), deleteDrinkType(String)
         case challenge(String), deleteChallenge(String), profile(explicitShareStats: Bool), deleteCoachReport(String)
+        case deleteEvent(String), deleteEntry(String)
     }
 
     var calls: [Call] = []
@@ -22,6 +23,8 @@ final class FakeCloudSync: CloudSyncService {
     }
     func pushEvent(_ event: NightEvent) async throws { try record(.event(event.id)) }
     func pushEntry(_ entry: DrinkEntry) async throws { try record(.entry(entry.id)) }
+    func deleteEvent(_ id: String) async throws { try record(.deleteEvent(id)) }
+    func deleteEntry(_ id: String) async throws { try record(.deleteEntry(id)) }
     func pushDrinkType(_ type: DrinkType) async throws { try record(.drinkType(type.id)) }
     func deleteDrinkType(_ id: String) async throws { try record(.deleteDrinkType(id)) }
     func pushChallenge(_ challenge: Challenge) async throws { try record(.challenge(challenge.id)) }
@@ -172,6 +175,101 @@ struct CloudSyncTests {
         }
     }
 
+    @Test func aPullRemovesAnEndedNightDeletedOnAnotherDevice() async throws {
+        try await withAppState { state in
+            state.session.currentUserId = "me"
+            state.nightStore.events = [night("n1"), night("n2")]
+            state.nightStore.entries = [entry("d1", night: "n1")]
+            let write = state.nightStore.beginCloudWrite(.night("n1"))
+            state.nightStore.finishCloudWrite(.night("n1"), write: write)
+            var data = cloud.pulled
+            data.events = [night("n2")]
+            data.succeeded = true
+            data.eventIds = ["n2"]
+            data.entryIds = []
+
+            state.cloudSync.apply(data)
+
+            #expect(state.nightStore.events.map(\.id) == ["n2"])
+            #expect(state.nightStore.entries.isEmpty)
+            #expect(!cloud.calls.contains(.deleteEvent("n1")))
+            state.session.currentUserId = nil
+        }
+    }
+
+    @Test func retrySendsADeleteThatNeverArrived() async throws {
+        try await withAppState { state in
+            state.session.currentUserId = "me"
+            _ = state.nightStore.beginCloudWrite(.night("gone"))
+            #expect(state.nightStore.unsentDeletes == [.night("gone")])
+
+            state.cloudSync.retrySync()
+            await settle { cloud.calls.contains(.profile(explicitShareStats: false)) }
+
+            #expect(cloud.calls.contains(.deleteEvent("gone")))
+            #expect(state.nightStore.unsentDeletes.isEmpty)
+            state.session.currentUserId = nil
+        }
+    }
+
+    /// A resend reads the record when its turn comes: one deleted meanwhile goes as a delete,
+    /// never as the copy "Retry" saw.
+    @Test func aResendOfADrinkDeletedMeanwhileSendsTheDelete() async throws {
+        try await withAppState { state in
+            state.nightStore.entries = [entry("d1", night: "n1")]
+            state.cloudSync.resend(.drink("d1"))
+            state.nightStore.entries = []
+            await settle { cloud.calls.contains(.deleteEntry("d1")) }
+            #expect(cloud.calls == [.deleteEntry("d1")])
+        }
+    }
+
+    @Test func aWriteQueuedUnderOneAccountIsDroppedUnderAnother() async {
+        let fake = FakeCloudSync()
+        var uid: String? = "a"
+        let push = CloudSync.push(fake, uid: { uid }) {}
+        push { try await fake.pushEvent(night("n1")) }
+        uid = "b"
+        push { try await fake.pushEvent(night("n2")) }
+        for _ in 0..<100 where fake.calls.isEmpty { await Task.yield() }
+        #expect(fake.calls == [.event("n2")])
+    }
+
+    @Test func deletingADrinkTypeKeepsTheDoseOfTheDrinksLoggedWithIt() async throws {
+        try await withAppState { state in
+            let house = DrinkType(id: "house", name: "House red", defaultVolumeMl: 150, defaultAbv: 12,
+                                  caloriesPerServing: 0, isPreset: false, icon: "wineglass",
+                                  defaultDrinkingDurationMinutes: 20)
+            state.drinkCatalog.customDrinkTypes = [house]
+            state.nightStore.events = [night("n1")]
+            var strong = entry("d2", night: "n1")
+            strong.drinkTypeId = "house"
+            strong.abvOverride = 14
+            var plain = entry("d1", night: "n1")
+            plain.drinkTypeId = "house"
+            state.nightStore.entries = [plain, strong]
+
+            state.drinkCatalog.delete("house")
+
+            #expect(state.nightStore.entries.map(\.volumeOverrideMl) == [150, 150])
+            #expect(state.nightStore.entries.map(\.abvOverride) == [12, 14])
+        }
+    }
+
+    @Test func aPullKeepsADrinkTypeThatLoggedDrinksStillUse() async throws {
+        try await withAppState { state in
+            let mine = drink("made-offline")
+            state.drinkCatalog.customDrinkTypes = [mine, drink("unused")]
+            var logged = entry("d1", night: "n1")
+            logged.drinkTypeId = "made-offline"
+            state.nightStore.entries = [logged]
+            var data = cloud.pulled
+            data.drinkTypes = [drink("from-cloud")]
+            state.cloudSync.apply(data)
+            #expect(state.drinkCatalog.customDrinkTypes.map(\.id) == ["from-cloud", "made-offline"])
+        }
+    }
+
     @Test func aRetryThatStillFailsLightsSyncFailedAgain() async throws {
         try await withAppState { state in
             cloud.fails = true
@@ -222,7 +320,7 @@ struct CloudWriteQueueTests {
     /// A delete and its undo reach the account as they happened, even when the delete is slow.
     @Test func aDeleteAndItsUndoArriveInOrder() async {
         let log = Log()
-        let push = CloudSync.push(FakeCloudSync()) {}
+        let push = CloudSync.push(FakeCloudSync(), uid: { nil }) {}
         push { try await Task.sleep(for: .milliseconds(30)); log.done.append(1) }
         push { log.done.append(2) }
         for _ in 0..<100 where log.done.count < 2 { try? await Task.sleep(for: .milliseconds(5)) }
