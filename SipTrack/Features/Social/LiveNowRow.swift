@@ -41,7 +41,7 @@ nonisolated enum LiveNowLabel {
         let minutes = FriendNightFormat.wholeMinutes(now.timeIntervalSince(end))
         if minutes < 1 { return String(localized: "ended now") }
         if minutes < 60 { return String(localized: "ended \(minutes)m") }
-        return String(localized: "ended \(minutes / 60)h")
+        return String(localized: "ended \(String(minutes / 60))h")
     }
 }
 

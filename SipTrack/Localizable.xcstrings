@@ -679,6 +679,36 @@
     "%@: %@" : {
       "shouldTranslate" : false
     },
+    "%@h" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@h"
+          }
+        }
+      }
+    },
+    "%@h %lldm" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@h %lldm"
+          }
+        }
+      }
+    },
+    "%@h ago" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "hace %@ h"
+          }
+        }
+      }
+    },
     "%@s are your biggest night" : {
       "localizations" : {
         "es" : {
@@ -2881,6 +2911,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Año de nacimiento"
+          }
+        }
+      }
+    },
+    "Birth year must be between 1901 and %@." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El año de nacimiento debe estar entre 1901 y %@."
           }
         }
       }
@@ -14561,6 +14601,16 @@
         }
       }
     },
+    "Unexpected server response (%@). Please try again." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Respuesta inesperada del servidor (%@). Intenta de nuevo."
+          }
+        }
+      }
+    },
     "Unexpected server response (%lld). Please try again." : {
       "localizations" : {
         "es" : {
@@ -16571,6 +16621,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "terminó %@"
+          }
+        }
+      }
+    },
+    "ended %@h" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "terminó hace %@ h"
           }
         }
       }

@@ -9,7 +9,7 @@ enum FriendNightFormat {
     nonisolated static func duration(_ interval: TimeInterval) -> String {
         let minutes = wholeMinutes(interval)
         if minutes < 60 { return String(localized: "\(minutes)m") }
-        return String(localized: "\(minutes / 60)h \(minutes % 60)m")
+        return String(localized: "\(String(minutes / 60))h \(minutes % 60)m")
     }
 
     /// "just now", "12m ago", "3h ago".
@@ -17,7 +17,7 @@ enum FriendNightFormat {
         let minutes = wholeMinutes(interval)
         if minutes < 1 { return String(localized: "just now") }
         if minutes < 60 { return String(localized: "\(minutes)m ago") }
-        return String(localized: "\(minutes / 60)h ago")
+        return String(localized: "\(String(minutes / 60))h ago")
     }
 
     /// Whole minutes, 0 for negative or non-finite input, capped at 100 days so the Int
@@ -45,7 +45,7 @@ enum FriendNightFormat {
 nonisolated enum PostStatusLabel {
     static func text(takenAt: Date, nightIsLive: Bool, now: Date) -> String {
         let minutes = FriendNightFormat.wholeMinutes(now.timeIntervalSince(takenAt))
-        let age = minutes < 1 ? String(localized: "just now") : (minutes < 60 ? String(localized: "\(minutes)m") : String(localized: "\(minutes / 60)h"))
+        let age = minutes < 1 ? String(localized: "just now") : (minutes < 60 ? String(localized: "\(minutes)m") : String(localized: "\(String(minutes / 60))h"))
         if nightIsLive { return String(localized: "● Live · \(age)") }
         return minutes < 1 ? age : String(localized: "\(age) ago")
     }

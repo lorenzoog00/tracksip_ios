@@ -175,7 +175,7 @@ enum BodyFieldRules {
         switch field {
         case .weight: String(localized: "Weight must be between 30 and 300 kg.")
         case .height: String(localized: "Height must be between 100 and 250 cm.")
-        case .birthYear: String(localized: "Birth year must be between 1901 and \(currentYear - 1).")
+        case .birthYear: String(localized: "Birth year must be between 1901 and \(String(currentYear - 1)).")
         }
     }
 

@@ -165,7 +165,7 @@ struct NightReview {
     }
 
     static func duration(_ minutes: Int) -> String {
-        minutes >= 60 ? String(localized: "\(minutes / 60)h \(minutes % 60)m") : String(localized: "\(minutes) min")
+        minutes >= 60 ? String(localized: "\(String(minutes / 60))h \(minutes % 60)m") : String(localized: "\(minutes) min")
     }
 }
 

@@ -1310,7 +1310,7 @@ final class FirebaseManager: ObservableObject {
         case 500..<600:
             return String(localized: "The server could not complete this request. Please try again in a moment.")
         default:
-            return String(localized: "Unexpected server response (\(status)). Please try again.")
+            return String(localized: "Unexpected server response (\(String(status))). Please try again.")
         }
     }
 
