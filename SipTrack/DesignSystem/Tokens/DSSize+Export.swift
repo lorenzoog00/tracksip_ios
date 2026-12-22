@@ -7,7 +7,7 @@ extension DSSize {
 
     /// The recap's video (`ReelPlan.canvas`): the margins that keep its words clear of what
     /// Instagram lays over a Reel: the header on top, the caption, name and audio over the
-    /// bottom 35% (224 pt), the buttons down the right.
+    /// bottom 232 pt (about 35%), the buttons down the right 60 pt.
     enum Reel {
         static let margins = EdgeInsets(top: 96, leading: 24, bottom: 232, trailing: 60)
     }

@@ -7,37 +7,65 @@ import UIKit
 /// own pieces, and `ReelEncoder` writes them.
 @MainActor
 enum RecapVideo {
-    /// Writes the video and returns its file. `progress` goes from 0 to 1.
+    /// At most this many photos, spread through the night: the video stays near 30 s, short
+    /// enough for a story, and its plates few enough to draw quickly.
+    static let maxPhotos = 12
+
+    /// Writes the video and returns its file. `progress` goes from 0 to 1. A photo that
+    /// can't be read is left out rather than shown as black.
     static func make(_ model: MorningRecapContent.Model,
                      loadPhoto: (String, CGSize) -> AsyncStream<UIImage> = NightPhotoStore.thumbnail(for:size:),
                      progress: @escaping @MainActor (Double) -> Void = { _ in }) async throws -> URL {
-        let plan = ReelPlan(photos: model.photos.count)
-        // Drawing the plates is the first fifth of the work, writing the frames the rest.
+        // Loading and drawing are the first fifth of the work, writing the frames the rest.
+        var shown: [(photo: MorningRecapContent.Model.Photo, image: UIImage)] = []
+        let picked = spread(model.photos, upTo: maxPhotos)
+        for (done, photo) in picked.enumerated() {
+            try Task.checkCancellation()
+            var image: UIImage?
+            for await loaded in loadPhoto(photo.id, ReelPlan.canvas) { image = loaded }
+            if let image { shown.append((photo, image)) }
+            progress(0.1 * Double(done + 1) / Double(max(1, picked.count)))
+        }
+        let video = MorningRecapContent.Model(
+            title: model.title, heading: model.heading, photos: shown.map(\.photo), curve: model.curve,
+            curveStart: model.curveStart, curveEnd: model.curveEnd, stats: model.stats, offersCheckIn: false)
+        let plan = ReelPlan(photos: shown.count)
         var plates: [ReelPlan.Plate: Data] = [:]
         for (done, plate) in plan.plates.enumerated() {
             try Task.checkCancellation()
-            var image: UIImage?
-            if case .photo(let i) = plate {
-                for await loaded in loadPhoto(model.photos[i].id, ReelPlan.canvas) { image = loaded }
-            }
-            guard let data = render(RecapVideoPlate(model: model, plate: plate, image: image), opaque: plate.isOpaque)
+            let image: UIImage? = if case .photo(let i) = plate { shown[i].image } else { nil }
+            guard let data = render(RecapVideoPlate(model: video, plate: plate, image: image), opaque: plate.isOpaque)
             else { throw ReelError.encoding }
             plates[plate] = data
-            progress(0.2 * Double(done + 1) / Double(plan.plates.count))
+            progress(0.1 + 0.1 * Double(done + 1) / Double(plan.plates.count))
+            // Each plate is a full-screen draw: let the progress and Cancel answer between them.
+            await Task.yield()
         }
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let url = folder.appendingPathComponent(fileName(title: model.title))
+        let frames = plan.frameCount
         do {
             try await ReelEncoder.encode(plan, plates: plates, to: url) { done in
+                // Every half second of video, not every frame.
+                let frame = Int((done * Double(frames)).rounded())
+                guard frame % (ReelPlan.fps / 2) == 0 else { return }
                 Task { @MainActor in progress(0.2 + 0.8 * done) }
             }
+            // A cancel that came as the writer was finishing: the video is not wanted.
+            try Task.checkCancellation()
         } catch {
             try? FileManager.default.removeItem(at: folder)
             throw error
         }
         progress(1)
         return url
+    }
+
+    /// `limit` of `photos` spread evenly from the first to the last, in order.
+    static func spread<T>(_ photos: [T], upTo limit: Int) -> [T] {
+        guard photos.count > limit, limit > 1 else { return Array(photos.prefix(limit)) }
+        return (0..<limit).map { photos[Int((Double($0) * Double(photos.count - 1) / Double(limit - 1)).rounded())] }
     }
 
     /// "Tracksip Friday Night.mp4": a title with a character a file name can't hold loses it.
@@ -140,7 +168,7 @@ private struct RecapVideoSharing: ViewModifier {
     @Binding var request: RecapVideoRequest?
     @State private var progress = 0.0
     @State private var made: MadeVideo?
-    /// The file last made, deleted when its share sheet closes or another is made.
+    /// The file last made, deleted when its share is done or another is made.
     @State private var kept: URL?
     @State private var failure: String?
 
@@ -163,7 +191,9 @@ private struct RecapVideoSharing: ViewModifier {
                 }
                 if self.request?.id == request.id { self.request = nil }
             }
-            .sheet(item: $made, onDismiss: discardVideo) { ShareSheet(items: [$0.url]) }
+            // The file goes once the share is done, not when the sheet closes: AirDrop or an
+            // app may still be reading it then.
+            .sheet(item: $made) { ShareSheet(items: [$0.url], onComplete: discardVideo) }
             .alert("Couldn't make the video", isPresented: Binding(get: { failure != nil },
                                                                    set: { if !$0 { failure = nil } })) {
                 Button("OK", role: .cancel) {}

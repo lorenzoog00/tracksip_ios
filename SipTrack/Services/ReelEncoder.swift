@@ -11,8 +11,8 @@ nonisolated enum ReelError: LocalizedError {
 }
 
 /// Writes a `ReelPlan` as H.264: 1080×1920, 30 fps, BT.709, no sound, each frame its layers on
-/// black. `plates` are images (`ReelPlateRenderer`): a photo's own file, which fills its frame,
-/// or a plate drawn at `ReelPlan.scale`. A cancelled or failed encode leaves no file at `url`.
+/// black. `plates` are images drawn at `ReelPlan.scale` (`RecapVideo`), each filling its
+/// `ReelPlan.frame(of:)`. A cancelled or failed encode leaves no file at `url`.
 nonisolated enum ReelEncoder {
     static func encode(_ plan: ReelPlan, plates: [ReelPlan.Plate: Data], to url: URL,
                        progress: @escaping @Sendable (Double) -> Void) async throws {

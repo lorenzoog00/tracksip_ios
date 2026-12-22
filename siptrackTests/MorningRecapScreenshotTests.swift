@@ -77,7 +77,7 @@ struct MorningRecapScreenshotTests {
         #expect(try await track.load(.naturalSize) == CGSize(width: 1080, height: 1920))
         let codec = try await track.load(.formatDescriptions).first.map(CMFormatDescriptionGetMediaSubType)
         #expect(codec == kCMVideoCodecType_H264)
-        #expect(progress.last == 1)
+        #expect(progress.max() == 1)
         #expect(url.lastPathComponent == "Tracksip \(model.title).mp4")
         RecapVideo.discard(url)
         #expect(!FileManager.default.fileExists(atPath: url.deletingLastPathComponent().path))
@@ -89,14 +89,46 @@ struct MorningRecapScreenshotTests {
         #expect(RecapVideo.fileName(title: "/:") == "Tracksip night.mp4")
     }
 
-    /// A cancel leaves no file behind.
+    /// A cancel in the middle of writing the frames leaves no file behind.
     @Test func aCancelLeavesNoVideo() async throws {
-        let before = Set((try? FileManager.default.contentsOfDirectory(atPath: NSTemporaryDirectory())) ?? [])
-        let making = Task { try await RecapVideo.make(Self.model(), loadPhoto: Self.photo) }
-        making.cancel()
-        await #expect(throws: CancellationError.self) { try await making.value }
-        let after = Set((try? FileManager.default.contentsOfDirectory(atPath: NSTemporaryDirectory())) ?? [])
-        #expect(after.subtracting(before).allSatisfy { !$0.hasSuffix(".mp4") })
+        let before = Self.videosInTemporaryFolder()
+        let making = CancelBox()
+        making.task = Task {
+            try await RecapVideo.make(Self.model(), loadPhoto: Self.photo) { done in
+                if done > 0.3 { making.task?.cancel() }
+            }
+        }
+        let task = try #require(making.task)
+        await #expect(throws: CancellationError.self) { try await task.value }
+        #expect(Self.videosInTemporaryFolder() == before)
+    }
+
+    /// A photo that can't be read is left out, and a long night is cut to a dozen photos.
+    @Test func theVideoKeepsAtMostADozenReadablePhotos() {
+        let many = Array(0..<40)
+        let picked = RecapVideo.spread(many, upTo: RecapVideo.maxPhotos)
+        #expect(picked.count == RecapVideo.maxPhotos)
+        #expect(picked.first == 0)
+        #expect(picked.last == 39)
+        #expect(picked == picked.sorted())
+        #expect(RecapVideo.spread([1, 2], upTo: RecapVideo.maxPhotos) == [1, 2])
+    }
+
+    @Test func aPhotoThatWontLoadIsLeftOut() async throws {
+        let model = Self.model()
+        let url = try await RecapVideo.make(model) { id, size in
+            id == "p1" ? AsyncStream { $0.finish() } : Self.photo(id, size)
+        }
+        defer { RecapVideo.discard(url) }
+        let seconds = try await AVURLAsset(url: url).load(.duration).seconds
+        let plan = ReelPlan(photos: model.photos.count - 1)
+        #expect(abs(seconds - Double(plan.frameCount) / Double(ReelPlan.fps)) <= 1.0 / Double(ReelPlan.fps))
+    }
+
+    /// Every .mp4 under the temporary folder, however deep.
+    private static func videosInTemporaryFolder() -> Set<String> {
+        let enumerator = FileManager.default.enumerator(atPath: NSTemporaryDirectory())
+        return Set((enumerator?.allObjects as? [String] ?? []).filter { $0.hasSuffix(".mp4") })
     }
 
     /// A plain photo for every page: a warm wash, like a bar's light.
@@ -126,4 +158,10 @@ struct MorningRecapScreenshotTests {
         return MorningRecapContent.Model(review: review, photos: photos, drinkTypes: DrinkType.presets,
                                          offersCheckIn: true)
     }
+}
+
+/// The task a test cancels from inside its own progress.
+@MainActor
+private final class CancelBox {
+    var task: Task<URL, Error>?
 }
