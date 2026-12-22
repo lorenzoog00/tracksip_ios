@@ -145,6 +145,28 @@ struct CrossDeviceSyncTests {
         #expect(night.entries.isEmpty)
     }
 
+    @Test func aPullDoesNotBringBackADrinkDeletedWhileItRan() {
+        let night = store()
+        night.events = [ended("n1")]
+        uploaded(night, .drink("d1"))
+        let fence = night.cloudLedger.writeCount          // the pull starts
+        let delete = night.beginCloudWrite(.drink("d1"))   // the drink is deleted here...
+        night.finishCloudWrite(.drink("d1"), write: delete, deleted: true)   // ...and that lands
+
+        night.mergeCloudEntries([drink("d1", on: "n1")], allIds: ["d1"], fence: fence)
+
+        #expect(night.entries.isEmpty)
+    }
+
+    @Test func aWriteAnEarlierLaunchLeftUnconfirmedIsListed() {
+        let night = store()
+        _ = night.beginCloudWrite(.night("n1"))
+        let next = store()                                  // the app is opened again
+        #expect(next.unconfirmedFromBefore == [.night("n1")])
+        _ = next.beginCloudWrite(.night("n1"))
+        #expect(next.unconfirmedFromBefore.isEmpty)
+    }
+
     // MARK: - The ledger
 
     @Test func signedOutWritesLeaveTheLedgerAlone() {

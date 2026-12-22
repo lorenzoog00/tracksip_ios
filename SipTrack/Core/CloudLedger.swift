@@ -24,13 +24,35 @@ nonisolated struct CloudLedger: Codable, Equatable {
     private(set) var inCloud: Set<String> = []
     /// Each record with a write not yet confirmed, and the number of its latest write.
     private(set) var pending: [String: Int] = [:]
+    /// The number of each record's latest write, confirmed or not: a pull that started before
+    /// it read an older copy (`isBusy`).
+    private var touched: [String: Int] = [:]
     private var lastWrite = 0
+
+    /// The number of the latest write so far. A pull notes it when it starts (`writeFence`).
+    var writeCount: Int { lastWrite }
+
+    /// True when this phone's copy of `key` wins over a pull's: a write of it is on its way,
+    /// or one began after the pull started (`fence`), so the pull read an older copy.
+    func isBusy(_ key: Key, since fence: Int?) -> Bool {
+        if isPending(key) { return true }
+        guard let fence else { return false }
+        return (touched[key.text] ?? 0) > fence
+    }
+
+    /// The records whose latest write is numbered `upTo` or lower and was never confirmed:
+    /// left by an earlier launch, whose write can no longer report back.
+    func pendingKeys(upTo number: Int) -> [Key] {
+        Self.keys(pending.filter { $0.value <= number }.keys)
+    }
 
     func isInCloud(_ key: Key) -> Bool { inCloud.contains(key.text) }
 
     /// Every record with a write not yet confirmed.
-    var pendingKeys: [Key] {
-        pending.keys.sorted().compactMap { text in
+    var pendingKeys: [Key] { Self.keys(pending.keys) }
+
+    private static func keys(_ texts: some Sequence<String>) -> [Key] {
+        texts.sorted().compactMap { text in
             if text.hasPrefix("night:") { return .night(String(text.dropFirst(6))) }
             if text.hasPrefix("drink:") { return .drink(String(text.dropFirst(6))) }
             return nil
@@ -43,6 +65,7 @@ nonisolated struct CloudLedger: Codable, Equatable {
     mutating func begin(_ key: Key) -> Int {
         lastWrite += 1
         pending[key.text] = lastWrite
+        touched[key.text] = lastWrite
         return lastWrite
     }
 

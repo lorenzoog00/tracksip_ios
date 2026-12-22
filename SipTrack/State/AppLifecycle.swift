@@ -30,17 +30,20 @@ final class AppLifecycle {
     @ObservationIgnored private(set) lazy var drinkCatalog: DrinkCatalogStore = {
         let store = DrinkCatalogStore(storage: storage, lookup: services.drinkLookup)
         store.onFilled = { Haptics.shared.play(.success) }
+        store.beforeDoseChange = { [weak self] type in self?.nightOps.keepDose(of: type) }
         return store
     }()
     /// The account's copy: the push, the merge of a pull, "Retry" and the foreground pull.
     @ObservationIgnored private(set) lazy var cloudSync = CloudSync(
-        service: cloudService, nights: nightStore, catalog: drinkCatalog, challenges: challengesStore,
+        service: cloudService, push: push, nights: nightStore, catalog: drinkCatalog, challenges: challengesStore,
         profile: profileStore, session: session, coach: coach, liveNight: liveNight, sharedNight: sharedNight,
         profileStats: profileStats, nightOps: nightOps, isReady: { [weak self] in self?.localDataReady ?? false })
     private let cloudService: any CloudSyncService
     /// The phone's files: the app's own, or a test's folder.
     let storage: DataStore
     @ObservationIgnored private let services: AppServices
+    /// The one queue every change to the account goes through (`CloudSync.push`).
+    @ObservationIgnored private let push: NightOperations.Push
     let profileStore: ProfileStore
     let session: SessionStore
 
@@ -106,9 +109,13 @@ final class AppLifecycle {
         self.session = session
         self.reports = reports
         cloudService = cloud
+        let push = CloudSync.push(cloud, uid: { [session] in session.currentUserId }) { [session] in
+            session.syncFailed = true
+        }
+        self.push = push
         nightOps = NightOperations(nights: nights, liveNight: liveNight, sharedNight: sharedNight,
                                    profileStats: profileStats, photoNudge: photoNudge, reports: reports,
-                                   push: CloudSync.push(cloud) { [session] in session.syncFailed = true })
+                                   push: push)
         let sources = NightSources(
             uid: { [session] in session.currentUserId },
             profile: { [profile] in profile.userProfile },
@@ -146,7 +153,7 @@ final class AppLifecycle {
         }
         session.connect(SessionSync(
             isReady: { [weak self] in self?.localDataReady ?? false },
-            pull: { [cloudService] _ in await cloudService.pullUserData() },
+            pull: { [cloudService, nights] _ in await CloudSync.pull(cloudService, nights: nights) },
             // Builds `cloudSync` here, which connects the goals and drinks to the account.
             apply: { [weak cloudSync] data, full in cloudSync?.apply(data, full: full) },
             afterFullPull: { [weak self] uid in
