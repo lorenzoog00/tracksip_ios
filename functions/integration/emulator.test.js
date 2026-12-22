@@ -129,7 +129,7 @@ test("every shape the iOS client pushes is accepted", async () => {
     ...EVENT, name: "Friday", ended_at: 2, bac_limit: 0.05, notes: "fun",
   }));
   await assertSucceeds(setDoc(doc(client, "users/alice/profiles/alice"), {
-    ...PROFILE, height_cm: 180, age: 30, country_code: "MX",
+    ...PROFILE, height_cm: 180, age: 30, birth_year: 1996, country_code: "MX",
     favorite_drink_ids: ["beer"], ai_reports_enabled: true,
   }));
   // The photo settings, on create and then on update.

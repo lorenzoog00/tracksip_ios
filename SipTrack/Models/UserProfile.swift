@@ -60,9 +60,6 @@ struct UserProfile: Codable {
     var countryDetectionLastDismissedCode: String? = nil
     var countryDetectionDisabled: Bool             = false
 
-    // Retained for backwards compatibility with older payloads; no longer
-    // gates the prompt. New code should consult `countryDetectionLastDismissedCode`.
-    var countryDetectionDismissedAt: Date?         = nil
     var waterSuggestions: Bool                 = true
     var hapticsEnabled: Bool                   = true
     var waterReminderIntervalMinutes: Int?     = nil
@@ -83,6 +80,8 @@ struct UserProfile: Codable {
     var showCalories: Bool                     = true
     /// The one-time "night photos now post to your friends" notice was dismissed.
     var photoPostsNoticeSeen: Bool             = false
+    /// An edit made here has not reached the account yet: a pull keeps this copy (`ProfileStore`).
+    var accountLacksEdits: Bool                = false
 
     var age: Int? {
         guard let year = birthYear else { return nil }
@@ -98,13 +97,13 @@ struct UserProfile: Codable {
     // whenever you add a property here.
     private enum CodingKeys: String, CodingKey {
         case sex, weightKg, heightCm, birthYear, bacLimit, countryCode, driverType
-        case countryDetectionLastDismissedCode, countryDetectionDisabled, countryDetectionDismissedAt
+        case countryDetectionLastDismissedCode, countryDetectionDisabled
         case waterSuggestions, hapticsEnabled, waterReminderIntervalMinutes
         case notifications, disclaimerAcceptedAt, onboardingComplete
         case liveActivityDrinkIds, favoriteDrinkIds
         case aiReportsEnabled
         case incognitoByDefault, shareStatsWithFriends
-        case showBACOnPhotos, photoPostsNoticeSeen, showCalories
+        case showBACOnPhotos, photoPostsNoticeSeen, showCalories, accountLacksEdits
     }
 }
 
@@ -135,7 +134,6 @@ extension UserProfile {
         driverType                          = try c.decodeIfPresent(DriverType.self, forKey: .driverType) ?? driverType
         countryDetectionLastDismissedCode   = try c.decodeIfPresent(String.self, forKey: .countryDetectionLastDismissedCode)
         countryDetectionDisabled            = try c.decodeIfPresent(Bool.self, forKey: .countryDetectionDisabled) ?? countryDetectionDisabled
-        countryDetectionDismissedAt         = try c.decodeIfPresent(Date.self, forKey: .countryDetectionDismissedAt)
         waterSuggestions                    = try c.decodeIfPresent(Bool.self, forKey: .waterSuggestions) ?? waterSuggestions
         hapticsEnabled                      = try c.decodeIfPresent(Bool.self, forKey: .hapticsEnabled) ?? hapticsEnabled
         waterReminderIntervalMinutes        = try c.decodeIfPresent(Int.self, forKey: .waterReminderIntervalMinutes)
@@ -150,6 +148,7 @@ extension UserProfile {
         showBACOnPhotos                     = try c.decodeIfPresent(Bool.self, forKey: .showBACOnPhotos) ?? showBACOnPhotos
         photoPostsNoticeSeen                = try c.decodeIfPresent(Bool.self, forKey: .photoPostsNoticeSeen) ?? photoPostsNoticeSeen
         showCalories                        = try c.decodeIfPresent(Bool.self, forKey: .showCalories) ?? showCalories
+        accountLacksEdits                   = try c.decodeIfPresent(Bool.self, forKey: .accountLacksEdits) ?? false
     }
 }
 

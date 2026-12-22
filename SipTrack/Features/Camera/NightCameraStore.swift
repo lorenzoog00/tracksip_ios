@@ -101,9 +101,7 @@ final class NightCameraStore {
 
     /// "Got it", the notice's only answer.
     func answerNotice() {
-        var answered = profile.userProfile
-        answered.photoPostsNoticeSeen = true
-        profile.update(answered)
+        profile.edit { $0.photoPostsNoticeSeen = true }
     }
 
     /// Wakes the posting function as a camera opens on a night that posts, or as the app
