@@ -1,54 +1,51 @@
 import Foundation
+import UIKit
 import Observation
 
 /// Where a night's story is kept on the phone: `DataStore` in the app.
 protocol NightStoryStorage: AnyObject {
     func loadNightStoryState(eventId: String) -> NightStoryState
-    func saveNightStoryState(_ state: NightStoryState, eventId: String)
-    func savedNightStoryVideo(eventId: String) -> URL?
-    func saveNightStoryVideo(from source: URL, eventId: String) throws -> URL
 }
 
 extension DataStore: NightStoryStorage {}
 
-/// A night's story: its captions, the photos left out, the video made of it, and the story
-/// row the Summary shows. Read by the Summary and `StoryScreen`.
+/// A night's photos for its recap, without the ones left out, and the recap's row on the
+/// Summary. Read by the Summary and `MorningRecapScreen`.
 @MainActor
 @Observable
 final class NightStoryStore {
     @ObservationIgnored private let storage: any NightStoryStorage
     /// The night's photos taken on this phone (`NightPhotoStore` in the app).
     @ObservationIgnored private let photos: (String) -> [StoryAsset]
-    /// Deletes a photo from the phone and, if it was posted, the post (`PhotoPostCenter`).
-    @ObservationIgnored let deletePhoto: (String) async -> Void
+    /// A shot's two photos apart (`NightPhotoParts` in the app).
+    @ObservationIgnored private let parts: (String) async -> (main: UIImage, inset: UIImage)?
 
     init(storage: any NightStoryStorage, photos: @escaping (String) -> [StoryAsset],
-         deletePhoto: @escaping (String) async -> Void = { _ in }) {
+         parts: @escaping (String) async -> (main: UIImage, inset: UIImage)? = { _ in nil }) {
         self.storage = storage
         self.photos = photos
-        self.deletePhoto = deletePhoto
+        self.parts = parts
     }
 
-    func state(of eventId: String) -> NightStoryState { storage.loadNightStoryState(eventId: eventId) }
-    func save(_ state: NightStoryState, of eventId: String) { storage.saveNightStoryState(state, eventId: eventId) }
-    func savedVideo(of eventId: String) -> URL? { storage.savedNightStoryVideo(eventId: eventId) }
-    func saveVideo(from source: URL, of eventId: String) throws -> URL {
-        try storage.saveNightStoryVideo(from: source, eventId: eventId)
+    /// The big and small photos of the shot `assetId`, for the video's editor; nil when this
+    /// phone only has them as one.
+    func parts(of assetId: String) async -> (main: UIImage, inset: UIImage)? {
+        await parts(assetId)
     }
-    func assets(of eventId: String) -> [StoryAsset] { photos(eventId) }
 
-    /// The story's row of the Summary, and whether the night has photos at all: the photos
-    /// left in, three of them to preview (the start, the middle and the end), and whether
-    /// it was made before or saved as a video.
-    func summaryRow(of eventId: String) -> (story: SummarySnapshot.Story, hasMedia: Bool) {
-        let state = state(of: eventId)
-        let assets = assets(of: eventId)
-        let selected = assets.filter { !state.excludedAssetIds.contains($0.id) }
+    /// The night's photos, without the ones taken out of its story before.
+    func recapPhotos(of eventId: String) -> [StoryAsset] {
+        let excluded = storage.loadNightStoryState(eventId: eventId).excludedAssetIds
+        return photos(eventId).filter { !excluded.contains($0.id) }
+    }
+
+    /// The recap's row of the Summary: its photos, and three of them to preview (the start,
+    /// the middle and the end).
+    func summaryRow(of eventId: String) -> SummarySnapshot.Story {
+        let selected = recapPhotos(of: eventId)
         let previews = selected.count > 3
             ? [selected[0], selected[selected.count / 2], selected[selected.count - 1]]
             : selected
-        let story = SummarySnapshot.Story(photoCount: selected.count, created: state.generatedAt != nil,
-                                          previews: previews, hasSavedVideo: savedVideo(of: eventId) != nil)
-        return (story, !assets.isEmpty)
+        return SummarySnapshot.Story(photoCount: selected.count, previews: previews)
     }
 }

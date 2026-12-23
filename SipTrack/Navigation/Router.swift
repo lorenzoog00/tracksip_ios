@@ -1,12 +1,13 @@
 import Foundation
 import Observation
 
-/// The check-in RootView presents: a night, and the tile a notification's quick
-/// answer pre-selects (nil for a plain tap). One sheet per night, so the night
-/// is the identity.
+/// The check-in RootView presents: a night, the tile a notification's quick answer
+/// pre-selects, and whether the night's recap comes first (a plain tap on the
+/// notification). One sheet per night, so the night is the identity.
 struct PendingCheckIn: Identifiable, Equatable {
     let eventId: String
     let preselected: Symptom?
+    var opensOnRecap = false
 
     var id: String { eventId }
 }
@@ -119,8 +120,8 @@ final class Router {
             pendingAppStore = true
         case .camera(let eventId):
             cameraRequest = CameraRequest(eventId: eventId)
-        case .checkIn(let eventId, let preselected):
-            pendingCheckIn = PendingCheckIn(eventId: eventId, preselected: preselected)
+        case .checkIn(let eventId, let preselected, let recap):
+            pendingCheckIn = PendingCheckIn(eventId: eventId, preselected: preselected, opensOnRecap: recap)
         case .night(let eventId):
             pendingEventRoute = .event(eventId)
         case .run(let command):

@@ -3,7 +3,7 @@ import UIKit
 
 /// A past night's Summary. It reads the night from `NightStore`, hands it to
 /// `SummaryContent` as a `SummarySnapshot`, and owns what the screen opens: the full chart,
-/// the story, the morning plan, the share sheet, the saved video and the Delete confirmation.
+/// the recap, the morning plan, the recap's video, the share sheet and the Delete confirmation.
 struct SummaryScreen: View {
     let eventId: String
     @Environment(NightStore.self) private var nights
@@ -21,12 +21,11 @@ struct SummaryScreen: View {
     @State private var notes = ""
     @State private var notesSavedAt: Date? = nil
     @State private var sharing: SharedItem?
+    @State private var sharingVideo: RecapVideoRequest?
     @State private var chartFocus: SummaryChartFocus?
     @State private var destination: SummaryDestination?
     @State private var openedPhoto: OpenedPhoto?
     @State private var story: SummarySnapshot.Story?
-    @State private var storyHasMedia = false
-    @State private var showingVideo = false
 
     private var event: NightEvent? { nights.events.first { $0.id == eventId } }
 
@@ -51,8 +50,9 @@ struct SummaryScreen: View {
         }
         .background(DSColor.background)
         .summaryToolbar(canExportReport: snapshot.canExportReport,
-                        onShareCard: { shareCard(event: event, review: review) },
+                        onShareVideo: { shareVideo(review: review) },
                         onExportReport: { exportReport(event: event, review: review) })
+        .sharesRecapVideo($sharingVideo)
         .sheet(item: $chartFocus) { focus in
             NightChartSheet(data: chartData(event: event, review: review), at: focus.time,
                             relatedTime: focus.relatedTime)
@@ -61,16 +61,13 @@ struct SummaryScreen: View {
             destinationView(destination, event: event, log: snapshot.log)
         }
         .navigationDestination(item: $openedPhoto) { photo in
-            let destination = StoryScreen(eventId: eventId,
-                                          openingPhoto: StoryOpeningPhoto(asset: photo.asset, image: photo.image))
+            let destination = MorningRecapScreen(eventId: eventId,
+                                                 openingPhoto: StoryOpeningPhoto(asset: photo.asset, image: photo.image))
             if reduceMotion {
                 destination
             } else {
                 destination.navigationTransition(.zoom(sourceID: photo.asset.id, in: photo.namespace))
             }
-        }
-        .fullScreenCover(isPresented: $showingVideo) {
-            if let video = stories.savedVideo(of: eventId) { StoryMoviePreview(url: video) }
         }
         .sheet(item: $sharing) { ShareSheet(items: [$0.item]) }
         .onAppear {
@@ -101,7 +98,6 @@ struct SummaryScreen: View {
                 openedPhoto = OpenedPhoto(asset: asset, image: image, namespace: namespace)
             },
             checkIn: { router.open(.morningCheckIn(eventId: eventId, preselected: nil)) },
-            playVideo: { showingVideo = true },
             delete: { confirmDelete() }
         )
     }
@@ -149,16 +145,16 @@ struct SummaryScreen: View {
         }
     }
 
-    /// The story's row shows once the night is over, if it has drinks, photos or a video.
+    /// The recap's row shows once the night is over, if it has drinks or photos.
     private func shownStory(event: NightEvent, review: NightReview) -> SummarySnapshot.Story? {
         guard event.endTime != nil, let story else { return nil }
-        guard review.drinkCount > 0 || storyHasMedia || story.hasSavedVideo else { return nil }
+        guard review.drinkCount > 0 || story.photoCount > 0 else { return nil }
         return story
     }
 
     private func refreshStory(for event: NightEvent) {
         guard event.endTime != nil else { return }
-        (story, storyHasMedia) = stories.summaryRow(of: event.id)
+        story = stories.summaryRow(of: event.id)
     }
 
     private func chartData(event: NightEvent, review: NightReview) -> NightBACChartData {
@@ -187,17 +183,11 @@ struct SummaryScreen: View {
 
     // MARK: Share
 
-    private func shareCard(event: NightEvent, review: NightReview) {
-        let card = NightShareCard(
-            event: event,
-            meanBAC: NightStats.meanBAC(review.log, drinkTypes: catalog.allDrinkTypes, profile: profile.userProfile),
-            drinkCount: review.drinkCount,
-            standardDrinks: review.standardDrinks,
-            timeline: review.timeline,
-            calories: review.showsCalories ? review.calories : nil,
-            waterCount: review.waters.count
-        )
-        if let image = card.image() { sharing = SharedItem(item: image) }
+    /// The recap as a video: the night's photos with their level, drink and time.
+    private func shareVideo(review: NightReview) {
+        sharingVideo = RecapVideoRequest(model: MorningRecapContent.Model(
+            review: review, photos: stories.recapPhotos(of: eventId), drinkTypes: catalog.allDrinkTypes,
+            offersCheckIn: false))
     }
 
     private func exportReport(event: NightEvent, review: NightReview) {
@@ -216,7 +206,7 @@ struct SummaryScreen: View {
     }
 }
 
-/// What the share sheet sends: the night's card, or its report as a PDF.
+/// What the share sheet sends: the night's report as a PDF.
 private struct SharedItem: Identifiable {
     let id = UUID()
     let item: Any

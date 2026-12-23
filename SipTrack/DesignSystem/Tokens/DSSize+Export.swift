@@ -1,16 +1,19 @@
 import SwiftUI
 
 extension DSSize {
-    /// The picture a night is shared as: a phone's screen, in points (`NightShareCard`).
-    static let shareCard = CGSize(width: 390, height: 693)
     /// The width of the health report's page, and the margin round what is on it.
     static let reportPage: CGFloat = 820
     static let reportMargin: CGFloat = 48
-}
 
-extension DSOpacity {
-    /// How strongly a stage's colour washes the top of the shared picture.
-    static let stageWash: Double = 0.3
+    /// The recap's video (`ReelPlan.canvas`): the margins that keep its words clear of what
+    /// Instagram lays over a Reel: the header on top, the caption, name and audio over the
+    /// bottom 232 pt (about 35%), the buttons down the right 60 pt.
+    /// How much a photo's fill behind it, when it is shown whole, is blurred (`NightPhotoFrame`).
+    static let photoBackdropBlur: CGFloat = 28
+
+    enum Reel {
+        static let margins = EdgeInsets(top: 96, leading: 24, bottom: 232, trailing: 60)
+    }
 }
 
 extension DSColor {

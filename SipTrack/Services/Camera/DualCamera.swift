@@ -33,12 +33,14 @@ nonisolated enum DualCaptureLayout {
     /// The big photo with the small one drawn into `insetRect`: rounded, with a white edge,
     /// filled without stretching. The big photo itself when there is no small one. Either
     /// camera can be the big one (`CapturePair`).
-    static func composite(main: UIImage, inset: UIImage?) -> UIImage {
+    /// `place` moves the small photo's frame from the top-left corner (the recap video's editor).
+    static func composite(main: UIImage, inset: UIImage?,
+                          place: (CGRect, CGSize) -> CGRect = { rect, _ in rect }) -> UIImage {
         guard let inset else { return main }
         let size = main.size
         guard size.width > 0, size.height > 0 else { return main }
         let s = scale(for: size)
-        let rect = insetRect(in: size)
+        let rect = place(insetRect(in: size), size)
         let edge = borderWidth * s
         let radius = cornerRadius * s
         let format = UIGraphicsImageRendererFormat()
