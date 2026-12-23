@@ -18,6 +18,8 @@ struct PostPhoto: View {
     let onZoom: (Bool) -> Void
     /// Where this photo is among its night's, in the card's pager; nil when it is the only one.
     var pager: PhotoPager? = nil
+    /// Width over height; the photos fill it, cut at the top and bottom when it's wider than 3:4.
+    var ratio: CGFloat = 3 / 4
     /// Where the small photo sits until it is dragged: top-left, where the camera put it.
     var initialCorner = PostInsetCorner.topLeading
 
@@ -52,7 +54,7 @@ struct PostPhoto: View {
     var body: some View {
         let shape = PostStamp.photoShape
         Color.clear
-            .aspectRatio(3 / 4, contentMode: .fit)
+            .aspectRatio(ratio, contentMode: .fit)
             .frame(maxWidth: .infinity)
             .overlay { GeometryReader { layers(in: $0.size) } }
             .overlay { ReactionPop(trigger: pop, reduceMotion: reduceMotion) }
