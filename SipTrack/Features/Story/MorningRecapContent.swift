@@ -6,7 +6,7 @@ import UIKit
 /// time. Tapped through like a story: the right of the screen goes on, the left back. Every
 /// tap counts, however fast: the photos on either side are already loaded. A photo whose
 /// big and small shots are kept apart is edited for the video right here: its small one
-/// tapped to swap, dragged to a corner, or taken out with the trash.
+/// tapped to swap, dragged to a corner, or dropped on the trash that rises while it is held.
 struct MorningRecapContent: View {
     struct Model {
         struct Heading {
@@ -114,9 +114,6 @@ struct MorningRecapContent: View {
             DSColor.background.ignoresSafeArea()
             backdrop(pages[current])
             tapZones(count: pages.count)
-            if let id = editable(pages[current]), let shot = parts[id] {
-                RecapShotInset(parts: shot, edit: edit(id)).id(id)
-            }
             VStack(alignment: .leading, spacing: 0) {
                 top(current: current, count: pages.count)
                 Spacer(minLength: DSSpacing.l)
@@ -125,6 +122,10 @@ struct MorningRecapContent: View {
             .padding(.horizontal, DSSpacing.m)
             .padding(.top, DSSpacing.xs)
             .padding(.bottom, DSSpacing.m)
+            // Over the strip: the trash it is dropped on rises from the bottom.
+            if let id = editable(pages[current]), let shot = parts[id] {
+                RecapShotInset(parts: shot, edit: edit(id), remove: { confirmsRemoval = true }).id(id)
+            }
         }
         .foregroundStyle(DSColor.textPrimary)
         .confirmationDialog("Remove the small photo from the video?", isPresented: $confirmsRemoval,
@@ -248,11 +249,6 @@ struct MorningRecapContent: View {
                 RecapHeading(title: model.title, date: model.heading.date)
                     .opacity(pages[current] == .summary ? 0 : 1)
                 Spacer(minLength: 0)
-                if editable(pages[current]) != nil {
-                    DSIconButton(systemName: "trash", label: String(localized: "Remove from video"), size: .small) {
-                        confirmsRemoval = true
-                    }
-                }
                 if let share = actions.share {
                     DSIconButton(systemName: "square.and.arrow.up", label: "Share video", size: .small,
                                  action: share)
