@@ -54,7 +54,7 @@ struct PostCard: View {
     /// A photo is pinched: the pager holds still and lets it grow past its edges.
     @State private var zooming = false
     @Environment(\.feedVisibleHeight) private var visibleHeight
-    /// The card's width, and its height but its 3:4 photo's.
+    /// The card's width, and its height but its photo's.
     @State private var measured: CGSize?
 
     init(item: PhotoFeedItem, now: Date, social: PostSocial, actions: PostActions, pager: PhotoPager? = nil) {
@@ -95,24 +95,22 @@ struct PostCard: View {
         }
         // Card and photo in one reading: two, a layout apart, chased each other forever.
         .onGeometryChange(for: CGSize.self) { let w = $0.size.width
-            return CGSize(width: w.rounded(), height: ($0.size.height - min(photoWidth ?? w, w) * 4 / 3).rounded())
+            return CGSize(width: w.rounded(), height: ($0.size.height - w / photoRatio).rounded())
         } action: { size in if measured.map({ abs($0.height - size.height) > 1 || $0.width != size.width }) ?? true { measured = size } }
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: social.preview)
     }
 
     // MARK: - The photos
 
-    /// A photo and its stamp, each page its own (`pager`: VoiceOver reads its number); narrower
-    /// when a whole photo would push the rest of the post off the screen (2026-12-22).
+    /// A photo and its stamp, each page its own (`pager`: VoiceOver reads its number). As wide as
+    /// the feed, shorter than 3:4 when a whole one would push the rest of the post off the screen.
     private func photoCard(_ post: PhotoPost, live: Bool, pager: PhotoPager?) -> some View {
         VStack(spacing: .zero) {
             PostPhoto(post: post, accessibilityText: photoText(post, live: live), pop: bump?.id ?? 0,
-                      onDoubleTap: doubleTap, onZoom: zoom, pager: pager)
+                      onDoubleTap: doubleTap, onZoom: zoom, pager: pager, ratio: photoRatio)
                 .zIndex(1)
             PostStamp(row: PostStampRow(post, night: item.night))
         }
-        .frame(maxWidth: photoWidth)
-        .frame(maxWidth: .infinity)
     }
 
     /// The night's photos a swipe apart; the rest is the one the pager rests on's (`pager.select`).
@@ -143,10 +141,11 @@ struct PostCard: View {
         }
     }
 
-    /// nil: as wide as the feed. Never under 60% of it: at the largest text the post scrolls.
-    private var photoWidth: CGFloat? {
-        guard let visibleHeight, let measured else { return nil }
-        return max((visibleHeight - measured.height) * 3 / 4, measured.width * 0.6).rounded(.down)
+    /// The photo's width over its height: 3:4, or wider for the post to fit (a narrower photo
+    /// cut its stamp to "Te…" on 1.0.40). Never wider than 5:4: at the largest text it scrolls.
+    private var photoRatio: CGFloat {
+        guard let visibleHeight, let measured, visibleHeight > measured.height else { return 3 / 4 }
+        return min(max(measured.width / (visibleHeight - measured.height), 3 / 4), 5 / 4)
     }
 
     private func zoom(_ on: Bool) {
