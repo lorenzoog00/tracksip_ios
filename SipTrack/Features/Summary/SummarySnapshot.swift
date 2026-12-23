@@ -12,14 +12,11 @@ struct SummarySnapshot {
         let detail: String
     }
 
-    /// The photo story: photos and clips taken that night, and the video if one was saved.
+    /// The night's recap: the photos and clips taken that night.
     struct Story {
         let photoCount: Int
-        /// The story has been made once already.
-        let created: Bool
         /// Up to three, from the start, the middle and the end of the night.
         let previews: [StoryAsset]
-        let hasSavedVideo: Bool
         /// Thumbnails already in hand, by asset id. The others load from the device.
         var thumbnails: [String: UIImage] = [:]
     }

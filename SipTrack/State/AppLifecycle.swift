@@ -123,7 +123,7 @@ final class AppLifecycle {
         nights.sources = sources
         reports.nights = ReportsNights(
             uid: sources.uid, profile: sources.profile, nights: { nights.events }, log: { nights.log(for: $0) },
-            drinkTypes: sources.drinkTypes)
+            drinkTypes: sources.drinkTypes, photoCount: { NightPhotoStore.assets(eventId: $0).count })
         liveNight.isReady = { [weak self] in self?.localDataReady ?? false }
         liveNight.photoNudgeUntil = { [photoNudge] in photoNudge.until(for: $0) }
         photoNudge.cleared = { [liveNight] in liveNight.updateLiveActivity(for: $0) }

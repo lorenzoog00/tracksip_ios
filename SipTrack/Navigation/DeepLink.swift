@@ -30,6 +30,8 @@ enum DeepLink: Equatable {
     /// The morning notification, tapped or answered with a quick answer, and the in-app
     /// "Check in" buttons: that night's check-in.
     case morningCheckIn(eventId: String, preselected: Symptom?)
+    /// The morning notification tapped: that night's recap, which ends on its check-in.
+    case morningRecap(eventId: String)
     /// The "Still out?" notification, tapped or answered.
     case idleNight(eventId: String, answer: IdleNight.Answer)
 }
@@ -122,7 +124,8 @@ enum DeepLinkStep: Equatable {
     case friends
     case appStore
     case camera(eventId: String)
-    case checkIn(eventId: String, preselected: Symptom?)
+    /// The morning check-in, or with `recap` the night's recap ahead of it.
+    case checkIn(eventId: String, preselected: Symptom?, recap: Bool = false)
     /// The night's own screen, on Nights.
     case night(eventId: String)
     /// Nothing on screen: the night's data changes.
@@ -173,6 +176,10 @@ enum DeepLinkPlan {
             let hasPlan = context.nightsWithMorningPlan.contains(eventId)
             guard hasPlan || context.checkInEventId == eventId else { return [] }
             return [.checkIn(eventId: eventId, preselected: hasPlan ? nil : preselected)]
+        case .morningRecap(let eventId):
+            // The same nights as the check-in.
+            guard context.nightsWithMorningPlan.contains(eventId) || context.checkInEventId == eventId else { return [] }
+            return [.checkIn(eventId: eventId, preselected: nil, recap: true)]
         case .idleNight(let eventId, let answer):
             // Only the running night answers; the question about any other is stale.
             guard context.activeEventId == eventId else { return [] }

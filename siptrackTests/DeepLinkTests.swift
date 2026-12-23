@@ -123,6 +123,15 @@ struct DeepLinkTests {
             == [.checkIn(eventId: "friday", preselected: .headache)])
     }
 
+    @Test func aTappedMorningNotificationOpensTheRecapFirst() {
+        let tapped = DeepLink.morningRecap(eventId: "friday")
+        #expect(steps(tapped, in: DeepLinkContext(checkInEventId: "friday"))
+            == [.checkIn(eventId: "friday", preselected: nil, recap: true)])
+        #expect(steps(tapped, in: DeepLinkContext(nightsWithMorningPlan: ["friday"]))
+            == [.checkIn(eventId: "friday", preselected: nil, recap: true)])
+        #expect(steps(tapped, in: DeepLinkContext(checkInEventId: "saturday")).isEmpty)
+    }
+
     @Test func stillOutAnswersOnlyForTheRunningNight() {
         #expect(steps(.idleNight(eventId: "n1", answer: .end), in: running) == [.run(.end(eventId: "n1"))])
         #expect(steps(.idleNight(eventId: "n1", answer: .stillOut), in: running)

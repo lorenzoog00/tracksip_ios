@@ -96,11 +96,13 @@ struct ThreadStoreTests {
     let photoA = NightKey(owner: "ana", startedAt: 1_700_000_000_000, photoId: "photoA")
     let photoB = NightKey(owner: "ana", startedAt: 1_700_000_000_000, photoId: "photoB")
     let service = FakeThreadService()
+    /// The listener back-off's clock: it only moves when a test advances it.
+    let clock = ManualClock()
     private let notices = NoticeLog()
 
     private func store(_ key: NightKey) -> ThreadStore {
         let notices = notices
-        return ThreadStore(key: key, myUid: "me", service: service,
+        return ThreadStore(key: key, myUid: "me", service: service, clock: clock,
                            notify: { title, _ in notices.titles.append(title) })
     }
 
@@ -267,10 +269,14 @@ struct ThreadStoreTests {
         service.deliver(summary, to: photoA)
         await settle(until: { a.summary.commentCount == 4 })
         service.endSummary(of: photoA)
-        await settle()
+        #expect(await settle(until: { service.summaryWatchers[photoA] == nil && clock.sleeping == 1 }))
         #expect(a.summary.commentCount == 4)
         // The listener is forgotten, to be tried again later.
         #expect(service.summaryWatchers[photoA] == nil)
+
+        clock.advance(by: .seconds(2))
+        #expect(await settle(until: { service.summaryWatchers[photoA] != nil }))
+        #expect(a.summary.commentCount == 4)
     }
 
     // MARK: - Holding

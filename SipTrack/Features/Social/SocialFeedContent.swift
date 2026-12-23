@@ -101,8 +101,6 @@ struct SocialFeedContent<Card: View>: View {
     /// 1.0.33). Emptied once that scroll ends: a top edge left there was applied at every layout,
     /// a comment sheet's keyboard included, sending the feed back up and a few points sideways.
     @State private var position = ScrollPosition(idType: String.self)
-    /// The feed's height between the top bar and the tab bar, for `PostCard` to fit in.
-    @State private var visibleHeight: CGFloat?
 
     var body: some View {
         if scrolls {
@@ -115,8 +113,6 @@ struct SocialFeedContent<Card: View>: View {
                     .padding(.horizontal, DSSpacing.m)
                     .padding(.vertical, DSSpacing.s)
             }
-            .environment(\.feedVisibleHeight, visibleHeight.map { $0 - 2 * DSSpacing.s })
-            .onGeometryChange(for: CGFloat.self) { $0.size.height - $0.safeAreaInsets.top - $0.safeAreaInsets.bottom } action: { visibleHeight = $0.rounded() }
             .scrollPosition($position)
             .scrollClipDisabled(zoomedPostId != nil)
             .scrollDisabled(zoomedPostId != nil)

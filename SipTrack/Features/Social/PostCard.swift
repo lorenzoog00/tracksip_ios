@@ -10,9 +10,6 @@ struct PostSocial: Equatable {
     var preview = CommentPreview()
 }
 
-/// How tall a post may be to show whole on the feed's screen; nil off the feed.
-extension EnvironmentValues { @Entry var feedVisibleHeight: CGFloat? = nil }
-
 /// What a post's card asks of the screen it is on.
 struct PostActions {
     /// The comment button: the comments, keyboard up.
@@ -53,9 +50,6 @@ struct PostCard: View {
     @State private var shownPage: Int?
     /// A photo is pinched: the pager holds still and lets it grow past its edges.
     @State private var zooming = false
-    @Environment(\.feedVisibleHeight) private var visibleHeight
-    /// The card's width, and its height but its photo's.
-    @State private var measured: CGSize?
 
     init(item: PhotoFeedItem, now: Date, social: PostSocial, actions: PostActions, pager: PhotoPager? = nil) {
         self.item = item
@@ -93,21 +87,17 @@ struct PostCard: View {
             footer
             CommentPreviewLines(preview: social.preview, open: actions.readThread)
         }
-        // Card and photo in one reading: two, a layout apart, chased each other forever.
-        .onGeometryChange(for: CGSize.self) { let w = $0.size.width
-            return CGSize(width: w.rounded(), height: ($0.size.height - w / photoRatio).rounded())
-        } action: { size in if measured.map({ abs($0.height - size.height) > 1 || $0.width != size.width }) ?? true { measured = size } }
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: social.preview)
     }
 
     // MARK: - The photos
 
-    /// A photo and its stamp, each page its own (`pager`: VoiceOver reads its number). As wide as
-    /// the feed, shorter than 3:4 when a whole one would push the rest of the post off the screen.
+    /// A photo and its stamp, each page its own (`pager`: VoiceOver reads its number). Its full
+    /// 3:4 size, even when the post runs past the screen (the owner's call, 2026-12-23).
     private func photoCard(_ post: PhotoPost, live: Bool, pager: PhotoPager?) -> some View {
         VStack(spacing: .zero) {
             PostPhoto(post: post, accessibilityText: photoText(post, live: live), pop: bump?.id ?? 0,
-                      onDoubleTap: doubleTap, onZoom: zoom, pager: pager, ratio: photoRatio)
+                      onDoubleTap: doubleTap, onZoom: zoom, pager: pager)
                 .zIndex(1)
             PostStamp(row: PostStampRow(post, night: item.night))
         }
@@ -139,13 +129,6 @@ struct PostCard: View {
             guard shownPage != page else { return }
             withAnimation(reduceMotion ? nil : .snappy(duration: 0.3)) { shownPage = page }
         }
-    }
-
-    /// The photo's width over its height: 3:4, or wider for the post to fit (a narrower photo
-    /// cut its stamp to "Te…" on 1.0.40). Never wider than 5:4: at the largest text it scrolls.
-    private var photoRatio: CGFloat {
-        guard let visibleHeight, let measured, visibleHeight > measured.height else { return 3 / 4 }
-        return min(max(measured.width / (visibleHeight - measured.height), 3 / 4), 5 / 4)
     }
 
     private func zoom(_ on: Bool) {

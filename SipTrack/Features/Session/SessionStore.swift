@@ -37,8 +37,9 @@ final class SessionStore {
     var syncFailed = false
 
     @ObservationIgnored private let auth: any AuthService
-    /// How long a launch or a sign-in waits for the account before deciding without it.
+    /// How long a launch or a sign-in waits for the account, on `clock`, before deciding.
     @ObservationIgnored private let restoreDeadline: Duration
+    @ObservationIgnored private let clock: any Clock<Duration>
     /// nil until `AppLifecycle` connects it: nothing is pulled before.
     @ObservationIgnored private var sync: SessionSync?
     @ObservationIgnored private var restoreTimeout: Task<Void, Never>?
@@ -51,9 +52,11 @@ final class SessionStore {
     /// A refresh for a different account arrived while a pull was in flight.
     @ObservationIgnored private var pullQueued = false
 
-    init(auth: any AuthService, restoreDeadline: Duration = .seconds(8)) {
+    init(auth: any AuthService, restoreDeadline: Duration = .seconds(8),
+         clock: any Clock<Duration> = ContinuousClock()) {
         self.auth = auth
         self.restoreDeadline = restoreDeadline
+        self.clock = clock
         currentUserId = auth.currentUserId
     }
 
@@ -142,10 +145,8 @@ final class SessionStore {
     private func beginRestore() {
         isRestoringCloudProfile = true
         restoreTimeout?.cancel()
-        let deadline = restoreDeadline
-        restoreTimeout = Task { [weak self] in
-            try? await Task.sleep(for: deadline)
-            guard !Task.isCancelled else { return }
+        restoreTimeout = Task { [weak self, clock, restoreDeadline] in
+            do { try await clock.sleep(for: restoreDeadline) } catch { return }
             self?.isRestoringCloudProfile = false
         }
     }

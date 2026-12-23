@@ -94,10 +94,11 @@ final class ThreadStore {
     @ObservationIgnored private var holders = 0
     /// Re-attaching the summary listener after the backend ended it: the wait before the
     /// next try (doubling up to a minute) and how many tries are left before waiting
-    /// for the next `hold()` (a view appearing again).
+    /// for the next `hold()` (a view appearing again). The wait is counted on `clock`.
     @ObservationIgnored private var summaryRetryDelay: Duration = .seconds(2)
     @ObservationIgnored private var summaryRetriesLeft = 0
     private static let summaryRetries = 6
+    @ObservationIgnored private let clock: any Clock<Duration>
 
     /// Bumped whenever a send or delete finishes, so a `refresh()` that was already
     /// loading (and may predate it) throws its answer away.
@@ -106,8 +107,10 @@ final class ThreadStore {
     @ObservationIgnored private var deleting: Set<String> = []
 
     init(key: NightKey, myUid: String, service: any ThreadService,
+         clock: any Clock<Duration> = ContinuousClock(),
          notify: @escaping (_ title: String, _ message: String) -> Void) {
         self.key = key
+        self.clock = clock
         self.myUid = myUid
         self.service = service
         self.notify = notify
@@ -187,8 +190,8 @@ final class ThreadStore {
         summaryRetriesLeft -= 1
         let delay = summaryRetryDelay
         summaryRetryDelay = min(delay * 2, .seconds(60))
-        Task { @MainActor [weak self] in
-            try? await Task.sleep(for: delay)
+        Task { @MainActor [weak self, clock] in
+            try? await clock.sleep(for: delay)
             guard let self, self.generation == g else { return }
             self.attachSummaryListener(generation: g)
         }

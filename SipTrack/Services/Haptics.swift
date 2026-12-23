@@ -320,8 +320,8 @@ final class Haptics {
                 parameters: []
             )
 
-        // A rising pair, and the one `exportDone` borrows.
-        case .success, .exportDone:
+        // A rising pair.
+        case .success:
             return try CHHapticPattern(
                 events: [
                     transient(intensity: Self.successFirstIntensity, sharpness: Self.successFirstSharpness),
@@ -438,7 +438,7 @@ final class Haptics {
             UISelectionFeedbackGenerator().selectionChanged()
         case .light, .pourEnd:
             UIImpactFeedbackGenerator(style: .light).impactOccurred()
-        case .success, .exportDone:
+        case .success:
             UINotificationFeedbackGenerator().notificationOccurred(.success)
         case .warning:
             UINotificationFeedbackGenerator().notificationOccurred(.warning)

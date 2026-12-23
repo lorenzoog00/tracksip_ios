@@ -20,6 +20,8 @@ struct ReportsNights {
     /// The night's own drinks, water and food (`NightStore.log(for:)`).
     var log: (NightEvent) -> NightLog = { NightLog($0, from: []) }
     var drinkTypes: () -> [DrinkType] = { DrinkType.presets }
+    /// How many photos the night took on this phone (`NightPhotoStore`).
+    var photoCount: (String) -> Int = { _ in 0 }
 }
 
 /// A night's morning recovery plan: asking the server for it, waiting for it, keeping it, and
@@ -254,12 +256,16 @@ final class ReportsStore {
     func scheduleMorningNotification(for eventId: String) {
         guard let event = nights.nights().first(where: { $0.id == eventId }), let end = event.endTime,
               MorningCheckIn.notificationDate(nightEnd: end, now: Date()) != nil else { return }
-        let dose = ReportAlcoholDose(entries: nights.log(event).entries, drinkTypes: nights.drinkTypes())
+        let entries = nights.log(event).entries
+        let dose = ReportAlcoholDose(entries: entries, drinkTypes: nights.drinkTypes())
         guard MorningCheckIn.shouldNotify(
             standardDrinks: dose.standardDrinks, missingServings: dose.missingServings,
             signedIn: nights.uid() != nil, aiEnabled: nights.profile().aiReportsEnabled == true
         ) else { return }
-        service.notify(MorningCheckIn.notificationRequest(eventId: eventId, nightEnd: end))
+        let text = MorningCheckIn.notificationText(
+            weekday: MorningPlanDisplay.nightWeekday(start: event.startTime), photos: nights.photoCount(eventId),
+            drinks: NightStats.totalDrinks(entries), quietMinutes: MorningCheckIn.quietStretch(between: entries.map(\.timestamp)))
+        service.notify(MorningCheckIn.notificationRequest(eventId: eventId, nightEnd: end, text: text))
     }
 
     /// Removes one night's morning notification, queued or already delivered.

@@ -20,12 +20,11 @@ struct SummaryActions {
     /// Opens the story at one of its photos, zooming from the thumbnail.
     var openPhoto: (StoryAsset, UIImage?, Namespace.ID) -> Void
     var checkIn: () -> Void
-    var playVideo: () -> Void
     var delete: () -> Void
 
     static var inert: SummaryActions {
         SummaryActions(openChart: { _ in }, open: { _ in }, openPhoto: { _, _, _ in },
-                       checkIn: {}, playVideo: {}, delete: {})
+                       checkIn: {}, delete: {})
     }
 }
 
@@ -165,8 +164,8 @@ struct SummaryContent: View {
         return Text("Recovery mode · ").foregroundStyle(DSColor.danger) + Text(headline)
     }
 
-    /// The story's row with a thumbnail of the start, the middle and the end of the night,
-    /// each with its time, and the saved video's row if there is one.
+    /// The recap's row with a thumbnail of the start, the middle and the end of the night,
+    /// each with its time.
     @ViewBuilder
     private func storyRows(_ story: SummarySnapshot.Story) -> some View {
         VStack(spacing: 0) {
@@ -195,24 +194,16 @@ struct SummaryContent: View {
                 .padding(.bottom, DSSpacing.m)
             }
         }
-        if story.hasSavedVideo {
-            Button(action: actions.playVideo) {
-                DSListRow(String(localized: "Play saved video"), subtitle: Text("On this device"),
-                          leading: { DSIconTile(systemName: "play.rectangle") })
-            }
-            .buttonStyle(.dsListRow)
-        }
     }
 
-    /// "Story · 6 photos".
+    /// "Recap · 6 photos".
     static func storyTitle(_ story: SummarySnapshot.Story) -> String {
         let total = story.photoCount
-        return total > 0 ? (total == 1 ? String(localized: "Story · 1 photo") : String(localized: "Story · \(total) photos")) : String(localized: "Story")
+        return total > 0 ? (total == 1 ? String(localized: "Recap · 1 photo") : String(localized: "Recap · \(total) photos")) : String(localized: "Recap")
     }
 
     static func storySubtitle(_ story: SummarySnapshot.Story) -> String? {
-        if story.photoCount == 0 { return String(localized: "Replay the night with your photos.") }
-        return story.created ? nil : String(localized: "Ready to make")
+        story.photoCount == 0 ? String(localized: "Your night in numbers.") : nil
     }
 
     // MARK: Sections

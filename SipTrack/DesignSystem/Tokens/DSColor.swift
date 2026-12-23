@@ -16,6 +16,8 @@ nonisolated enum DSColor {
     static let separator = Color(rgb: 0xFFFFFF, opacity: 0.08)
     /// Darkens a photo under text or a spinner drawn on it.
     static let scrim = Color(rgb: 0x000000, opacity: 0.6)
+    /// Darkens the blurred fill behind a photo shown whole.
+    static let photoBackdrop = Color(rgb: 0x000000, opacity: 0.35)
 
     static let textPrimary = Glance.textPrimary
     static let textSecondary = Glance.textSecondary
