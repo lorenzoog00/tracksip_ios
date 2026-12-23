@@ -25,8 +25,8 @@ enum NightLogItem: Identifiable {
     /// "Beer", "Water", "Snack": what a toast calls it.
     func name(among drinkTypes: [DrinkType]) -> String {
         switch self {
-        case .drink(let entry): drinkTypes.first { $0.id == entry.drinkTypeId }?.name ?? "Drink"
-        case .water: "Water"
+        case .drink(let entry): drinkTypes.first { $0.id == entry.drinkTypeId }?.name ?? String(localized: "Drink")
+        case .water: String(localized: "Water")
         case .food(let entry): entry.type.displayName
         }
     }

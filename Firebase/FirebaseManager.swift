@@ -98,7 +98,7 @@ final class FirebaseManager: ObservableObject {
         guard result.user.isEmailVerified else {
             try? auth.signOut()
             throw NSError(domain: "FirebaseManager", code: 17095,
-                          userInfo: [NSLocalizedDescriptionKey: "Please verify your email before signing in. Check your inbox for the verification link."])
+                          userInfo: [NSLocalizedDescriptionKey: String(localized: "Please verify your email before signing in. Check your inbox for the verification link.")])
         }
         isSignedIn = true
         userEmail = result.user.email
@@ -228,13 +228,13 @@ final class FirebaseManager: ObservableObject {
         let plistDict = plistPath.flatMap { NSDictionary(contentsOfFile: $0) }
         guard let clientID = plistDict?["CLIENT_ID"] as? String else {
             throw NSError(domain: "FirebaseManager", code: 500,
-                          userInfo: [NSLocalizedDescriptionKey: "Google sign-in is not configured in this build."])
+                          userInfo: [NSLocalizedDescriptionKey: String(localized: "Google sign-in is not configured in this build.")])
         }
         GIDSignIn.sharedInstance.configuration = GIDConfiguration(clientID: clientID)
         let result = try await GIDSignIn.sharedInstance.signIn(withPresenting: anchor)
         guard let idToken = result.user.idToken?.tokenString else {
             throw NSError(domain: "FirebaseManager", code: 400,
-                          userInfo: [NSLocalizedDescriptionKey: "Google did not return an ID token. Please try again."])
+                          userInfo: [NSLocalizedDescriptionKey: String(localized: "Google did not return an ID token. Please try again.")])
         }
         return GoogleAuthProvider.credential(withIDToken: idToken, accessToken: result.user.accessToken.tokenString)
     }
@@ -303,7 +303,7 @@ final class FirebaseManager: ObservableObject {
     private func linkPhone(code: String, verificationID: String) async throws {
         guard let user = auth.currentUser else {
             throw NSError(domain: "FirebaseManager", code: 401,
-                          userInfo: [NSLocalizedDescriptionKey: "Please sign in and try again."])
+                          userInfo: [NSLocalizedDescriptionKey: String(localized: "Please sign in and try again.")])
         }
         // The code came from the phone-auth app (see `phoneAuth`); the credential
         // is plain data, linked here onto the signed-in user of the main app.
@@ -342,7 +342,7 @@ final class FirebaseManager: ObservableObject {
     func removePhoneNumber() async throws {
         guard let user = auth.currentUser else {
             throw NSError(domain: "FirebaseManager", code: 401,
-                          userInfo: [NSLocalizedDescriptionKey: "Please sign in and try again."])
+                          userInfo: [NSLocalizedDescriptionKey: String(localized: "Please sign in and try again.")])
         }
         _ = try await user.unlink(fromProvider: PhoneAuthProvider.id)
         phoneNumber = auth.currentUser?.phoneNumber
@@ -468,24 +468,24 @@ final class FirebaseManager: ObservableObject {
     nonisolated static func phoneErrorMessage(code: Int) -> String? {
         switch code {
         case AuthErrorCode.invalidVerificationCode.rawValue:
-            return "That code isn't right. Check the SMS and try again."
+            return String(localized: "That code isn't right. Check the SMS and try again.")
         case AuthErrorCode.sessionExpired.rawValue:
-            return "That code expired. Tap Resend for a new code."
+            return String(localized: "That code expired. Tap Resend for a new code.")
         case AuthErrorCode.credentialAlreadyInUse.rawValue:
-            return "This number already belongs to another TrackSip account. If it's your other account, sign in there and remove it under Social → Phone number."
+            return String(localized: "This number already belongs to another TrackSip account. If it's your other account, sign in there and remove it under Social → Phone number.")
         case AuthErrorCode.tooManyRequests.rawValue:
-            return "Too many tries. Try again later."
+            return String(localized: "Too many tries. Try again later.")
         case AuthErrorCode.requiresRecentLogin.rawValue:
-            return "To change your number, remove it under Social → Phone number, then add the new one."
+            return String(localized: "To change your number, remove it under Social → Phone number, then add the new one.")
         case AuthErrorCode.invalidPhoneNumber.rawValue:
-            return "That number doesn't look right."
+            return String(localized: "That number doesn't look right.")
         // The project's SMS quota, or phone auth itself being off or not set up
         // for this app: nothing the user can fix by trying again now.
         case AuthErrorCode.quotaExceeded.rawValue,
              AuthErrorCode.missingAppCredential.rawValue,
              AuthErrorCode.operationNotAllowed.rawValue,
              AuthErrorCode.appNotAuthorized.rawValue:
-            return "Adding a number isn't available right now. Try again later."
+            return String(localized: "Adding a number isn't available right now. Try again later.")
         default:
             return nil
         }
@@ -544,7 +544,8 @@ final class FirebaseManager: ObservableObject {
     /// `incognito` is only sent when true, or when the user just turned it off
     /// (`explicitIncognito`). An ordinary push from a device whose copy is stale must
     /// never downgrade a night another device made incognito; merge keeps the cloud value.
-    func pushEvent(_ event: NightEvent, explicitIncognito: Bool = false) async throws {
+    /// The night's water and food (`logs`) ride on its document: they belong to it and go with it.
+    func pushEvent(_ event: NightEvent, logs: CloudNightLogs, explicitIncognito: Bool = false) async throws {
         guard let col = col("night_events") else { return }
         var data: [String: Any] = [
             "started_at": event.startTime.timeIntervalSince1970 * 1000,
@@ -559,7 +560,36 @@ final class FirebaseManager: ObservableObject {
         data["notes"]     = Self.orDelete(event.notes)
         if let e = event.endTime       { data["ended_at"]   = e.timeIntervalSince1970 * 1000 }
         if event.isIncognito || explicitIncognito { data["incognito"] = event.isIncognito }
-        try await col.document(event.id).setData(data, merge: true)
+        let legacy = data
+        data["stomach_state"] = Self.orDelete(event.stomachState?.rawValue)
+        data["stomach_at"]    = Self.orDelete(event.stomachStateTimestamp.map { $0.timeIntervalSince1970 * 1000 })
+        data["target_bac"]    = Self.orDelete(event.targetBAC)
+        data["water"] = logs.water.map { ["id": $0.id, "at": $0.timestamp.timeIntervalSince1970 * 1000, "ml": $0.volumeMl] }
+        data["food"]  = logs.food.map { ["id": $0.id, "at": $0.timestamp.timeIntervalSince1970 * 1000, "type": $0.type.rawValue] }
+        do {
+            try await col.document(event.id).setData(data, merge: true)
+        } catch let error as NSError where error.domain == FirestoreErrorDomain
+            && error.code == FirestoreErrorCode.permissionDenied.rawValue {
+            // Rules from before these fields (a build ahead of the backend deploy) reject the
+            // whole write: the night goes again without them.
+            try await col.document(event.id).setData(legacy, merge: true)
+        }
+    }
+
+    /// A night's water and food from its document; nil when an older app wrote it without them.
+    static func nightLogs(_ d: [String: Any], eventId: String) -> CloudNightLogs? {
+        guard let water = d["water"] as? [[String: Any]], let food = d["food"] as? [[String: Any]] else { return nil }
+        func at(_ item: [String: Any]) -> Date? { (item["at"] as? Double).map { Date(timeIntervalSince1970: $0 / 1000) } }
+        return CloudNightLogs(
+            water: water.compactMap { w in
+                guard let id = w["id"] as? String, let time = at(w), let ml = w["ml"] as? Double else { return nil }
+                return WaterEntry(id: id, eventId: eventId, timestamp: time, volumeMl: ml)
+            },
+            food: food.compactMap { f in
+                guard let id = f["id"] as? String, let time = at(f),
+                      let type = (f["type"] as? String).flatMap(StomachState.init(rawValue:)) else { return nil }
+                return FoodEntry(id: id, eventId: eventId, type: type, timestamp: time)
+            })
     }
 
     /// The running night's last activity (`LiveNightController.idleSince`), which the server's
@@ -752,8 +782,16 @@ final class FirebaseManager: ObservableObject {
             case .delete: data[key] = FieldValue.delete()
             }
         }
-        try await db.collection("users").document(uid).collection("profiles").document(uid)
-            .setData(data, merge: true)
+        let doc = db.collection("users").document(uid).collection("profiles").document(uid)
+        do {
+            try await doc.setData(data, merge: true)
+        } catch let error as NSError where error.domain == FirestoreErrorDomain
+            && error.code == FirestoreErrorCode.permissionDenied.rawValue && data["birth_year"] != nil {
+            // Rules from before `birth_year` (a build ahead of the backend deploy) reject the
+            // whole write: it goes again without it.
+            data["birth_year"] = nil
+            try await doc.setData(data, merge: true)
+        }
     }
 
     /// The fields `pushProfile` merges into `users/{uid}/profiles/{uid}`. Pure, but on the
@@ -770,6 +808,8 @@ final class FirebaseManager: ObservableObject {
         ]
         if let h = profile.heightCm             { data["height_cm"]              = h }
         if let b = profile.birthYear            { data["age"]                    = currentYear - b }
+        // Exact, as `age` alone drifts a year every year; `age` stays for older builds.
+        if let b = profile.birthYear            { data["birth_year"]             = b }
         if let d = profile.disclaimerAcceptedAt { data["disclaimer_accepted_at"] = d.timeIntervalSince1970 * 1000 }
         if let c = profile.countryCode                           { data["country_code"]                       = c }
         if let d = profile.countryDetectionLastDismissedCode     { data["country_detection_last_dismissed"]   = d }
@@ -825,6 +865,11 @@ final class FirebaseManager: ObservableObject {
         /// failed or came from the offline cache): what is missing was deleted.
         var eventIds: Set<String>? = nil
         var entryIds: Set<String>? = nil
+        /// The profile holds `birth_year`. Without it, its birth year is worked out from `age`
+        /// and may be a year or more off: this phone's own wins (`ProfileStore.mergeAccountCopy`).
+        var profileHasBirthYear: Bool = true
+        /// Each night's water and food, by night; a night an older app wrote has none here.
+        var nightLogs: [String: CloudNightLogs] = [:]
     }
 
     func pullUserData() async -> PulledData {
@@ -852,13 +897,19 @@ final class FirebaseManager: ObservableObject {
                 endTime: (d["ended_at"] as? Double).map { Date(timeIntervalSince1970: $0 / 1000) },
                 drivingMode: d["driving_mode"] as? Bool ?? false,
                 bacLimit: d["bac_limit"] as? Double,
+                targetBAC: d["target_bac"] as? Double,
                 notes: d["notes"] as? String,
                 aiReport: d["ai_report"] as? String,
                 createdAt: (d["created_at"] as? Double).map { Date(timeIntervalSince1970: $0 / 1000) }
                     ?? Date(timeIntervalSince1970: startMs / 1000),
+                stomachState: (d["stomach_state"] as? String).flatMap(StomachState.init(rawValue:)),
+                stomachStateTimestamp: (d["stomach_at"] as? Double).map { Date(timeIntervalSince1970: $0 / 1000) },
                 incognito: d["incognito"] as? Bool
             )
         } ?? []
+        let nightLogs = eDocs?.documents.reduce(into: [String: CloudNightLogs]()) { logs, doc in
+            logs[doc.documentID] = Self.nightLogs(doc.data(), eventId: doc.documentID)
+        } ?? [:]
 
         let entries: [DrinkEntry] = entDocs?.documents.compactMap { doc in
             let d = doc.data()
@@ -910,12 +961,15 @@ final class FirebaseManager: ObservableObject {
         } ?? []
 
         var profile: UserProfile? = nil
-        if let pDoc, pDoc.exists, let d = pDoc.data() {
+        // A copy from the phone's cache may be older than an edit made here: only the server's.
+        var profileHasBirthYear = false
+        if let pDoc, pDoc.exists, !pDoc.metadata.isFromCache, let d = pDoc.data() {
             var up = UserProfile()
             if let s = d["sex"] as? String, let sex = Sex(rawValue: s) { up.sex = sex }
             if let w = d["weight_kg"] as? Double { up.weightKg = w }
             up.heightCm  = d["height_cm"] as? Double
-            up.birthYear = (d["age"] as? Int).map { currentYear - $0 }
+            profileHasBirthYear = d["birth_year"] is Int
+            up.birthYear = d["birth_year"] as? Int ?? (d["age"] as? Int).map { currentYear - $0 }
             up.onboardingComplete = d["onboarding_complete"] as? Bool ?? false
             if let ts  = d["disclaimer_accepted_at"] as? Double  { up.disclaimerAcceptedAt = Date(timeIntervalSince1970: ts / 1000) }
             up.countryCode = d["country_code"] as? String
@@ -956,7 +1010,8 @@ final class FirebaseManager: ObservableObject {
                           succeeded: eDocs.map { !$0.metadata.isFromCache } ?? false,
                           profileMissing: pDoc.map { !$0.exists && !$0.metadata.isFromCache } ?? false,
                           idleEndedIds: Self.idleEndedIds(eDocs?.documents.map { (id: $0.documentID, data: $0.data()) } ?? []),
-                          eventIds: Self.serverIds(eDocs), entryIds: Self.serverIds(entDocs))
+                          eventIds: Self.serverIds(eDocs), entryIds: Self.serverIds(entDocs),
+                          profileHasBirthYear: profileHasBirthYear, nightLogs: nightLogs)
     }
 
     /// Every document id of a server read; nil for a failed or cached one.
@@ -1072,7 +1127,7 @@ final class FirebaseManager: ObservableObject {
                                metadata: [String: Any] = [:]) async throws -> [String: Any] {
         guard DataStore.shared.loadUserProfile().aiReportsEnabled == true else {
             throw NSError(domain: "FirebaseManager", code: 403,
-                          userInfo: [NSLocalizedDescriptionKey: "Enable AI reports in Settings before sharing data with Anthropic."])
+                          userInfo: [NSLocalizedDescriptionKey: String(localized: "Enable AI reports in Settings before sharing data with Anthropic.")])
         }
         var data: [String: Any] = ["kind": kind, "id": id, "payload": payload]
         data["metadata"] = metadata.filter { ["period_start", "period_end", "event_a_id", "event_b_id"].contains($0.key) }
@@ -1088,7 +1143,7 @@ final class FirebaseManager: ObservableObject {
     func lookupDrink(query: String) async throws -> (result: DrinkLookupResult, remaining: Int?) {
         guard DataStore.shared.loadUserProfile().aiReportsEnabled == true else {
             throw NSError(domain: "FirebaseManager", code: 403,
-                          userInfo: [NSLocalizedDescriptionKey: "Enable AI features in Settings before sharing data with Anthropic."])
+                          userInfo: [NSLocalizedDescriptionKey: String(localized: "Enable AI features in Settings before sharing data with Anthropic.")])
         }
         let data: [String: Any] = ["query": try DrinkLookup.normalizedQuery(query)]
         let payload = try await callFunction("lookupDrink", data: data)
@@ -1174,7 +1229,7 @@ final class FirebaseManager: ObservableObject {
         guard let project = appCheck.projectID,
               let url = URL(string: "https://us-central1-\(project).cloudfunctions.net/\(name)") else {
             throw NSError(domain: "FirebaseManager", code: 500,
-                          userInfo: [NSLocalizedDescriptionKey: "This build is misconfigured. Please reinstall the app."])
+                          userInfo: [NSLocalizedDescriptionKey: String(localized: "This build is misconfigured. Please reinstall the app.")])
         }
         let token: String
         if let idToken {
@@ -1182,7 +1237,7 @@ final class FirebaseManager: ObservableObject {
         } else {
             guard let user = auth.currentUser else {
                 throw NSError(domain: "FirebaseManager", code: 401,
-                              userInfo: [NSLocalizedDescriptionKey: "Please sign in and try again."])
+                              userInfo: [NSLocalizedDescriptionKey: String(localized: "Please sign in and try again.")])
             }
             token = try await user.getIDToken(forcingRefresh: forcingTokenRefresh)
         }
@@ -1251,11 +1306,11 @@ final class FirebaseManager: ObservableObject {
         case 404:
             return "\(function) is not available on the server. This build's backend has not been deployed."
         case 401, 403:
-            return "The server rejected this request. Please sign in again and try again."
+            return String(localized: "The server rejected this request. Please sign in again and try again.")
         case 500..<600:
-            return "The server could not complete this request. Please try again in a moment."
+            return String(localized: "The server could not complete this request. Please try again in a moment.")
         default:
-            return "Unexpected server response (\(status)). Please try again."
+            return String(localized: "Unexpected server response (\(String(status))). Please try again.")
         }
     }
 
@@ -1351,7 +1406,7 @@ final class FirebaseManager: ObservableObject {
             try await user.reauthenticate(with: credential)
             guard let code = AppleSignInCoordinator.shared.authorizationCode else {
                 throw NSError(domain: "FirebaseManager", code: 400,
-                              userInfo: [NSLocalizedDescriptionKey: "Apple authorization did not complete. Please try again."])
+                              userInfo: [NSLocalizedDescriptionKey: String(localized: "Apple authorization did not complete. Please try again.")])
             }
             return code
         } else if providerIDs.contains("google.com") {
@@ -1359,7 +1414,7 @@ final class FirebaseManager: ObservableObject {
         } else if providerIDs.contains("password") {
             guard let email = user.email, let password, !password.isEmpty else {
                 throw NSError(domain: "FirebaseManager", code: 401,
-                              userInfo: [NSLocalizedDescriptionKey: "Please enter your password to delete your account."])
+                              userInfo: [NSLocalizedDescriptionKey: String(localized: "Please enter your password to delete your account.")])
             }
             try await user.reauthenticate(
                 with: EmailAuthProvider.credential(withEmail: email, password: password)
@@ -1402,25 +1457,25 @@ func friendlyAuthError(_ error: Error) -> String {
     // nothing in Crashlytics to find it by either.
     if nsError.domain == googleSignInErrorDomain {
         recordUnclassifiedAuthError(nsError)
-        return "Google sign-in could not be opened. Please try again."
+        return String(localized: "Google sign-in could not be opened. Please try again.")
     }
 
     // Firebase Auth error codes — stable across SDK versions
     switch nsError.code {
-    case 17009, 17004: return "Incorrect email or password."
-    case 17011:        return "No account found with that email."
-    case 17007:        return "That email is already registered. Try signing in."
-    case 17026:        return "Password must be at least 6 characters."
-    case 17008:        return "Please enter a valid email address."
-    case 17020:        return "Connection error. Check your internet and try again."
-    case 17010:        return "Too many attempts. Please wait a moment and try again."
-    case 17005:        return "This account has been disabled. Contact support."
-    case 17014:        return "For security, please sign in again to continue."
+    case 17009, 17004: return String(localized: "Incorrect email or password.")
+    case 17011:        return String(localized: "No account found with that email.")
+    case 17007:        return String(localized: "That email is already registered. Try signing in.")
+    case 17026:        return String(localized: "Password must be at least 6 characters.")
+    case 17008:        return String(localized: "Please enter a valid email address.")
+    case 17020:        return String(localized: "Connection error. Check your internet and try again.")
+    case 17010:        return String(localized: "Too many attempts. Please wait a moment and try again.")
+    case 17005:        return String(localized: "This account has been disabled. Contact support.")
+    case 17014:        return String(localized: "For security, please sign in again to continue.")
     default:
         // Anything landing here is unclassified, so keep a copy. Without this
         // the only trace of a failure is a sentence the user cannot act on.
         recordUnclassifiedAuthError(nsError)
-        return "Something went wrong. Please try again."
+        return String(localized: "Something went wrong. Please try again.")
     }
 }
 
@@ -1634,7 +1689,7 @@ extension FirebaseManager {
         let r = try await callFunction("addComment", data: key.threadData(["text": text]))
         guard let comment = ThreadComment.parse(r, uid: currentUserId() ?? "") else {
             throw NSError(domain: "FirebaseManager", code: 500,
-                          userInfo: [NSLocalizedDescriptionKey: "Please try again."])
+                          userInfo: [NSLocalizedDescriptionKey: String(localized: "Please try again.")])
         }
         return comment
     }

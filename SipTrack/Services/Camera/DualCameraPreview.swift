@@ -7,9 +7,16 @@ import UIKit
 /// inset grows to fill the frame.
 /// The front camera, big or small, is mirrored like a mirror; its photo isn't. Placed by
 /// `DualCaptureLayout`, like the saved photo, in a frame `size` big.
+///
+/// `hasFront` and `frontIsMain` are passed as values, not read off `camera`: SwiftUI calls
+/// `updateUIView` only when this view's own values change, and the controller is the same
+/// object throughout. Read off it, the preview kept the layout of its first frame, made
+/// before the front camera was set up: the back camera alone, and a swap that never showed.
 struct DualCameraPreview: UIViewRepresentable {
     let camera: DualCameraController
     let size: CGSize
+    let hasFront: Bool
+    let frontIsMain: Bool
     let animatesSwap: Bool
 
     func makeUIView(context: Context) -> DualPreviewView {
@@ -23,11 +30,12 @@ struct DualCameraPreview: UIViewRepresentable {
 
     func updateUIView(_ view: DualPreviewView, context: Context) {
         let scale = DualCaptureLayout.scale(for: size)
-        let main = camera.frontIsMain ? camera.frontPreviewLayer : camera.backPreviewLayer
-        let inset = camera.frontIsMain ? camera.backPreviewLayer : camera.frontPreviewLayer
+        // The same arrangement as the shot the shutter takes (`CapturePair`).
+        let layers = CapturePair.ordered(back: camera.backPreviewLayer,
+                                         front: hasFront ? camera.frontPreviewLayer : nil, frontIsMain: frontIsMain)
         view.show(
-            main: main,
-            inset: camera.hasFront ? inset : nil,
+            main: layers.main,
+            inset: layers.inset,
             insetFrame: DualCaptureLayout.insetRect(in: size),
             insetCornerRadius: DualCaptureLayout.cornerRadius * scale,
             insetBorderWidth: DualCaptureLayout.borderWidth * scale,

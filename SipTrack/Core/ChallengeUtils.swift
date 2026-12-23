@@ -41,13 +41,13 @@ struct ChallengeUtils {
         let label: String
         switch challenge.type {
         case .dryWeek:
-            label = current == 0 ? "No drinks this week" : "\(Int(current)) drink\(current > 1 ? "s" : "") so far"
+            label = current == 0 ? String(localized: "No drinks this week") : current > 1 ? String(localized: "\(Int(current)) drinks so far") : String(localized: "\(Int(current)) drink so far")
         case .maxMonthlyAvgBAC:
             label = current == 0
-                ? "No events tracked yet"
-                : "avg \(BACFormat.percent(current)) / target \(BACFormat.percent(challenge.target))"
+                ? String(localized: "No events tracked yet")
+                : String(localized: "avg \(BACFormat.percent(current)) / target \(BACFormat.percent(challenge.target))")
         default:
-            label = "\(Int(current)) / \(Int(challenge.target)) \(challenge.type.label)"
+            label = String(localized: "\(Int(current)) / \(Int(challenge.target)) \(challenge.type.label)")
         }
 
         return ChallengeProgress(

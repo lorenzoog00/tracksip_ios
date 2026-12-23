@@ -34,8 +34,8 @@ struct GoalsContent: View {
 
     private var list: some View {
         List {
-            section("Active", active)
-            section("History", history)
+            section(String(localized: "Active"), active)
+            section(String(localized: "History"), history)
         }
         .listStyle(.insetGrouped)
         .scrollContentBackground(.hidden)
@@ -73,9 +73,9 @@ struct GoalsContent: View {
     private var empty: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                DSEmptyState(systemImage: "trophy", title: "Set your first goal",
-                             message: "Track limits that matter to you.")
-                DSSectionLabel("Popular goals")
+                DSEmptyState(systemImage: "trophy", title: String(localized: "Set your first goal"),
+                             message: String(localized: "Track limits that matter to you."))
+                DSSectionLabel(String(localized: "Popular goals"))
                 DSListGroup {
                     ForEach(suggestions) { suggestion in
                         Button { onPick(suggestion) } label: {

@@ -54,7 +54,7 @@ extension NightProgressSnapshot {
         let peak = review.drinkCount > 0 ? review.peak : nil
         var cells: [NightStatCell] = []
         if let peak {
-            let label = peak.date > now ? "Peak ahead" : "Peak"
+            let label = peak.date > now ? String(localized: "Peak ahead") : String(localized: "Peak")
             cells.append(NightStatCell(id: "peak", value: BACFormat.percent(peak.bac),
                                        label: "\(label) · \(NightReview.time(peak.date))", tone: .alcohol))
         }
@@ -81,20 +81,20 @@ extension NightProgressSnapshot {
         let toDrive = NightStats.hoursToDrive(curve: review.timeline, currentBAC: currentBAC, limit: limit,
                                               profile: profile, now: now)
         let drive = toDrive * 60 < 1
-            ? NightStatCell(id: "drive", value: "Now", label: "Under the limit")
+            ? NightStatCell(id: "drive", value: String(localized: "Now"), label: String(localized: "Under the limit"))
             : NightStatCell(id: "drive", value: NightFormat.duration(toDrive * 3600),
-                            label: "Under the limit around \(NightReview.time(now.addingTimeInterval(toDrive * 3600)))")
+                            label: String(localized: "Under the limit around \(NightReview.time(now.addingTimeInterval(toDrive * 3600)))"))
         let hours = NightStats.hoursToSober(curve: review.timeline, currentBAC: currentBAC, profile: profile,
                                             now: now)
         let sober = hours * 60 < 1
-            ? NightStatCell(id: "sober", value: "Now", label: "Sober")
+            ? NightStatCell(id: "sober", value: String(localized: "Now"), label: String(localized: "Sober"))
             : NightStatCell(id: "sober", value: NightFormat.duration(hours * 3600),
-                            label: "Sober around \(NightReview.time(now.addingTimeInterval(hours * 3600)))")
+                            label: String(localized: "Sober around \(NightReview.time(now.addingTimeInterval(hours * 3600)))"))
         let above = NightStats.timeOverLimit(review, limit: limit)
         let overLimit = above >= 60
-            ? NightStatCell(id: "above", value: NightFormat.duration(above), label: "Over the limit tonight",
+            ? NightStatCell(id: "above", value: NightFormat.duration(above), label: String(localized: "Over the limit tonight"),
                             tone: .alcohol)
-            : NightStatCell(id: "above", value: "None", label: "Over the limit tonight")
+            : NightStatCell(id: "above", value: String(localized: "None"), label: String(localized: "Over the limit tonight"))
         return [drive, sober, overLimit]
     }
 
@@ -121,13 +121,13 @@ extension NightProgressSnapshot {
         return logged.indices.map { index -> Row in
             let item = logged[index]
             let minutes = index > 0 ? Int(item.time.timeIntervalSince(logged[index - 1].time) / 60) : 0
-            let gap: String? = minutes > 0 ? "\(minutes) min later" : nil
+            let gap: String? = minutes > 0 ? String(localized: "\(minutes) min later") : nil
             switch item {
             case .drink(let entry):
                 return drinkRow(entry, gap: gap, added: contributions[entry.id] ?? 0,
                                 showsCalories: review.showsCalories, drinkTypes: drinkTypes)
             case .water(let water):
-                return Row(id: "water-\(water.id)", kind: .water, symbol: "drop.fill", title: "Water",
+                return Row(id: "water-\(water.id)", kind: .water, symbol: "drop.fill", title: String(localized: "Water"),
                            subtitle: subtitle(water.timestamp, gap: gap, calories: nil),
                            value: "\(Int(water.volumeMl)) mL")
             case .food(let food):
@@ -158,10 +158,10 @@ extension NightStats.Phase {
     /// "Still rising", "Falling · 0.030% under the peak".
     var line: String {
         switch self {
-        case .rising: "Still rising"
-        case .atPeak: "At its peak"
-        case .falling(let below): "Falling · \(BACFormat.percent(below)) under the peak"
-        case .zero: "At zero"
+        case .rising: String(localized: "Still rising")
+        case .atPeak: String(localized: "At its peak")
+        case .falling(let below): String(localized: "Falling · \(BACFormat.percent(below)) under the peak")
+        case .zero: String(localized: "At zero")
         }
     }
 }

@@ -255,6 +255,7 @@ struct ProfileStoreTests {
         local.waterReminderIntervalMinutes = 45
         local.liveActivityDrinkIds = ["vodka", "gin"]
         profile.update(local)
+        profile.accountHas(edit: profile.edits)
 
         profile.mergeAccountCopy(UserProfile())
 
@@ -276,6 +277,7 @@ struct ProfileStoreTests {
         local.weightKg = 80
         local.favoriteDrinkIds = ["tequila"]
         profile.update(local)
+        profile.accountHas(edit: profile.edits)
 
         var cloud = UserProfile()
         cloud.weightKg = 62
@@ -292,13 +294,14 @@ struct ProfileStoreTests {
         local.onboardingComplete = true
         local.photoPostsNoticeSeen = true
         profile.update(local)
+        profile.accountHas(edit: profile.edits)
 
         profile.mergeAccountCopy(UserProfile())
         #expect(profile.userProfile.onboardingComplete)
         #expect(profile.userProfile.photoPostsNoticeSeen)
     }
 
-    @Test func aDownloadIsSavedAndPassedOn() {
+    @Test func aDownloadIsSavedButNotSentBack() {
         let file = FakeProfileFile()
         let profile = store(file)
         var told = 0
@@ -307,6 +310,59 @@ struct ProfileStoreTests {
         cloud.weightKg = 70
         profile.mergeAccountCopy(cloud)
         #expect(file.stored.weightKg == 70)
+        #expect(told == 0)
+    }
+
+    /// The weight changed here but its write has not reached the account: a pull, which may
+    /// hold the account's older copy, keeps it. Once the account has it, the account wins again.
+    @Test func anEditTheAccountLacksIsNotUndoneByAPull() {
+        let file = FakeProfileFile()
+        let profile = store(file)
+        var mine = UserProfile()
+        mine.weightKg = 75
+        profile.update(mine)
+        let edit = profile.edits
+        var older = UserProfile()
+        older.weightKg = 60
+
+        profile.mergeAccountCopy(older)
+        #expect(profile.userProfile.weightKg == 75)
+        #expect(file.stored.accountLacksEdits)        // survives a relaunch
+
+        profile.accountHas(edit: edit)
+        #expect(!profile.userProfile.accountLacksEdits)
+        profile.mergeAccountCopy(older)
+        #expect(profile.userProfile.weightKg == 60)
+    }
+
+    /// Two quick edits: the account confirming the first does not clear the mark the second set.
+    @Test func onlyTheLatestEditClearsTheMark() {
+        let profile = store()
+        profile.edit { $0.weightKg = 70 }
+        let first = profile.edits
+        profile.edit { $0.weightKg = 72 }
+        profile.accountHas(edit: first)
+        #expect(profile.userProfile.accountLacksEdits)
+    }
+
+    /// An account that only holds an age (before `birth_year`) does not move this phone's
+    /// birth year a year each year; the exact one is sent up.
+    @Test func aBirthYearKnownOnlyAsAnAgeKeepsThisPhones() {
+        let profile = store()
+        profile.edit { $0.birthYear = 1990 }
+        profile.accountHas(edit: profile.edits)
+        var told = 0
+        profile.onSave = { _, _ in told += 1 }
+        var cloud = UserProfile()
+        cloud.birthYear = 1991                        // 36 in 2026, read back in 2027
+
+        profile.mergeAccountCopy(cloud, exactBirthYear: false)
+        #expect(profile.userProfile.birthYear == 1990)
         #expect(told == 1)
+
+        profile.accountHas(edit: profile.edits)
+        cloud.birthYear = 1988                        // set exactly on another phone
+        profile.mergeAccountCopy(cloud)
+        #expect(profile.userProfile.birthYear == 1988)
     }
 }

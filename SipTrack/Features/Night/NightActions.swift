@@ -61,8 +61,8 @@ final class NightActions {
         let name = item.name(among: drinkTypes)
         deleteLog(item)
         playHaptic(.light)
-        showToast(Toast(icon: "trash", tone: .danger, message: "\(name) removed",
-                        action: ToastAction("Undo") { [restoreLog] in restoreLog(item) }))
+        showToast(Toast(icon: "trash", tone: .danger, message: String(localized: "\(name) removed"),
+                        action: ToastAction(String(localized: "Undo")) { [restoreLog] in restoreLog(item) }))
     }
 }
 
@@ -71,17 +71,17 @@ extension NightActions {
     func askCustomVolume(for drink: DrinkType, log: @escaping (ServingSizeOption) -> Void) {
         showNotice(Notice(
             icon: "drop.fill",
-            title: "How many milliliters?",
-            message: "Enter 1–2,000 mL for \(drink.name).",
-            field: NoticeField(placeholder: "Milliliters (mL)", isSecure: false, keyboardType: .decimalPad) {
+            title: String(localized: "How many milliliters?"),
+            message: String(localized: "Enter 1–2,000 mL for \(drink.name)."),
+            field: NoticeField(placeholder: String(localized: "Milliliters (mL)"), isSecure: false, keyboardType: .decimalPad) {
                 Self.customVolume(from: $0) != nil
             },
             actions: [
-                NoticeAction("Log Drink") { input in
+                NoticeAction(String(localized: "Log Drink")) { input in
                     guard let volume = Self.customVolume(from: input) else { return }
                     log(ServingSizeOption(label: "Custom", volumeMl: volume))
                 },
-                NoticeAction("Cancel", kind: .quiet)
+                NoticeAction(String(localized: "Cancel"), kind: .quiet)
             ]
         ))
     }

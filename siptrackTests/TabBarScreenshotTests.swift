@@ -222,6 +222,16 @@ struct TabBarScreenshotTests {
             try ScreenshotRig.save(image, as: "pill-night-\(size.name).png", in: directory)
         }
 
+        // Social's own row: the pill between the wordmark and the bell, on one line.
+        let friends = FriendsStore(links: state.friendsLinks, service: FakeFriendsService(), social: FakeSocialService())
+        let activity = ActivityStore(friends: friends, service: FakeActivityService())
+        for size in Self.sizes + [("xxxl", .xxxLarge), ("ax1", .accessibility1)] {
+            let row = DSColor.background.ignoresSafeArea().liveNightPill(bellAction: {}).environmentObject(activity)
+            let image = try await Self.render(Self.underStatusBar(row, state: state, text: size.text),
+                                              phone: phone, in: scene)
+            try ScreenshotRig.save(image, as: "social-top-bar-\(size.name).png", in: directory)
+        }
+
         let driving = LiveNightPill(night: Self.night(driving: true), bac: 0.031)
             .modifier(LiveNightPillPlacement())
         let drivingImage = try await Self.render(Self.underStatusBar(driving, state: state, text: .large),

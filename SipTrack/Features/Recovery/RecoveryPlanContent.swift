@@ -38,7 +38,7 @@ struct RecoveryPlanContent: View {
             }
 
             if let skip = model.skip {
-                DSSectionLabel("Skip")
+                DSSectionLabel(String(localized: "Skip"))
                 DSListGroup {
                     DSListRow(skip.title, subtitle: Text(skip.why), subtitleLineLimit: nil, leading: {
                         DSIconTile(systemName: "xmark", tint: DSColor.danger)

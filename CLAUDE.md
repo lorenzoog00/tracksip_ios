@@ -1,5 +1,23 @@
 # TrackSip iOS
 
+## How Claude works here
+
+Before any change to this repository, load the `tracksip-engineering` skill (`.claude/skills/tracksip-engineering/SKILL.md`): the order of work, the architecture, cloud sync, testing, the line budget, CI and the safety rules. Then the skill for the task: `new-screen`, `senior-review`, `fix-review`, `ship-pr` or `release`.
+
+Its rules hold for every session, every subagent and every worker, without anyone repeating them: reuse before you write, never drop an owner's feature to dodge a finding, nothing temporary committed, a deleted test replaced, no `try!`/`as!`/force unwraps, clean up temporary files, an independent senior review before every PR. A hook (`.claude/settings.json` → `scripts/pre-pr-check.sh`) checks the mechanical ones before each `git commit` and `gh pr create` and blocks the command until they pass.
+
+The scripts it uses:
+
+| Script | Does |
+|---|---|
+| `scripts/start-work.sh fix/name` | a worktree of its own from `origin/dev` |
+| `scripts/test-all.sh [Suite…]` | the unit tests on the iPhone 17e simulator, waiting for CI to free the Mac, with a plain summary |
+| `scripts/merge-queue.sh [--after N] M…` | merges PRs into dev once their CI is green |
+| `scripts/render-pdf.sh page.html` | a report to PDF for the owner |
+| `scripts/find-unused.sh` | declarations nothing uses, to pay for new lines |
+| `scripts/pre-pr-check.sh` | the checks the hook runs before a commit or PR; blocks with the reason (its tests: `bash scripts/pre-pr-check.test.sh`) |
+
+
 ## Workflow: dev is local, main is TestFlight
 
 The whole flow, step by step, is `docs/WORKFLOW.md`; `make` lists the commands.

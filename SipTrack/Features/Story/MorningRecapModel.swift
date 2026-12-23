@@ -23,11 +23,11 @@ extension MorningRecapContent.Model {
         let minutes = max(0, Int(end.timeIntervalSince(start) / 60))
         let drinks = review.drinkCount
 
-        self.title = "\(weekday) Night"
+        self.title = String(localized: "\(weekday) Night")
         self.cover = Cover(
             date: start.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day()),
-            line: [taken.isEmpty ? nil : Self.count(taken.count, "photo"), Self.count(drinks, "drink"),
-                   NightReview.duration(minutes) + " out"].compactMap { $0 }.joined(separator: " · "),
+            line: [taken.isEmpty ? nil : String(localized: "\(taken.count) photos"), String(localized: "\(drinks) drinks"),
+                   String(localized: "\(NightReview.duration(minutes)) out")].compactMap { $0 }.joined(separator: " · "),
             photoId: taken.first?.id)
         self.photos = zip(photos, labels).map { photo, label in
             var photo = photo
@@ -38,14 +38,14 @@ extension MorningRecapContent.Model {
         self.curveStart = start
         self.curveEnd = end
         self.stats = [
-            peak.map { Stat(value: BACFormat.percent($0.bac), label: "Peak", detail: NightReview.time($0.date),
+            peak.map { Stat(value: BACFormat.percent($0.bac), label: String(localized: "Peak"), detail: NightReview.time($0.date),
                             tone: .alcohol) },
-            Stat(value: "\(drinks)", label: drinks == 1 ? "Drink" : "Drinks"),
-            Stat(value: NightReview.duration(minutes), label: "Out"),
-            Stat(value: "\(review.waters.count)", label: review.waters.count == 1 ? "Water" : "Waters",
+            Stat(value: "\(drinks)", label: drinks == 1 ? String(localized: "Drink") : String(localized: "Drinks")),
+            Stat(value: NightReview.duration(minutes), label: String(localized: "Out")),
+            Stat(value: "\(review.waters.count)", label: review.waters.count == 1 ? String(localized: "Water") : String(localized: "Waters"),
                  tone: .water),
-            taken.isEmpty ? nil : Stat(value: "\(taken.count)", label: taken.count == 1 ? "Photo" : "Photos"),
-            entries.last.map { Stat(value: NightReview.time($0.timestamp), label: "Last drink") },
+            taken.isEmpty ? nil : Stat(value: "\(taken.count)", label: taken.count == 1 ? String(localized: "Photo") : String(localized: "Photos")),
+            entries.last.map { Stat(value: NightReview.time($0.timestamp), label: String(localized: "Last drink")) },
         ].compactMap { $0 }
         self.offersCheckIn = offersCheckIn
     }
@@ -75,8 +75,6 @@ extension MorningRecapContent.Model {
     /// How close to the peak a photo must be to be the peak's.
     static let peakWindow: TimeInterval = 30 * 60
 
-    /// "6 drinks", "1 photo".
-    static func count(_ n: Int, _ noun: String) -> String { "\(n) \(noun)\(n == 1 ? "" : "s")" }
 
     /// "11:42 PM" as "11:42" and "PM"; a 24-hour clock has no second part.
     static func clock(_ date: Date) -> (time: String, period: String) {
@@ -94,8 +92,8 @@ extension MorningRecapContent.Model.Photo {
                   bacText: BACFormat.text(bac), stage: stage.name,
                   drinkNumber: NightStats.totalDrinks(drinksSoFar),
                   drinkName: drinksSoFar.last.map { last in
-                      drinkTypes.first { $0.id == last.drinkTypeId }?.name ?? "Drink"
-                  } ?? "No drinks yet",
+                      drinkTypes.first { $0.id == last.drinkTypeId }?.name ?? String(localized: "Drink")
+                  } ?? String(localized: "No drinks yet"),
                   time: clock.time, period: clock.period)
     }
 }

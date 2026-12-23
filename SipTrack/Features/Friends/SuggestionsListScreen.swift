@@ -33,8 +33,8 @@ struct SuggestionsListContent: View {
         let suggested = FriendsLayout.suggestions(find.suggestions, snapshot: snapshot, contactMatches: matches)
         VStack(alignment: .leading, spacing: 0) {
             if suggested.isEmpty {
-                DSEmptyState(title: "No one to suggest yet",
-                             message: "When your friends add friends, people you might know show up here.")
+                DSEmptyState(title: String(localized: "No one to suggest yet"),
+                             message: String(localized: "When your friends add friends, people you might know show up here."))
             } else {
                 DSListGroup {
                     ForEach(suggested) { suggestion in

@@ -172,14 +172,14 @@ enum MorningCheckIn {
     /// relive it." Only what the night logged; the wink only for a real gap.
     static func notificationText(weekday: String, photos: Int, drinks: Int,
                                  quietMinutes: Int?) -> (title: String, body: String) {
-        func count(_ n: Int, _ noun: String) -> String { "\(n) \(noun)\(n == 1 ? "" : "s")" }
-        var parts = [photos > 0 ? count(photos, "photo") : nil, count(drinks, "drink")].compactMap { $0 }
-        if let quietMinutes { parts.append("a \(quietMinutes)-minute mystery") }
+        var parts = [photos > 0 ? String(localized: "\(photos) photos") : nil,
+                     String(localized: "\(drinks) drinks")].compactMap { $0 }
+        if let quietMinutes { parts.append(String(localized: "a \(quietMinutes)-minute mystery")) }
         let list = parts.count > 1
-            ? parts.dropLast().joined(separator: ", ") + " and " + parts[parts.count - 1]
+            ? parts.dropLast().joined(separator: ", ") + " " + String(localized: "and") + " " + parts[parts.count - 1]
             : parts[0]
-        return ("Your \(weekday) night is ready",
-                "\(list). \(photos > 0 ? "Tap to relive it." : "Tap to see how it went.")")
+        return (String(localized: "Your \(weekday) night is ready"),
+                list + ". " + (photos > 0 ? String(localized: "Tap to relive it.") : String(localized: "Tap to see how it went.")))
     }
 
     /// The longest stretch between two drinks, in minutes, when it is long enough to be a

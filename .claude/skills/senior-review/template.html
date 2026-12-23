@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="es"><head><meta charset="utf-8"><title>TrackSip · Revisión senior N</title>
+<!-- Template for the senior-review skill. Replace every {{…}} and delete the example rows.
+     Render with: scripts/render-pdf.sh build/review/revision-senior-N.html -->
+<style>
+  @page { size: Letter; margin: 18mm 16mm; }
+  body { font: 10.5pt/1.45 -apple-system, "SF Pro Text", Helvetica, sans-serif; color: #1c1c1e; }
+  h1 { font-size: 22pt; margin: 0 0 2px; }
+  h2 { font-size: 13pt; margin: 22px 0 6px; border-bottom: 1px solid #d1d1d6; padding-bottom: 3px; }
+  .sub { color: #636366; margin-bottom: 14px; }
+  .grade { display: flex; gap: 14px; margin: 12px 0 4px; }
+  .box { flex: 1; border: 1px solid #d1d1d6; border-radius: 10px; padding: 10px 12px; }
+  .box b { display: block; font-size: 20pt; }
+  .box span { color: #636366; font-size: 9pt; }
+  table { width: 100%; border-collapse: collapse; margin-top: 6px; font-size: 9.5pt; }
+  th, td { text-align: left; vertical-align: top; padding: 5px 6px; border-bottom: 1px solid #e5e5ea; }
+  th { color: #636366; font-weight: 600; font-size: 8.5pt; text-transform: uppercase; }
+  .hi { color: #b3261e; font-weight: 600; } .md { color: #a86a00; font-weight: 600; } .lo { color: #636366; font-weight: 600; }
+  code { font: 9pt ui-monospace, Menlo, monospace; background: #f2f2f7; padding: 0 3px; border-radius: 3px; }
+  ul { margin: 4px 0; padding-left: 18px; }
+  .note { background: #fff8e6; border: 1px solid #f0d48a; border-radius: 8px; padding: 8px 10px; margin: 10px 0; }
+  .foot { color: #8e8e93; font-size: 8.5pt; margin-top: 18px; }
+  .ok { color: #1b7f3b; font-weight: 600; } .part { color: #a86a00; font-weight: 600; } .no { color: #636366; font-weight: 600; }
+</style></head><body>
+<h1>Revisión senior {{N}}</h1>
+<div class="sub">TrackSip iOS · {{fecha}} · revisor independiente, sobre {{qué se revisó: dev en <commit>, PRs #…}}</div>
+
+<div class="grade">
+  <div class="box"><b>{{calificación, p. ej. B+}}</b><span>{{una línea: qué la explica}}</span></div>
+  <div class="box"><b>{{n}}</b><span>Hallazgos altos{{, dónde}}</span></div>
+  <div class="box"><b>{{dato clave}}</b><span>{{p. ej. "#279 detenido antes de mergear"}}</span></div>
+</div>
+
+<div class="note"><b>Qué hago con esto:</b> {{qué PRs se detienen, qué se arregla primero, qué sigue su camino}}</div>
+
+<h2>Lo que reconoce como bueno</h2>
+<ul>
+  <li>{{algo concreto y verificable, con el archivo o el tipo}}</li>
+</ul>
+
+<h2>Hallazgos</h2>
+<table>
+<tr><th>#</th><th>Prioridad</th><th>Problema</th><th>Arreglo</th></tr>
+<tr><td>1</td><td class="hi">Alta</td><td>{{qué le pasa a quien usa la app, y cuándo. De qué PR viene o "ya existía".}}</td><td>{{el arreglo en una frase}}</td></tr>
+<tr><td>2</td><td class="md">Media</td><td>{{…}}</td><td>{{…}}</td></tr>
+<tr><td>3</td><td class="lo">Baja</td><td>{{…}}</td><td>{{…}}</td></tr>
+</table>
+
+<h2>Plan</h2>
+<ul>
+  <li>{{PR por PR, en orden, qué hallazgos cierra cada uno}}</li>
+</ul>
+
+<div class="foot">Generado por Claude Code · revisión independiente · TrackSip iOS</div>
+</body></html>

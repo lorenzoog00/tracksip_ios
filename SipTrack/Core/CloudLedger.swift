@@ -57,13 +57,23 @@ nonisolated struct CloudLedger: Codable, Equatable {
     }
 }
 
+/// A night's water and food, which the account keeps on the night's own document: they are
+/// only ever added or removed, so two copies with the same ids are the same.
+struct CloudNightLogs: Equatable {
+    var water: [WaterEntry] = [], food: [FoodEntry] = []
+
+    func same(as other: CloudNightLogs) -> Bool {
+        Set(water.map(\.id)) == Set(other.water.map(\.id)) && Set(food.map(\.id)) == Set(other.food.map(\.id))
+    }
+}
+
 /// The fields of a night and a drink that the account holds, to compare a copy here with the
 /// account's. Times are compared to the millisecond, as the account stores them.
 nonisolated enum CloudFields {
     static func same(_ a: NightEvent, _ b: NightEvent) -> Bool {
         let times = ms(a.startTime) == ms(b.startTime) && a.endTime.map(ms) == b.endTime.map(ms)
-        let text = a.name == b.name && a.notes == b.notes
-        return times && text && a.drivingMode == b.drivingMode && a.bacLimit == b.bacLimit
+        let text = a.name == b.name && a.notes == b.notes && a.stomachState == b.stomachState
+        return times && text && a.drivingMode == b.drivingMode && a.bacLimit == b.bacLimit && a.targetBAC == b.targetBAC
     }
 
     static func same(_ a: DrinkEntry, _ b: DrinkEntry) -> Bool {
@@ -81,6 +91,7 @@ nonisolated enum CloudFields {
         night.drivingMode = cloud.drivingMode
         night.bacLimit = cloud.bacLimit
         night.notes = cloud.notes
+        (night.stomachState, night.stomachStateTimestamp, night.targetBAC) = (cloud.stomachState, cloud.stomachStateTimestamp, cloud.targetBAC)
         return night
     }
 

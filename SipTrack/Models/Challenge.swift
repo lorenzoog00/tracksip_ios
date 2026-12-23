@@ -26,12 +26,12 @@ enum ChallengeType: String, Codable, CaseIterable {
 
     var label: String {
         switch self {
-        case .maxDrinksPerWeek:   return "Max drinks per week"
-        case .maxNightsPerMonth:  return "Max nights per month"
-        case .dryWeek:            return "Dry week"
-        case .maxDrinksPerNight:  return "Max drinks per night"
-        case .maxCaloriesPerWeek: return "Max calories per week"
-        case .maxMonthlyAvgBAC:   return "Monthly avg BAC limit"
+        case .maxDrinksPerWeek:   return String(localized: "Max drinks per week")
+        case .maxNightsPerMonth:  return String(localized: "Max nights per month")
+        case .dryWeek:            return String(localized: "Dry week")
+        case .maxDrinksPerNight:  return String(localized: "Max drinks per night")
+        case .maxCaloriesPerWeek: return String(localized: "Max calories per week")
+        case .maxMonthlyAvgBAC:   return String(localized: "Monthly avg BAC limit")
         }
     }
 }

@@ -18,18 +18,18 @@ struct SettingsView: View {
     }
 
     var body: some View {
-        SettingsScrollPage("Settings", largeTitle: true) {
+        SettingsScrollPage(String(localized: "Settings"), largeTitle: true) {
             SettingsHeader()
             YourNightSection()
             WhoSeesWhatSection()
             SettingsSection {
-                SettingsLinkRow("Notifications", icon: "bell.fill") {
+                SettingsLinkRow(String(localized: "Notifications"), icon: "bell.fill") {
                     NotificationsScreen()
                 }
-                SettingsLinkRow("Permissions", icon: "checkmark.shield.fill") {
+                SettingsLinkRow(String(localized: "Permissions"), icon: "checkmark.shield.fill") {
                     PermissionsScreen()
                 }
-                SettingsLinkRow("Help", icon: "questionmark.circle.fill") {
+                SettingsLinkRow(String(localized: "Help"), icon: "questionmark.circle.fill") {
                     HelpScreen()
                 }
             }
@@ -81,7 +81,7 @@ private struct SettingsHeader: View {
     var body: some View {
         SettingsSection {
             if !firebase.isSignedIn {
-                link(SettingsHeaderCard(title: "Sign in", subtitle: "To post photos and see friends")) {
+                link(SettingsHeaderCard(title: String(localized: "Sign in"), subtitle: String(localized: "To post photos and see friends"))) {
                     AuthView(startOnSignUp: false)
                 }
             } else if let me = friends.myProfile {
@@ -90,19 +90,19 @@ private struct SettingsHeader: View {
                     AccountScreen()
                 }
             } else if !friends.profileLoaded {
-                SettingsHeaderCard(title: "Your profile", subtitle: "Connecting…", accessory: .none)
+                SettingsHeaderCard(title: String(localized: "Your profile"), subtitle: String(localized: "Connecting…"), accessory: .none)
             } else {
                 Button {
                     router.selectedTab = .social
                 } label: {
-                    SettingsHeaderCard(title: "Choose a username", subtitle: "So friends can find you")
+                    SettingsHeaderCard(title: String(localized: "Choose a username"), subtitle: String(localized: "So friends can find you"))
                 }
                 .buttonStyle(.dsListRow)
             }
             // Signed in with no profile card to open Account: phone, sign-in methods, sign
             // out and delete stay one tap away.
             if firebase.isSignedIn && friends.myProfile == nil {
-                SettingsLinkRow("Account", icon: "person.crop.circle") {
+                SettingsLinkRow(String(localized: "Account"), icon: "person.crop.circle") {
                     AccountScreen()
                 }
             }
@@ -177,24 +177,24 @@ private struct YourNightSection: View {
 
     var body: some View {
         let profile = profileStore.userProfile
-        SettingsSection("Your night") {
-            SettingsLinkRow("Your body", icon: "figure.stand", value: SettingsCopy.bodyDetail(profile)) {
+        SettingsSection(String(localized: "Your night")) {
+            SettingsLinkRow(String(localized: "Your body"), icon: "figure.stand", value: SettingsCopy.bodyDetail(profile)) {
                 BodyScreen()
             }
-            SettingsLinkRow("Drink-drive limit", icon: "car.fill", value: SettingsCopy.limitDetail(profile)) {
+            SettingsLinkRow(String(localized: "Drink-drive limit"), icon: "car.fill", value: SettingsCopy.limitDetail(profile)) {
                 DrinkDriveLimitScreen()
             }
-            SettingsLinkRow("Lock Screen drinks", icon: "lock.iphone",
+            SettingsLinkRow(String(localized: "Lock Screen drinks"), icon: "lock.iphone",
                             value: SettingsCopy.lockScreenDetail(chosen: profile.liveActivityDrinkIds.count)) {
                 LockScreenDrinksScreen()
             }
-            SettingsLinkRow("Coach & reports", icon: "sparkles",
+            SettingsLinkRow(String(localized: "Coach & reports"), icon: "sparkles",
                             value: SettingsCopy.aiDetail(enabled: profile.aiReportsEnabled)) {
                 CoachScreen()
             }
-            DSToggleRow("Calories", subtitle: "Off hides them everywhere in the app", icon: "flame.fill",
+            DSToggleRow(String(localized: "Calories"), subtitle: String(localized: "Off hides them everywhere in the app"), icon: "flame.fill",
                               isOn: profileStore.binding(\.showCalories))
-            DSToggleRow("Haptics", subtitle: "Vibration as you log drinks and track your night",
+            DSToggleRow(String(localized: "Haptics"), subtitle: String(localized: "Vibration as you log drinks and track your night"),
                               icon: "iphone.radiowaves.left.and.right",
                               isOn: profileStore.binding(\.hapticsEnabled))
         }
@@ -207,13 +207,13 @@ private struct WhoSeesWhatSection: View {
     @EnvironmentObject private var friends: FriendsStore
 
     var body: some View {
-        SettingsSection("Who sees what") {
+        SettingsSection(String(localized: "Who sees what")) {
             if friends.myProfile != nil {
-                SettingsLinkRow("Friends", icon: "person.2.fill", value: "\(friends.friends.count)") {
+                SettingsLinkRow(String(localized: "Friends"), icon: "person.2.fill", value: "\(friends.friends.count)") {
                     FriendsListScreen()
                 }
             }
-            SettingsLinkRow("Privacy", icon: "eye.slash.fill") {
+            SettingsLinkRow(String(localized: "Privacy"), icon: "eye.slash.fill") {
                 WhoSeesWhatScreen()
             }
         }

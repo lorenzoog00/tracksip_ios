@@ -90,8 +90,8 @@ struct AddPhoneView: View {
 
     @ViewBuilder
     private var numberStep: some View {
-        OnboardingHeading(title: "Find your friends",
-                          message: "Tracksip has a social side: see friends' nights, react and comment. Add your number to find friends from your contacts. It's never shown to anyone.")
+        OnboardingHeading(title: String(localized: "Find your friends"),
+                          message: String(localized: "Tracksip has a social side: see friends' nights, react and comment. Add your number to find friends from your contacts. It's never shown to anyone."))
 
         HStack(spacing: DSSpacing.xs) {
             Button { showCountryPicker = true } label: {
@@ -118,9 +118,9 @@ struct AddPhoneView: View {
         messages
 
         VStack(spacing: DSSpacing.xs) {
-            OnboardingPrimaryButton("Send code", isLoading: isWorking) { sendCode() }
+            OnboardingPrimaryButton(String(localized: "Send code"), isLoading: isWorking) { sendCode() }
                 .disabled(e164 == nil || isWorking)
-            OnboardingFieldNote("We'll text you a code. Carrier rates may apply.", color: DSColor.textTertiary)
+            OnboardingFieldNote(String(localized: "We'll text you a code. Carrier rates may apply."), color: DSColor.textTertiary)
                 .multilineTextAlignment(.center)
             notNowButton
         }
@@ -128,8 +128,8 @@ struct AddPhoneView: View {
 
     @ViewBuilder
     private var codeStep: some View {
-        OnboardingHeading(title: "Enter the code",
-                          message: "We texted a 6-digit code to \(PhoneNumbers.formatted(sentTo ?? "")).")
+        OnboardingHeading(title: String(localized: "Enter the code"),
+                          message: String(localized: "We texted a 6-digit code to \(PhoneNumbers.formatted(sentTo ?? ""))."))
 
         TextField("000000", text: $code)
             .keyboardType(.numberPad)
@@ -160,7 +160,7 @@ struct AddPhoneView: View {
                     .monospacedDigit()
                     .disabled(remaining > 0 || isWorking)
             }
-            OnboardingTextButton("Change number") { changeNumber() }
+            OnboardingTextButton(String(localized: "Change number")) { changeNumber() }
                 .disabled(isWorking)
             notNowButton
         }
@@ -206,7 +206,7 @@ struct AddPhoneView: View {
     /// onboarding this is the only way on. A send that lands after "Not now"
     /// is ignored (see `finished`).
     private var notNowButton: some View {
-        OnboardingTextButton("Not now") { finish(false) }
+        OnboardingTextButton(String(localized: "Not now")) { finish(false) }
             .disabled(isConfirming)
     }
 
@@ -231,7 +231,7 @@ struct AddPhoneView: View {
                                       codeSentTo: verificationID == nil ? nil : sentTo,
                                       resendWait: resendWait) {
         case .alreadyYours:
-            errorMessage = "That's already your number."
+            errorMessage = String(localized: "That's already your number.")
         case .reuseSentCode:
             focus = nil
             code = ""
@@ -252,7 +252,7 @@ struct AddPhoneView: View {
         errorMessage = nil
         notice = nil
         Task {
-            if await deliverCode(to: number) { notice = "We sent you a new code." }
+            if await deliverCode(to: number) { notice = String(localized: "We sent you a new code.") }
             guard !finished else { return }
             isWorking = false
             focus = .code

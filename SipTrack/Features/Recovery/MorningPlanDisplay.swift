@@ -35,19 +35,19 @@ enum MorningSummaryRow: Equatable {
 enum MorningPlanDisplay {
     // MARK: - Fixed copy
 
-    static let checkInTitle = "How are you feeling?"
-    static let checkInHint = "Pick all that fit"
-    static let checkInButton = "Get my plan"
-    static let disclosure = "Sent to Anthropic with your night details to build your plan."
-    static let dontDriveLine = "Alcohol may still be in your system. Don't drive this morning."
-    static let medicalHelpLine = "Can't keep water down for hours, or confused and hard to wake? Get medical help."
-    static let unavailableLine = "No plan for this one — nothing in our menu fits this morning yet."
+    static let checkInTitle = String(localized: "How are you feeling?")
+    static let checkInHint = String(localized: "Pick all that fit")
+    static let checkInButton = String(localized: "Get my plan")
+    static let disclosure = String(localized: "Sent to Anthropic with your night details to build your plan.")
+    static let dontDriveLine = String(localized: "Alcohol may still be in your system. Don't drive this morning.")
+    static let medicalHelpLine = String(localized: "Can't keep water down for hours, or confused and hard to wake? Get medical help.")
+    static let unavailableLine = String(localized: "No plan for this one — nothing in our menu fits this morning yet.")
     /// Where the morning row points while AI reports are off.
-    static let enableAILine = "Enable AI reports in Settings to share your night data with Anthropic."
+    static let enableAILine = String(localized: "Enable AI reports in Settings to share your night data with Anthropic.")
 
-    static let planLabel = "YOUR RECOVERY PLAN"
-    static let recoveryModeLabel = "YOUR MORNING · RECOVERY MODE"
-    static let firstFoodTitle = "FIRST FOOD · WHEN IT STAYS DOWN"
+    static let planLabel = String(localized: "YOUR RECOVERY PLAN")
+    static let recoveryModeLabel = String(localized: "YOUR MORNING · RECOVERY MODE")
+    static let firstFoodTitle = String(localized: "FIRST FOOD · WHEN IT STAYS DOWN")
 
     /// While a plan has a photo still missing, its view re-reads the plan this
     /// often, this many times (60 s in all), and then gives up and keeps the
@@ -60,7 +60,7 @@ enum MorningPlanDisplay {
     /// `MORNING AFTER · FRIDAY NIGHT`. A night that started in the small hours
     /// (before 5 AM) belongs to the evening before.
     static func checkInLabel(nightStart: Date, calendar: Calendar = .current) -> String {
-        "MORNING AFTER · \(nightWeekday(start: nightStart, calendar: calendar).uppercased()) NIGHT"
+        String(localized: "MORNING AFTER · \(nightWeekday(start: nightStart, calendar: calendar).uppercased()) NIGHT")
     }
 
     static func nightWeekday(start: Date, calendar: Calendar = .current) -> String {
@@ -76,12 +76,12 @@ enum MorningPlanDisplay {
     /// `8 drinks · mostly tequila · ended 2:40 AM · 1 water`. The top drink is
     /// left out for a single drink or when no drink type is known.
     static func recap(drinks: Int, topDrink: String?, ended: String, waters: Int) -> String {
-        var parts = ["\(drinks) \(drinks == 1 ? "drink" : "drinks")"]
+        var parts = [drinks == 1 ? String(localized: "1 drink") : String(localized: "\(drinks) drinks")]
         if drinks > 1, let topDrink, !topDrink.isEmpty {
-            parts.append("mostly \(topDrink)")
+            parts.append(String(localized: "mostly \(topDrink)"))
         }
-        parts.append("ended \(ended)")
-        parts.append(waters == 0 ? "no water" : "\(waters) water")
+        parts.append(String(localized: "ended \(ended)"))
+        parts.append(waters == 0 ? String(localized: "no water") : String(localized: "\(waters) water"))
         return parts.joined(separator: " · ")
     }
 
@@ -132,9 +132,9 @@ enum MorningPlanDisplay {
     static func breakfastTitle(when: String?, firstFood: Bool) -> String {
         if firstFood { return firstFoodTitle }
         guard let when = when?.trimmingCharacters(in: .whitespacesAndNewlines), !when.isEmpty else {
-            return "BREAKFAST"
+            return String(localized: "BREAKFAST")
         }
-        return "BREAKFAST · \(when.uppercased())"
+        return String(localized: "BREAKFAST · \(when.uppercased())")
     }
 
     /// "Stomach off? Plain toast and broth instead." The model writes only the
@@ -142,7 +142,7 @@ enum MorningPlanDisplay {
     static func fallbackLine(title: String, firstFood: Bool) -> String {
         let text = title.trimmingCharacters(in: .whitespacesAndNewlines)
         if text.contains("?") { return text }
-        return (firstFood ? "Can't face it yet? " : "Stomach off? ") + text
+        return firstFood ? String(localized: "Can't face it yet? \(text)") : String(localized: "Stomach off? \(text)")
     }
 
     /// The safety lines the app adds, in order. Never written by the model.

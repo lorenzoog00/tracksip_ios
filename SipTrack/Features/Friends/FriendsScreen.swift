@@ -132,7 +132,7 @@ struct FriendsContent: View {
                 .dsText(.largeTitle, color: DSColor.textPrimary)
                 .padding(.bottom, DSSpacing.s)
                 .accessibilityAddTraits(.isHeader)
-            DSSearchField(text: $query, prompt: "Search by username")
+            DSSearchField(text: $query, prompt: String(localized: "Search by username"))
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
                 .submitLabel(.search)
@@ -164,7 +164,7 @@ struct FriendsContent: View {
     private var inviteRow: some View {
         DSListGroup {
             Button(action: onShowCode) {
-                DSListRow("Invite friends", subtitle: Text("Link and QR code"), titleWeight: .semibold) {
+                DSListRow(String(localized: "Invite friends"), subtitle: Text("Link and QR code"), titleWeight: .semibold) {
                     DSIconTile(systemName: "qrcode", style: .inverted)
                 } trailing: {
                     Button("Share", action: onShare)
@@ -183,7 +183,7 @@ struct FriendsContent: View {
     private var requestsSection: some View {
         let requests = FriendsLayout.requests(snapshot, rowState: handlers.rowState)
         if !requests.incoming.isEmpty || !requests.outgoing.isEmpty {
-            DSSectionLabel("Requests · \(requests.incoming.count + requests.outgoing.count)")
+            DSSectionLabel(String(localized: "Requests · \(requests.incoming.count + requests.outgoing.count)"))
             DSListGroup {
                 ForEach(requests.incoming, id: \.profile.uid) { request in
                     PersonRow(request.profile, showsDecline: true, handlers: handlers)
@@ -202,11 +202,11 @@ struct FriendsContent: View {
         let page = FriendsLayout.page(suggested, limit: FriendsLayout.suggestionRows)
         if !suggested.isEmpty {
             if page.hasMore {
-                DSSectionLabel("People you might know", actionTitle: "See all") {
+                DSSectionLabel(String(localized: "People you might know"), actionTitle: String(localized: "See all")) {
                     onSeeAll(.suggestions)
                 }
             } else {
-                DSSectionLabel("People you might know")
+                DSSectionLabel(String(localized: "People you might know"))
             }
             DSListGroup {
                 ForEach(page.shown) { suggestion in
@@ -223,14 +223,14 @@ struct FriendsContent: View {
         let ordered = FriendsLayout.orderedFriends(snapshot.friends, liveUids: snapshot.liveUids)
         let page = FriendsLayout.page(ordered, limit: FriendsLayout.friendRows)
         if FriendsLayout.showsNoFriends(snapshot) {
-            DSEmptyState(systemImage: "person.2", title: "No friends yet",
-                         message: "Invite the people you go out with.") {
+            DSEmptyState(systemImage: "person.2", title: String(localized: "No friends yet"),
+                         message: String(localized: "Invite the people you go out with.")) {
                 Button("Invite friends", action: onShowCode)
                     .buttonStyle(.dsPrimary)
                     .disabled(snapshot.myUsername == nil)
             }
         } else if !ordered.isEmpty || !snapshot.blocked.isEmpty {
-            DSSectionLabel("Your friends · \(ordered.count)", actionTitle: "See all") {
+            DSSectionLabel(String(localized: "Your friends · \(ordered.count)"), actionTitle: String(localized: "See all")) {
                 onSeeAll(.friends)
             }
             if !page.shown.isEmpty {

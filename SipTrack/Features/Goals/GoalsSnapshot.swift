@@ -73,25 +73,25 @@ enum GoalFormat {
         switch status {
         case .active:
             switch daysLeft {
-            case ...0: "Ends today"
-            case 1: "1 day left"
-            default: "\(daysLeft) days left"
+            case ...0: String(localized: "Ends today")
+            case 1: String(localized: "1 day left")
+            default: String(localized: "\(daysLeft) days left")
             }
-        case .completed: "Completed"
-        case .failed: "Failed"
-        case .expired: "Expired"
+        case .completed: String(localized: "Completed")
+        case .failed: String(localized: "Failed")
+        case .expired: String(localized: "Expired")
         }
     }
 
     static func description(_ type: ChallengeType, target: Double) -> String {
         switch type {
-        case .maxDrinksPerWeek: "Stay under \(Int(target)) drinks total across the week."
-        case .maxNightsPerMonth: "Go out \(Int(target)) times or fewer this month."
-        case .dryWeek: "Zero alcohol for 7 days. A reset for body and mind."
-        case .maxDrinksPerNight: "Cap any single night at \(Int(target)) drinks."
-        case .maxCaloriesPerWeek: "Keep drink calories under \(Int(target)) this week."
+        case .maxDrinksPerWeek: String(localized: "Stay under \(Int(target)) drinks total across the week.")
+        case .maxNightsPerMonth: String(localized: "Go out \(Int(target)) times or fewer this month.")
+        case .dryWeek: String(localized: "Zero alcohol for 7 days. A reset for body and mind.")
+        case .maxDrinksPerNight: String(localized: "Cap any single night at \(Int(target)) drinks.")
+        case .maxCaloriesPerWeek: String(localized: "Keep drink calories under \(Int(target)) this week.")
         case .maxMonthlyAvgBAC:
-            "Your avg BAC across all events this month stays under \(BACFormat.percent(target))."
+            String(localized: "Your avg BAC across all events this month stays under \(BACFormat.percent(target)).")
         }
     }
 
@@ -127,12 +127,12 @@ enum GoalFormat {
 
     static func presets(_ type: ChallengeType) -> [(label: String, value: Double)] {
         switch type {
-        case .maxDrinksPerWeek: [("Easy", 14), ("Moderate", 10), ("Strict", 6)]
-        case .maxNightsPerMonth: [("Easy", 6), ("Moderate", 4), ("Strict", 2)]
+        case .maxDrinksPerWeek: [(String(localized: "Easy"), 14), (String(localized: "Moderate"), 10), (String(localized: "Strict"), 6)]
+        case .maxNightsPerMonth: [(String(localized: "Easy"), 6), (String(localized: "Moderate"), 4), (String(localized: "Strict"), 2)]
         case .dryWeek: []
-        case .maxDrinksPerNight: [("Easy", 6), ("Moderate", 4), ("Strict", 2)]
-        case .maxCaloriesPerWeek: [("Easy", 2000), ("Moderate", 1500), ("Strict", 800)]
-        case .maxMonthlyAvgBAC: [("Relaxed", 0.080), ("Moderate", 0.050), ("Strict", 0.030)]
+        case .maxDrinksPerNight: [(String(localized: "Easy"), 6), (String(localized: "Moderate"), 4), (String(localized: "Strict"), 2)]
+        case .maxCaloriesPerWeek: [(String(localized: "Easy"), 2000), (String(localized: "Moderate"), 1500), (String(localized: "Strict"), 800)]
+        case .maxMonthlyAvgBAC: [(String(localized: "Relaxed"), 0.080), (String(localized: "Moderate"), 0.050), (String(localized: "Strict"), 0.030)]
         }
     }
 
@@ -147,17 +147,17 @@ enum GoalFormat {
 
     static func suggestions(showsCalories: Bool) -> [GoalSuggestion] {
         var all = [
-            GoalSuggestion(icon: "wineglass", title: "10 drinks / week", detail: "A solid start for most people",
+            GoalSuggestion(icon: "wineglass", title: String(localized: "10 drinks / week"), detail: String(localized: "A solid start for most people"),
                            type: .maxDrinksPerWeek, target: 10),
-            GoalSuggestion(icon: "moon.fill", title: "3 nights / month", detail: "Keep nights out intentional",
+            GoalSuggestion(icon: "moon.fill", title: String(localized: "3 nights / month"), detail: String(localized: "Keep nights out intentional"),
                            type: .maxNightsPerMonth, target: 3),
         ]
         if showsCalories {
-            all.append(GoalSuggestion(icon: "flame.fill", title: "1,200 cal / week", detail: "Mind what you drink",
+            all.append(GoalSuggestion(icon: "flame.fill", title: String(localized: "1,200 cal / week"), detail: String(localized: "Mind what you drink"),
                                       type: .maxCaloriesPerWeek, target: 1200))
         }
-        all.append(GoalSuggestion(icon: "waveform.path.ecg", title: "Avg BAC under 0.05%",
-                                  detail: "A measured night, every night.",
+        all.append(GoalSuggestion(icon: "waveform.path.ecg", title: String(localized: "Avg BAC under 0.05%"),
+                                  detail: String(localized: "A measured night, every night."),
                                   type: .maxMonthlyAvgBAC, target: 0.05))
         return all
     }

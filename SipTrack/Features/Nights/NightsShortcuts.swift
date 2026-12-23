@@ -34,19 +34,19 @@ struct NightsShortcuts: View {
     }
 
     private var stats: some View {
-        shortcut("Stats", systemImage: "chart.bar.fill", to: .dashboard)
+        shortcut(String(localized: "Stats"), systemImage: "chart.bar.fill", to: .dashboard)
     }
 
     private var coach: some View {
-        shortcut("Coach", systemImage: "brain.head.profile", to: .coach, hasNews: coachHasNews)
+        shortcut(String(localized: "Coach"), systemImage: "brain.head.profile", to: .coach, hasNews: coachHasNews)
     }
 
     private var goals: some View {
-        shortcut("Goals", systemImage: "trophy.fill", to: .challenges)
+        shortcut(String(localized: "Goals"), systemImage: "trophy.fill", to: .challenges)
     }
 
     private var drinks: some View {
-        shortcut("Drinks", systemImage: "wineglass.fill", to: .drinks)
+        shortcut(String(localized: "Drinks"), systemImage: "wineglass.fill", to: .drinks)
     }
 
     private func shortcut(_ title: String, systemImage: String, to route: Route,

@@ -22,9 +22,9 @@ nonisolated struct CommentPreview: Equatable {
             .sorted { $0.at < $1.at }
         let lines = Array(all.suffix(shown))
         guard !lines.isEmpty else { return CommentPreview() }
-        guard let count else { return CommentPreview(lines: lines, viewAll: "View all comments") }
+        guard let count else { return CommentPreview(lines: lines, viewAll: String(localized: "View all comments")) }
         let total = max(count, all.count)
-        return CommentPreview(lines: lines, viewAll: total > lines.count ? "View all \(total) comments" : nil)
+        return CommentPreview(lines: lines, viewAll: total > lines.count ? String(localized: "View all \(total) comments") : nil)
     }
 }
 

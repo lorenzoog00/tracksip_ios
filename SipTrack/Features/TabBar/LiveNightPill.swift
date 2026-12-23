@@ -16,9 +16,9 @@ nonisolated enum LiveNightPillText {
         let total = FriendNightFormat.wholeMinutes(now.timeIntervalSince(start))
         let hours = total / 60
         let minutes = total % 60
-        let mins = minutes == 1 ? "1 minute" : "\(minutes) minutes"
+        let mins = minutes == 1 ? String(localized: "1 minute") : String(localized: "\(minutes) minutes")
         guard hours > 0 else { return mins }
-        let hrs = hours == 1 ? "1 hour" : "\(hours) hours"
+        let hrs = hours == 1 ? String(localized: "1 hour") : String(localized: "\(hours) hours")
         return minutes == 0 ? hrs : "\(hrs) \(mins)"
     }
 
@@ -26,9 +26,9 @@ nonisolated enum LiveNightPillText {
     /// driving mode or incognito its icons show.
     static func label(bac: Double, since start: Date, now: Date,
                       drivingMode: Bool, incognito: Bool) -> String {
-        var parts = ["Your night", "BAC " + BACFormat.spoken(bac, .glance), spokenElapsed(since: start, now: now)]
-        if drivingMode { parts.append("driving mode") }
-        if incognito { parts.append("incognito") }
+        var parts = [String(localized: "Your night"), String(localized: "BAC \(BACFormat.spoken(bac, .glance))"), spokenElapsed(since: start, now: now)]
+        if drivingMode { parts.append(String(localized: "driving mode")) }
+        if incognito { parts.append(String(localized: "incognito")) }
         return parts.joined(separator: ", ")
     }
 }
@@ -40,6 +40,8 @@ nonisolated enum LiveNightPillText {
 struct LiveNightPill: View {
     let night: NightEvent
     let bac: Double
+    /// The BAC alone, no time or chevron, to fit Social's top row. VoiceOver still reads the time.
+    var compact = false
 
     @Environment(Router.self) private var router
 
@@ -76,13 +78,15 @@ struct LiveNightPill: View {
             if night.isIncognito {
                 flag("eye.slash.fill")
             }
-            Text(LiveNightPillText.elapsed(since: night.startTime, now: now))
-                .font(.subheadline.monospacedDigit())
-                .foregroundStyle(DSColor.textSecondary)
-            Image(systemName: "chevron.right")
-                .font(.caption.weight(.bold))
-                .imageScale(.small)
-                .foregroundStyle(DSColor.textSecondary)
+            if !compact {
+                Text(LiveNightPillText.elapsed(since: night.startTime, now: now))
+                    .font(.subheadline.monospacedDigit())
+                    .foregroundStyle(DSColor.textSecondary)
+                Image(systemName: "chevron.right")
+                    .font(.caption.weight(.bold))
+                    .imageScale(.small)
+                    .foregroundStyle(DSColor.textSecondary)
+            }
         }
         // One line, a little smaller at the largest sizes rather than wrapping.
         .lineLimit(1)
@@ -113,8 +117,7 @@ struct LiveNightPill: View {
     }
 }
 
-/// Where the pill sits: centred under the status bar or the navigation bar, clear of the
-/// content under it.
+/// Where the pill sits: centred under the status bar or the navigation bar, clear of the content.
 struct LiveNightPillPlacement: ViewModifier {
     func body(content: Content) -> some View {
         content
@@ -127,8 +130,7 @@ struct LiveNightPillPlacement: ViewModifier {
 }
 
 /// The pill while a night runs; nothing, and no room taken, otherwise. With `bellAction`
-/// (Social's root) the row is always there: `SocialTopBar`, the wordmark at its left, the
-/// activity bell at its right and the pill, if a night runs, between them.
+/// (Social's root) `SocialTopBar` is always there: wordmark, the pill if a night runs, bell.
 struct LiveNightPillSlot: View {
     /// What tapping the bell does; nil leaves the pill alone, as on the other roots.
     let bellAction: (() -> Void)?
@@ -136,13 +138,9 @@ struct LiveNightPillSlot: View {
     @Environment(NightStore.self) private var nightStore
     @Environment(LiveNightController.self) private var liveNight
 
-    /// The bell's circle from the edge of the screen, as the feed's margins.
-    private static let bellEdge: CGFloat = DSSpacing.m
-
-    /// The bell's touch area from the edge: it reaches past the circle all round.
-    private static var bellPadding: CGFloat {
-        bellEdge - (ActivityBellButton.touchSize - ActivityBellButton.diameter) / 2
-    }
+    /// The bell's touch area from the edge, which reaches past its circle: the circle sits at
+    /// the feed's margin.
+    private static let bellPadding = DSSpacing.m - (ActivityBellButton.touchSize - ActivityBellButton.diameter) / 2
 
     init(bellAction: (() -> Void)? = nil) {
         self.bellAction = bellAction
@@ -150,11 +148,10 @@ struct LiveNightPillSlot: View {
 
     var body: some View {
         if let bellAction {
-            // As tall as the bell's touch area (or the pill), with the pill's own room over
-            // and under it, on the screen's black up under the status bar.
-            SocialTopBar(trailing: Self.bellPadding) {
+            // As tall as the bell's touch area (or the pill), on black up under the status bar.
+            SocialTopBar(trailing: Self.bellPadding) { compact in
                 if let night = nightStore.activeEvent {
-                    LiveNightPill(night: night, bac: currentBAC(night))
+                    LiveNightPill(night: night, bac: currentBAC(night), compact: compact)
                 }
             } bell: {
                 ActivityBellButton(action: bellAction)
@@ -173,9 +170,8 @@ struct LiveNightPillSlot: View {
 }
 
 extension View {
-    /// The live night pill along the top of a tab's root, above its content, while a night
-    /// runs. With `bellAction` (Social's feed) the row stays without a night, for the activity
-    /// bell at its right.
+    /// The live night pill atop a tab's root while a night runs. With `bellAction` (Social's
+    /// feed) the row stays without a night, for the activity bell.
     func liveNightPill(bellAction: (() -> Void)? = nil) -> some View {
         safeAreaInset(edge: .top, spacing: 0) {
             LiveNightPillSlot(bellAction: bellAction)

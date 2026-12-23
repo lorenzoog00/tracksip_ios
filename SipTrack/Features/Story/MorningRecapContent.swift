@@ -168,7 +168,7 @@ struct MorningRecapContent: View {
     private func photo(_ photo: Model.Photo) -> some View {
         VStack(alignment: .leading, spacing: DSSpacing.s) {
             if let label = photo.label {
-                Text(label.rawValue)
+                Text(LocalizedStringKey(label.rawValue))
                     .dsText(.caption, color: DSColor.textPrimary)
             }
             Rectangle()
@@ -322,9 +322,9 @@ struct MorningRecapContent: View {
 
     /// "Photo at 11:42 PM. Drink 4, Mezcal tonic. 0.064 percent, Tipsy."
     static func spoken(_ photo: Model.Photo) -> String {
-        [photo.label?.rawValue,
-         "Photo at \(photo.time) \(photo.period)".trimmingCharacters(in: .whitespaces),
-         "Drink \(photo.drinkNumber), \(photo.drinkName)",
+        [photo.label.map { String(localized: String.LocalizationValue($0.rawValue)) },
+         String(localized: "Photo at \(photo.time) \(photo.period)").trimmingCharacters(in: .whitespaces),
+         String(localized: "Drink \(photo.drinkNumber), \(photo.drinkName)"),
          "\(BACFormat.spoken(photo.bac)), \(photo.stage)"]
             .compactMap { $0 }.map(\.sentence).joined(separator: " ")
     }

@@ -250,7 +250,7 @@ final class ThreadStore {
         } catch {
             reactInFlight -= 1
             if seq == reactSeq { myReaction = serverReaction }
-            notify("Couldn't react", error.localizedDescription)
+            notify(String(localized: "Couldn't react"), error.localizedDescription)
         }
         publishSummary()
     }
@@ -274,7 +274,7 @@ final class ThreadStore {
             return true
         } catch {
             comments = CommentSend.rollBack(pending.id, in: comments)
-            notify("Couldn't send comment", error.localizedDescription)
+            notify(String(localized: "Couldn't send comment"), error.localizedDescription)
             return false
         }
     }
@@ -299,7 +299,7 @@ final class ThreadStore {
             if !comments.contains(where: { $0.id == comment.id }) {
                 comments.insert(comment, at: min(index, comments.count))
             }
-            notify("Couldn't delete comment", error.localizedDescription)
+            notify(String(localized: "Couldn't delete comment"), error.localizedDescription)
             return false
         }
     }

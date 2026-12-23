@@ -30,7 +30,7 @@ final class WatchState: NSObject, ObservableObject {
     }
 
     var hasActiveEvent: Bool { snapshot.night != nil }
-    var eventName: String { snapshot.night?.name ?? "Night Out" }
+    var eventName: String { snapshot.night?.name ?? String(localized: "Night Out") }
     var drinkCount: Int { snapshot.night?.drinkCount ?? 0 }
     var drinkTypes: [WatchDrinkType] { snapshot.drinkTypes }
 

@@ -59,7 +59,7 @@ struct CoachContent: View {
 
     private var enableReports: some View {
         NavigationLink(value: Route.enableAIReports) {
-            DSListRow("Turn on Coach reports",
+            DSListRow(String(localized: "Turn on Coach reports"),
                       subtitle: Text("Enable AI reports in Settings to share your night data with Anthropic."),
                       subtitleLineLimit: nil, accessory: .chevron,
                       leading: { DSIconTile(systemName: "sparkles") })
@@ -71,7 +71,7 @@ struct CoachContent: View {
 
     private func earlier(_ reports: [CoachReportItem]) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            DSSectionLabel("Earlier")
+            DSSectionLabel(String(localized: "Earlier"))
             DSListGroup {
                 ForEach(reports) { report in
                     Button {
@@ -90,14 +90,14 @@ struct CoachContent: View {
     private var emptyState: some View {
         switch tab {
         case .weekly:
-            DSEmptyState(systemImage: "calendar", title: "No weekly reports",
-                         message: "Reports are written after each week with nights out.")
+            DSEmptyState(systemImage: "calendar", title: String(localized: "No weekly reports"),
+                         message: String(localized: "Reports are written after each week with nights out."))
         case .monthly:
-            DSEmptyState(systemImage: "calendar", title: "No monthly reports",
-                         message: "Reports are written on the first day of each new month.")
+            DSEmptyState(systemImage: "calendar", title: String(localized: "No monthly reports"),
+                         message: String(localized: "Reports are written on the first day of each new month."))
         case .comparison:
-            DSEmptyState(systemImage: "arrow.left.arrow.right", title: "No comparisons yet",
-                         message: "Pick two nights to see them side by side.") {
+            DSEmptyState(systemImage: "arrow.left.arrow.right", title: String(localized: "No comparisons yet"),
+                         message: String(localized: "Pick two nights to see them side by side.")) {
                 Button("New comparison", action: actions.newComparison)
                     .buttonStyle(.dsPrimary)
             }
@@ -143,7 +143,7 @@ struct CoachReportBody: View {
             }
             conclusion
             if item.status == .ready, !item.sections.isEmpty {
-                DSSectionLabel("What stood out")
+                DSSectionLabel(String(localized: "What stood out"))
                 DSListGroup {
                     ForEach(item.sections) { section in
                         topic(section)

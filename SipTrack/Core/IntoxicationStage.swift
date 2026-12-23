@@ -19,13 +19,13 @@ struct IntoxicationStage {
 
 extension IntoxicationStage {
     static let all: [IntoxicationStage] = [
-        IntoxicationStage(level: .sober,     name: "Sober",      minBAC: 0.00, maxBAC: 0.02, blurb: "No noticeable effects."),
-        IntoxicationStage(level: .buzzed,    name: "Buzzed",     minBAC: 0.02, maxBAC: 0.05, blurb: "Mild relaxation, slight mood lift."),
-        IntoxicationStage(level: .tipsy,     name: "Tipsy",      minBAC: 0.05, maxBAC: 0.08, blurb: "Lowered inhibitions, slowed reaction time."),
-        IntoxicationStage(level: .impaired,  name: "Impaired",   minBAC: 0.08, maxBAC: 0.15, blurb: "Slurred speech, impaired coordination. Do not drive."),
-        IntoxicationStage(level: .drunk,     name: "Drunk",      minBAC: 0.15, maxBAC: 0.25, blurb: "Balance issues, memory lapses."),
-        IntoxicationStage(level: .veryDrunk, name: "Very Drunk", minBAC: 0.25, maxBAC: 0.35, blurb: "Confusion, blackout risk."),
-        IntoxicationStage(level: .danger,    name: "Danger",     minBAC: 0.35, maxBAC: 0.50, blurb: "Risk of alcohol poisoning. Seek help immediately."),
+        IntoxicationStage(level: .sober,     name: String(localized: "Sober"),      minBAC: 0.00, maxBAC: 0.02, blurb: String(localized: "No noticeable effects.")),
+        IntoxicationStage(level: .buzzed,    name: String(localized: "Buzzed"),     minBAC: 0.02, maxBAC: 0.05, blurb: String(localized: "Mild relaxation, slight mood lift.")),
+        IntoxicationStage(level: .tipsy,     name: String(localized: "Tipsy"),      minBAC: 0.05, maxBAC: 0.08, blurb: String(localized: "Lowered inhibitions, slowed reaction time.")),
+        IntoxicationStage(level: .impaired,  name: String(localized: "Impaired"),   minBAC: 0.08, maxBAC: 0.15, blurb: String(localized: "Slurred speech, impaired coordination. Do not drive.")),
+        IntoxicationStage(level: .drunk,     name: String(localized: "Drunk"),      minBAC: 0.15, maxBAC: 0.25, blurb: String(localized: "Balance issues, memory lapses.")),
+        IntoxicationStage(level: .veryDrunk, name: String(localized: "Very Drunk"), minBAC: 0.25, maxBAC: 0.35, blurb: String(localized: "Confusion, blackout risk.")),
+        IntoxicationStage(level: .danger,    name: String(localized: "Danger"),     minBAC: 0.35, maxBAC: 0.50, blurb: String(localized: "Risk of alcohol poisoning. Seek help immediately.")),
     ]
 
     static func stage(for bac: Double) -> IntoxicationStage {

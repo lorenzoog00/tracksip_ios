@@ -20,6 +20,8 @@ protocol NightStorage: AnyObject {
     func loadFoodEntries() -> [FoodEntry]
     func addFoodEntry(_ entry: FoodEntry)
     func deleteFoodEntry(_ id: String)
+    func saveWaterEntries(_ entries: [WaterEntry])
+    func saveFoodEntries(_ entries: [FoodEntry])
     func loadCloudLedger() -> CloudLedger
     func saveCloudLedger(_ ledger: CloudLedger)
 }
@@ -101,9 +103,11 @@ final class NightStore {
     /// one it edited takes its copy, and one it no longer holds (`allIds`, a server read) was
     /// deleted elsewhere. Neither happens to the running night, to one with a write of this
     /// phone's on its way, or to one written since the read began (`fence`). A night never known
-    /// to be uploaded keeps this phone's copy and is sent.
+    /// to be uploaded keeps this phone's copy and is sent. A night's water and food (`logs`, by
+    /// night; none for a night an older app wrote) come and go with it.
     @discardableResult
-    func mergeCloudEvents(_ cloud: [NightEvent], allIds: Set<String>? = nil, fence: Int? = nil) -> CloudMerge<NightEvent> {
+    func mergeCloudEvents(_ cloud: [NightEvent], logs: [String: CloudNightLogs] = [:], allIds: Set<String>? = nil,
+                          fence: Int? = nil) -> CloudMerge<NightEvent> {
         var ledger = cloudLedger
         let incognito = Dictionary(cloud.map { ($0.id, $0.incognito) }, uniquingKeysWith: { first, _ in first })
         var local = events
@@ -111,14 +115,23 @@ final class NightStore {
             guard let cloud = incognito[local[i].id] else { continue }
             local[i].incognito = Self.mergedIncognito(local: local[i].incognito, cloud: cloud)
         }
+        var taken = Set(cloud.map(\.id)).subtracting(local.map(\.id))
         let out = Self.merge(local, with: cloud, allIds: allIds, fence: fence, ledger: &ledger, key: CloudLedger.Key.night,
                              settled: { !$0.isActive }, mayAdd: { _ in true },
-                             same: CloudFields.same, taking: { CloudFields.taking($0, into: $1) })
+                             same: { CloudFields.same($0, $1) && logs[$0.id]?.same(as: self.logs(of: $0.id)) != false },
+                             taking: { taken.insert($0.id); return CloudFields.taking($0, into: $1) })
         let result = CloudMerge(changed: out.changed, incognitoChanged: local != events,
                                 deletedElsewhere: out.gone, needsSending: out.needsSending)
         if result.changed || result.incognitoChanged {
             events = out.records
             storage.saveEvents(events)
+        }
+        let replaced = taken.intersection(out.records.map(\.id)).filter { logs[$0] != nil }
+        if !replaced.isEmpty {
+            waterEntries = waterEntries.filter { !replaced.contains($0.eventId) } + replaced.flatMap { logs[$0]?.water ?? [] }
+            foodEntries = foodEntries.filter { !replaced.contains($0.eventId) } + replaced.flatMap { logs[$0]?.food ?? [] }
+            storage.saveWaterEntries(waterEntries)
+            storage.saveFoodEntries(foodEntries)
         }
         saveLedger(ledger)
         return result
@@ -275,6 +288,8 @@ final class NightStore {
     func drinks(on eventId: String) -> [DrinkEntry] { entries.filter { $0.eventId == eventId } }
     func water(on eventId: String) -> [WaterEntry] { waterEntries.filter { $0.eventId == eventId } }
     func food(on eventId: String) -> [FoodEntry] { foodEntries.filter { $0.eventId == eventId } }
+    /// The night's water and food, as its document carries them to the account.
+    func logs(of eventId: String) -> CloudNightLogs { CloudNightLogs(water: water(on: eventId), food: food(on: eventId)) }
 
     /// When each drink, glass of water and food of the night was logged.
     func logTimes(on eventId: String) -> [Date] {
@@ -283,20 +298,17 @@ final class NightStore {
 
     // MARK: - Drinks
 
-    /// Logs a drink now, and saves it.
+    /// Logs a drink now, and saves it. The drink keeps its type's volume and strength as its own,
+    /// so its dose stays right on a phone whose catalog lacks the type or after the type changes.
     func addDrink(
         eventId: String, drinkTypeId: String, quantity: Int, comment: String?,
         volumeOverride: Double?, abvOverride: Double?, servingSizeLabel: String?
     ) -> DrinkEntry {
+        let type = sources.drinkTypes().first { $0.id == drinkTypeId }
         let entry = DrinkEntry(
-            id: generateId(),
-            eventId: eventId,
-            drinkTypeId: drinkTypeId,
-            timestamp: Date(),
-            quantity: quantity,
-            comment: comment,
-            volumeOverrideMl: volumeOverride,
-            abvOverride: abvOverride,
+            id: generateId(), eventId: eventId, drinkTypeId: drinkTypeId, timestamp: Date(),
+            quantity: quantity, comment: comment,
+            volumeOverrideMl: volumeOverride ?? type?.defaultVolumeMl, abvOverride: abvOverride ?? type?.defaultAbv,
             servingSizeLabel: servingSizeLabel
         )
         storage.addEntry(entry)

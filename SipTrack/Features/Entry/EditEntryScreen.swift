@@ -41,7 +41,7 @@ struct EditEntryScreen: View {
         // From the night's start until now, widened to hold the time it already has.
         let start = nights.events.first { $0.id == entry.eventId }?.startTime ?? entry.timestamp
         return EditEntryContent.Model(
-            drinkName: drink?.name ?? "Drink",
+            drinkName: drink?.name ?? String(localized: "Drink"),
             systemImage: drink?.sfSymbol ?? "wineglass",
             sizes: drink?.servingSizeOptions ?? [],
             defaultVolumeMl: drink?.defaultVolumeMl ?? 0,

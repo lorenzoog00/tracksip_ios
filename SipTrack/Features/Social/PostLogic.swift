@@ -8,16 +8,16 @@ enum FriendNightFormat {
     /// "42m" or "3h 12m".
     nonisolated static func duration(_ interval: TimeInterval) -> String {
         let minutes = wholeMinutes(interval)
-        if minutes < 60 { return "\(minutes)m" }
-        return "\(minutes / 60)h \(minutes % 60)m"
+        if minutes < 60 { return String(localized: "\(minutes)m") }
+        return String(localized: "\(String(minutes / 60))h \(minutes % 60)m")
     }
 
     /// "just now", "12m ago", "3h ago".
     nonisolated static func ago(_ interval: TimeInterval) -> String {
         let minutes = wholeMinutes(interval)
-        if minutes < 1 { return "just now" }
-        if minutes < 60 { return "\(minutes)m ago" }
-        return "\(minutes / 60)h ago"
+        if minutes < 1 { return String(localized: "just now") }
+        if minutes < 60 { return String(localized: "\(minutes)m ago") }
+        return String(localized: "\(String(minutes / 60))h ago")
     }
 
     /// Whole minutes, 0 for negative or non-finite input, capped at 100 days so the Int
@@ -28,7 +28,7 @@ enum FriendNightFormat {
     }
 
     static func drinkLabel(_ count: Int) -> String {
-        count == 1 ? "1 drink" : "\(count) drinks"
+        count == 1 ? String(localized: "1 drink") : String(localized: "\(count) drinks")
     }
 
     /// Same icon keys as DrinkType; reuse its SF Symbol mapping.
@@ -45,9 +45,9 @@ enum FriendNightFormat {
 nonisolated enum PostStatusLabel {
     static func text(takenAt: Date, nightIsLive: Bool, now: Date) -> String {
         let minutes = FriendNightFormat.wholeMinutes(now.timeIntervalSince(takenAt))
-        let age = minutes < 1 ? "just now" : (minutes < 60 ? "\(minutes)m" : "\(minutes / 60)h")
-        if nightIsLive { return "● Live · \(age)" }
-        return minutes < 1 ? age : "\(age) ago"
+        let age = minutes < 1 ? String(localized: "just now") : (minutes < 60 ? String(localized: "\(minutes)m") : String(localized: "\(String(minutes / 60))h"))
+        if nightIsLive { return String(localized: "● Live · \(age)") }
+        return minutes < 1 ? age : String(localized: "\(age) ago")
     }
 
     /// The same for VoiceOver, which reads "4m" letter by letter: "live, 4 minutes ago".
@@ -55,14 +55,14 @@ nonisolated enum PostStatusLabel {
         let minutes = FriendNightFormat.wholeMinutes(now.timeIntervalSince(takenAt))
         let age: String
         if minutes < 1 {
-            age = "just now"
+            age = String(localized: "just now")
         } else if minutes < 60 {
-            age = minutes == 1 ? "1 minute ago" : "\(minutes) minutes ago"
+            age = minutes == 1 ? String(localized: "1 minute ago") : String(localized: "\(minutes) minutes ago")
         } else {
             let hours = minutes / 60
-            age = hours == 1 ? "1 hour ago" : "\(hours) hours ago"
+            age = hours == 1 ? String(localized: "1 hour ago") : String(localized: "\(hours) hours ago")
         }
-        return nightIsLive ? "live, \(age)" : age
+        return nightIsLive ? String(localized: "live, \(age)") : age
     }
 }
 
@@ -71,7 +71,7 @@ nonisolated enum PostStatusLabel {
 nonisolated enum PhotoDoubleTap {
     static let reaction: Reaction = .beer
     /// The VoiceOver action that does the same.
-    static let actionName = "React"
+    static let actionName = String(localized: "React")
 }
 
 /// A nudge for one reaction's pill from outside the pills (a double tap): it pulses once.
@@ -93,8 +93,8 @@ extension Reaction {
     /// What VoiceOver says for it.
     var spokenName: String {
         switch self {
-        case .beer: "Cheers"
-        case .water: "Water"
+        case .beer: String(localized: "Cheers")
+        case .water: String(localized: "Water")
         }
     }
 }
@@ -154,56 +154,68 @@ nonisolated enum PostWholePhoto {
 
     /// VoiceOver's action, named for what it does next.
     static func actionName(showingWhole: Bool) -> String {
-        showingWhole ? "Show both photos" : "Show whole photo"
+        showingWhole ? String(localized: "Show both photos") : String(localized: "Show whole photo")
     }
 }
 
-/// Which top corner of a post the small photo sits in. It starts top-left, where the camera
-/// put it (`DualCaptureLayout`); dragged sideways it follows the finger between the two
-/// corners and settles in the one its middle is heading for.
+/// Which corner of a post the small photo sits in, like BeReal. It starts top-left, where the
+/// camera put it (`DualCaptureLayout`); dragged, it follows the finger anywhere on the big
+/// photo and settles in the corner nearest where it is heading.
 nonisolated enum PostInsetCorner: Equatable {
-    case topLeading
-    case topTrailing
+    case topLeading, topTrailing, bottomTrailing, bottomLeading
 
-    var opposite: PostInsetCorner {
-        self == .topLeading ? .topTrailing : .topLeading
+    /// The next corner round, clockwise: VoiceOver's "Move small photo".
+    var next: PostInsetCorner {
+        switch self {
+        case .topLeading: .topTrailing
+        case .topTrailing: .bottomTrailing
+        case .bottomTrailing: .bottomLeading
+        case .bottomLeading: .topLeading
+        }
     }
+
+    /// Where it is, for VoiceOver.
+    var spokenName: String {
+        switch self {
+        case .topLeading: String(localized: "top left")
+        case .topTrailing: String(localized: "top right")
+        case .bottomTrailing: String(localized: "bottom right")
+        case .bottomLeading: String(localized: "bottom left")
+        }
+    }
+
+    private var isTrailing: Bool { self == .topTrailing || self == .bottomTrailing }
+    private var isBottom: Bool { self == .bottomLeading || self == .bottomTrailing }
 
     /// The small photo's frame here: `topLeft` (`DualCaptureLayout.insetRect`), or its mirror
-    /// image in the top right, as far in from that edge.
+    /// image in another corner, as far in from those edges.
     func rect(from topLeft: CGRect, in size: CGSize) -> CGRect {
-        switch self {
-        case .topLeading:
-            return topLeft
-        case .topTrailing:
-            return CGRect(x: size.width - topLeft.maxX, y: topLeft.minY,
-                          width: topLeft.width, height: topLeft.height)
+        CGRect(x: isTrailing ? size.width - topLeft.maxX : topLeft.minX,
+               y: isBottom ? size.height - topLeft.maxY : topLeft.minY,
+               width: topLeft.width, height: topLeft.height)
+    }
+
+    /// How far a drag of `translation` moves the small photo from this corner: with the
+    /// finger, but never out of the margins the corners keep.
+    func dragOffset(_ translation: CGSize, from topLeft: CGRect, in size: CGSize) -> CGSize {
+        let start = rect(from: topLeft, in: size)
+        let x = min(max(start.minX + translation.width, topLeft.minX), size.width - topLeft.maxX)
+        let y = min(max(start.minY + translation.height, topLeft.minY), size.height - topLeft.maxY)
+        return CGSize(width: x - start.minX, height: y - start.minY)
+    }
+
+    /// Where the small photo settles once a drag ends: the corner of the quarter its middle
+    /// is heading for, `projected` being the drag's predicted end, so a flick carries it.
+    func settled(projected: CGSize, from topLeft: CGRect, in size: CGSize) -> PostInsetCorner {
+        let start = rect(from: topLeft, in: size)
+        let right = start.midX + projected.width > size.width / 2
+        let bottom = start.midY + projected.height > size.height / 2
+        switch (right, bottom) {
+        case (false, false): return .topLeading
+        case (true, false): return .topTrailing
+        case (true, true): return .bottomTrailing
+        case (false, true): return .bottomLeading
         }
-    }
-
-    /// How far a sideways drag of `translationX` moves the small photo from this corner:
-    /// with the finger, but never past the other corner nor back past this one.
-    func dragOffset(_ translationX: CGFloat, from topLeft: CGRect, in size: CGSize) -> CGFloat {
-        let travel = max(0, size.width - topLeft.maxX - topLeft.minX)
-        switch self {
-        case .topLeading:
-            return min(max(translationX, 0), travel)
-        case .topTrailing:
-            return min(max(translationX, -travel), 0)
-        }
-    }
-
-    /// Where the small photo settles once a drag ends: the corner on the side its middle is
-    /// heading for, `projectedX` being the drag's predicted end, so a flick carries it across.
-    func settled(projectedX: CGFloat, from topLeft: CGRect, in size: CGSize) -> PostInsetCorner {
-        let middle = rect(from: topLeft, in: size).midX + projectedX
-        return middle > size.width / 2 ? .topTrailing : .topLeading
-    }
-
-    /// A drag moves the small photo only when it runs more sideways than up or down;
-    /// anything steeper is the feed scrolling.
-    static func isSideways(_ translation: CGSize) -> Bool {
-        abs(translation.width) > abs(translation.height)
     }
 }
 
@@ -211,33 +223,16 @@ nonisolated enum PostInsetCorner: Equatable {
 /// clears the moment the drag ends or the system cuts it off, so the photo is never left
 /// between corners.
 nonisolated struct PostInsetDrag: Equatable {
-    var sideways: Bool
-    var offset: CGFloat = 0
+    var offset: CGSize = .zero
     /// Reduce Motion was on: cleared, the photo goes straight back instead of springing.
     var reduceMotion: Bool
-
-    init(firstMove translation: CGSize, reduceMotion: Bool) {
-        sideways = PostInsetCorner.isSideways(translation)
-        self.reduceMotion = reduceMotion
-    }
-
-    /// Cleared, the photo springs back to its corner: only after a drag that moved it, and
-    /// never under Reduce Motion.
-    var springsBack: Bool { sideways && !reduceMotion }
 
     static var settle: Animation { .spring(response: 0.35, dampingFraction: 0.78) }
 
     /// The transaction SwiftUI clears a drag in.
     static func reset(_ drag: PostInsetDrag?, _ transaction: inout Transaction) {
-        if drag?.springsBack == true { transaction.animation = settle }
+        if drag?.reduceMotion == false { transaction.animation = settle }
     }
-}
-
-/// How a drag on a post's small photo began: where the finger went down, which tells one drag
-/// from the next, and whether its first move ran sideways.
-nonisolated struct PostInsetDragStart: Equatable {
-    var location: CGPoint
-    var sideways: Bool
 }
 
 /// The line under "Delete photo?", saying what deleting does to this photo.
@@ -245,8 +240,8 @@ nonisolated enum PhotoDeleteCopy {
     /// `isLocal`: taken on this phone, so its copy in my night here goes too. `isPending`:
     /// still on its way, so nobody has it yet.
     static func message(isLocal: Bool, isPending: Bool) -> String {
-        if isPending { return "It won't be posted, and it's removed from your night." }
-        return isLocal ? "It's removed for your friends and from your night." : "It's removed for your friends."
+        if isPending { return String(localized: "It won't be posted, and it's removed from your night.") }
+        return isLocal ? String(localized: "It's removed for your friends and from your night.") : String(localized: "It's removed for your friends.")
     }
 }
 

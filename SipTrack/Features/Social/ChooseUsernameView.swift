@@ -32,8 +32,8 @@ struct ChooseUsernameView: View {
     var body: some View {
         let hint = UsernameHint.line(for: username)
         OnboardingScrollingLayout {
-            OnboardingHeading(title: mode == .create ? "Choose a username" : "Change username",
-                              message: "This is how friends find you.")
+            OnboardingHeading(title: mode == .create ? String(localized: "Choose a username") : String(localized: "Change username"),
+                              message: String(localized: "This is how friends find you."))
 
             if mode == .create {
                 photoPicker
@@ -59,11 +59,11 @@ struct ChooseUsernameView: View {
             }
 
             VStack(spacing: DSSpacing.xs) {
-                OnboardingPrimaryButton(mode == .create ? "Continue" : "Save", isLoading: isSubmitting,
+                OnboardingPrimaryButton(mode == .create ? String(localized: "Continue") : String(localized: "Save"), isLoading: isSubmitting,
                                         action: submit)
                     .disabled(!isValid || isSubmitting)
                 if let onSkip, claimFailed, !isSubmitting {
-                    OnboardingTextButton("Skip for now", action: onSkip)
+                    OnboardingTextButton(String(localized: "Skip for now"), action: onSkip)
                 }
             }
         }
@@ -82,7 +82,7 @@ struct ChooseUsernameView: View {
                    let image = UIImage(data: data) {
                     pickedImage = image
                 } else {
-                    showNotice(.failure("Photo unavailable", message: "That photo couldn't be loaded. Try another one."))
+                    showNotice(.failure(String(localized: "Photo unavailable"), message: String(localized: "That photo couldn't be loaded. Try another one.")))
                 }
                 pickerItem = nil
             }
@@ -130,8 +130,8 @@ struct ChooseUsernameView: View {
                         try await friends.setAvatar(image)
                     } catch {
                         showNotice(.failure(
-                            "Photo not uploaded",
-                            message: "Username saved, but the photo couldn't be uploaded. Add it from your profile."
+                            String(localized: "Photo not uploaded"),
+                            message: String(localized: "Username saved, but the photo couldn't be uploaded. Add it from your profile.")
                         ))
                     }
                 }

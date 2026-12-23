@@ -33,7 +33,7 @@ struct MorningRecapScreen: View {
                                     openingPhotoId: openingPhoto?.asset.id, openingImage: openingPhoto?.image,
                                     loadPhoto: NightPhotoStore.thumbnail(for:size:))
             } else if loaded {
-                DSEmptyState(systemImage: "moon.zzz", title: "This night is no longer here") {
+                DSEmptyState(systemImage: "moon.zzz", title: String(localized: "This night is no longer here")) {
                     Button("Close", action: done)
                         .buttonStyle(.dsPrimary)
                 }

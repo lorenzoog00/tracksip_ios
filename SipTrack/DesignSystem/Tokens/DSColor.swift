@@ -53,13 +53,14 @@ nonisolated enum DSColor {
     }
 
     /// The seven alcohol stages, Sober to Danger, for `IntoxicationStage`. A stage's colour
-    /// paints its BAC, its word and the camera on a live night. Sober is teal, so it never
-    /// reads as live green; Danger is the one dark enough for white on it.
+    /// paints its BAC, its word and the camera on a live night. Sober is a light leaf green,
+    /// lighter and more yellow than live's `success` so the two stay apart on the night that
+    /// starts Sober; Danger is the one dark enough for white on it.
     nonisolated enum Stage {
         /// The same seven as 0xRRGGBB, for what leaves the app as text (`hex`): the Live
         /// Activity's colour and the BAC history the lock screen syncs.
         nonisolated enum RGB {
-            static let sober: UInt32 = 0x5EE0C8
+            static let sober: UInt32 = 0x92E35F
             static let buzzed: UInt32 = 0xFFD60A
             static let tipsy: UInt32 = 0xFFA502
             static let impaired: UInt32 = 0xFF6348
@@ -76,7 +77,7 @@ nonisolated enum DSColor {
         static let veryDrunk = Color(rgb: RGB.veryDrunk)
         static let danger = Color(rgb: RGB.danger)
 
-        /// "#5EE0C8".
+        /// "#92E35F".
         static func hex(_ value: UInt32) -> String {
             String(format: "#%06X", value & 0xFFFFFF)
         }

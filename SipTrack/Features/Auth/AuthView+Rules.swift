@@ -32,6 +32,6 @@ extension AuthView {
     /// is never a mystery.
     nonisolated static func passwordHint(password: String, isSignUp: Bool) -> String? {
         guard isSignUp, !password.isEmpty, password.count < minimumPasswordLength else { return nil }
-        return "Use at least \(minimumPasswordLength) characters."
+        return String(localized: "Use at least \(minimumPasswordLength) characters.")
     }
 }

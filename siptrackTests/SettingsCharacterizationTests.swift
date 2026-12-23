@@ -46,6 +46,7 @@ struct SettingsCharacterizationTests {
             local.incognitoByDefault = false
             local.showBACOnPhotos = true
             state.profileStore.update(local)
+            state.profileStore.accountHas(edit: state.profileStore.edits)   // the account has it
 
             var cloud = UserProfile()
             cloud.sex = .male
@@ -80,6 +81,7 @@ struct SettingsCharacterizationTests {
             local.hapticsEnabled = false
             local.showCalories = false
             state.profileStore.update(local)
+            state.profileStore.accountHas(edit: state.profileStore.edits)   // the account has it
 
             // The account's copy always carries the defaults for these.
             state.cloudSync.apply(pull(UserProfile()))
@@ -95,6 +97,7 @@ struct SettingsCharacterizationTests {
     @Test func theAccountCanFinishSetupButNeverUndoIt() throws {
         try withAppState { state in
             state.profileStore.update(UserProfile())
+            state.profileStore.accountHas(edit: state.profileStore.edits)   // the account has it
             var cloud = UserProfile()
             cloud.onboardingComplete = true
             cloud.photoPostsNoticeSeen = true
@@ -144,6 +147,7 @@ struct SettingsCharacterizationTests {
             local.driverType = .commercial
             local.bacLimit = 0.00
             state.profileStore.update(local)
+            state.profileStore.accountHas(edit: state.profileStore.edits)   // the account has it
 
             var cloud = UserProfile()
             cloud.countryCode = "US"
@@ -229,9 +233,8 @@ struct SettingsCharacterizationTests {
 
     // MARK: - Closing the guided sign-up
 
-    /// What `OnboardingView.finish()` saves, and what a pull that raced it does: the
-    /// account stays set up, and the rest is the account's copy. That second part is why
-    /// `finish()` writes this run's answers again.
+    /// What `OnboardingView.finish()` saves, and what a pull that raced it does: nothing.
+    /// The answers have not reached the account, so its older copy does not replace them.
     @Test func closingTheGuidedSignUpLeavesTheAccountSetUp() throws {
         try withAppState { state in
             state.profileStore.update(UserProfile())
@@ -252,10 +255,10 @@ struct SettingsCharacterizationTests {
 
             #expect(state.profileStore.userProfile.onboardingComplete == true)
             #expect(screen(state) == .tabs)
-            #expect(state.profileStore.userProfile.weightKg == 70)
-            #expect(state.profileStore.userProfile.sex == .male)
-            #expect(state.profileStore.userProfile.disclaimerAcceptedAt == nil)
-            #expect(state.profileStore.userProfile.aiReportsEnabled == nil)
+            #expect(state.profileStore.userProfile.weightKg == 58)
+            #expect(state.profileStore.userProfile.sex == .female)
+            #expect(state.profileStore.userProfile.disclaimerAcceptedAt == acceptedAt)
+            #expect(state.profileStore.userProfile.aiReportsEnabled == true)
         }
     }
 

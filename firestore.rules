@@ -46,15 +46,21 @@ service cloud.firestore {
             && d.get('bac_limit', 0) is number
             && text(d.get('notes', ''), 4000)
             && d.get('incognito', false) is bool
-            && d.get('active_at', 0) is number;
+            && d.get('active_at', 0) is number
+            && d.get('stomach_state', 'empty') in ['empty', 'snack', 'fullMeal']
+            && d.get('stomach_at', 0) is number
+            && d.get('target_bac', 0) is number
+            && d.get('water', []) is list && d.get('water', []).size() <= 500
+            && d.get('food', []) is list && d.get('food', []).size() <= 500;
         }
         allow read, delete: if owner(uid);
         allow create: if owner(uid) && request.resource.data.keys().hasOnly([
-          'started_at', 'driving_mode', 'created_at', 'name', 'ended_at', 'bac_limit', 'notes', 'incognito'
+          'started_at', 'driving_mode', 'created_at', 'name', 'ended_at', 'bac_limit', 'notes', 'incognito',
+          'stomach_state', 'stomach_at', 'target_bac', 'water', 'food'
         ]) && validEvent(request.resource.data);
         allow update: if owner(uid) && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
           'started_at', 'driving_mode', 'created_at', 'name', 'ended_at', 'bac_limit', 'notes', 'incognito',
-          'active_at'
+          'active_at', 'stomach_state', 'stomach_at', 'target_bac', 'water', 'food'
         ]) && validEvent(request.resource.data);
       }
 
@@ -70,6 +76,7 @@ service cloud.firestore {
             && d.onboarding_complete is bool
             && d.get('height_cm', 0) is number
             && d.get('age', 0) is number
+            && d.get('birth_year', 0) is int
             && d.get('disclaimer_accepted_at', 0) is number
             && text(d.get('country_code', ''), 8)
             && text(d.get('country_detection_last_dismissed', ''), 8)
@@ -84,14 +91,14 @@ service cloud.firestore {
         }
         allow read, delete: if owner(uid);
         allow create: if owner(uid) && request.resource.data.keys().hasOnly([
-          'weight_kg', 'sex', 'onboarding_complete', 'height_cm', 'age',
+          'weight_kg', 'sex', 'onboarding_complete', 'height_cm', 'age', 'birth_year',
           'disclaimer_accepted_at', 'country_code', 'country_detection_last_dismissed',
           'country_detection_disabled', 'favorite_drink_ids', 'ai_reports_enabled',
           'incognito_by_default', 'share_stats_with_friends',
           'show_bac_on_photos', 'photo_posts_notice_seen'
         ]) && validProfile(request.resource.data);
         allow update: if owner(uid) && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-          'weight_kg', 'sex', 'onboarding_complete', 'height_cm', 'age',
+          'weight_kg', 'sex', 'onboarding_complete', 'height_cm', 'age', 'birth_year',
           'disclaimer_accepted_at', 'country_code', 'country_detection_last_dismissed',
           'country_detection_disabled', 'favorite_drink_ids', 'ai_reports_enabled',
           'incognito_by_default', 'share_stats_with_friends',

@@ -105,8 +105,8 @@ struct SummaryContent: View {
         if snapshot.peak != nil || snapshot.curve != nil {
             NightCurveCard(
                 headline: snapshot.peak.map {
-                    NightCurveCard.Headline(label: "Peak", value: $0.value, detail: Text($0.detail),
-                                            spoken: "Peak \($0.value), \($0.detail)")
+                    NightCurveCard.Headline(label: String(localized: "Peak"), value: $0.value, detail: Text($0.detail),
+                                            spoken: String(localized: "Peak \($0.value), \($0.detail)"))
                 },
                 curve: snapshot.curve, open: { actions.openChart(nil) }
             )
@@ -124,21 +124,21 @@ struct SummaryContent: View {
             EmptyView()
         case .oldReport:
             Button { actions.open(.analysis) } label: {
-                DSListRow("Night analysis", accessory: .chevron,
+                DSListRow(String(localized: "Night analysis"), accessory: .chevron,
                           leading: { DSIconTile(systemName: "sparkles") })
             }
             .buttonStyle(.dsListRow)
         case .enableAI:
             Button { actions.open(.enableAIReports) } label: {
-                DSListRow("Morning plan", subtitle: Text(MorningPlanDisplay.enableAILine),
+                DSListRow(String(localized: "Morning plan"), subtitle: Text(MorningPlanDisplay.enableAILine),
                           subtitleLineLimit: nil, accessory: .chevron, leading: { tile })
             }
             .buttonStyle(.dsListRow)
         case .tomorrow:
-            DSListRow("Morning plan", subtitle: Text("Ready tomorrow morning"), leading: { tile })
+            DSListRow(String(localized: "Morning plan"), subtitle: Text("Ready tomorrow morning"), leading: { tile })
                 .accessibilityElement(children: .combine)
         case .checkIn:
-            DSListRow("Morning plan", subtitle: Text("Tell us how you feel to get yours."),
+            DSListRow(String(localized: "Morning plan"), subtitle: Text("Tell us how you feel to get yours."),
                       subtitleLineLimit: nil,
                       leading: { tile },
                       trailing: {
@@ -146,12 +146,12 @@ struct SummaryContent: View {
                               .buttonStyle(.dsPill(.primary))
                       })
         case .building:
-            DSListRow("Morning plan", subtitle: Text("Building your plan…"),
+            DSListRow(String(localized: "Morning plan"), subtitle: Text("Building your plan…"),
                       leading: { tile }, trailing: { ProgressView() })
                 .accessibilityElement(children: .combine)
         case .plan(let headline, let isRecovery):
             Button { actions.open(.morningPlan) } label: {
-                DSListRow("Morning plan", subtitle: Self.planLine(headline: headline, isRecovery: isRecovery),
+                DSListRow(String(localized: "Morning plan"), subtitle: Self.planLine(headline: headline, isRecovery: isRecovery),
                           subtitleLineLimit: 2, accessory: .chevron, leading: { tile })
             }
             .buttonStyle(.dsListRow)
@@ -199,11 +199,11 @@ struct SummaryContent: View {
     /// "Recap · 6 photos".
     static func storyTitle(_ story: SummarySnapshot.Story) -> String {
         let total = story.photoCount
-        return total > 0 ? "Recap · \(total) \(total == 1 ? "photo" : "photos")" : "Recap"
+        return total > 0 ? (total == 1 ? String(localized: "Recap · 1 photo") : String(localized: "Recap · \(total) photos")) : String(localized: "Recap")
     }
 
     static func storySubtitle(_ story: SummarySnapshot.Story) -> String? {
-        story.photoCount == 0 ? "Your night in numbers." : nil
+        story.photoCount == 0 ? String(localized: "Your night in numbers.") : nil
     }
 
     // MARK: Sections
@@ -211,7 +211,7 @@ struct SummaryContent: View {
     @ViewBuilder
     private var moments: some View {
         if !snapshot.moments.isEmpty {
-            DSSectionLabel("Key moments")
+            DSSectionLabel(String(localized: "Key moments"))
             DSListGroup {
                 ForEach(snapshot.moments) { moment in
                     Button { actions.openChart(moment) } label: {
@@ -230,14 +230,14 @@ struct SummaryContent: View {
     @ViewBuilder
     private var comparison: some View {
         if let comparison = snapshot.comparison {
-            DSSectionLabel("Compared with your last \(comparison.count) nights")
+            DSSectionLabel(String(localized: "Compared with your last \(comparison.count) nights"))
             DSStatGrid {
-                DSStatCell(value: NightFormat.decimal(comparison.pace), label: "Standard drinks per hour",
-                           detail: "Usual \(NightFormat.decimal(comparison.usualPace))")
-                DSStatCell(value: NightFormat.decimal(comparison.water), label: "Glasses of water per drink",
-                           detail: "Usual \(NightFormat.decimal(comparison.usualWater))", tone: .water)
+                DSStatCell(value: NightFormat.decimal(comparison.pace), label: String(localized: "Standard drinks per hour"),
+                           detail: String(localized: "Usual \(NightFormat.decimal(comparison.usualPace))"))
+                DSStatCell(value: NightFormat.decimal(comparison.water), label: String(localized: "Glasses of water per drink"),
+                           detail: String(localized: "Usual \(NightFormat.decimal(comparison.usualWater))"), tone: .water)
             }
-            footnote("Pace uses the full logged duration. Your usual is the median. One glass is 250 mL.")
+            footnote(String(localized: "Pace uses the full logged duration. Your usual is the median. One glass is 250 mL."))
         }
     }
 
@@ -247,11 +247,11 @@ struct SummaryContent: View {
     private var details: some View {
         let burnCalories = snapshot.burns.isEmpty ? nil : snapshot.calories
         if !snapshot.log.isEmpty || burnCalories != nil {
-            DSSectionLabel("Details")
+            DSSectionLabel(String(localized: "Details"))
             DSListGroup {
                 if !snapshot.log.isEmpty {
                     Button { actions.open(.log) } label: {
-                        DSListRow("Log", subtitle: Text("Drinks, water and food"), accessory: .chevron,
+                        DSListRow(String(localized: "Log"), subtitle: Text("Drinks, water and food"), accessory: .chevron,
                                   leading: { DSIconTile(systemName: "list.bullet") },
                                   trailing: { DSListValue("\(snapshot.log.count)") })
                     }
@@ -270,7 +270,7 @@ struct SummaryContent: View {
                 }
             }
             if burnCalories != nil && showsBurns {
-                footnote("Estimates use fixed activity rates. Actual energy use varies.")
+                footnote(String(localized: "Estimates use fixed activity rates. Actual energy use varies."))
             }
         }
     }
@@ -279,7 +279,7 @@ struct SummaryContent: View {
         Button {
             withAnimation(reduceMotion ? nil : .snappy) { showsBurns.toggle() }
         } label: {
-            DSListRow("To burn \(calories) kcal", subtitle: Text("Running, cycling, swimming, walking"),
+            DSListRow(String(localized: "To burn \(calories) kcal"), subtitle: Text("Running, cycling, swimming, walking"),
                       subtitleLineLimit: nil,
                       accessory: .symbol(showsBurns ? "chevron.up" : "chevron.down"),
                       leading: { DSIconTile(systemName: "flame") })
@@ -291,7 +291,7 @@ struct SummaryContent: View {
 
     @ViewBuilder
     private var notesSection: some View {
-        DSSectionLabel("Notes")
+        DSSectionLabel(String(localized: "Notes"))
         // The note's own text, hidden, gives the field its height, so a long note or a large
         // text size grows the field instead of cutting it; a spare line keeps the last whole.
         Text(notes + "\n")

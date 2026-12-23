@@ -21,7 +21,7 @@ final class FakeCloudSync: CloudSyncService {
     func attempt(_ operation: () async throws -> Void) async -> Bool {
         do { try await operation(); return true } catch { return false }
     }
-    func pushEvent(_ event: NightEvent) async throws { try record(.event(event.id)) }
+    func pushEvent(_ event: NightEvent, logs: CloudNightLogs) async throws { try record(.event(event.id)) }
     func pushEntry(_ entry: DrinkEntry) async throws { try record(.entry(entry.id)) }
     func deleteEvent(_ id: String) async throws { try record(.deleteEvent(id)) }
     func deleteEntry(_ id: String) async throws { try record(.deleteEntry(id)) }
@@ -228,9 +228,9 @@ struct CloudSyncTests {
         let fake = FakeCloudSync()
         var uid: String? = "a"
         let push = CloudSync.push(fake, uid: { uid }) {}
-        push { try await fake.pushEvent(night("n1")) }
+        push { try await fake.pushEvent(night("n1"), logs: CloudNightLogs()) }
         uid = "b"
-        push { try await fake.pushEvent(night("n2")) }
+        push { try await fake.pushEvent(night("n2"), logs: CloudNightLogs()) }
         for _ in 0..<100 where fake.calls.isEmpty { await Task.yield() }
         #expect(fake.calls == [.event("n2")])
     }
@@ -253,6 +253,27 @@ struct CloudSyncTests {
 
             #expect(state.nightStore.entries.map(\.volumeOverrideMl) == [150, 150])
             #expect(state.nightStore.entries.map(\.abvOverride) == [12, 14])
+        }
+    }
+
+    @Test func aDrinkKeepsItsDoseOnAPhoneWhoseCatalogLacksItsType() async throws {
+        try await withAppState { state in
+            let house = DrinkType(id: "house", name: "House red", defaultVolumeMl: 150, defaultAbv: 12,
+                                  caloriesPerServing: 0, isPreset: false, icon: "wineglass",
+                                  defaultDrinkingDurationMinutes: 20)
+            state.drinkCatalog.customDrinkTypes = [house]
+            state.nightStore.events = [night("n1")]
+            let logged = state.nightOps.addDrink(eventId: "n1", drinkTypeId: "house")
+            let withType = state.nightStore.peakBAC(for: state.nightStore.events[0])
+
+            // Another phone that never got the type: only the drink itself travels.
+            state.drinkCatalog.customDrinkTypes = []
+
+            let entry = try #require(state.nightStore.entries.first { $0.id == logged })
+            #expect(entry.volumeOverrideMl == 150 && entry.abvOverride == 12)
+            #expect(withType > 0)
+            // Same dose; only how long the drink takes to finish falls back to the default.
+            #expect(abs(state.nightStore.peakBAC(for: state.nightStore.events[0]) - withType) < withType * 0.05)
         }
     }
 

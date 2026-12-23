@@ -28,7 +28,7 @@ struct FriendsListContent: View {
         List {
             Section {
                 if friends.isEmpty {
-                    DSListRow("No friends yet", subtitle: Text("Find someone to add."))
+                    DSListRow(String(localized: "No friends yet"), subtitle: Text("Find someone to add."))
                         .listRowInsets(EdgeInsets())
                         .listRowBackground(DSColor.surface)
                 }
@@ -44,7 +44,7 @@ struct FriendsListContent: View {
                         }
                 }
             } header: {
-                header("Your friends · \(friends.count)")
+                header(String(localized: "Your friends · \(friends.count)"))
             }
             if !snapshot.blocked.isEmpty {
                 Section {
@@ -54,7 +54,7 @@ struct FriendsListContent: View {
                             .listRowBackground(DSColor.surface)
                     }
                 } header: {
-                    header("Blocked · \(snapshot.blocked.count)")
+                    header(String(localized: "Blocked · \(snapshot.blocked.count)"))
                 }
             }
         }

@@ -31,6 +31,8 @@ final class ProfileStore {
     /// morning notifications. Connected by `AppLifecycle`.
     @ObservationIgnored var onAIReportsChanged: (_ on: Bool) -> Void = { _ in }
 
+    /// The number of the latest edit made here, for `accountHas(edit:)`.
+    @ObservationIgnored private(set) var edits = 0
     @ObservationIgnored private let storage: any ProfileStorage
     /// The country the phone's region says, for a profile that has none yet.
     @ObservationIgnored private let localeCountry: () -> LegalBACLimit?
@@ -55,6 +57,9 @@ final class ProfileStore {
     }
 
     func update(_ profile: UserProfile, explicitShareStats: Bool = false) {
+        var profile = profile
+        profile.accountLacksEdits = true
+        edits += 1
         userProfile = profile
         storage.saveUserProfile(profile)
         // Told after the write, not before it: a push re-reads the profile from disk, so
@@ -73,12 +78,17 @@ final class ProfileStore {
     /// One Settings change, saved at once. Keeps `bacLimit` on the country's limit, as the
     /// old Save Changes did, so code that reads it directly stays right.
     func updateSetting(_ change: (inout UserProfile) -> Void) {
+        edit { profile in
+            change(&profile)
+            if let country = LegalBACLimits.find(profile.countryCode) { profile.bacLimit = country.limit(for: profile.driverType) }
+        }
+    }
+
+    /// The profile with `change` made, saved through `update`.
+    func edit(explicitShareStats: Bool = false, _ change: (inout UserProfile) -> Void) {
         var profile = userProfile
         change(&profile)
-        if let country = LegalBACLimits.find(profile.countryCode) {
-            profile.bacLimit = country.limit(for: profile.driverType)
-        }
-        update(profile)
+        update(profile, explicitShareStats: explicitShareStats)
     }
 
     /// A control bound to one profile setting, saved through `updateSetting` as it changes.
@@ -102,20 +112,16 @@ final class ProfileStore {
     /// nothing changes.
     func setShareStatsWithFriends(_ on: Bool, signedIn: Bool) {
         guard signedIn, on != userProfile.shareStatsWithFriends else { return }
-        var profile = userProfile
-        profile.shareStatsWithFriends = on
         // The one save allowed to send share_stats_with_friends: true (`pushProfile` leaves
         // an "on" out otherwise, so a stale one can't overwrite the account's off).
-        update(profile, explicitShareStats: true)
+        edit(explicitShareStats: true) { $0.shareStatsWithFriends = on }
         onShareStatsChanged(on)
     }
 
     /// The whole profile, not `updateSetting`: the limit is left as it is.
     func setAIReportsEnabled(_ enabled: Bool) {
         guard userProfile.aiReportsEnabled != enabled else { return }
-        var profile = userProfile
-        profile.aiReportsEnabled = enabled
-        update(profile)
+        edit { $0.aiReportsEnabled = enabled }
         onAIReportsChanged(enabled)
     }
 
@@ -124,13 +130,8 @@ final class ProfileStore {
     }
 
     func toggleFavorite(id: String) {
-        var profile = userProfile
-        if profile.favoriteDrinkIds.contains(id) {
-            profile.favoriteDrinkIds.removeAll { $0 == id }
-        } else {
-            profile.favoriteDrinkIds.append(id)
-        }
-        update(profile)
+        let on = isFavorite(id)
+        edit { on ? $0.favoriteDrinkIds.removeAll { $0 == id } : $0.favoriteDrinkIds.append(id) }
     }
 
     // MARK: - Country detection
@@ -148,45 +149,50 @@ final class ProfileStore {
     /// Whether to present the sheet for this detection result: not for the country
     /// already stored, nor for the one last dismissed.
     func shouldPromptForDetectedCountry(_ code: String) -> Bool {
-        let p = userProfile
-        if p.countryDetectionDisabled { return false }
-        if code == p.countryCode { return false }
-        if let dismissed = p.countryDetectionLastDismissedCode, code == dismissed { return false }
-        return true
+        !userProfile.countryDetectionDisabled && code != userProfile.countryCode
+            && code != userProfile.countryDetectionLastDismissedCode
     }
 
     func applyDetectedCountry(_ country: LegalBACLimit) {
-        var p = userProfile
-        p.countryCode = country.countryCode
-        p.bacLimit = country.limit(for: p.driverType)
-        p.countryDetectionLastDismissedCode = nil
-        update(p)
+        edit {
+            $0.countryCode = country.countryCode
+            $0.bacLimit = country.limit(for: $0.driverType)
+            $0.countryDetectionLastDismissedCode = nil
+        }
     }
 
     /// "Keep mine" / "Got it": this country is not asked about again; a different one is.
     func dismissDetectedCountry(_ code: String) {
-        var p = userProfile
-        p.countryDetectionLastDismissedCode = code
-        update(p)
+        edit { $0.countryDetectionLastDismissedCode = code }
     }
 
     func disableCountryDetection() {
-        var p = userProfile
-        p.countryDetectionDisabled = true
-        update(p)
+        edit { $0.countryDetectionDisabled = true }
     }
 
     // MARK: - The account's copy
 
-    /// The account's copy wins for every synced field, with three exceptions. Setup and the
-    /// photo notice only ever go false → true, since a pull can race "Done" or "Got it"
-    /// before the write reaches the account. And the settings that never leave the phone
-    /// keep this phone's values (PR 183).
-    func mergeAccountCopy(_ cloud: UserProfile) {
+    /// The account's copy wins for every synced field, unless an edit made here has not
+    /// reached it. Setup and the photo notice only go false → true; the settings that never
+    /// leave the phone keep this phone's values; and a birth year the account only knows as
+    /// an age (`exactBirthYear` false) keeps this phone's. Only what the account lacks goes up.
+    func mergeAccountCopy(_ cloud: UserProfile, exactBirthYear: Bool = true) {
+        guard !userProfile.accountLacksEdits else { return }
         var merged = cloud
         if userProfile.onboardingComplete { merged.onboardingComplete = true }
         if userProfile.photoPostsNoticeSeen { merged.photoPostsNoticeSeen = true }
+        if !exactBirthYear, let mine = userProfile.birthYear { merged.birthYear = mine }
         merged.keepPhoneOnlySettings(from: userProfile)
-        update(merged)
+        let accountLacks = merged.onboardingComplete != cloud.onboardingComplete
+            || merged.photoPostsNoticeSeen != cloud.photoPostsNoticeSeen || (!exactBirthYear && merged.birthYear != nil)
+        if accountLacks { update(merged) } else { userProfile = merged; storage.saveUserProfile(merged) }
+    }
+
+    /// The account has edit number `edit`: once it is the latest, a pull may take the
+    /// account's copy again.
+    func accountHas(edit: Int) {
+        guard edit == edits, userProfile.accountLacksEdits else { return }
+        userProfile.accountLacksEdits = false
+        storage.saveUserProfile(userProfile)
     }
 }

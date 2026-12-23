@@ -11,22 +11,22 @@ struct AboutYouStep: View {
     private var currentYear: Int { Calendar.current.component(.year, from: Date()) }
 
     var body: some View {
-        OnboardingStepLayout("About you",
-                             message: "Your weight and sex set how your level is estimated.") {
+        OnboardingStepLayout(String(localized: "About you"),
+                             message: String(localized: "Your weight and sex set how your level is estimated.")) {
             VStack(alignment: .leading, spacing: DSSpacing.m) {
-                labelled("Biological sex") { sexMenu }
-                numberField("Weight", prompt: "e.g. 70", unit: "kg", field: .weight, text: $entry.weight)
+                labelled(String(localized: "Biological sex")) { sexMenu }
+                numberField(String(localized: "Weight"), prompt: String(localized: "e.g. 70"), unit: "kg", field: .weight, text: $entry.weight)
                 if entry.showsMore {
-                    numberField("Height · optional", prompt: "e.g. 175", unit: "cm", field: .height,
+                    numberField(String(localized: "Height · optional"), prompt: String(localized: "e.g. 175"), unit: "cm", field: .height,
                                 text: $entry.height)
-                    numberField("Birth year · optional", prompt: "e.g. 1995", unit: nil, field: .birthYear,
+                    numberField(String(localized: "Birth year · optional"), prompt: String(localized: "e.g. 1995"), unit: nil, field: .birthYear,
                                 text: $entry.birthYear)
                 } else {
                     DSListGroup {
                         Button {
                             entry.showsMore = true
                         } label: {
-                            DSListRow("Add height and birth year",
+                            DSListRow(String(localized: "Add height and birth year"),
                                       subtitle: Text("Optional. They make the estimate a little closer."),
                                       subtitleLineLimit: nil, accessory: .chevron)
                         }
@@ -57,11 +57,11 @@ struct AboutYouStep: View {
     private var sexMenu: some View {
         Menu {
             Picker("Biological sex", selection: $entry.sex) {
-                ForEach(Sex.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                ForEach(Sex.allCases, id: \.self) { Text(LocalizedStringKey($0.rawValue)).tag($0) }
             }
         } label: {
             HStack(spacing: DSSpacing.xs) {
-                Text(entry.sex.rawValue)
+                Text(LocalizedStringKey(entry.sex.rawValue))
                     .frame(maxWidth: .infinity, alignment: .leading)
                 Image(systemName: "chevron.up.chevron.down")
                     .dsText(.footnote, weight: .semibold)
@@ -71,7 +71,7 @@ struct AboutYouStep: View {
             .onboardingField()
         }
         .accessibilityLabel("Biological sex")
-        .accessibilityValue(entry.sex.rawValue)
+        .accessibilityValue(Text(LocalizedStringKey(entry.sex.rawValue)))
     }
 
     /// A field with its unit, and what is wrong with it once it is left, so "7" on the way

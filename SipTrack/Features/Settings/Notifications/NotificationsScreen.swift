@@ -23,7 +23,7 @@ struct NotificationsScreen: View {
 
     var body: some View {
         ScrollViewReader { scroll in
-            SettingsScrollPage("Notifications") {
+            SettingsScrollPage(String(localized: "Notifications")) {
                 if firebase.isSignedIn {
                     friendsSection
                     appNewsSection
@@ -52,18 +52,18 @@ struct NotificationsScreen: View {
     // MARK: Friends
 
     private var friendsSection: some View {
-        SettingsSection("Friends") {
-            DSToggleRow("A friend starts a night", isOn: prefBinding("friend_nights", \.friendNights))
-            DSToggleRow("Reactions", isOn: prefBinding("reactions", \.reactions))
-            DSToggleRow("Comments", isOn: prefBinding("comments", \.comments))
-            DSToggleRow("Replies & mentions", isOn: prefBinding("replies", \.replies))
+        SettingsSection(String(localized: "Friends")) {
+            DSToggleRow(String(localized: "A friend starts a night"), isOn: prefBinding("friend_nights", \.friendNights))
+            DSToggleRow(String(localized: "Reactions"), isOn: prefBinding("reactions", \.reactions))
+            DSToggleRow(String(localized: "Comments"), isOn: prefBinding("comments", \.comments))
+            DSToggleRow(String(localized: "Replies & mentions"), isOn: prefBinding("replies", \.replies))
         }
         .disabled(!prefsLoaded)
     }
 
     private var appNewsSection: some View {
         SettingsSection {
-            DSToggleRow("App news", isOn: prefBinding("app_news", \.appNews))
+            DSToggleRow(String(localized: "App news"), isOn: prefBinding("app_news", \.appNews))
         } footer: {
             Text("A notification when Tracksip has something new.")
         }
@@ -86,7 +86,7 @@ struct NotificationsScreen: View {
                         try await firebase.setNotificationPref(key, on: newValue)
                     } catch {
                         if prefs[keyPath: field] == newValue { prefs[keyPath: field] = !newValue }
-                        settings.showFailure("Couldn't save", message: error.localizedDescription)
+                        settings.showFailure(String(localized: "Couldn't save"), message: error.localizedDescription)
                     }
                 }
             }
@@ -104,24 +104,24 @@ struct NotificationsScreen: View {
     private var warningsOn: Bool { profileStore.userProfile.notifications.enabled }
 
     private var nightSection: some View {
-        SettingsSection("During a night") {
+        SettingsSection(String(localized: "During a night")) {
             if guideTarget == .calories {
-                SettingsGuideHint("Turn on safety warnings and set your nightly calorie limit.")
+                SettingsGuideHint(String(localized: "Turn on safety warnings and set your nightly calorie limit."))
             }
-            DSToggleRow("Safety warnings", isOn: profileStore.binding(\.notifications.enabled))
+            DSToggleRow(String(localized: "Safety warnings"), isOn: profileStore.binding(\.notifications.enabled))
                 .settingsGuideHighlight(guideTarget == .calories && !warningsOn)
             if warningsOn {
-                stepperRow("Drinks per hour", value: numbers.drinksPerHour, range: 1...10) {
+                stepperRow(String(localized: "Drinks per hour"), value: numbers.drinksPerHour, range: 1...10) {
                     numbers.set(.drinksPerHour, to: $0)
                 }
                 if profileStore.showsCalories {
-                    stepperRow("Calories per night", value: numbers.caloriesPerNight, range: 200...2000, step: 10) {
+                    stepperRow(String(localized: "Calories per night"), value: numbers.caloriesPerNight, range: 200...2000, step: 10) {
                         numbers.set(.caloriesPerNight, to: $0)
                     }
                     .settingsGuideHighlight(guideTarget == .calories)
                 }
-                DSToggleRow("Nearing my limit", isOn: profileStore.binding(\.notifications.bacApproachWarning))
-                DSToggleRow("Stage changes", isOn: profileStore.binding(\.notifications.stageChangeWarning))
+                DSToggleRow(String(localized: "Nearing my limit"), isOn: profileStore.binding(\.notifications.bacApproachWarning))
+                DSToggleRow(String(localized: "Stage changes"), isOn: profileStore.binding(\.notifications.stageChangeWarning))
             }
         } footer: {
             Text("Shown in the app while a night is running.")
@@ -143,8 +143,8 @@ struct NotificationsScreen: View {
     // MARK: Mornings
 
     private var morningsSection: some View {
-        SettingsSection("Mornings") {
-            SettingsLinkRow("Morning check-in", value: "With Coach") {
+        SettingsSection(String(localized: "Mornings")) {
+            SettingsLinkRow(String(localized: "Morning check-in"), value: String(localized: "With Coach")) {
                 CoachScreen()
             }
         } footer: {

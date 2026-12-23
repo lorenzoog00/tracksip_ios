@@ -37,7 +37,7 @@ struct PostHeader<Trailing: View>: View {
                         let end = item.night.endedAt ?? item.night.lastDrinkAt
                         let ago = FriendNightFormat.ago(now.timeIntervalSince(end))
                         Text(LiveNowLabel.ended(since: end, now: now))
-                            .accessibilityLabel(ago == "just now" ? "ended just now" : "ended \(ago)")
+                            .accessibilityLabel(ago == String(localized: "just now") ? "ended just now" : "ended \(ago)")
                     } else {
                         Text(PostStatusLabel.text(takenAt: item.post.takenAt, nightIsLive: false, now: now))
                             .accessibilityLabel(PostStatusLabel.spokenText(takenAt: item.post.takenAt,
@@ -84,7 +84,7 @@ struct PostHeader<Trailing: View>: View {
     }
 
     private var name: some View {
-        let label = Text(item.isMine ? "You" : item.profile.username)
+        let label = Text(item.isMine ? String(localized: "You") : item.profile.username)
             .dsText(.body, weight: .semibold)
             .foregroundStyle(DSColor.textPrimary)
             .lineLimit(1)

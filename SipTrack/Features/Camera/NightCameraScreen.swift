@@ -57,8 +57,11 @@ private struct NightCameraHost: View {
                 )
                 .transition(.opacity)
             } else {
-                NightCameraContent(model: model, actions: actions) { [session, reduceMotion] size in
-                    AnyView(DualCameraPreview(camera: session.camera, size: size, animatesSwap: !reduceMotion))
+                let camera = session.camera
+                NightCameraContent(model: model, actions: actions) {
+                    [camera, hasFront = camera.hasFront, frontIsMain = camera.frontIsMain, reduceMotion] size in
+                    AnyView(DualCameraPreview(camera: camera, size: size, hasFront: hasFront,
+                                              frontIsMain: frontIsMain, animatesSwap: !reduceMotion))
                 }
             }
         }
@@ -173,7 +176,7 @@ private struct NightCameraHost: View {
         Task {
             guard await session.shoot(stamp: stamp) == .failed else { return }
             playHaptic(.warning)
-            UIAccessibility.post(notification: .announcement, argument: "Couldn't take the photo. Try again.")
+            UIAccessibility.post(notification: .announcement, argument: String(localized: "Couldn't take the photo. Try again."))
         }
     }
 

@@ -11,16 +11,16 @@ struct DrinkDriveLimitScreen: View {
     private var profile: UserProfile { profileStore.userProfile }
 
     var body: some View {
-        SettingsScrollPage("Drink-drive limit") {
+        SettingsScrollPage(String(localized: "Drink-drive limit")) {
             SettingsSection {
                 countryRow
-                DSPickerRow("Driver type", selection: profileStore.binding(\.driverType),
+                DSPickerRow(String(localized: "Driver type"), selection: profileStore.binding(\.driverType),
                                   segments: DriverType.allCases.map { (value: $0, title: $0.displayName) },
                                   note: profile.driverType.sub)
                 if let country = LegalBACLimits.find(profile.countryCode) {
                     resolvedLimitRow(country)
                 } else {
-                    DSPickerRow("BAC limit", selection: profileStore.binding(\.bacLimit),
+                    DSPickerRow(String(localized: "BAC limit"), selection: profileStore.binding(\.bacLimit),
                                       segments: LegalBACLimits.manualChoices.map { (value: $0, title: BACFormat.percent($0, .limit)) })
                 }
             } footer: {
@@ -31,8 +31,8 @@ struct DrinkDriveLimitScreen: View {
                 }
             }
             SettingsSection {
-                DSToggleRow("Detect my country",
-                                  subtitle: "When you open Tracksip in another country, offer to switch to its limit.",
+                DSToggleRow(String(localized: "Detect my country"),
+                                  subtitle: String(localized: "When you open Tracksip in another country, offer to switch to its limit."),
                                   isOn: detectCountryBinding)
             }
         }
@@ -46,7 +46,7 @@ struct DrinkDriveLimitScreen: View {
                 Label("Not set", systemImage: "globe")
             }
             Divider()
-            ForEach(LegalBACLimits.all) { c in
+            ForEach(LegalBACLimits.all.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }) { c in
                 Button {
                     profileStore.updateSetting { $0.countryCode = c.countryCode }
                 } label: {
@@ -54,12 +54,12 @@ struct DrinkDriveLimitScreen: View {
                 }
             }
         } label: {
-            DSListRow("Country", size: .compact, accessory: .symbol("chevron.up.chevron.down"), trailing: {
+            DSListRow(String(localized: "Country"), size: .compact, accessory: .symbol("chevron.up.chevron.down"), trailing: {
                 if let c = LegalBACLimits.find(profile.countryCode) {
                     DSListValue("\(c.flagEmoji) \(c.name)")
                         .lineLimit(1)
                 } else {
-                    DSListValue("Not set")
+                    DSListValue(String(localized: "Not set"))
                 }
             })
         }
@@ -68,8 +68,8 @@ struct DrinkDriveLimitScreen: View {
 
     private func resolvedLimitRow(_ country: LegalBACLimit) -> some View {
         let resolved = country.limit(for: profile.driverType)
-        return DSListRow("Your limit", size: .compact, trailing: {
-            DSListValue(resolved == 0 ? "Zero tolerance" : BACFormat.percent(resolved, .limit) + " BAC")
+        return DSListRow(String(localized: "Your limit"), size: .compact, trailing: {
+            DSListValue(resolved == 0 ? String(localized: "Zero tolerance") : String(localized: "\(BACFormat.percent(resolved, .limit)) BAC"))
         })
         .accessibilityElement(children: .combine)
     }

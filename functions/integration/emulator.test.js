@@ -127,9 +127,11 @@ test("every shape the iOS client pushes is accepted", async () => {
   // Optional fields are optional: present-and-typed also passes.
   await assertSucceeds(setDoc(doc(client, "users/alice/night_events/b"), {
     ...EVENT, name: "Friday", ended_at: 2, bac_limit: 0.05, notes: "fun",
+    stomach_state: "snack", stomach_at: 1, target_bac: 0.06,
+    water: [{id: "w1", at: 1, ml: 250}], food: [{id: "f1", at: 1, type: "fullMeal"}],
   }));
   await assertSucceeds(setDoc(doc(client, "users/alice/profiles/alice"), {
-    ...PROFILE, height_cm: 180, age: 30, country_code: "MX",
+    ...PROFILE, height_cm: 180, age: 30, birth_year: 1996, country_code: "MX",
     favorite_drink_ids: ["beer"], ai_reports_enabled: true,
   }));
   // The photo settings, on create and then on update.
@@ -149,6 +151,8 @@ test("wrong types and unknown fields are rejected, not silently stored", async (
     {...EVENT, notes: "x".repeat(4001)}, // past the text cap
     {...EVENT, ai_report: "forged"}, // backend-only field
     {...EVENT, extra: 1}, // unknown field
+    {...EVENT, stomach_state: "full"}, // not a stomach state
+    {...EVENT, water: "lots"}, // a list field as string
     {started_at: 1}, // required fields missing
   ]) {
     await assertFails(setDoc(doc(client, "users/alice/night_events/c"), body));

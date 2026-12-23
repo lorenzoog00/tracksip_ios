@@ -69,17 +69,17 @@ nonisolated enum Cheers {
     /// "You posted within a minute of each other." / "You posted 3 minutes apart."
     static func apartLine(_ interval: TimeInterval) -> String {
         let minutes = FriendNightFormat.wholeMinutes(interval)
-        let lead = minutes < 1 ? "You posted within a minute of each other."
-            : (minutes == 1 ? "You posted a minute apart." : "You posted \(minutes) minutes apart.")
-        return lead + " Your two photos show together in the feed."
+        let lead = minutes < 1 ? String(localized: "You posted within a minute of each other.")
+            : (minutes == 1 ? String(localized: "You posted a minute apart.") : String(localized: "You posted \(minutes) minutes apart."))
+        return String(localized: "\(lead) Your two photos show together in the feed.")
     }
 
     /// "You and leo · cheers at 23:50".
     static func pairLine(friend: String, at time: String) -> String {
-        "You and \(friend) · cheers at \(time)"
+        String(localized: "You and \(friend) · cheers at \(time)")
     }
 
-    static func cheersButton(friend: String) -> String { "Cheers on \(friend)'s photo" }
+    static func cheersButton(friend: String) -> String { String(localized: "Cheers on \(friend)'s photo") }
 
     /// The friend for "leo is out too": while I'm out and can post, the friend out longest who
     /// has no ¡Salud! with me yet tonight. None while I'm not out.
@@ -92,8 +92,8 @@ nonisolated enum Cheers {
     }
 
     /// The card that invites a ¡Salud!: "leo is out too".
-    static func outToo(_ friend: String) -> String { "\(friend) is out too" }
-    static let outTooLine = "Post a photo at the same time and you cheers"
+    static func outToo(_ friend: String) -> String { String(localized: "\(friend) is out too") }
+    static let outTooLine = String(localized: "Post a photo at the same time and you cheers")
 }
 
 /// One card of the feed: a photo, or the photos of a night that has ended.
@@ -160,14 +160,14 @@ nonisolated enum FeedCards {
 nonisolated enum OutTonightCopy {
     /// "Out tonight · 4" while someone is out; "Out earlier" when every night shown has ended.
     static func heading(liveCount: Int) -> String {
-        liveCount > 0 ? "Out tonight · \(liveCount)" : LiveNowHeading.title(anyLive: false)
+        liveCount > 0 ? String(localized: "Out tonight · \(liveCount)") : LiveNowHeading.title(anyLive: false)
     }
 
     /// "out for 40 minutes", "out for 2 hours".
     static func spokenTimeOut(since start: Date, now: Date) -> String {
         let minutes = FriendNightFormat.wholeMinutes(now.timeIntervalSince(start))
-        if minutes < 60 { return minutes == 1 ? "out for 1 minute" : "out for \(minutes) minutes" }
+        if minutes < 60 { return minutes == 1 ? String(localized: "out for 1 minute") : String(localized: "out for \(minutes) minutes") }
         let hours = minutes / 60
-        return hours == 1 ? "out for 1 hour" : "out for \(hours) hours"
+        return hours == 1 ? String(localized: "out for 1 hour") : String(localized: "out for \(hours) hours")
     }
 }

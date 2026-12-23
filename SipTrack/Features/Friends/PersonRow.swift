@@ -89,7 +89,7 @@ struct PersonRow: View {
                     // "Pending" is quieter than the buttons that add someone, and still cancels.
                     .opacity(busy ? DSOpacity.disabled : action == .pending ? DSOpacity.pressed : 1)
                 if showsDecline, action == .accept {
-                    DSIconButton(systemName: "xmark", label: "Decline", size: .small, fill: .raised,
+                    DSIconButton(systemName: "xmark", label: String(localized: "Decline"), size: .small, fill: .raised,
                                  action: decline)
                         .opacity(busy ? DSOpacity.disabled : 1)
                 }

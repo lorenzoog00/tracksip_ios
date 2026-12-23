@@ -39,8 +39,8 @@ struct CountryDetectedSheet: View {
     private var header: some View {
         VStack(alignment: .leading, spacing: DSSpacing.xs) {
             DSIconTile(systemName: "location.fill")
-            OnboardingHeading(title: "We checked your location",
-                              message: "So we can apply the right drink-drive limit for where you are.")
+            OnboardingHeading(title: String(localized: "We checked your location"),
+                              message: String(localized: "So we can apply the right drink-drive limit for where you are."))
         }
     }
 
@@ -114,7 +114,7 @@ struct CountryDetectedSheet: View {
     }
 
     private var dontCheckAgain: some View {
-        OnboardingTextButton("Don't check again", action: onDontAskAgain)
+        OnboardingTextButton(String(localized: "Don't check again"), action: onDontAskAgain)
     }
 
     private static func flagEmoji(for code: String) -> String {

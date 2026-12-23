@@ -51,7 +51,7 @@ struct LearnContent: View {
             }
             .padding(.horizontal, DSSpacing.xxs)
 
-            DSSectionLabel("Intoxication stages")
+            DSSectionLabel(String(localized: "Intoxication stages"))
             DSListGroup {
                 ForEach(model.stages) { stage in
                     DSListRow(stage.name, subtitle: Text(stage.blurb), size: .compact, subtitleLineLimit: nil,
@@ -60,7 +60,7 @@ struct LearnContent: View {
                 }
             }
 
-            DSSectionLabel("Topics")
+            DSSectionLabel(String(localized: "Topics"))
             DSListGroup {
                 ForEach(model.topics) { topic in
                     topicRow(topic)
@@ -97,14 +97,14 @@ struct LearnContent: View {
                           leading: { DSIconTile(systemName: topic.systemImage, tint: topic.tint) })
             }
             .buttonStyle(.dsListRow)
-            .accessibilityValue(isOpen ? "Open" : "Closed")
+            .accessibilityValue(isOpen ? String(localized: "Open") : String(localized: "Closed"))
 
             if isOpen {
                 VStack(alignment: .leading, spacing: DSSpacing.s) {
                     Text(topic.body)
                         .dsText(.body, color: DSColor.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)
-                    DSSectionLabel("Sources")
+                    DSSectionLabel(String(localized: "Sources"))
                     ForEach(topic.sources) { source in
                         Link(destination: source.url) {
                             Label(source.title, systemImage: "arrow.up.right")

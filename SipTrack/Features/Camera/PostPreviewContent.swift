@@ -29,7 +29,7 @@ struct PostPreviewContent: View {
             // ✕ only before Post: once sent, the button says how it is going.
             CameraTopBar {
                 if model.phase == .ready {
-                    CameraGlyphButton(systemName: "xmark", label: "Discard photo", action: actions.discard)
+                    CameraGlyphButton(systemName: "xmark", label: String(localized: "Discard photo"), action: actions.discard)
                 }
             }
         } photo: { size in
@@ -44,7 +44,7 @@ struct PostPreviewContent: View {
         .animation(.easeOut(duration: 0.2), value: model.phase)
     }
 
-    private var buttonTitle: String { model.keepsOnPhone ? "Save" : "Post" }
+    private var buttonTitle: String { model.keepsOnPhone ? String(localized: "Save") : String(localized: "Post") }
 
     /// Placed by `DualCaptureLayout`, like the live preview just before and the post after.
     private func photo(size: CGSize) -> some View {
@@ -102,7 +102,7 @@ struct PostPreviewContent: View {
                 Text(model.phase == .posted ? "Posted" : "Saved")
             }
         case .slow:
-            closing("Still posting. You can close; it will finish on its own.")
+            closing(String(localized: "Still posting. You can close; it will finish on its own."))
         case .rejected(let reason):
             closing(reason)
         case .done:

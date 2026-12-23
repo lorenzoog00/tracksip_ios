@@ -65,12 +65,12 @@ struct NightShareCard: View {
             }
 
             DSStatGrid {
-                DSStatCell(value: "\(drinkCount)", label: "Drinks")
-                DSStatCell(value: NightFormat.decimal(standardDrinks), label: "Standard drinks")
+                DSStatCell(value: "\(drinkCount)", label: String(localized: "Drinks"))
+                DSStatCell(value: NightFormat.decimal(standardDrinks), label: String(localized: "Standard drinks"))
                 if let calories {
-                    DSStatCell(value: "\(Int(calories))", label: "Calories")
+                    DSStatCell(value: "\(Int(calories))", label: String(localized: "Calories"))
                 }
-                DSStatCell(value: "\(waterCount)", label: "Water", tone: .water)
+                DSStatCell(value: "\(waterCount)", label: String(localized: "Water"), tone: .water)
             }
 
             Spacer(minLength: 0)

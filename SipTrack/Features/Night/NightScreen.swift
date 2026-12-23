@@ -263,7 +263,7 @@ struct NightScreen: View {
     private func tally(_ drinkCount: Int, calories: String, balance: String, color: Color) -> some View {
         Button(action: explainHydration) {
             HStack(spacing: DSSpacing.xxs) {
-                Text("\(drinkCount) \(drinkCount == 1 ? "drink" : "drinks")\(calories) ·")
+                Text("\(drinkCount) \(drinkCount == 1 ? String(localized: "drink") : String(localized: "drinks"))\(calories) ·")
                 Text("water \(balance)").foregroundStyle(color)
                 Image(systemName: "info.circle")
             }
@@ -281,9 +281,9 @@ struct NightScreen: View {
         actions.showNotice(Notice(
             icon: "drop.fill",
             tone: .water,
-            title: "Hydration goal",
-            message: "Aim for one glass of water per drink you log. The number is glasses of water logged minus drinks logged.",
-            actions: [NoticeAction("Got it")]
+            title: String(localized: "Hydration goal"),
+            message: String(localized: "Aim for one glass of water per drink you log. The number is glasses of water logged minus drinks logged."),
+            actions: [NoticeAction(String(localized: "Got it"))]
         ))
     }
 
@@ -291,13 +291,13 @@ struct NightScreen: View {
         actions.showNotice(Notice(
             icon: "moon.zzz.fill",
             tone: .danger,
-            title: "End this night?",
-            message: "Your drinks stop being tracked and the summary is written. You can't reopen it.",
+            title: String(localized: "End this night?"),
+            message: String(localized: "Your drinks stop being tracked and the summary is written. You can't reopen it."),
             actions: [
                 // This screen turns into the summary as the night ends (`body`), under
                 // "Night over" (`NightOverHost`).
-                NoticeAction("End the night", kind: .destructive) { [actions, eventId] in actions.endNight(eventId) },
-                NoticeAction("Keep going", kind: .quiet)
+                NoticeAction(String(localized: "End the night"), kind: .destructive) { [actions, eventId] in actions.endNight(eventId) },
+                NoticeAction(String(localized: "Keep going"), kind: .quiet)
             ]
         ))
     }
@@ -333,12 +333,12 @@ struct NightScreen: View {
             if let entry = nights.drinkUndo.entry, entry.eventId == eventId {
                 let type = catalog.allDrinkTypes.first { $0.id == entry.drinkTypeId }
                 NightAddedToast(symbol: type?.sfSymbol ?? "cup.and.saucer.fill", tint: DSColor.accent,
-                                title: type?.name ?? "Drink", message: "added to your night",
+                                title: type?.name ?? String(localized: "Drink"), message: String(localized: "added to your night"),
                                 onUndo: actions.undoDrink)
                     .transition(.move(edge: .top).combined(with: .opacity))
             } else if let entry = nights.waterUndo.entry, entry.eventId == eventId {
                 NightAddedToast(symbol: "drop.fill", tint: DSColor.water,
-                                title: "Water · \(WaterAmount.text(entry.volumeMl))", message: "stay hydrated 💧",
+                                title: String(localized: "Water · \(WaterAmount.text(entry.volumeMl))"), message: String(localized: "stay hydrated 💧"),
                                 onUndo: actions.undoWater)
                     .transition(.move(edge: .top).combined(with: .opacity))
             }

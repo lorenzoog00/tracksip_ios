@@ -27,7 +27,7 @@ struct NightEvent: Codable, Identifiable, Hashable {
     }
 
     var displayName: String {
-        name?.isEmpty == false ? name! : "Night Out"
+        name.flatMap { $0.isEmpty ? nil : $0 } ?? String(localized: "Night Out")
     }
 }
 
