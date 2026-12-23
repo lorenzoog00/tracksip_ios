@@ -26,6 +26,8 @@ enum RecapVideo {
             if let image { shown.append((photo, image)) }
             progress(0.1 * Double(done + 1) / Double(max(1, picked.count)))
         }
+        // A night with photos, none of which read: a video of the numbers alone is not its recap.
+        if !picked.isEmpty, shown.isEmpty { throw ReelError.noPhotos }
         let video = MorningRecapContent.Model(
             title: model.title, heading: model.heading, photos: shown.map(\.photo), curve: model.curve,
             curveStart: model.curveStart, curveEnd: model.curveEnd, stats: model.stats, offersCheckIn: false)
@@ -182,7 +184,10 @@ private struct RecapVideoSharing: ViewModifier {
                 discardVideo()
                 progress = 0
                 do {
-                    let url = try await RecapVideo.make(request.model) { progress = $0 }
+                    // An update that lands after this video is done or cancelled is not the next one's.
+                    let url = try await RecapVideo.make(request.model) { value in
+                        if self.request?.id == request.id { progress = value }
+                    }
                     kept = url
                     made = MadeVideo(url: url)
                 } catch is CancellationError {

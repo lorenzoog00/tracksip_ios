@@ -16,8 +16,8 @@ struct NightPhotoFrame: View {
         } else {
             ZStack {
                 filled
-                    .blur(radius: 28, opaque: true)
-                    .overlay(Color.black.opacity(0.35))
+                    .blur(radius: DSSize.photoBackdropBlur, opaque: true)
+                    .overlay(DSColor.photoBackdrop)
                 Image(uiImage: image)
                     .resizable()
                     .scaledToFit()

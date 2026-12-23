@@ -6,7 +6,8 @@ nonisolated enum ReelError: LocalizedError {
     case noPhotos, encoding
 
     var errorDescription: String? {
-        self == .noPhotos ? "None of this night's photos could be read on this phone." : "The video could not be written. Try again."
+        self == .noPhotos ? String(localized: "None of this night's photos could be read on this phone.")
+            : String(localized: "The video could not be written. Try again.")
     }
 }
 
@@ -78,7 +79,8 @@ nonisolated private final class ReelJob: @unchecked Sendable {
     func start(_ done: CheckedContinuation<Void, Error>) {
         queue.async { [self] in
             self.done = done
-            input.requestMediaDataWhenReady(on: queue) { [self] in write() }
+            // Weak: a cancelled input never finishes, so it keeps its block, and the block the job.
+            input.requestMediaDataWhenReady(on: queue) { [weak self] in self?.write() }
         }
     }
 
