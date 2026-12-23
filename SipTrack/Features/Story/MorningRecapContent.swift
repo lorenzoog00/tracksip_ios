@@ -82,6 +82,8 @@ struct MorningRecapContent: View {
     @State private var images: [String: UIImage] = [:]
     @State private var parts: [String: (main: UIImage, inset: UIImage)] = [:]
     @State private var confirmsRemoval = false
+    /// A small photo is held: the header and strip fade, leaving the photo and the trash.
+    @State private var holding = false
     @State private var size = CGSize.zero
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.playHaptic) private var playHaptic
@@ -122,9 +124,12 @@ struct MorningRecapContent: View {
             .padding(.horizontal, DSSpacing.m)
             .padding(.top, DSSpacing.xs)
             .padding(.bottom, DSSpacing.m)
+            .opacity(holding ? 0 : 1)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: holding)
             // Over the strip: the trash it is dropped on rises from the bottom.
             if let id = editable(pages[current]), let shot = parts[id] {
-                RecapShotInset(parts: shot, edit: edit(id), remove: { confirmsRemoval = true }).id(id)
+                RecapShotInset(parts: shot, edit: edit(id), remove: { confirmsRemoval = true },
+                               holding: $holding).id(id)
             }
         }
         .foregroundStyle(DSColor.textPrimary)

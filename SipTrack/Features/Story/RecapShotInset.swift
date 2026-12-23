@@ -24,6 +24,8 @@ struct RecapShotInset: View {
     @Binding var edit: RecapShotEdit
     /// Dropped on the trash: asks before taking it out of the video.
     var remove: () -> Void = {}
+    /// Set while the photo is held, so the page clears around the trash.
+    @Binding var holding: Bool
     @GestureState(reset: PostInsetDrag.reset) private var drag: PostInsetDrag? = nil
     @State private var overTrash = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -66,6 +68,7 @@ struct RecapShotInset: View {
             .animation(reduceMotion ? nil : PostInsetDrag.settle, value: overTrash)
         }
         .ignoresSafeArea()
+        .onChange(of: drag == nil) { _, free in holding = !free }
     }
 
     private func small(rect: CGRect, scale: CGFloat) -> some View {
@@ -94,7 +97,7 @@ struct RecapShotInset: View {
     /// which grows and fills with red when the photo is over it.
     private func trashZone(at trash: CGPoint, height: CGFloat) -> some View {
         ZStack {
-            LinearGradient(colors: [.clear, DSColor.danger.opacity(overTrash ? 0.8 : 0.55)],
+            LinearGradient(colors: [.clear, DSColor.danger.opacity(overTrash ? 0.9 : 0.7)],
                            startPoint: .top, endPoint: .bottom)
                 .frame(height: height)
                 .frame(maxHeight: .infinity, alignment: .bottom)
@@ -103,6 +106,7 @@ struct RecapShotInset: View {
                 .foregroundStyle(DSColor.textPrimary)
                 .frame(width: DSSize.shortcut, height: DSSize.shortcut)
                 .background(Circle().fill(overTrash ? DSColor.danger : DSColor.background.opacity(0.5)))
+                .overlay(Circle().stroke(DSColor.textPrimary, lineWidth: DSSize.progressLine))
                 .scaleEffect(overTrash ? 1.3 : 1)
                 .position(trash)
         }
