@@ -39,7 +39,7 @@ struct SummaryScreenshotTests {
                                            actions: .inert)
                         }
                         .background(DSColor.background)
-                        .summaryToolbar(canExportReport: true, onShareCard: {}, onExportReport: {})
+                        .summaryToolbar(canExportReport: true, onShareVideo: {}, onExportReport: {})
                     }
             }
             .frame(width: ScreenshotRig.width, height: ScreenshotRig.phoneHeight)

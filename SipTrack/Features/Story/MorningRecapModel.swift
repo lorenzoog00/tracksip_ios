@@ -1,6 +1,6 @@
 import Foundation
 
-/// What the recap shows, worked out from the night: a cover, each photo with the level, the
+/// What the recap shows, worked out from the night: a heading, each photo with the level, the
 /// drink and the time it was taken at, and the night in numbers. No captions and no
 /// reactions; a photo gets a label only at the first drink, the peak and the end.
 extension MorningRecapContent.Model {
@@ -24,11 +24,10 @@ extension MorningRecapContent.Model {
         let drinks = review.drinkCount
 
         self.title = String(localized: "\(weekday) Night")
-        self.cover = Cover(
+        self.heading = Heading(
             date: start.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day()),
             line: [taken.isEmpty ? nil : String(localized: "\(taken.count) photos"), String(localized: "\(drinks) drinks"),
-                   String(localized: "\(NightReview.duration(minutes)) out")].compactMap { $0 }.joined(separator: " · "),
-            photoId: taken.first?.id)
+                   String(localized: "\(NightReview.duration(minutes)) out")].compactMap { $0 }.joined(separator: " · "))
         self.photos = zip(photos, labels).map { photo, label in
             var photo = photo
             photo.label = label

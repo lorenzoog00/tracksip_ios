@@ -1,17 +1,17 @@
 import SwiftUI
 import UIKit
 
-/// The morning after a night: a cover, the night's photos one at a time, then the night in
-/// numbers. Each photo fills the screen and carries one thin strip: the level, the drink
-/// and the time. Tapped through like a story: the right of the screen goes on, the left back.
+/// The morning after a night: the night's photos one at a time, then the night in numbers.
+/// Each photo fills the screen and carries one thin strip: the level, the drink and the
+/// time. Tapped through like a story: the right of the screen goes on, the left back. Every
+/// tap counts, however fast: the photos on either side are already loaded.
 struct MorningRecapContent: View {
     struct Model {
-        struct Cover {
+        struct Heading {
             /// "Fri, Dec 20".
             let date: String
             /// "14 photos · 6 drinks · 6h 12m out".
             let line: String
-            let photoId: String?
         }
 
         struct Photo: Identifiable {
@@ -45,7 +45,7 @@ struct MorningRecapContent: View {
 
         /// "Friday Night".
         let title: String
-        let cover: Cover
+        let heading: Heading
         let photos: [Photo]
         let curve: [(date: Date, value: Double)]
         let curveStart: Date
@@ -54,16 +54,18 @@ struct MorningRecapContent: View {
         /// The morning notification opened it: it ends on "How are you feeling?".
         var offersCheckIn: Bool
 
-        var pages: [Page] { [.cover] + photos.indices.map { .photo($0) } + [.summary] }
+        var pages: [Page] { photos.indices.map { .photo($0) } + [.summary] }
     }
 
     struct Actions {
         var close: () -> Void = {}
         var checkIn: () -> Void = {}
+        /// Makes the recap's video and opens the share sheet; nil hides Share.
+        var share: (() -> Void)? = nil
     }
 
     enum Page: Hashable {
-        case cover, photo(Int), summary
+        case photo(Int), summary
     }
 
     let model: Model
@@ -73,14 +75,13 @@ struct MorningRecapContent: View {
     @State private var index: Int
     @State private var images: [String: UIImage] = [:]
     @State private var size = CGSize.zero
-    @Environment(\.displayScale) private var displayScale
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.playHaptic) private var playHaptic
 
     /// - Parameters:
-    ///   - start: The page it opens on; a photo by its id opens on that photo, with
-    ///     `openingImage` already drawn.
-    init(model: Model, actions: Actions = Actions(), start: Page = .cover, openingPhotoId: String? = nil,
+    ///   - start: The page it opens on, the first photo by default; a photo by its id opens
+    ///     on that photo, with `openingImage` already drawn.
+    init(model: Model, actions: Actions = Actions(), start: Page = .photo(0), openingPhotoId: String? = nil,
          openingImage: UIImage? = nil,
          loadPhoto: @escaping (String, CGSize) -> AsyncStream<UIImage> = { _, _ in AsyncStream { $0.finish() } }) {
         self.model = model
@@ -100,7 +101,7 @@ struct MorningRecapContent: View {
         ZStack {
             DSColor.background.ignoresSafeArea()
             backdrop(pages[current])
-            tapZones(current: current, count: pages.count)
+            tapZones(count: pages.count)
             VStack(alignment: .leading, spacing: 0) {
                 top(current: current, count: pages.count)
                 Spacer(minLength: DSSpacing.l)
@@ -112,114 +113,40 @@ struct MorningRecapContent: View {
         }
         .foregroundStyle(DSColor.textPrimary)
         .onGeometryChange(for: CGSize.self) { $0.size } action: { size = $0 }
-        .task(id: current) { await loadPhotos(around: current, in: pages) }
+        // Waits for the size, so the first photos are not loaded at a single pixel.
+        .task(id: PhotoWindow(page: current, size: size)) { await loadPhotos(around: current, in: pages) }
     }
 
     // MARK: Pages
 
     @ViewBuilder
     private func backdrop(_ page: Page) -> some View {
-        let id: String? = switch page {
-        case .cover: model.cover.photoId
-        case .photo(let i): model.photos[i].id
-        case .summary: nil
-        }
-        if let id, let image = images[id] {
-            GeometryReader { geometry in
-                NightPhotoFrame(image: image, size: geometry.size)
-            }
-            .overlay {
-                LinearGradient(stops: [
-                    .init(color: DSColor.background.opacity(page == .cover ? 0.55 : 0.35), location: 0),
-                    .init(color: .clear, location: page == .cover ? 0.3 : 0.15),
-                    .init(color: .clear, location: 0.55),
-                    .init(color: DSColor.background.opacity(0.85), location: 1),
-                ], startPoint: .top, endPoint: .bottom)
-            }
-            .ignoresSafeArea()
-            .accessibilityHidden(true)
+        if case .photo(let i) = page, let image = images[model.photos[i].id] {
+            RecapBackdrop(image: image)
+                .id(model.photos[i].id)
+                .transition(.opacity)
         }
     }
 
     @ViewBuilder
     private func overlay(_ page: Page) -> some View {
         switch page {
-        case .cover: cover
-        case .photo(let i): photo(model.photos[i])
+        case .photo(let i): RecapPhotoStrip(photo: model.photos[i])
         case .summary: summary
         }
-    }
-
-    private var cover: some View {
-        VStack(alignment: .leading, spacing: DSSpacing.xs) {
-            Text(model.cover.date)
-                .dsText(.caption, color: DSColor.textSecondary)
-            Text(model.title)
-                .dsText(.largeTitle, color: DSColor.textPrimary)
-            Text(model.cover.line)
-                .dsText(.body, color: DSColor.textSecondary)
-            Text("Tap to open")
-                .dsText(.footnote, color: DSColor.textTertiary)
-                .padding(.top, DSSpacing.m)
-        }
-        .accessibilityElement(children: .combine)
-    }
-
-    private func photo(_ photo: Model.Photo) -> some View {
-        VStack(alignment: .leading, spacing: DSSpacing.s) {
-            if let label = photo.label {
-                Text(LocalizedStringKey(label.rawValue))
-                    .dsText(.caption, color: DSColor.textPrimary)
-            }
-            Rectangle()
-                .fill(DSColor.separator)
-                .frame(height: DSSize.hairline)
-            HStack(alignment: .top, spacing: DSSpacing.s) {
-                column(Text(photo.bacText) + Text("%").font(.footnote), tint: DSColor.accent) {
-                    HStack(spacing: DSSpacing.xxs) {
-                        Circle()
-                            .fill(IntoxicationStage.stage(for: photo.bac).color)
-                            .frame(width: DSSize.dot, height: DSSize.dot)
-                        Text(photo.stage)
-                    }
-                }
-                divider
-                column(Text("\(photo.drinkNumber)"), tint: DSColor.textPrimary) { Text(photo.drinkName) }
-                divider
-                column(Text(photo.time), tint: DSColor.textPrimary) { Text(photo.period) }
-            }
-            .fixedSize(horizontal: false, vertical: true)
-        }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Self.spoken(photo))
-    }
-
-    private func column(_ value: Text, tint: Color, @ViewBuilder detail: () -> some View) -> some View {
-        VStack(alignment: .leading, spacing: DSSpacing.xxs) {
-            value
-                .dsNumber(.largeTitle, weight: .light, color: tint)
-                .lineLimit(1)
-                .minimumScaleFactor(0.5)
-            detail()
-                .dsText(.footnote, color: DSColor.textSecondary)
-                .lineLimit(1)
-                .minimumScaleFactor(0.6)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    private var divider: some View {
-        Rectangle()
-            .fill(DSColor.separator)
-            .frame(width: DSSize.hairline)
     }
 
     private var summary: some View {
         VStack(alignment: .leading, spacing: DSSpacing.l) {
             ScrollView {
                 VStack(alignment: .leading, spacing: DSSpacing.l) {
-                    Text(model.title)
-                        .dsText(.largeTitle, color: DSColor.textPrimary)
+                    VStack(alignment: .leading, spacing: DSSpacing.xxs) {
+                        Text(model.title)
+                            .dsText(.largeTitle, color: DSColor.textPrimary)
+                        Text(model.heading.line)
+                            .dsText(.body, color: DSColor.textSecondary)
+                    }
+                    .accessibilityElement(children: .combine)
                     DSSparkline(values: model.curve, marks: model.photos.map(\.timestamp),
                                 from: model.curveStart, to: model.curveEnd)
                     DSStatGrid {
@@ -241,6 +168,12 @@ struct MorningRecapContent: View {
                 } else {
                     Button("Done", action: actions.close)
                         .buttonStyle(.dsPrimary)
+                    if let share = actions.share {
+                        Button(action: share) {
+                            Label("Share video", systemImage: "square.and.arrow.up")
+                        }
+                        .buttonStyle(.dsSecondary)
+                    }
                 }
             }
         }
@@ -249,7 +182,7 @@ struct MorningRecapContent: View {
     // MARK: Moving
 
     private func top(current: Int, count: Int) -> some View {
-        HStack(spacing: DSSpacing.s) {
+        VStack(alignment: .leading, spacing: DSSpacing.s) {
             HStack(spacing: DSSpacing.xxs) {
                 ForEach(0..<count, id: \.self) { i in
                     Capsule()
@@ -262,24 +195,34 @@ struct MorningRecapContent: View {
             .accessibilityValue("Page \(current + 1) of \(count)")
             .accessibilityAdjustableAction { direction in
                 switch direction {
-                case .increment: move(to: current + 1, from: current)
-                case .decrement: move(to: current - 1, from: current)
+                case .increment: move(by: 1)
+                case .decrement: move(by: -1)
                 @unknown default: break
                 }
             }
-            DSIconButton(systemName: "xmark", label: "Close", size: .small, action: actions.close)
+            HStack(spacing: DSSpacing.s) {
+                // The summary carries the name in large.
+                RecapHeading(title: model.title, date: model.heading.date)
+                    .opacity(pages[current] == .summary ? 0 : 1)
+                Spacer(minLength: 0)
+                if let share = actions.share {
+                    DSIconButton(systemName: "square.and.arrow.up", label: "Share video", size: .small,
+                                 action: share)
+                }
+                DSIconButton(systemName: "xmark", label: "Close", size: .small, action: actions.close)
+            }
         }
     }
 
-    private func tapZones(current: Int, count: Int) -> some View {
+    private func tapZones(count: Int) -> some View {
         GeometryReader { geometry in
             HStack(spacing: 0) {
-                Button { move(to: current - 1, from: current) } label: {
+                Button { move(by: -1) } label: {
                     Color.clear.contentShape(Rectangle())
                 }
                 .frame(width: geometry.size.width * 0.35)
                 .accessibilityLabel("Previous")
-                Button { move(to: current + 1, from: current) } label: {
+                Button { move(by: 1) } label: {
                     Color.clear.contentShape(Rectangle())
                 }
                 .accessibilityLabel("Next")
@@ -289,10 +232,14 @@ struct MorningRecapContent: View {
         .ignoresSafeArea()
     }
 
-    private func move(to target: Int, from current: Int) {
+    /// From the page the recap is on now, not the one last drawn: a second tap before the
+    /// screen catches up still moves another page.
+    private func move(by step: Int) {
         let pages = pages
-        guard pages.indices.contains(target), target != current else { return }
-        withAnimation(reduceMotion ? nil : .smooth(duration: 0.3)) { index = target }
+        let current = min(index, pages.count - 1)
+        let target = current + step
+        guard pages.indices.contains(target) else { return }
+        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.15)) { index = target }
         playHaptic(.storyAdvance(bacDelta: abs(bac(of: pages[target]) - bac(of: pages[current]))))
     }
 
@@ -301,19 +248,19 @@ struct MorningRecapContent: View {
         return 0
     }
 
-    /// The page's photo first, then its neighbours; the others are let go.
+    /// The page's photo first, then the next two and the one before; the others are let go.
+    /// Taps run ahead of the loading, so a neighbour is usually there before it is shown.
     private func loadPhotos(around current: Int, in pages: [Page]) async {
-        let ids = [current, current + 1, current - 1].filter(pages.indices.contains).compactMap { i -> String? in
-            switch pages[i] {
-            case .cover: model.cover.photoId
-            case .photo(let p): model.photos[p].id
-            case .summary: nil
+        guard size.width > 0, size.height > 0 else { return }
+        let ids = [current, current + 1, current + 2, current - 1].filter(pages.indices.contains)
+            .compactMap { i -> String? in
+                if case .photo(let p) = pages[i] { return model.photos[p].id }
+                return nil
             }
-        }
         images = images.filter { ids.contains($0.key) }
-        let target = CGSize(width: max(1, size.width * displayScale), height: max(1, size.height * displayScale))
         for id in ids where images[id] == nil || images[id] === openingImage {
-            for await image in loadPhoto(id, target) {
+            // `loadPhoto` takes the screen in points and loads it at the phone's scale.
+            for await image in loadPhoto(id, size) {
                 guard !Task.isCancelled else { return }
                 images[id] = image
             }
@@ -328,4 +275,10 @@ struct MorningRecapContent: View {
          "\(BACFormat.spoken(photo.bac)), \(photo.stage)"]
             .compactMap { $0 }.map(\.sentence).joined(separator: " ")
     }
+}
+
+/// What the photos around a page are loaded for: the page, at the screen's size.
+private struct PhotoWindow: Equatable {
+    let page: Int
+    let size: CGSize
 }

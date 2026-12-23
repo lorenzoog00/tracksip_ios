@@ -25,11 +25,14 @@ struct MorningRecapScreen: View {
     @Environment(\.dismiss) private var dismiss
     @State private var model: MorningRecapContent.Model?
     @State private var loaded = false
+    @State private var sharing: RecapVideoRequest?
 
     var body: some View {
         Group {
             if let model {
-                MorningRecapContent(model: model, actions: .init(close: done, checkIn: { checkIn?() }),
+                MorningRecapContent(model: model,
+                                    actions: .init(close: done, checkIn: { checkIn?() },
+                                                   share: { sharing = RecapVideoRequest(model: model) }),
                                     openingPhotoId: openingPhoto?.asset.id, openingImage: openingPhoto?.image,
                                     loadPhoto: NightPhotoStore.thumbnail(for:size:))
             } else if loaded {
@@ -41,6 +44,7 @@ struct MorningRecapScreen: View {
                 DSColor.background.ignoresSafeArea()
             }
         }
+        .sharesRecapVideo($sharing)
         .toolbar(.hidden, for: .navigationBar)
         .statusBarHidden()
         // Full screen, like the night screen: no tab bar over the recap.
