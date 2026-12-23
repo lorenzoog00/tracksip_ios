@@ -4599,6 +4599,16 @@
         }
       }
     },
+    "Create video" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Crear video"
+          }
+        }
+      }
+    },
     "Create your account" : {
       "localizations" : {
         "es" : {
@@ -5043,6 +5053,16 @@
         }
       }
     },
+    "Drag the small photo to a corner. Tap it to swap or remove it." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Arrastra la foto pequeña a una esquina. Tócala para cambiarla o quitarla."
+          }
+        }
+      }
+    },
     "Drag to replay your night" : {
       "localizations" : {
         "es" : {
@@ -5401,6 +5421,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Editar bebida"
+          }
+        }
+      }
+    },
+    "Edit your video" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Edita tu video"
           }
         }
       }
@@ -11333,6 +11363,16 @@
         }
       }
     },
+    "Remove from video" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quitar del video"
+          }
+        }
+      }
+    },
     "Remove number" : {
       "localizations" : {
         "es" : {
@@ -11349,6 +11389,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Quitar foto"
+          }
+        }
+      }
+    },
+    "Remove the small photo from the video?" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¿Quitar la foto pequeña del video?"
           }
         }
       }
@@ -13807,6 +13857,16 @@
         }
       }
     },
+    "This photo goes in as it was taken." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esta foto va tal como la tomaste."
+          }
+        }
+      }
+    },
     "This photo is no longer available" : {
       "localizations" : {
         "es" : {
@@ -15505,6 +15565,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Tú y %@ · ¡salud! a las %@"
+          }
+        }
+      }
+    },
+    "You can't undo this: the video will stay like this, with only the big photo. Your photos aren't deleted." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se puede deshacer: así quedará el video, solo con la foto grande. Tus fotos no se borran."
           }
         }
       }

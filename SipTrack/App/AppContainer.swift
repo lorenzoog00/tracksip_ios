@@ -39,7 +39,8 @@ final class AppContainer {
     /// What every night camera reads and does: the stamp, whether a shot posts, and posting it.
     let nightCamera: NightCameraStore
     /// Each night's photos for its recap.
-    let nightStories = NightStoryStore(storage: DataStore.shared, photos: { NightPhotoStore.assets(eventId: $0) })
+    let nightStories = NightStoryStore(storage: DataStore.shared, photos: { NightPhotoStore.assets(eventId: $0) },
+                                       parts: { await NightPhotoParts.load($0) })
 
     // The app's shell: what the tab bar, the launch logo and the root read and report.
     /// The centre's sheet and camera, up or on their way down.

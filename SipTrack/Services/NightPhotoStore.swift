@@ -77,6 +77,49 @@ nonisolated enum NightPhotoStore {
     static func delete(id: String) {
         guard let url = fileURL(for: id) else { return }
         try? FileManager.default.removeItem(at: url)
+        for part in [partURL(id, "main"), partURL(id, "inset")] { if let part { try? FileManager.default.removeItem(at: part) } }
+    }
+
+    // MARK: - The two photos of a shot
+
+    /// Keeps a shot's big and small photos apart, beside the photo that has both, so the
+    /// recap's video can move the small one or leave it out: `<night>/Parts/<photo>.main.jpg`.
+    /// A folder has no photo's extension, so `assets` never lists one.
+    /// Nothing when the photo is gone: a night deleted during a download stays deleted.
+    static func saveParts(main: Data, inset: Data, for id: String) {
+        guard let photo = fileURL(for: id), FileManager.default.fileExists(atPath: photo.path),
+              let mainURL = partURL(id, "main"), let insetURL = partURL(id, "inset") else { return }
+        try? FileManager.default.createDirectory(at: mainURL.deletingLastPathComponent(), withIntermediateDirectories: false)
+        try? main.write(to: mainURL, options: [.atomic, .completeFileProtection])
+        try? inset.write(to: insetURL, options: [.atomic, .completeFileProtection])
+    }
+
+    /// The big and small photos of a shot, when this phone keeps them apart: no larger than
+    /// the video's page, so twelve of them fit in memory.
+    static func parts(for id: String) async -> (main: UIImage, inset: UIImage)? {
+        guard let mainURL = partURL(id, "main"), let insetURL = partURL(id, "inset") else { return nil }
+        return await Task.detached(priority: .userInitiated) {
+            guard let main = UIImage(contentsOfFile: mainURL.path), let inset = UIImage(contentsOfFile: insetURL.path)
+            else { return nil }
+            let page = CGSize(width: ReelPlan.canvas.width * ReelPlan.scale, height: ReelPlan.canvas.height * ReelPlan.scale)
+            let small = CGSize(width: page.width / 2, height: page.height / 2)
+            return (main.preparingThumbnail(of: aspectFill(main.size, into: page)) ?? main,
+                    inset.preparingThumbnail(of: aspectFill(inset.size, into: small)) ?? inset)
+        }.value
+    }
+
+    /// The two JPEGs kept for a shot: the big one no larger than the night's photo.
+    static func partJPEGs(main: UIImage, inset: UIImage?) -> (main: Data, inset: Data)? {
+        guard let inset, let main = resized(main, maxSide: maxSide).jpegData(compressionQuality: 0.85),
+              let small = resized(inset, maxSide: maxSide / 2).jpegData(compressionQuality: 0.85) else { return nil }
+        return (main, small)
+    }
+
+    private static func partURL(_ id: String, _ part: String) -> URL? {
+        guard let photo = fileURL(for: id) else { return nil }
+        let name = (photo.lastPathComponent as NSString).deletingPathExtension
+        return photo.deletingLastPathComponent().appendingPathComponent("Parts", isDirectory: true)
+            .appendingPathComponent("\(name).\(part).jpg")
     }
 
     /// Tests' clean-up. The app deletes a night's folder through `DataStore`.

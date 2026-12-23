@@ -153,8 +153,8 @@ struct RecapVideoPlate: View {
 }
 
 extension View {
-    /// Makes the recap's video when `request` is set, with a progress cover that can cancel
-    /// it, then opens the share sheet with the file.
+    /// Opens the video's editor when `request` is set, then makes the video with a progress
+    /// cover that can cancel it, then opens the share sheet with the file.
     func sharesRecapVideo(_ request: Binding<RecapVideoRequest?>) -> some View {
         modifier(RecapVideoSharing(request: request))
     }
@@ -168,6 +168,12 @@ struct RecapVideoRequest: Identifiable {
 
 private struct RecapVideoSharing: ViewModifier {
     @Binding var request: RecapVideoRequest?
+    @Environment(NightStoryStore.self) private var stories
+    /// The request the editor let through, being made.
+    @State private var making: RecapVideoRequest?
+    @State private var shots: [RecapEditShot] = []
+    /// Kept while the screen is, so a second Share starts from the first one's edits.
+    @State private var edits: [String: RecapShotEdit] = [:]
     @State private var progress = 0.0
     @State private var made: MadeVideo?
     /// The file last made, deleted when its share is done or another is made.
@@ -177,16 +183,37 @@ private struct RecapVideoSharing: ViewModifier {
     func body(content: Content) -> some View {
         content
             .overlay {
-                if request != nil { making }
+                if making != nil { makingCover }
+            }
+            // The editor's photos go with it, so the next one never opens on them.
+            .fullScreenCover(item: $request, onDismiss: { if making == nil { shots = [] } }) { request in
+                RecapVideoEditor(shots: shots, edits: $edits, cancel: { self.request = nil }) {
+                    making = request
+                    self.request = nil
+                }
             }
             .task(id: request?.id) {
                 guard let request else { return }
+                let picked = RecapVideo.spread(request.model.photos, upTo: RecapVideo.maxPhotos)
+                shots = picked.map { RecapEditShot(id: $0.id) }
+                for (i, photo) in picked.enumerated() {
+                    let parts = await stories.parts(of: photo.id)
+                    if shots.indices.contains(i), shots[i].id == photo.id { shots[i] = RecapEditShot(id: photo.id, parts: parts, isLoading: false) }
+                }
+            }
+            .task(id: making?.id) {
+                guard let request = making else { return }
                 discardVideo()
                 progress = 0
+                let photos = await edited()
+                shots = []
                 do {
                     // An update that lands after this video is done or cancelled is not the next one's.
-                    let url = try await RecapVideo.make(request.model) { value in
-                        if self.request?.id == request.id { progress = value }
+                    let url = try await RecapVideo.make(request.model, loadPhoto: { id, size in
+                        guard let photo = photos[id] else { return NightPhotoStore.thumbnail(for: id, size: size) }
+                        return AsyncStream { $0.yield(photo); $0.finish() }
+                    }) { value in
+                        if self.making?.id == request.id { progress = value }
                     }
                     kept = url
                     made = MadeVideo(url: url)
@@ -194,7 +221,7 @@ private struct RecapVideoSharing: ViewModifier {
                 } catch {
                     failure = error.localizedDescription
                 }
-                if self.request?.id == request.id { self.request = nil }
+                if self.making?.id == request.id { self.making = nil }
             }
             // The file goes once the share is done, not when the sheet closes: AirDrop or an
             // app may still be reading it then.
@@ -212,13 +239,24 @@ private struct RecapVideoSharing: ViewModifier {
         kept = nil
     }
 
-    private var making: some View {
+    /// The photos the editor changed, drawn off the main actor under the progress cover.
+    private func edited() async -> [String: UIImage] {
+        let changed = shots.compactMap { shot -> (String, RecapShotEdit, UIImage, UIImage)? in
+            guard let parts = shot.parts, let edit = edits[shot.id], edit != RecapShotEdit() else { return nil }
+            return (shot.id, edit, parts.main, parts.inset)
+        }
+        return await Task.detached(priority: .userInitiated) {
+            Dictionary(uniqueKeysWithValues: changed.map { ($0.0, $0.1.image(main: $0.2, inset: $0.3)) })
+        }.value
+    }
+
+    private var makingCover: some View {
         VStack(spacing: DSSpacing.m) {
             Text("Making your video")
                 .dsText(.headline, color: DSColor.textPrimary)
             ProgressView(value: progress)
                 .tint(DSColor.accent)
-            Button("Cancel") { request = nil }
+            Button("Cancel") { making = nil }
                 .buttonStyle(.dsSecondary)
         }
         .padding(DSSpacing.xl)

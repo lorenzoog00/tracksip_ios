@@ -360,6 +360,8 @@ nonisolated struct CapturedJPEGs {
     /// nil when not uploading, or when the photo can't be made small enough to post.
     var main: Data?
     var inset: Data?
+    /// The big and small photos kept apart on the phone (`NightPhotoStore.saveParts`).
+    var parts: (main: Data, inset: Data)? = nil
 
     static func make(main: UIImage, inset: UIImage?, uploads: Bool) -> CapturedJPEGs {
         // Shrunk before the small photo is drawn in, so the composite is one small render.
@@ -367,11 +369,13 @@ nonisolated struct CapturedJPEGs {
             main: PostJPEG.resized(main, maxSide: NightPhotoStore.maxSide),
             inset: inset
         )
-        guard uploads else { return CapturedJPEGs(composite: composite, main: nil, inset: nil) }
+        let parts = NightPhotoStore.partJPEGs(main: main, inset: inset)
+        guard uploads else { return CapturedJPEGs(composite: composite, main: nil, inset: nil, parts: parts) }
         return CapturedJPEGs(
             composite: composite,
             main: PostJPEG.mainJPEG(main),
-            inset: inset.flatMap { PostJPEG.insetJPEG($0) }
+            inset: inset.flatMap { PostJPEG.insetJPEG($0) },
+            parts: parts
         )
     }
 }
@@ -459,6 +463,7 @@ final class PhotoPostCenter: ObservableObject {
     private let now: @MainActor () -> Date
     private let saveLocal: @MainActor (UIImage, String, Date) -> StoryAsset?
     private let deleteLocal: @MainActor (String) -> Void
+    private let saveParts: @MainActor (Data, Data, String) -> Void
     private let readQueue: @MainActor (URL) throws -> Data?
     /// Events, non-fatals and breadcrumbs. `AppContainer` gives the app's center the real one.
     var monitoring: any Monitoring
@@ -503,6 +508,7 @@ final class PhotoPostCenter: ObservableObject {
             NightPhotoStore.save(image, eventId: eventId, takenAt: date)
         },
         deleteLocal: @escaping @MainActor (String) -> Void = { NightPhotoStore.delete(id: $0) },
+        saveParts: @escaping @MainActor (Data, Data, String) -> Void = { NightPhotoStore.saveParts(main: $0, inset: $1, for: $2) },
         readQueue: @escaping @MainActor (URL) throws -> Data? = { try PhotoPostCenter.readQueueFile(at: $0) },
         storedCheck: StoredPostCheck = .standard,
         photoCache: PostedPhotoCache = .shared,
@@ -518,6 +524,7 @@ final class PhotoPostCenter: ObservableObject {
         self.now = now
         self.saveLocal = saveLocal
         self.deleteLocal = deleteLocal
+        self.saveParts = saveParts
         self.readQueue = readQueue
         load()
     }
@@ -567,6 +574,7 @@ final class PhotoPostCenter: ObservableObject {
             CapturedJPEGs.make(main: main, inset: inset, uploads: uploads)
         }.value
         guard let asset = saveLocal(made.composite, event.id, takenAt) else { return .notSaved }
+        if let parts = made.parts { saveParts(parts.main, parts.inset, asset.id) }
         guard uploads else { return .savedPrivately }
         guard let main = made.main,
               let queued = enqueue(asset: asset, main: main, inset: made.inset, event: event, stamp: stamp,
@@ -586,6 +594,11 @@ final class PhotoPostCenter: ObservableObject {
     /// the night here, which deleting the post removes too (`deletePost`).
     func isOnThisPhone(_ post: PhotoPost) -> Bool {
         links.contains { $0.photoId == post.id && $0.startedAt == post.startedAt }
+    }
+
+    /// The post made from the photo `assetId` of this phone, if it was posted from here.
+    func link(forPhoto assetId: String) -> PostLink? {
+        links.first { $0.localAssetId == assetId }
     }
 
     /// Writes the upload JPEGs and queues the post. Returns `asset`, or nil when the JPEGs

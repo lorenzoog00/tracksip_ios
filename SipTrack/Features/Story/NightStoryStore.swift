@@ -1,4 +1,5 @@
 import Foundation
+import UIKit
 import Observation
 
 /// Where a night's story is kept on the phone: `DataStore` in the app.
@@ -16,10 +17,20 @@ final class NightStoryStore {
     @ObservationIgnored private let storage: any NightStoryStorage
     /// The night's photos taken on this phone (`NightPhotoStore` in the app).
     @ObservationIgnored private let photos: (String) -> [StoryAsset]
+    /// A shot's two photos apart (`NightPhotoParts` in the app).
+    @ObservationIgnored private let parts: (String) async -> (main: UIImage, inset: UIImage)?
 
-    init(storage: any NightStoryStorage, photos: @escaping (String) -> [StoryAsset]) {
+    init(storage: any NightStoryStorage, photos: @escaping (String) -> [StoryAsset],
+         parts: @escaping (String) async -> (main: UIImage, inset: UIImage)? = { _ in nil }) {
         self.storage = storage
         self.photos = photos
+        self.parts = parts
+    }
+
+    /// The big and small photos of the shot `assetId`, for the video's editor; nil when this
+    /// phone only has them as one.
+    func parts(of assetId: String) async -> (main: UIImage, inset: UIImage)? {
+        await parts(assetId)
     }
 
     /// The night's photos, without the ones taken out of its story before.
