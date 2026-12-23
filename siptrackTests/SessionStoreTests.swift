@@ -41,9 +41,12 @@ struct SessionStoreTests {
         var outstanding: Int { waiting.count }
     }
 
-    private func session(_ auth: FakeAuthService, _ pulls: Pulls,
-                         deadline: Duration = .seconds(8)) -> SessionStore {
-        let session = SessionStore(auth: auth, restoreDeadline: deadline)
+    /// The restore deadline's clock: it only moves when a test advances it, so no test
+    /// sees the deadline pass because the run was slow.
+    private let clock = ManualClock()
+
+    private func session(_ auth: FakeAuthService, _ pulls: Pulls) -> SessionStore {
+        let session = SessionStore(auth: auth, restoreDeadline: .seconds(8), clock: clock)
         session.connect(SessionSync(
             isReady: { pulls.ready },
             pull: { await pulls.pull($0) },
@@ -52,11 +55,6 @@ struct SessionStoreTests {
             signedOut: { pulls.signedOut += 1 }
         ))
         return session
-    }
-
-    /// Lets the tasks the store started run up to their next wait.
-    private func settle() async {
-        for _ in 0..<20 { await Task.yield() }
     }
 
     // MARK: - Launch and sign-in
@@ -69,30 +67,33 @@ struct SessionStoreTests {
         #expect(session.currentUserId == "u1")
 
         session.start()
-        await settle()
+        #expect(await settle(until: { pulls.outstanding == 1 }))
         #expect(session.isRestoringCloudProfile)
         #expect(pulls.asked == ["u1"])
 
         pulls.land()
-        await settle()
-        #expect(!session.isRestoringCloudProfile)
+        #expect(await settle(until: { !session.isRestoringCloudProfile }))
         #expect(pulls.applied.count == 1)
         #expect(pulls.applied.first?.full == true)
         #expect(pulls.afterFull == ["u1"])
     }
 
-    @Test func theWaitForTheAccountIsBounded() async throws {
+    @Test func theWaitForTheAccountIsBounded() async {
         let auth = FakeAuthService(uid: "u1")
         let pulls = Pulls()
         pulls.instant = false
-        let session = session(auth, pulls, deadline: .milliseconds(20))
+        let session = session(auth, pulls)
         session.start()
+        #expect(await settle(until: { clock.sleeping == 1 && pulls.outstanding == 1 }))
+        #expect(session.isRestoringCloudProfile)
+
+        clock.advance(by: .seconds(7))
         await settle()
         #expect(session.isRestoringCloudProfile)
 
-        try await Task.sleep(for: .milliseconds(300))
+        clock.advance(by: .seconds(1))
         // Offline, the pull is still out: nobody stays on the spinner.
-        #expect(!session.isRestoringCloudProfile)
+        #expect(await settle(until: { !session.isRestoringCloudProfile }))
         #expect(pulls.applied.isEmpty)
         pulls.land()
         await settle()
