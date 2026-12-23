@@ -221,7 +221,7 @@ struct StoryScreen: View {
 
     private func header(story: NightStory, moment: StoryMoment) -> some View {
         HStack {
-            iconButton("xmark", label: "Close story") { dismiss() }
+            iconButton("xmark", label: String(localized: "Close story")) { dismiss() }
             Spacer()
             Menu {
                 Button("Edit caption", systemImage: "text.bubble") { editor = moment }
@@ -241,7 +241,7 @@ struct StoryScreen: View {
                 }
                 .accessibilityLabel("Story video")
             } else {
-                iconButton("film", label: "Create video") { startExport(story) }
+                iconButton("film", label: String(localized: "Create video")) { startExport(story) }
             }
         }
     }
@@ -249,7 +249,7 @@ struct StoryScreen: View {
     private func footer(moment: StoryMoment) -> some View {
         HStack {
             Spacer()
-            iconButton("text.bubble", label: "Edit caption") { editor = moment }
+            iconButton("text.bubble", label: String(localized: "Edit caption")) { editor = moment }
         }
         .buttonStyle(.plain)
     }
@@ -442,7 +442,7 @@ private struct StoryCurationGrid: View {
                             StoryThumbnail(asset: asset, included: !excluded.contains(asset.id))
                         }
                         .buttonStyle(.plain)
-                        .accessibilityLabel("\(excluded.contains(asset.id) ? "Include" : "Remove") photo at \(NightReview.time(asset.timestamp))")
+                        .accessibilityLabel("\(excluded.contains(asset.id) ? String(localized: "Include") : String(localized: "Remove")) photo at \(NightReview.time(asset.timestamp))")
                         .contextMenu {
                             Button("Delete photo", systemImage: "trash", role: .destructive) { delete(asset) }
                         }

@@ -234,7 +234,7 @@ nonisolated enum PostRetryPolicy {
 
 /// What the toast says when a post is turned down for good.
 nonisolated enum PhotoRejectionCopy {
-    static let generic = "That photo can't be posted."
+    static let generic = String(localized: "That photo can't be posted.")
 
     /// out-of-range says why in the server's own words ("That's the photo limit for this
     /// night." or "This night is over."); every other final error is the generic line.

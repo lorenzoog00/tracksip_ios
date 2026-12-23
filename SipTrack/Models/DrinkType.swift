@@ -206,7 +206,14 @@ extension DrinkType {
                 result.append(c)
             }
         }
-        return result
+        // A preset's name is kept in English (an edited one too, see `DrinkCatalogStore.save`) and
+        // shown in the app's language.
+        return result.map { type in
+            guard type.isPreset else { return type }
+            var shown = type
+            shown.name = String(localized: String.LocalizationValue(type.name))
+            return shown
+        }
     }
 }
 

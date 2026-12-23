@@ -23,12 +23,12 @@ struct ForgotPasswordView: View {
                        tint: sent ? DSColor.success : nil)
 
             if sent {
-                OnboardingHeading(title: "Check your inbox", message: nil)
-                AuthSentAddress(label: "We sent a reset link to", address: email)
-                OnboardingFieldNote("Can't find it? Check your spam folder.")
+                OnboardingHeading(title: String(localized: "Check your inbox"), message: nil)
+                AuthSentAddress(label: String(localized: "We sent a reset link to"), address: email)
+                OnboardingFieldNote(String(localized: "Can't find it? Check your spam folder."))
             } else {
-                OnboardingHeading(title: "Reset Password",
-                                  message: "Enter your email and we'll send you a link to reset your password.")
+                OnboardingHeading(title: String(localized: "Reset Password"),
+                                  message: String(localized: "Enter your email and we'll send you a link to reset your password."))
                 VStack(alignment: .leading, spacing: DSSpacing.s) {
                     TextField("Email", text: $email)
                         .emailEntry()
@@ -43,11 +43,11 @@ struct ForgotPasswordView: View {
                 Button("Back to Sign In") { dismiss() }
                     .buttonStyle(.dsPrimary)
             } else {
-                OnboardingPrimaryButton("Send Reset Link", isLoading: isLoading) {
+                OnboardingPrimaryButton(String(localized: "Send Reset Link"), isLoading: isLoading) {
                     Task { await sendReset() }
                 }
                 .disabled(email.isEmpty || isLoading)
-                OnboardingTextButton("Cancel") { dismiss() }
+                OnboardingTextButton(String(localized: "Cancel")) { dismiss() }
             }
         }
         .navigationTitle("")

@@ -37,8 +37,8 @@ struct DrinksContent: View {
         .overlay {
             if rows.isEmpty {
                 DSEmptyState(systemImage: filter == .favorites ? "heart" : "wineglass",
-                             title: filter == .favorites ? "No favorites yet" : "No drinks here",
-                             message: filter == .favorites ? "Tap the heart on a drink to keep it here." : nil)
+                             title: filter == .favorites ? String(localized: "No favorites yet") : String(localized: "No drinks here"),
+                             message: filter == .favorites ? String(localized: "Tap the heart on a drink to keep it here.") : nil)
             }
         }
         .safeAreaInset(edge: .top, spacing: 0) {
@@ -97,12 +97,12 @@ struct DrinksContent: View {
                       HStack(spacing: DSSpacing.xs) {
                           rowButton(row.isFavorite ? "heart.fill" : "heart", style: .body, weight: .medium,
                                     color: row.isFavorite ? DSColor.textPrimary : DSColor.textTertiary,
-                                    label: row.isFavorite ? "Remove \(row.name) from Favorites"
-                                                          : "Add \(row.name) to Favorites") {
+                                    label: row.isFavorite ? String(localized: "Remove \(row.name) from Favorites")
+                                                          : String(localized: "Add \(row.name) to Favorites")) {
                               actions.favorite(row.id)
                           }
                           rowButton("chevron.right", style: .footnote, weight: .semibold, color: DSColor.textTertiary,
-                                    label: "Edit \(row.name)") {
+                                    label: String(localized: "Edit \(row.name)")) {
                               actions.edit(row.id)
                           }
                           .guideHighlight(highlightsCalories, radius: DSRadius.inner)

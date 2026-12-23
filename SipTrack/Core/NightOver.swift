@@ -156,9 +156,9 @@ struct NightOverSummary {
             return nil
         case .quiet:
             let hours = Int(IdleNight.endAfter / 3600)
-            return "Nothing logged for \(hours) hours,\nso we ended it \(Self.when(end, now: now))"
+            return String(localized: "Nothing logged for \(hours) hours,\nso we ended it \(Self.when(end, now: now))")
         case .elsewhere:
-            return "Ended \(Self.when(end, now: now))"
+            return String(localized: "Ended \(Self.when(end, now: now))")
         }
     }
 
@@ -166,17 +166,17 @@ struct NightOverSummary {
     var stillDrunk: String? {
         guard bacNow > 0 else { return nil }
         let level = BACFormat.text(bacNow)
-        let now = isRising ? "\(level) and still rising" : "Still \(level)"
+        let now = isRising ? String(localized: "\(level) and still rising") : String(localized: "Still \(level)")
         guard let soberAt else { return now }
-        return "\(now) · sober around \(NightReview.time(soberAt))"
+        return String(localized: "\(now) · sober around \(NightReview.time(soberAt))")
     }
 
     /// "at 1:20 AM", with the day once that could be another night's.
     static func when(_ date: Date, now: Date) -> String {
         let time = NightReview.time(date)
         let ago = now.timeIntervalSince(date)
-        if ago < 20 * 3600 { return "at \(time)" }
-        if ago < 6 * 86_400 { return "on \(date.formatted(.dateTime.weekday(.wide))) at \(time)" }
-        return "on \(date.formatted(.dateTime.month(.abbreviated).day())) at \(time)"
+        if ago < 20 * 3600 { return String(localized: "at \(time)") }
+        if ago < 6 * 86_400 { return String(localized: "on \(date.formatted(.dateTime.weekday(.wide))) at \(time)") }
+        return String(localized: "on \(date.formatted(.dateTime.month(.abbreviated).day())) at \(time)")
     }
 }

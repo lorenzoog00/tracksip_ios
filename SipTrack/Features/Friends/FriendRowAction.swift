@@ -24,9 +24,9 @@ nonisolated enum FriendRowAction: Equatable {
     /// The button's label; nil when the row has no button.
     var title: String? {
         switch self {
-        case .add: "Add"
-        case .pending: "Pending"
-        case .accept: "Accept"
+        case .add: String(localized: "Add")
+        case .pending: String(localized: "Pending")
+        case .accept: String(localized: "Accept")
         case .open: nil
         }
     }
@@ -34,8 +34,8 @@ nonisolated enum FriendRowAction: Equatable {
     /// The title of the notice when the action fails.
     var failureTitle: String {
         switch self {
-        case .add, .accept, .open: "Couldn't update request"
-        case .pending: "Couldn't cancel request"
+        case .add, .accept, .open: String(localized: "Couldn't update request")
+        case .pending: String(localized: "Couldn't cancel request")
         }
     }
 }

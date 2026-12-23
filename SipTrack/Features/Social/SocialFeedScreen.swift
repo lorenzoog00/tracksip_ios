@@ -269,9 +269,9 @@ extension Notice {
     /// "Delete photo?" for one of my photos, wherever it shows; `message` says what goes
     /// (`PhotoDeleteCopy`).
     static func deletePhoto(message: String, delete: @escaping () -> Void) -> Notice {
-        Notice(icon: "trash.fill", tone: .danger, title: "Delete photo?", message: message, actions: [
-            NoticeAction("Delete photo", kind: .destructive, handler: delete),
-            NoticeAction("Cancel", kind: .quiet)
+        Notice(icon: "trash.fill", tone: .danger, title: String(localized: "Delete photo?"), message: message, actions: [
+            NoticeAction(String(localized: "Delete photo"), kind: .destructive, handler: delete),
+            NoticeAction(String(localized: "Cancel"), kind: .quiet)
         ])
     }
 }

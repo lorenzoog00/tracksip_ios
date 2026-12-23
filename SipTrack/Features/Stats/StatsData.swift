@@ -36,8 +36,8 @@ struct StatsBar: Identifiable, Equatable {
 enum StatsTrends {
     /// The days of the week, Monday first: short name, full name and `Calendar` weekday.
     static let weekdays: [(short: String, name: String, number: Int)] = [
-        ("Mon", "Monday", 2), ("Tue", "Tuesday", 3), ("Wed", "Wednesday", 4), ("Thu", "Thursday", 5),
-        ("Fri", "Friday", 6), ("Sat", "Saturday", 7), ("Sun", "Sunday", 1),
+        ("Mon", String(localized: "Monday"), 2), ("Tue", String(localized: "Tuesday"), 3), ("Wed", String(localized: "Wednesday"), 4), ("Thu", String(localized: "Thursday"), 5),
+        ("Fri", String(localized: "Friday"), 6), ("Sat", String(localized: "Saturday"), 7), ("Sun", String(localized: "Sunday"), 1),
     ]
 
     /// Drinks per week over the last eight weeks, oldest first, labelled by the week's
@@ -71,7 +71,7 @@ enum StatsTrends {
             }
             let total = nights.reduce(0) { $0 + (drinks[$1.id] ?? 0) }
             let average = nights.isEmpty ? 0.0 : Double(total) / Double(nights.count)
-            return StatsBar(id: day.short, label: day.short, value: average, nights: nights.count)
+            return StatsBar(id: day.short, label: AppDates.formatter(dateStyle: .none).shortStandaloneWeekdaySymbols[day.number - 1], value: average, nights: nights.count)
         }
     }
 
@@ -113,13 +113,13 @@ enum CompareTable {
                        change: StatsFormat.change(number(b) - number(a), written))
         }
         let rows: [CompareRow?] = [
-            row("nights", "Nights", { "\($0.totalEvents)" }, { Double($0.totalEvents) }),
-            row("drinks", "Total drinks", { "\($0.totalDrinks)" }, { Double($0.totalDrinks) }),
-            row("average", "Drinks per night", { StatsFormat.perNight($0) }, { $0.avgDrinksPerNight }),
-            showsCalories ? row("calories", "Calories", { StatsFormat.whole($0.totalCalories) }, { $0.totalCalories },
+            row("nights", String(localized: "Nights"), { "\($0.totalEvents)" }, { Double($0.totalEvents) }),
+            row("drinks", String(localized: "Total drinks"), { "\($0.totalDrinks)" }, { Double($0.totalDrinks) }),
+            row("average", String(localized: "Drinks per night"), { StatsFormat.perNight($0) }, { $0.avgDrinksPerNight }),
+            showsCalories ? row("calories", String(localized: "Calories"), { StatsFormat.whole($0.totalCalories) }, { $0.totalCalories },
                                 change: .whole) : nil,
-            row("alcohol", "Alcohol", { StatsFormat.grams($0.totalAlcoholG) }, { $0.totalAlcoholG }, change: .grams),
-            row("bac", "Avg mean BAC", { $0.avgMeanBAC > 0 ? BACFormat.percent($0.avgMeanBAC) : "—" }, { $0.avgMeanBAC },
+            row("alcohol", String(localized: "Alcohol"), { StatsFormat.grams($0.totalAlcoholG) }, { $0.totalAlcoholG }, change: .grams),
+            row("bac", String(localized: "Avg mean BAC"), { $0.avgMeanBAC > 0 ? BACFormat.percent($0.avgMeanBAC) : "—" }, { $0.avgMeanBAC },
                 change: .bac),
         ]
         return rows.compactMap { $0 }
@@ -128,7 +128,7 @@ enum CompareTable {
     /// The weekday bars of a period, Monday first.
     static func weekdays(_ stats: PeriodStats) -> [StatsBar] {
         StatsTrends.weekdays.map {
-            StatsBar(id: $0.short, label: $0.short, value: stats.dayOfWeekAvg[$0.short] ?? 0, nights: 0)
+            StatsBar(id: $0.short, label: AppDates.formatter(dateStyle: .none).shortStandaloneWeekdaySymbols[$0.number - 1], value: stats.dayOfWeekAvg[$0.short] ?? 0, nights: 0)
         }
     }
 }
@@ -157,7 +157,7 @@ enum StatsFormat {
 
     /// "across 46 nights".
     static func across(nights: Int) -> String {
-        "across \(nights) night\(nights == 1 ? "" : "s")"
+        nights == 1 ? String(localized: "across 1 night") : String(localized: "across \(nights) nights")
     }
 
     /// "Impaired · across 46 nights": the average's stage and what it covers.
@@ -172,7 +172,7 @@ enum StatsFormat {
 
     /// "9 drinks".
     static func drinks(_ count: Int) -> String {
-        "\(count) drink\(count == 1 ? "" : "s")"
+        count == 1 ? String(localized: "1 drink") : String(localized: "\(count) drinks")
     }
 
     /// How a change is written: like the numbers of its row.
@@ -215,12 +215,12 @@ enum StatsFormat {
     /// The line under Compare's number: "18% lighter than Last Month", "Same pace both
     /// periods", or that there is nothing yet.
     static func comparison(a: PeriodStats, b: PeriodStats) -> String {
-        guard a.totalEvents > 0 || b.totalEvents > 0 else { return "No data yet — start tracking!" }
+        guard a.totalEvents > 0 || b.totalEvents > 0 else { return String(localized: "No data yet — start tracking!") }
         let delta = b.avgDrinksPerNight - a.avgDrinksPerNight
-        if abs(delta) < 0.05 { return "Same pace both periods" }
+        if abs(delta) < 0.05 { return String(localized: "Same pace both periods") }
         let pct = a.avgDrinksPerNight > 0 ? abs(delta) / a.avgDrinksPerNight * 100 : 0
-        let direction = delta < 0 ? "lighter" : "heavier"
-        return String(format: "%.0f%% %@ than %@ (%@)", pct, direction, a.label, perNight(a))
+        let direction = delta < 0 ? String(localized: "lighter") : String(localized: "heavier")
+        return String(format: String(localized: "%.0f%% %@ than %@ (%@)"), pct, direction, a.label, perNight(a))
     }
 
     /// The arrow beside that line, or nothing when the periods match or are empty.

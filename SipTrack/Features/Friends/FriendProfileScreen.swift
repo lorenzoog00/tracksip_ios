@@ -109,19 +109,19 @@ struct FriendProfileScreen: View {
     // shows the error.
 
     private func add() {
-        coordinator.run(profile, failure: "Couldn't send request") {
+        coordinator.run(profile, failure: String(localized: "Couldn't send request")) {
             try await friends.sendRequest(to: profile.uid)
         }
     }
 
     private func accept() {
-        coordinator.run(profile, failure: "Couldn't accept request") {
+        coordinator.run(profile, failure: String(localized: "Couldn't accept request")) {
             try await friends.respond(to: profile.uid, accept: true)
         }
     }
 
     private func cancel() {
-        coordinator.run(profile, failure: "Couldn't cancel request") {
+        coordinator.run(profile, failure: String(localized: "Couldn't cancel request")) {
             try await friends.cancelRequest(to: profile.uid)
         }
     }
@@ -234,9 +234,9 @@ struct FriendProfileContent: View {
                 .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.94)))
         case .empty, .failed:
             VStack(spacing: 0) {
-                DSSectionLabel("Stats")
+                DSSectionLabel(String(localized: "Stats"))
                 DSListGroup {
-                    DSListRow(stats == .failed ? "Couldn't load stats" : "No stats yet",
+                    DSListRow(stats == .failed ? String(localized: "Couldn't load stats") : String(localized: "No stats yet"),
                               subtitle: stats == .failed ? Text("Pull down to try again.") : nil,
                               subtitleLineLimit: nil, leading: {
                         DSIconTile(systemName: stats == .failed ? "wifi.exclamationmark" : "chart.bar.xaxis")
@@ -252,14 +252,14 @@ struct FriendProfileContent: View {
         // a drink, so its average is above 0.
         let inWindow = (stats.avgDrinks ?? 0) > 0
         return VStack(alignment: .leading, spacing: 0) {
-            DSSectionLabel("Stats")
+            DSSectionLabel(String(localized: "Stats"))
             DSStatGrid {
                 DSStatCell(value: stats.nights.formatted(),
-                           label: stats.nights == 1 ? "Night logged" : "Nights logged")
-                DSStatCell(value: Self.average(inWindow ? stats.avgDrinks : nil), label: "Drinks / night")
-                DSStatCell(value: Self.average(inWindow ? stats.avgWater : nil), label: "Waters / night",
+                           label: stats.nights == 1 ? String(localized: "Night logged") : String(localized: "Nights logged"))
+                DSStatCell(value: Self.average(inWindow ? stats.avgDrinks : nil), label: String(localized: "Drinks / night"))
+                DSStatCell(value: Self.average(inWindow ? stats.avgWater : nil), label: String(localized: "Waters / night"),
                            tone: .water)
-                DSStatCell(value: (inWindow ? stats.favoriteDrink : nil) ?? "—", label: "Favorite drink")
+                DSStatCell(value: (inWindow ? stats.favoriteDrink : nil) ?? "—", label: String(localized: "Favorite drink"))
             }
             Text("Averages and favorite from the last 90 days. On Tracksip since \(stats.memberSince.formatted(.dateTime.month(.wide).year())).")
                 .dsText(.footnote, color: DSColor.textSecondary)
@@ -282,15 +282,15 @@ struct FriendProfileContent: View {
         let sections = FeedOrdering.sections(nights, now: now)
         return VStack(alignment: .leading, spacing: 0) {
             if !sections.live.isEmpty {
-                DSSectionLabel("Live now")
+                DSSectionLabel(String(localized: "Live now"))
                 cards(sections.live)
             }
             if !sections.recent.isEmpty || sections.live.isEmpty {
-                DSSectionLabel("Last 24 hours")
+                DSSectionLabel(String(localized: "Last 24 hours"))
             }
             if sections.live.isEmpty && sections.recent.isEmpty {
                 DSListGroup {
-                    DSListRow("No nights in the last 24 hours", subtitleLineLimit: nil, leading: {
+                    DSListRow(String(localized: "No nights in the last 24 hours"), subtitleLineLimit: nil, leading: {
                         DSIconTile(systemName: "moon.zzz")
                     })
                 }
@@ -324,8 +324,8 @@ struct FriendProfileContent: View {
             if relation == .accepted {
                 loadingStats
             } else {
-                DSEmptyState(systemImage: "lock.fill", title: "Stats are for friends",
-                             message: "Add @\(profile.username) to see their stats.")
+                DSEmptyState(systemImage: "lock.fill", title: String(localized: "Stats are for friends"),
+                             message: String(localized: "Add @\(profile.username) to see their stats."))
             }
         }
     }

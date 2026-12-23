@@ -20,12 +20,12 @@ enum Symptom: String, Codable, CaseIterable, Hashable {
 
     var label: String {
         switch self {
-        case .headache: return "Headache"
-        case .nausea:   return "Nausea"
-        case .wrecked:  return "Wrecked"
-        case .dizzy:    return "Dizzy"
-        case .anxious:  return "Anxious"
-        case .fine:     return "I'm fine"
+        case .headache: return String(localized: "Headache")
+        case .nausea:   return String(localized: "Nausea")
+        case .wrecked:  return String(localized: "Wrecked")
+        case .dizzy:    return String(localized: "Dizzy")
+        case .anxious:  return String(localized: "Anxious")
+        case .fine:     return String(localized: "I'm fine")
         }
     }
 }

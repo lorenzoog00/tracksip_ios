@@ -71,7 +71,7 @@ struct AddFriendSheet: View {
         .background(DSColor.background)
         .preferredColorScheme(.dark)
         // A notice would show under the sheet: the error goes under the button instead.
-        .friendActionDialogs(coordinator) { errorText = "\($0.title): \($0.message)" }
+        .friendActionDialogs(coordinator) { errorText = String(localized: "\($0.title): \($0.message)") }
         .task(id: username) { await resolve() }
         .onChange(of: friends.blocked.map(\.uid)) { _, ids in
             if case .found(let profile) = lookup, ids.contains(profile.uid) { dismiss() }
@@ -89,7 +89,7 @@ struct AddFriendSheet: View {
     private func add() {
         guard case .found(let profile) = lookup else { return }
         errorText = nil
-        coordinator.run(profile, failure: "Couldn't send request") {
+        coordinator.run(profile, failure: String(localized: "Couldn't send request")) {
             try await friends.sendRequest(to: profile.uid)
         }
     }
@@ -97,7 +97,7 @@ struct AddFriendSheet: View {
     private func accept() {
         guard case .found(let profile) = lookup else { return }
         errorText = nil
-        coordinator.run(profile, failure: "Couldn't accept request") {
+        coordinator.run(profile, failure: String(localized: "Couldn't accept request")) {
             try await friends.respond(to: profile.uid, accept: true)
         }
     }
@@ -175,7 +175,7 @@ struct AddFriendContent: View {
 
     private var bar: some View {
         HStack(spacing: DSSpacing.xs) {
-            DSIconButton(systemName: "xmark", label: "Close", action: onClose)
+            DSIconButton(systemName: "xmark", label: String(localized: "Close"), action: onClose)
             Text("Add friend")
                 .dsText(.headline, color: DSColor.textPrimary)
                 .frame(maxWidth: .infinity)
@@ -216,10 +216,10 @@ struct AddFriendContent: View {
                 .frame(maxWidth: .infinity, minHeight: DSSize.row * 2)
         case .notFound:
             DSEmptyState(systemImage: "person.crop.circle.badge.questionmark",
-                         title: "No one with that username")
+                         title: String(localized: "No one with that username"))
         case .failed:
-            DSEmptyState(systemImage: "wifi.exclamationmark", title: "Couldn't look that up",
-                         message: "Check your connection and try again.") {
+            DSEmptyState(systemImage: "wifi.exclamationmark", title: String(localized: "Couldn't look that up"),
+                         message: String(localized: "Check your connection and try again.")) {
                 Button("Try again", action: onRetry)
                     .buttonStyle(.dsSecondary)
             }
@@ -237,11 +237,11 @@ struct AddFriendContent: View {
     private func action(for relation: AddFriendRelation) -> some View {
         switch relation {
         case .me:
-            note("That's your own profile")
+            note(String(localized: "That's your own profile"))
         case .friend:
-            note("You're already friends")
+            note(String(localized: "You're already friends"))
         case .outgoing:
-            note("Request sent")
+            note(String(localized: "Request sent"))
         case .incoming:
             Button("Accept", action: onAccept)
                 .buttonStyle(.dsPrimary)

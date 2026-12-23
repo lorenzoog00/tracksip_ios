@@ -48,7 +48,7 @@ enum PresentationAnchor {
         guard let root = rootOfKeyWindow() else {
             throw NSError(
                 domain: "PresentationAnchor", code: 400,
-                userInfo: [NSLocalizedDescriptionKey: "Could not open the next screen. Please try again."]
+                userInfo: [NSLocalizedDescriptionKey: String(localized: "Could not open the next screen. Please try again.")]
             )
         }
         let step = Duration.milliseconds(50)

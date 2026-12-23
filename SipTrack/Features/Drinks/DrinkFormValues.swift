@@ -58,15 +58,15 @@ struct DrinkFormValues: Equatable {
 
     /// What the form says under the lookup after it filled itself in.
     static func lookupNote(copiedFrom: String?, quantity: Int, lookupsLeft: Int?) -> String {
-        var lines = [copiedFrom.map { "Copied from your “\($0)”. No lookup used." }
-            ?? "Estimated — check the numbers below before saving."]
+        var lines = [copiedFrom.map { String(localized: "Copied from your “\($0)”. No lookup used.") }
+            ?? String(localized: "Estimated — check the numbers below before saving.")]
         if quantity > 1 {
             // The form creates a drink, it does not log one, so saying this is the honest
             // thing to do rather than quietly logging servings the user never tapped.
-            lines.append("You said \(quantity) servings — tap the drink that many times to log them.")
+            lines.append(String(localized: "You said \(quantity) servings — tap the drink that many times to log them."))
         }
         if let left = lookupsLeft, copiedFrom == nil {
-            lines.append(left == 1 ? "1 autofill left this month." : "\(left) autofills left this month.")
+            lines.append(left == 1 ? String(localized: "1 autofill left this month.") : String(localized: "\(left) autofills left this month."))
         }
         return lines.joined(separator: " ")
     }
@@ -74,22 +74,22 @@ struct DrinkFormValues: Equatable {
     /// The icons a drink can take, each with the name the drink stores for it and the one
     /// VoiceOver reads.
     static let iconNames: [(symbol: String, stored: String, name: String)] = [
-        ("mug.fill", "beer-outline", "Beer mug"), ("wineglass.fill", "wine", "Wine glass"),
-        ("wineglass", "wine-sharp", "Empty wine glass"), ("sparkles", "sparkles", "Sparkling"),
-        ("flask.fill", "flask-outline", "Shot"), ("flask", "flask", "Empty shot"),
-        ("drop.fill", "water", "Drop"), ("leaf.fill", "leaf", "Leaf"), ("snowflake", "snow", "Ice"),
-        ("sun.max.fill", "sunny", "Sun"), ("cup.and.saucer.fill", "cup", "Cup"),
-        ("fork.knife", "restaurant", "Food"),
+        ("mug.fill", "beer-outline", String(localized: "Beer mug")), ("wineglass.fill", "wine", String(localized: "Wine glass")),
+        ("wineglass", "wine-sharp", String(localized: "Empty wine glass")), ("sparkles", "sparkles", String(localized: "Sparkling")),
+        ("flask.fill", "flask-outline", String(localized: "Shot")), ("flask", "flask", String(localized: "Empty shot")),
+        ("drop.fill", "water", String(localized: "Drop")), ("leaf.fill", "leaf", String(localized: "Leaf")), ("snowflake", "snow", String(localized: "Ice")),
+        ("sun.max.fill", "sunny", String(localized: "Sun")), ("cup.and.saucer.fill", "cup", String(localized: "Cup")),
+        ("fork.knife", "restaurant", String(localized: "Food")),
     ]
 
     static var icons: [String] { iconNames.map(\.symbol) }
 
     /// The colours a drink can take: its own data, stored as "#RRGGBB".
     static let swatches: [(hex: String, name: String)] = [
-        ("#F0A830", "Amber"), ("#C0392B", "Red"), ("#F1C40F", "Yellow"),
-        ("#2ED573", "Lime"), ("#40AAFF", "Blue"), ("#9B59B6", "Violet"),
-        ("#FF6348", "Orange"), ("#FF6B81", "Pink"), ("#ECF0F1", "Silver"),
-        ("#1ABC9C", "Teal"), ("#E67E22", "Copper"), ("#8E44AD", "Purple"),
+        ("#F0A830", String(localized: "Amber")), ("#C0392B", String(localized: "Red")), ("#F1C40F", String(localized: "Yellow")),
+        ("#2ED573", String(localized: "Lime")), ("#40AAFF", String(localized: "Blue")), ("#9B59B6", String(localized: "Violet")),
+        ("#FF6348", String(localized: "Orange")), ("#FF6B81", String(localized: "Pink")), ("#ECF0F1", String(localized: "Silver")),
+        ("#1ABC9C", String(localized: "Teal")), ("#E67E22", String(localized: "Copper")), ("#8E44AD", String(localized: "Purple")),
     ]
 
     /// The name the drink stores for an icon of `icons`.

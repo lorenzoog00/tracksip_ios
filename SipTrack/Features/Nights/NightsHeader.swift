@@ -29,7 +29,7 @@ struct NightsHeader: View {
     /// before there is a profile.
     nonisolated static func greeting(name: String?, username: String?) -> String {
         let first = name?.split(separator: " ").first.map(String.init)
-        guard let who = first ?? username else { return "Hey" }
-        return "Hey, \(who)"
+        guard let who = first ?? username else { return String(localized: "Hey") }
+        return String(localized: "Hey, \(who)")
     }
 }

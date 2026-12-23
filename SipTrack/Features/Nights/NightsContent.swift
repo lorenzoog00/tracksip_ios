@@ -73,8 +73,8 @@ struct NightsContent<Header: View, Notices: View, Hero: View, Card: View>: View 
             }
         } else if !hasActiveNight {
             DSEmptyState(systemImage: "moon.stars",
-                         title: "No nights tracked yet",
-                         message: "Tap the moon below to begin tracking your first night.")
+                         title: String(localized: "No nights tracked yet"),
+                         message: String(localized: "Tap the moon below to begin tracking your first night."))
         }
     }
 
@@ -162,8 +162,8 @@ struct NightsContent<Header: View, Notices: View, Hero: View, Card: View>: View 
 /// are saved to an account.
 struct AccountPrompt: View {
     var systemImage = "person.crop.circle.badge.exclamationmark"
-    var title = "Create an account to get started"
-    var message = "Your nights are saved to your account and stay private to you."
+    var title = String(localized: "Create an account to get started")
+    var message = String(localized: "Your nights are saved to your account and stay private to you.")
 
     var body: some View {
         DSEmptyState(systemImage: systemImage, title: title, message: message) {

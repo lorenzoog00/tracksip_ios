@@ -16,12 +16,12 @@ struct CompareSection: View {
         VStack(alignment: .leading, spacing: 0) {
             pickers
                 .padding(.bottom, DSSpacing.m)
-            DSStatHero(label: "Drinks per night · \(b.label)", value: StatsFormat.perNight(b),
+            DSStatHero(label: String(localized: "Drinks per night · \(b.label)"), value: StatsFormat.perNight(b),
                        detail: comparisonLine, tone: .neutral)
-            DSSectionLabel("Breakdown")
+            DSSectionLabel(String(localized: "Breakdown"))
             CompareTableView(rows: CompareTable.rows(a: a, b: b, showsCalories: showsCalories))
             if a.totalEvents > 0 || b.totalEvents > 0 {
-                DSSectionLabel("By day of week")
+                DSSectionLabel(String(localized: "By day of week"))
                 CompareWeekdayCard(a: a, b: b)
             }
         }
@@ -70,7 +70,7 @@ struct ComparePeriodPicker: View {
         Menu {
             Picker("Period \(slot.letter)", selection: $selection) {
                 ForEach(ComparePeriod.allCases) { period in
-                    Text(period.rawValue).tag(period)
+                    Text(LocalizedStringKey(period.rawValue)).tag(period)
                 }
             }
         } label: {
@@ -79,7 +79,7 @@ struct ComparePeriodPicker: View {
                 Text(slot.letter)
                     .dsText(.footnote, weight: .semibold)
                     .foregroundStyle(DSColor.textSecondary)
-                Text(selection.rawValue)
+                Text(LocalizedStringKey(selection.rawValue))
                     .dsText(.body, weight: .semibold)
                     .foregroundStyle(DSColor.textPrimary)
                     .lineLimit(1)
@@ -95,7 +95,7 @@ struct ComparePeriodPicker: View {
             .background(DSColor.surface, in: RoundedRectangle(cornerRadius: DSRadius.control, style: .continuous))
         }
         .accessibilityLabel("Period \(slot.letter)")
-        .accessibilityValue(selection.rawValue)
+        .accessibilityValue(Text(LocalizedStringKey(selection.rawValue)))
     }
 }
 
@@ -157,7 +157,7 @@ struct CompareTableView: View {
                     .fixedSize(horizontal: false, vertical: true)
                 named(CompareSlot.a.letter) { value(row.a, slot: .a) }
                 named(CompareSlot.b.letter) { value(row.b, slot: .b) }
-                named("Change") { change(row.change) }
+                named(String(localized: "Change")) { change(row.change) }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, DSSpacing.m)

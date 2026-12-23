@@ -31,7 +31,7 @@ struct NightProgressContent: View {
                 }
             }
             .padding(.top, DSSpacing.s)
-            DSSectionLabel("Timeline")
+            DSSectionLabel(String(localized: "Timeline"))
             timeline
             Text("Estimates from what you logged, not a breath test.")
                 .dsText(.footnote)
@@ -49,8 +49,8 @@ struct NightProgressContent: View {
     /// The level now over the curve (`NightCurveCard`), as the Summary draws its peak.
     private var hero: some View {
         NightCurveCard(
-            headline: NightCurveCard.Headline(label: "BAC now", value: snapshot.bac, detail: detail,
-                                              spoken: "BAC now \(snapshot.bac), \(snapshot.phase.line)"),
+            headline: NightCurveCard.Headline(label: String(localized: "BAC now"), value: snapshot.bac, detail: detail,
+                                              spoken: String(localized: "BAC now \(snapshot.bac), \(snapshot.phase.line)")),
             curve: snapshot.curve, open: actions.openChart
         )
     }
@@ -67,8 +67,8 @@ struct NightProgressContent: View {
     @ViewBuilder
     private var timeline: some View {
         if snapshot.timeline.isEmpty {
-            DSEmptyState(systemImage: "wineglass", title: "Nothing logged yet",
-                         message: "Drinks, water and food show here as you log them.")
+            DSEmptyState(systemImage: "wineglass", title: String(localized: "Nothing logged yet"),
+                         message: String(localized: "Drinks, water and food show here as you log them."))
                 .background(DSColor.surface, in: RoundedRectangle(cornerRadius: DSRadius.card, style: .continuous))
         } else {
             DSListGroup {

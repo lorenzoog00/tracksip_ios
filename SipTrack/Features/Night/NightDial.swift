@@ -76,11 +76,11 @@ struct NightActionRow: View {
 
     var body: some View {
         HStack(spacing: DSSpacing.xs) {
-            tile("All drinks", icon: "square.grid.2x2.fill", tint: DSColor.textPrimary, action: onAllDrinks)
-            tile("Water", icon: "drop.fill", tint: DSColor.water, action: onWater)
+            tile(String(localized: "All drinks"), icon: "square.grid.2x2.fill", tint: DSColor.textPrimary, action: onAllDrinks)
+            tile(String(localized: "Water"), icon: "drop.fill", tint: DSColor.water, action: onWater)
                 .guideHighlight(guideTarget == .water, radius: DSRadius.control)
-            tile("Food", icon: "fork.knife", tint: DSColor.food, action: onFood)
-            tile("End", icon: "moon.stars.fill", tint: DSColor.danger, action: onEnd)
+            tile(String(localized: "Food"), icon: "fork.knife", tint: DSColor.food, action: onFood)
+            tile(String(localized: "End"), icon: "moon.stars.fill", tint: DSColor.danger, action: onEnd)
                 .accessibilityLabel("End night")
         }
         .padding(.horizontal, DSSpacing.m)

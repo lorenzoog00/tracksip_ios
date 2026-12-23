@@ -106,12 +106,12 @@ struct FriendsHost<Content: View>: View {
             isBusy: { profile in coordinator.isBusy(profile) || friends.pending.isPending(profile.uid) },
             act: { action, profile in act(action, on: profile) },
             decline: { profile in
-                coordinator.run(profile, failure: "Couldn't decline request") {
+                coordinator.run(profile, failure: String(localized: "Couldn't decline request")) {
                     try await friends.respond(to: profile.uid, accept: false)
                 }
             },
             unblock: { profile in
-                coordinator.run(profile, failure: "Couldn't unblock") {
+                coordinator.run(profile, failure: String(localized: "Couldn't unblock")) {
                     try await friends.unblock(profile.uid)
                 }
             },

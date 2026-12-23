@@ -110,7 +110,7 @@ struct SocialAfterScreenshotTests {
         // The top bar with stand-ins of the pill's and the bell's sizes: the real ones read the
         // live night and the activity store.
         func topBar(night: Bool) -> some View {
-            SocialTopBar {
+            SocialTopBar { _ in
                 if night {
                     HStack(spacing: DSSpacing.xs) {
                         LiveDot()
@@ -168,6 +168,10 @@ struct SocialAfterScreenshotTests {
                 ("top-bar", AnyView(VStack(spacing: DSSpacing.l) { topBar(night: true); topBar(night: false) }), nil),
                 ("top-bar-over-feed", AnyView(overFeed()), 812),
                 ("top-bar-feed-top", AnyView(overFeed(scrolled: false)), 812),
+                // The first post whole between the top bar and the tab bar (its height stands in).
+                ("fits-screen", AnyView(feed([friendPost, myPost], footer: .none)
+                    .safeAreaInset(edge: .top, spacing: 0) { topBar(night: true) }
+                    .safeAreaInset(edge: .bottom, spacing: 0) { Color.red.opacity(0.4).frame(height: 96) }), 852),
                 ("stamp-levels", AnyView(levels.padding(DSSpacing.m)), nil),
                 ("cheers", AnyView(CheersScreen(pair: pair, onCheers: {}, onContinue: {})), 812),
                 ("cheers-done", AnyView(CheersScreen(pair: pair, cheered: true, onCheers: {}, onContinue: {})), 812),

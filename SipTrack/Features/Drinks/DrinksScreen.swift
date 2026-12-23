@@ -49,15 +49,15 @@ struct DrinksScreen: View {
         settings.showNotice(Notice(
             icon: resetting ? "arrow.counterclockwise" : "trash.fill",
             tone: .danger,
-            title: resetting ? "Reset \(drink.name)?" : "Delete \(drink.name)?",
+            title: resetting ? String(localized: "Reset \(drink.name)?") : String(localized: "Delete \(drink.name)?"),
             message: resetting
-                ? "Your changes to this preset go back to the original."
-                : "It comes off your list. Nights you already logged keep it.",
+                ? String(localized: "Your changes to this preset go back to the original.")
+                : String(localized: "It comes off your list. Nights you already logged keep it."),
             actions: [
-                NoticeAction(resetting ? "Reset to default" : "Delete", kind: .destructive) {
+                NoticeAction(resetting ? String(localized: "Reset to default") : String(localized: "Delete"), kind: .destructive) {
                     catalog.delete(drink.id)
                 },
-                NoticeAction("Cancel", kind: .quiet)
+                NoticeAction(String(localized: "Cancel"), kind: .quiet)
             ]
         ))
     }

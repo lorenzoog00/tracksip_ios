@@ -12,35 +12,35 @@ struct HelpScreen: View {
     @State private var photoSurvey: NightPhotoSurvey.Result?
 
     var body: some View {
-        SettingsScrollPage("Help") {
-            SettingsSection("Learn") {
+        SettingsScrollPage(String(localized: "Help")) {
+            SettingsSection(String(localized: "Learn")) {
                 if session.currentUserId != nil {
                     // A Route, so its own "Show me" links stay on the same stack.
                     NavigationLink(value: Route.gettingStarted) {
-                        SettingsRowLabel("Getting started", icon: "flag.fill")
+                        SettingsRowLabel(String(localized: "Getting started"), icon: "flag.fill")
                     }
                     .buttonStyle(.dsListRow)
                 }
-                SettingsLinkRow("Alcohol & BAC guide", icon: "book.fill") {
+                SettingsLinkRow(String(localized: "Alcohol & BAC guide"), icon: "book.fill") {
                     LearnView()
                 }
             }
-            SettingsSection("This phone") {
-                SettingsLinkRow("Photos on this phone", icon: "photo.on.rectangle",
+            SettingsSection(String(localized: "This phone")) {
+                SettingsLinkRow(String(localized: "Photos on this phone"), icon: "photo.on.rectangle",
                                 subtitle: PhotoStorageCopy.rowSubtitle(photoSurvey)) {
                     PhotoStorageScreen(survey: photoSurvey ?? NightPhotoSurvey.Result(),
                                        search: NightPhotoRecovery.lastSearch())
                 }
             }
-            SettingsSection("Legal") {
-                SettingsWebRow("Privacy Policy", url: SettingsLinks.privacyPolicy)
-                SettingsWebRow("Terms of Use", url: SettingsLinks.termsOfUse)
+            SettingsSection(String(localized: "Legal")) {
+                SettingsWebRow(String(localized: "Privacy Policy"), url: SettingsLinks.privacyPolicy)
+                SettingsWebRow(String(localized: "Terms of Use"), url: SettingsLinks.termsOfUse)
             }
             // Hidden admin tools, shown only to `AdminAccess.uids`. The server checks its own
             // admin list on every call, so this only hides the row.
             if AdminAccess.canReviewPhotos(uid: session.currentUserId) {
-                SettingsSection("Admin") {
-                    SettingsLinkRow("Review photos", icon: "photo.badge.checkmark") {
+                SettingsSection(String(localized: "Admin")) {
+                    SettingsLinkRow(String(localized: "Review photos"), icon: "photo.badge.checkmark") {
                         PhotoReviewScreen(service: FirebasePhotoReviewService())
                     }
                 }

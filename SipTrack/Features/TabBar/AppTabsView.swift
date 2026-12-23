@@ -166,8 +166,8 @@ private struct SearchTabRoot: View {
             case .search:
                 FriendsScreen()
             case .createAccount:
-                AccountPrompt(systemImage: "person.2.fill", title: "Find your friends",
-                              message: "Create an account to search for friends and see their nights.")
+                AccountPrompt(systemImage: "person.2.fill", title: String(localized: "Find your friends"),
+                              message: String(localized: "Create an account to search for friends and see their nights."))
                     .frame(maxHeight: .infinity)
             case .chooseUsername:
                 // As on Social: a username first, then the search.

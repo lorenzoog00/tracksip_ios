@@ -160,7 +160,7 @@ struct AnalyticsEngine {
     }
 
     private static func busiestDay(events: [NightEvent], entries: [DrinkEntry]) -> String? {
-        let days = ["Sunday","Monday","Tuesday","Wednesday","Thursday","Friday","Saturday"]
+        let days = [String(localized: "Sunday"), String(localized: "Monday"), String(localized: "Tuesday"), String(localized: "Wednesday"), String(localized: "Thursday"), String(localized: "Friday"), String(localized: "Saturday")]
         var counts = [Int: Int]()
         for event in events {
             let day = Calendar.current.component(.weekday, from: event.startTime) - 1
@@ -248,16 +248,16 @@ struct AnalyticsEngine {
     private static func generateInsights(stats: AllTimeStats) -> [String] {
         var insights: [String] = []
         if stats.totalEvents > 0 {
-            insights.append("You've tracked \(stats.totalEvents) night\(stats.totalEvents > 1 ? "s" : "") so far.")
+            insights.append(stats.totalEvents > 1 ? String(localized: "You've tracked \(stats.totalEvents) nights so far.") : String(localized: "You've tracked 1 night so far."))
         }
         if let fav = stats.favoriteDrink {
-            insights.append("\(fav) is your go-to drink.")
+            insights.append(String(localized: "\(fav) is your go-to drink."))
         }
         if let day = stats.busiestDay {
-            insights.append("\(day) is your most active night.")
+            insights.append(String(localized: "\(day) is your most active night."))
         }
         if stats.weeklyStreak > 1 {
-            insights.append("\(stats.weeklyStreak)-week streak of tracking!")
+            insights.append(String(localized: "\(stats.weeklyStreak)-week streak of tracking!"))
         }
         return insights
     }

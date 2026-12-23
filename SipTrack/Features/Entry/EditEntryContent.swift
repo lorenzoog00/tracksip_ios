@@ -77,14 +77,14 @@ struct EditEntryContent: View {
             }
             .padding(.horizontal, DSSpacing.xxs)
 
-            DSSectionLabel("Drink")
+            DSSectionLabel(String(localized: "Drink"))
             DSListGroup {
-                DSListRow("Quantity", trailing: {
+                DSListRow(String(localized: "Quantity"), trailing: {
                     Stepper(value: $draft.quantity, in: 1...max(20, draft.quantity)) { DSListValue("\(draft.quantity)") }
                         .fixedSize()
                         .accessibilityLabel("Quantity")
                 })
-                DSListRow("Time", trailing: {
+                DSListRow(String(localized: "Time"), trailing: {
                     DatePicker("Time", selection: $draft.time, in: model.timeRange,
                                displayedComponents: [.date, .hourAndMinute])
                         .labelsHidden()
@@ -92,7 +92,7 @@ struct EditEntryContent: View {
             }
 
             if !model.sizes.isEmpty {
-                DSSectionLabel("Size")
+                DSSectionLabel(String(localized: "Size"))
                 DSListGroup {
                     ForEach(model.sizes) { size in
                         sizeRow(size)
@@ -100,11 +100,11 @@ struct EditEntryContent: View {
                 }
             }
 
-            DSSectionLabel("Adjust")
+            DSSectionLabel(String(localized: "Adjust"))
             DSListGroup {
-                field("Volume (ml)", prompt: model.volumePrompt, text: $draft.volume, keyboard: .decimalPad)
-                field("ABV (%)", prompt: model.abvPrompt, text: $draft.abv, keyboard: .decimalPad)
-                field("Comment", prompt: "e.g. Strong pour", text: $draft.comment, keyboard: .default)
+                field(String(localized: "Volume (ml)"), prompt: model.volumePrompt, text: $draft.volume, keyboard: .decimalPad)
+                field(String(localized: "ABV (%)"), prompt: model.abvPrompt, text: $draft.abv, keyboard: .decimalPad)
+                field(String(localized: "Comment"), prompt: String(localized: "e.g. Strong pour"), text: $draft.comment, keyboard: .default)
             }
 
             VStack(spacing: DSSpacing.s) {

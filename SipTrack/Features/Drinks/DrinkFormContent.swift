@@ -34,34 +34,34 @@ struct DrinkFormContent: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     if isNew {
-                        DSSectionLabel("Fill in for me")
+                        DSSectionLabel(String(localized: "Fill in for me"))
                         autofill
                     }
-                    DSSectionLabel("Drink")
+                    DSSectionLabel(String(localized: "Drink"))
                     DSListGroup {
-                        DrinkFieldRow(label: "Name", placeholder: "e.g. Rosé Wine", text: $values.name)
-                        DrinkFieldRow(label: "Time to finish", placeholder: "20", unit: "min",
+                        DrinkFieldRow(label: String(localized: "Name"), placeholder: String(localized: "e.g. Rosé Wine"), text: $values.name)
+                        DrinkFieldRow(label: String(localized: "Time to finish"), placeholder: "20", unit: "min",
                                       text: $values.minutes, keyboard: .numberPad)
                     }
-                    footnote("How long you typically take to drink one. Used to spread your BAC rise realistically.")
-                    DSSectionLabel("Serving")
+                    footnote(String(localized: "How long you typically take to drink one. Used to spread your BAC rise realistically."))
+                    DSSectionLabel(String(localized: "Serving"))
                     DSListGroup {
-                        DrinkFieldRow(label: "Volume", placeholder: "355", unit: "ml", text: $values.volume,
+                        DrinkFieldRow(label: String(localized: "Volume"), placeholder: "355", unit: "ml", text: $values.volume,
                                       keyboard: .decimalPad)
-                        DrinkFieldRow(label: "ABV", placeholder: "5.0", unit: "%", text: $values.abv,
+                        DrinkFieldRow(label: String(localized: "ABV"), placeholder: "5.0", unit: "%", text: $values.abv,
                                       keyboard: .decimalPad)
                         // Hidden, the drink keeps the calories it has.
                         if showsCalories {
-                            DrinkFieldRow(label: "Calories", placeholder: "150", unit: "cal",
+                            DrinkFieldRow(label: String(localized: "Calories"), placeholder: "150", unit: "cal",
                                           text: $values.calories, keyboard: .decimalPad)
                         }
                     }
                     .guideHighlight(highlightsCalories && showsCalories, radius: DSRadius.card)
                     .id(Self.calorieFieldID)
                     if highlightsCalories && showsCalories {
-                        footnote("Enter the calories for the serving size above, then save.")
+                        footnote(String(localized: "Enter the calories for the serving size above, then save."))
                     }
-                    DSSectionLabel("Icon")
+                    DSSectionLabel(String(localized: "Icon"))
                     icons
                     colorLabel
                     swatches
@@ -164,7 +164,7 @@ struct DrinkFormContent: View {
                 Text(note)
                     .foregroundStyle(DSColor.textSecondary)
             } else {
-                Text("Name any drink — even one that isn't in the list. We'll estimate the \(showsCalories ? "pour, ABV and calories" : "pour and ABV") for you to check. Looked up with AI. Only the name you type is sent.")
+                Text("Name any drink — even one that isn't in the list. We'll estimate the \(showsCalories ? String(localized: "pour, ABV and calories") : String(localized: "pour and ABV")) for you to check. Looked up with AI. Only the name you type is sent.")
                     .foregroundStyle(DSColor.textSecondary)
             }
         }
@@ -192,11 +192,11 @@ struct DrinkFormContent: View {
     @ViewBuilder
     private var colorLabel: some View {
         if values.colorHex != nil {
-            DSSectionLabel("Color", actionTitle: "Clear") {
+            DSSectionLabel(String(localized: "Color"), actionTitle: String(localized: "Clear")) {
                 values.colorHex = nil
             }
         } else {
-            DSSectionLabel("Color")
+            DSSectionLabel(String(localized: "Color"))
         }
     }
 

@@ -44,7 +44,8 @@ struct ReportAlcoholDose {
                 missingServings += entry.quantity
                 continue
             }
-            let name = String((type?.name ?? "Unknown drink").split(whereSeparator: \.isWhitespace)
+            let preset = DrinkType.presets.first { $0.id == entry.drinkTypeId && type?.isPreset != false }
+            let name = String((preset?.name ?? type?.name ?? "Unknown drink").split(whereSeparator: \.isWhitespace)
                 .joined(separator: " ").prefix(64))
             let pour = Pour(typeId: entry.drinkTypeId, name: name.isEmpty ? "Unnamed drink" : name, volumeMl: volume, abv: abv)
             logs.append(Log(pour: pour, quantity: entry.quantity, grams: amount, timestamp: entry.timestamp))

@@ -122,7 +122,7 @@ final class AppContainer {
             showNotice: { NoticeCenter.shared.show($0) },
             copy: { text in
                 UIPasteboard.general.string = text
-                ToastCenter.shared.show(Toast(icon: "doc.on.doc", tone: .success, message: "Copied"), for: 2)
+                ToastCenter.shared.show(Toast(icon: "doc.on.doc", tone: .success, message: String(localized: "Copied")), for: 2)
             }
         )
         profileReads = FriendProfileReads(
@@ -185,15 +185,15 @@ final class AppContainer {
         // yet, and the log would land in an empty list and be lost.
         LiveActivityActions.addDrink = { [weak state] eventId, drinkTypeId in
             guard let state, state.localDataReady else { return }
-            let name = state.drinkCatalog.allDrinkTypes.first { $0.id == drinkTypeId }?.name ?? "Drink"
-            LiveActivityManager.shared.alertOnNextUpdate("\(name) added")
+            let name = state.drinkCatalog.allDrinkTypes.first { $0.id == drinkTypeId }?.name ?? String(localized: "Drink")
+            LiveActivityManager.shared.alertOnNextUpdate(String(localized: "\(name) added"))
             state.nightOps.addDrink(eventId: eventId, drinkTypeId: drinkTypeId)
             await LiveActivityManager.shared.flush()
             await LiveActivityActions.showActionBriefly()
         }
         LiveActivityActions.addWater = { [weak state] eventId in
             guard let state, state.localDataReady else { return }
-            LiveActivityManager.shared.alertOnNextUpdate("Water added")
+            LiveActivityManager.shared.alertOnNextUpdate(String(localized: "Water added"))
             state.nightOps.addWater(eventId: eventId)
             await LiveActivityManager.shared.flush()
             await LiveActivityActions.showActionBriefly()

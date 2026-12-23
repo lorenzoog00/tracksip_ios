@@ -12,16 +12,16 @@ struct FriendNightContent: View {
                     header(night)
                     chart(night)
                     DSStatGrid {
-                        DSStatCell(value: BACFormat.text(night.peak), label: "Peak", tone: .bac(night.peak))
-                        DSStatCell(value: "\(night.drinkCount)", label: "Drinks")
-                        DSStatCell(value: night.duration, label: "Duration")
+                        DSStatCell(value: BACFormat.text(night.peak), label: String(localized: "Peak"), tone: .bac(night.peak))
+                        DSStatCell(value: "\(night.drinkCount)", label: String(localized: "Drinks"))
+                        DSStatCell(value: night.duration, label: String(localized: "Duration"))
                     }
                     if !night.drinks.isEmpty { drinks(night) }
                 }
                 .dsScreenColumn(top: DSSpacing.m)
             }
         } else {
-            DSEmptyState(systemImage: "moon.zzz", title: "This night is no longer available.")
+            DSEmptyState(systemImage: "moon.zzz", title: String(localized: "This night is no longer available."))
                 .frame(maxHeight: .infinity)
         }
     }
@@ -61,9 +61,9 @@ struct FriendNightContent: View {
         if let chart = night.chart {
             NightBACChartCard(data: chart)
         } else {
-            DSEmptyState(systemImage: "waveform.path.ecg", title: "No drinks yet",
-                         message: night.isLive ? "Their BAC curve shows up after the first drink."
-                                               : "This night ended without any drinks.")
+            DSEmptyState(systemImage: "waveform.path.ecg", title: String(localized: "No drinks yet"),
+                         message: night.isLive ? String(localized: "Their BAC curve shows up after the first drink.")
+                                               : String(localized: "This night ended without any drinks."))
                 .frame(maxWidth: .infinity)
                 .dsCard()
         }
@@ -71,7 +71,7 @@ struct FriendNightContent: View {
 
     private func drinks(_ night: FriendNightSummary) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            DSSectionLabel("Drinks")
+            DSSectionLabel(String(localized: "Drinks"))
             DSListGroup {
                 ForEach(night.drinks) { drink in
                     DSListRow(drink.name, size: .compact, leading: {

@@ -138,9 +138,9 @@ nonisolated struct NotificationPrefs: Equatable, Sendable {
 /// and the words with each update worth announcing.
 nonisolated enum WhatsNew {
     static let id = "2026-12"
-    static let title = "Bye bye ads 👋"
-    static let message = "Photos, comments and reactions with your friends are here, all free with no ads."
-        + "\n\nWant a notification when there's something new? You can turn it off in Settings."
+    static let title = String(localized: "Bye bye ads 👋")
+    static let message = String(localized: "Photos, comments and reactions with your friends are here, all free with no ads.")
+        + String(localized: "\n\nWant a notification when there's something new? You can turn it off in Settings.")
 
     private static let seenKey = "siptrack.whats-new.seen"
 
@@ -154,11 +154,11 @@ nonisolated enum WhatsNew {
 /// asked once on each phone. Their data goes to Anthropic only after that tap (App Store
 /// guideline 5.1.2(i)), never because of a default.
 nonisolated enum CoachIntro {
-    static let title = "Coach is ready"
-    static let message = "Coach writes a report after each night, a weekly recap and a plan for the morning after."
-        + "\n\nTo write them, your drink logs, BAC estimates, body measurements, night details and how you feel"
-        + " the morning after are sent to Anthropic. AI can be wrong and is not medical advice."
-        + " You can turn it off any time in Settings."
+    static let title = String(localized: "Coach is ready")
+    static let message = String(localized: "Coach writes a report after each night, a weekly recap and a plan for the morning after.")
+        + String(localized: "\n\nTo write them, your drink logs, BAC estimates, body measurements, night details and how you feel the morning after are sent to Anthropic.")
+        + String(localized: " AI can be wrong and is not medical advice.")
+        + String(localized: " You can turn it off any time in Settings.")
 
     private static func key(_ uid: String) -> String { "siptrack.coach-intro.answered.\(uid)" }
 

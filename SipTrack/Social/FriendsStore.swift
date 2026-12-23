@@ -769,7 +769,7 @@ final class FriendsStore: ObservableObject {
             }
             guard let encoded = resized.jpegData(compressionQuality: 0.7) else {
                 throw NSError(domain: "FriendsStore", code: 400,
-                              userInfo: [NSLocalizedDescriptionKey: "That photo could not be used."])
+                              userInfo: [NSLocalizedDescriptionKey: String(localized: "That photo could not be used.")])
             }
             jpeg = encoded
         }

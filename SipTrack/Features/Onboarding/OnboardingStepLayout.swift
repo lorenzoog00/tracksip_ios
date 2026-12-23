@@ -108,7 +108,7 @@ struct OnboardingProgressBar: View {
 
     var body: some View {
         HStack(spacing: DSSpacing.s) {
-            DSIconButton(systemName: "chevron.left", label: "Back") { onBack?() }
+            DSIconButton(systemName: "chevron.left", label: String(localized: "Back")) { onBack?() }
                 .opacity(onBack == nil ? 0 : 1)
                 .disabled(onBack == nil)
                 .accessibilityHidden(onBack == nil)

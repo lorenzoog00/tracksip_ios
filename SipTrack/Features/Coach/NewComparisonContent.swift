@@ -67,10 +67,10 @@ struct NewComparisonContent: View {
                     slot("B", id: pick.b)
                 }
                 if nights.isEmpty {
-                    DSEmptyState(systemImage: "moon.zzz", title: "No past nights",
-                                 message: "Nights you have ended show up here.")
+                    DSEmptyState(systemImage: "moon.zzz", title: String(localized: "No past nights"),
+                                 message: String(localized: "Nights you have ended show up here."))
                 } else {
-                    DSSectionLabel("Past nights")
+                    DSSectionLabel(String(localized: "Past nights"))
                     DSListGroup {
                         ForEach(nights) { night in
                             Button {
@@ -113,7 +113,7 @@ struct NewComparisonContent: View {
             Text("Night \(letter)")
                 .dsText(.caption)
                 .foregroundStyle(DSColor.textSecondary)
-            Text(night?.title ?? "Not picked")
+            Text(night?.title ?? String(localized: "Not picked"))
                 .dsText(.headline)
                 .foregroundStyle(night == nil ? DSColor.textTertiary : DSColor.textPrimary)
             if let night {

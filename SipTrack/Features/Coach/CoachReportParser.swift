@@ -11,18 +11,18 @@ struct ParsedSection: Equatable {
         /// The heading the screen shows for the topic.
         var title: String {
             switch self {
-            case .medical: "Health context"
-            case .nutrition: "Nutrition & metabolism"
-            case .behavioral: "Behavior"
-            case .overall: "Overall"
-            case .unknown: "Analysis"
-            case .alcohol: "Alcohol logged"
-            case .tonight: "Tonight"
-            case .tomorrow: "Tomorrow"
-            case .nextTime: "Next time"
-            case .physiology: "Physiology"
-            case .recovery: "Recovery"
-            case .hydration: "Hydration"
+            case .medical: String(localized: "Health context")
+            case .nutrition: String(localized: "Nutrition & metabolism")
+            case .behavioral: String(localized: "Behavior")
+            case .overall: String(localized: "Overall")
+            case .unknown: String(localized: "Analysis")
+            case .alcohol: String(localized: "Alcohol logged")
+            case .tonight: String(localized: "Tonight")
+            case .tomorrow: String(localized: "Tomorrow")
+            case .nextTime: String(localized: "Next time")
+            case .physiology: String(localized: "Physiology")
+            case .recovery: String(localized: "Recovery")
+            case .hydration: String(localized: "Hydration")
             }
         }
 

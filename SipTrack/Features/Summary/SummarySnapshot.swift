@@ -120,7 +120,7 @@ extension SummarySnapshot {
             LogRow(id: "drink-\($0.id)", label: NightReview.label($0, drinkTypes: drinkTypes), time: $0.timestamp)
         }
         let water = review.waters.map {
-            LogRow(id: "water-\($0.id)", label: "Water · \(Int($0.volumeMl)) mL", time: $0.timestamp)
+            LogRow(id: "water-\($0.id)", label: String(localized: "Water · \(Int($0.volumeMl)) mL"), time: $0.timestamp)
         }
         let food = review.foods.map { LogRow(id: "food-\($0.id)", label: $0.type.displayName, time: $0.timestamp) }
         return (drinks + water + food).sorted { $0.time < $1.time }
@@ -131,7 +131,7 @@ extension SummarySnapshot {
 enum SummaryFormat {
     /// "Drunk · at 12:40 AM": the level's stage and when it was reached.
     static func peakDetail(bac: Double, at date: Date) -> String {
-        "\(IntoxicationStage.stage(for: bac).name) · at \(NightReview.time(date))"
+        String(localized: "\(IntoxicationStage.stage(for: bac).name) · at \(NightReview.time(date))")
     }
 
     /// "Sat, Dec 5 · 9:10 PM – 2:40 AM"; only the start while the night has no end.

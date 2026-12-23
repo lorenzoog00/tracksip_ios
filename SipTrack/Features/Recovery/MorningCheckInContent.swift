@@ -110,17 +110,17 @@ struct MorningCheckInContent: View {
             VStack(spacing: 0) {
                 DSPulseLine(color: DSColor.accent)
                     .frame(height: DSSize.sparkline)
-                DSEmptyState(title: "Building your plan", message: "Picking what fits this morning…")
+                DSEmptyState(title: String(localized: "Building your plan"), message: String(localized: "Picking what fits this morning…"))
             }
         case .failed:
-            DSEmptyState(systemImage: "exclamationmark.triangle", title: "Plan failed",
-                         message: "Could not reach AI service") {
+            DSEmptyState(systemImage: "exclamationmark.triangle", title: String(localized: "Plan failed"),
+                         message: String(localized: "Could not reach AI service")) {
                 Button("Retry") { actions.getPlan(selected) }
                     .buttonStyle(.dsPrimary)
                     .disabled(!canAsk)
             }
         case .unavailable:
-            DSEmptyState(systemImage: "fork.knife", title: "No plan this time",
+            DSEmptyState(systemImage: "fork.knife", title: String(localized: "No plan this time"),
                          message: MorningPlanDisplay.unavailableLine) {
                 Button("Close", action: actions.close)
                     .buttonStyle(.dsPrimary)
@@ -128,7 +128,7 @@ struct MorningCheckInContent: View {
                     .buttonStyle(.dsSecondary)
             }
         case .aiOff:
-            DSEmptyState(systemImage: "sparkles", title: "AI reports are off",
+            DSEmptyState(systemImage: "sparkles", title: String(localized: "AI reports are off"),
                          message: MorningPlanDisplay.enableAILine) {
                 Button("Turn them on", action: actions.enableAI)
                     .buttonStyle(.dsPrimary)

@@ -93,16 +93,16 @@ struct NightReview {
         var result: [Highlight] = []
         if let window = strongestWindow(seconds: 3600), alcoholGrams > 0 {
             let percent = min(100, Int((window.grams / alcoholGrams * 100).rounded()))
-            result.append(Highlight(id: "pace", icon: "clock", title: "Most concentrated stretch",
-                detail: "\(Self.time(window.start)) to \(Self.time(window.end)) · \(percent)% of the alcohol logged",
+            result.append(Highlight(id: "pace", icon: "clock", title: String(localized: "Most concentrated stretch"),
+                detail: String(localized: "\(Self.time(window.start)) to \(Self.time(window.end)) · \(percent)% of the alcohol logged"),
                 time: window.start, relatedTime: window.end))
         }
         if let peak, let last = dose.last?.time {
             let minutes = Int((peak.date.timeIntervalSince(last) / 60).rounded())
-            let note = minutes > 0 ? " · \(minutes) min after the last drink logged" : ""
-            let title = peak.date > end ? "Projected peak after close" : "Estimated peak"
+            let note = minutes > 0 ? String(localized: " · \(minutes) min after the last drink logged") : ""
+            let title = peak.date > end ? String(localized: "Projected peak after close") : String(localized: "Estimated peak")
             result.append(Highlight(id: "peak", icon: "waveform.path.ecg", title: title,
-                detail: "\(BACFormat.percent(peak.bac)) at \(Self.time(peak.date))" + note,
+                detail: String(localized: "\(BACFormat.percent(peak.bac)) at \(Self.time(peak.date))") + note,
                 time: peak.date, relatedTime: last == peak.date ? nil : last))
         }
         if let first = dose.first?.time, let last = dose.last?.time, last > first {
@@ -111,8 +111,8 @@ struct NightReview {
                 $0.1.timeIntervalSince($0.0) < $1.1.timeIntervalSince($1.0)
             }), gap.1.timeIntervalSince(gap.0) >= 1800 {
                 let minutes = Int(gap.1.timeIntervalSince(gap.0) / 60)
-                result.append(Highlight(id: "water", icon: "drop", title: "Longest gap without logged water",
-                    detail: "\(Self.duration(minutes)) · \(Self.time(gap.0)) to \(Self.time(gap.1))",
+                result.append(Highlight(id: "water", icon: "drop", title: String(localized: "Longest gap without logged water"),
+                    detail: String(localized: "\(Self.duration(minutes)) · \(Self.time(gap.0)) to \(Self.time(gap.1))"),
                     time: gap.0, relatedTime: gap.1))
             }
         }
@@ -160,12 +160,12 @@ struct NightReview {
 
     /// "Margarita", or "Tequila ×2" for more than one.
     static func label(_ entry: DrinkEntry, drinkTypes: [DrinkType]) -> String {
-        let name = drinkTypes.first { $0.id == entry.drinkTypeId }?.name ?? "Drink"
-        return entry.quantity > 1 ? "\(name) ×\(entry.quantity)" : name
+        let name = drinkTypes.first { $0.id == entry.drinkTypeId }?.name ?? String(localized: "Drink")
+        return entry.quantity > 1 ? String(localized: "\(name) ×\(entry.quantity)") : name
     }
 
     static func duration(_ minutes: Int) -> String {
-        minutes >= 60 ? "\(minutes / 60)h \(minutes % 60)m" : "\(minutes) min"
+        minutes >= 60 ? String(localized: "\(String(minutes / 60))h \(minutes % 60)m") : String(localized: "\(minutes) min")
     }
 }
 
@@ -174,10 +174,10 @@ enum ActivityEquivalence: CaseIterable {
 
     var name: String {
         switch self {
-        case .running: "Running"
-        case .cycling: "Cycling"
-        case .swimming: "Swimming"
-        case .walking: "Walking"
+        case .running: String(localized: "Running")
+        case .cycling: String(localized: "Cycling")
+        case .swimming: String(localized: "Swimming")
+        case .walking: String(localized: "Walking")
         }
     }
 
@@ -201,7 +201,7 @@ enum ActivityEquivalence: CaseIterable {
 
     func duration(calories: Double) -> String {
         let minutes = Int(calories / caloriesPerMinute)
-        return minutes > 0 ? NightReview.duration(minutes) : "<1 min"
+        return minutes > 0 ? NightReview.duration(minutes) : String(localized: "<1 min")
     }
 }
 
@@ -209,7 +209,7 @@ struct StoryCeiling {
     let value: Double
     let isPersonal: Bool
     var line: Double? { value > 0.005 ? value : nil }
-    var name: String { isPersonal ? "Personal ceiling" : "Driving limit" }
+    var name: String { isPersonal ? String(localized: "Personal ceiling") : String(localized: "Driving limit") }
 
     init(event: NightEvent, profile: UserProfile) {
         isPersonal = event.targetBAC != nil

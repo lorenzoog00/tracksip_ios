@@ -57,8 +57,8 @@ extension PhotoReviewFailure {
     /// keeps the callable's own message.
     var message: String {
         switch self {
-        case .notAdmin: "This account is not on the server's admin list (ADMIN_UIDS)."
-        case .itemGone: "This item no longer exists. Pull to refresh."
+        case .notAdmin: String(localized: "This account is not on the server's admin list (ADMIN_UIDS).")
+        case .itemGone: String(localized: "This item no longer exists. Pull to refresh.")
         case .other(let message): message
         }
     }

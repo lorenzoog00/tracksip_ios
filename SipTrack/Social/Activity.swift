@@ -296,7 +296,7 @@ nonisolated enum ActivityText {
         case .item(let item):
             return merged(itemParts(item))
         case .request(let request, _):
-            return [.name(request.profile.username), .text(" sent you a friend request.")]
+            return [.name(request.profile.username), .text(String(localized: " sent you a friend request."))]
         }
     }
 
@@ -321,43 +321,43 @@ nonisolated enum ActivityText {
     /// How long ago, short: "now" under a minute (or with a clock a little ahead), then
     /// "2m", "1h", "3d" and "2w". Capped so the Int conversion never traps on bad data.
     static func ago(_ interval: TimeInterval) -> String {
-        guard interval >= 60 else { return "now" }
+        guard interval >= 60 else { return String(localized: "now") }
         let minutes = Int(min(interval, 1e12) / 60)
-        if minutes < 60 { return "\(minutes)m" }
+        if minutes < 60 { return String(localized: "\(minutes)m") }
         let hours = minutes / 60
-        if hours < 24 { return "\(hours)h" }
+        if hours < 24 { return String(localized: "\(hours)h") }
         let days = hours / 24
-        if days < 7 { return "\(days)d" }
-        return "\(days / 7)w"
+        if days < 7 { return String(localized: "\(days)d") }
+        return String(localized: "\(days / 7)w")
     }
 
     /// `ago` for VoiceOver, which reads "4m" letter by letter: "just now", "4 minutes ago",
     /// "1 hour ago", "3 days ago", "2 weeks ago".
     static func spokenAgo(_ interval: TimeInterval) -> String {
-        guard interval >= 60 else { return "just now" }
+        guard interval >= 60 else { return String(localized: "just now") }
         let minutes = Int(min(interval, 1e12) / 60)
-        if minutes < 60 { return counted(minutes, "minute") }
+        if minutes < 60 { return counted(minutes, String(localized: "minute")) }
         let hours = minutes / 60
-        if hours < 24 { return counted(hours, "hour") }
+        if hours < 24 { return counted(hours, String(localized: "hour")) }
         let days = hours / 24
-        if days < 7 { return counted(days, "day") }
-        return counted(days / 7, "week")
+        if days < 7 { return counted(days, String(localized: "day")) }
+        return counted(days / 7, String(localized: "week"))
     }
 
     /// "1 minute ago", "3 minutes ago".
     private static func counted(_ count: Int, _ unit: String) -> String {
-        count == 1 ? "1 \(unit) ago" : "\(count) \(unit)s ago"
+        count == 1 ? String(localized: "1 \(unit) ago") : String(localized: "\(count) \(unit)s ago")
     }
 
     /// The bell's VoiceOver label.
     static func bellLabel(_ count: Int) -> String {
-        count > 0 ? "Activity, \(count) new" : "Activity"
+        count > 0 ? String(localized: "Activity, \(count) new") : String(localized: "Activity")
     }
 
     /// The title of a photo opened from its row.
     static func photoTitle(ownerName: String, isMine: Bool) -> String {
-        if isMine { return "Your photo" }
-        return ownerName.isEmpty ? "Photo" : "@\(ownerName)'s photo"
+        if isMine { return String(localized: "Your photo") }
+        return ownerName.isEmpty ? String(localized: "Photo") : String(localized: "@\(ownerName)'s photo")
     }
 
     private static func itemParts(_ item: ActivityItem) -> [Part] {
@@ -368,18 +368,18 @@ nonisolated enum ActivityText {
         case .reaction:
             let emoji = item.reactions.map(\.emoji).joined()
             let names = item.reactors.map(\.username).filter { !$0.isEmpty }
-            let reacted = emoji.isEmpty ? " reacted to your photo." : " reacted \(emoji) to your photo."
+            let reacted = emoji.isEmpty ? String(localized: " reacted to your photo.") : String(localized: " reacted \(emoji) to your photo.")
             return people(names, total: item.count) + [.text(reacted)]
         case .comment:
-            return [from, .text(" commented: \(said)")]
+            return [from, .text(String(localized: " commented: \(said)"))]
         case .reply:
-            if onOwnPhoto { return [from, .text(" replied on their photo: \(said)")] }
-            return [from, .text(" also commented on ")] + whosePhoto(item.photo, then: ": \(said)")
+            if onOwnPhoto { return [from, .text(String(localized: " replied on their photo: \(said)"))] }
+            return [from, .text(String(localized: " also commented on "))] + whosePhoto(item.photo, then: ": \(said)")
         case .mention:
-            if onOwnPhoto { return [from, .text(" mentioned you on their photo: \(said)")] }
-            return [from, .text(" mentioned you on ")] + whosePhoto(item.photo, then: ": \(said)")
+            if onOwnPhoto { return [from, .text(String(localized: " mentioned you on their photo: \(said)"))] }
+            return [from, .text(String(localized: " mentioned you on "))] + whosePhoto(item.photo, then: ": \(said)")
         case .accepted:
-            return [from, .text(" accepted your friend request.")]
+            return [from, .text(String(localized: " accepted your friend request."))]
         }
     }
 
@@ -392,13 +392,13 @@ nonisolated enum ActivityText {
         var parts: [Part] = []
         for (index, name) in shown.enumerated() {
             if index > 0 {
-                parts.append(.text(index == shown.count - 1 && others == 0 ? " and " : ", "))
+                parts.append(.text(index == shown.count - 1 && others == 0 ? String(localized: " and ") : ", "))
             }
             parts.append(.name(name))
         }
         if others > 0 {
-            let more = others == 1 ? "1 other" : "\(others) others"
-            parts.append(.text(shown.isEmpty ? more : " and \(more)"))
+            let more = others == 1 ? String(localized: "1 other") : String(localized: "\(others) others")
+            parts.append(.text(shown.isEmpty ? more : String(localized: " and \(more)")))
         }
         return parts
     }
@@ -406,8 +406,8 @@ nonisolated enum ActivityText {
     /// "beto's photo", or "a photo" when the owner's name is missing.
     private static func whosePhoto(_ photo: ActivityPhoto?, then rest: String) -> [Part] {
         let owner = photo?.ownerName ?? ""
-        if owner.isEmpty { return [.text("a photo\(rest)")] }
-        return [.name(owner), .text("'s photo\(rest)")]
+        if owner.isEmpty { return [.text(String(localized: "a photo\(rest)"))] }
+        return [.name(owner), .text(String(localized: "'s photo\(rest)"))]
     }
 
     /// Text runs next to each other as one.

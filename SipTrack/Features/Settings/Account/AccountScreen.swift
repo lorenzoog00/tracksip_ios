@@ -28,7 +28,7 @@ struct AccountContent: View {
     let email: String?
 
     var body: some View {
-        SettingsScrollPage("Account") {
+        SettingsScrollPage(String(localized: "Account")) {
             if isSignedIn {
                 if let profile {
                     AccountProfileGroups(profile: profile)
@@ -37,8 +37,8 @@ struct AccountContent: View {
                 AccountSignInGroup(email: email)
                 AccountActionsGroup()
             } else {
-                SettingsSection("Sign-in") {
-                    SettingsLinkRow("Sign in to sync", subtitle: "Back up your data across devices") {
+                SettingsSection(String(localized: "Sign-in")) {
+                    SettingsLinkRow(String(localized: "Sign in to sync"), subtitle: String(localized: "Back up your data across devices")) {
                         AuthView(startOnSignUp: false)
                     }
                 }
@@ -63,7 +63,7 @@ private struct AccountPhoneGroup: View {
     @State private var phoneError: String?
 
     var body: some View {
-        SettingsSection("Phone number") {
+        SettingsSection(String(localized: "Phone number")) {
             if let phoneNumber {
                 DSListRow(PhoneNumbers.formatted(phoneNumber), size: .compact, trailing: {
                     if isRemovingPhone {
@@ -75,20 +75,20 @@ private struct AccountPhoneGroup: View {
                     }
                 })
                 .accessibilityElement(children: .combine)
-                SettingsActionRow("Change number", isBusy: false) { askForNumber() }
+                SettingsActionRow(String(localized: "Change number"), isBusy: false) { askForNumber() }
                     .disabled(isRemovingPhone)
-                SettingsActionRow("Remove number", isDestructive: true, isBusy: isRemovingPhone) {
+                SettingsActionRow(String(localized: "Remove number"), isDestructive: true, isBusy: isRemovingPhone) {
                     phoneError = nil
                     confirmRemovePhone = true
                 }
             } else {
                 Button { askForNumber() } label: {
-                    SettingsRowLabel("Add your number", icon: "phone.fill")
+                    SettingsRowLabel(String(localized: "Add your number"), icon: "phone.fill")
                 }
                 .buttonStyle(.dsListRow)
             }
         } footer: {
-            SettingsFooterText("Friends who have your number saved can find you. Nobody sees it.", error: phoneError)
+            SettingsFooterText(String(localized: "Friends who have your number saved can find you. Nobody sees it."), error: phoneError)
         }
         .confirmationDialog("Remove your number?", isPresented: $confirmRemovePhone, titleVisibility: .visible) {
             Button("Remove", role: .destructive) { removePhone() }
@@ -135,9 +135,9 @@ private struct AccountSignInGroup: View {
     let email: String?
 
     var body: some View {
-        SettingsSection("Sign-in") {
+        SettingsSection(String(localized: "Sign-in")) {
             if let email {
-                DSListRow("Email", size: .compact, trailing: {
+                DSListRow(String(localized: "Email"), size: .compact, trailing: {
                     Text(email)
                         .dsText(.body)
                         .foregroundStyle(DSColor.textSecondary)
@@ -146,13 +146,13 @@ private struct AccountSignInGroup: View {
                 })
                 .accessibilityElement(children: .combine)
             }
-            DSListRow("Cloud sync", size: .compact, trailing: {
+            DSListRow(String(localized: "Cloud sync"), size: .compact, trailing: {
                 HStack(spacing: DSSpacing.xs) {
                     Circle()
                         .fill(DSColor.success)
                         .frame(width: DSSpacing.xs, height: DSSpacing.xs)
                         .accessibilityHidden(true)
-                    DSListValue("On")
+                    DSListValue(String(localized: "On"))
                 }
             })
             .accessibilityElement(children: .combine)
@@ -175,12 +175,12 @@ private struct AccountActionsGroup: View {
 
     var body: some View {
         SettingsSection {
-            SettingsActionRow(isSigningOut ? "Signing out…" : "Sign out", isBusy: isSigningOut) {
+            SettingsActionRow(isSigningOut ? String(localized: "Signing out…") : String(localized: "Sign out"), isBusy: isSigningOut) {
                 signOut()
             }
         }
         SettingsSection {
-            SettingsActionRow(deletingAccount ? "Deleting…" : "Delete account", isDestructive: true,
+            SettingsActionRow(deletingAccount ? String(localized: "Deleting…") : String(localized: "Delete account"), isDestructive: true,
                               isBusy: deletingAccount) {
                 confirmDelete()
             }
@@ -208,15 +208,15 @@ private struct AccountActionsGroup: View {
         settings.showNotice(Notice(
             icon: "person.crop.circle.badge.xmark",
             tone: .danger,
-            title: "Delete account?",
-            message: "This is permanent. Your cloud account, events, drinks, and profile will be erased.",
+            title: String(localized: "Delete account?"),
+            message: String(localized: "This is permanent. Your cloud account, events, drinks, and profile will be erased."),
             actions: [
                 // The notice is gone before this runs, so the Google re-authentication
                 // sheet has a clear screen to open onto.
-                NoticeAction("Delete forever", kind: .destructive) {
+                NoticeAction(String(localized: "Delete forever"), kind: .destructive) {
                     Task { await performDeleteAccount() }
                 },
-                NoticeAction("Cancel", kind: .quiet)
+                NoticeAction(String(localized: "Cancel"), kind: .quiet)
             ]
         ))
     }
@@ -225,14 +225,14 @@ private struct AccountActionsGroup: View {
         settings.showNotice(Notice(
             icon: "lock.fill",
             tone: .danger,
-            title: "Confirm your password",
-            message: "For your security, enter your password to delete your account.",
-            field: NoticeField(placeholder: "Password"),
+            title: String(localized: "Confirm your password"),
+            message: String(localized: "For your security, enter your password to delete your account."),
+            field: NoticeField(placeholder: String(localized: "Password")),
             actions: [
-                NoticeAction("Delete forever", kind: .destructive, input: { password in
+                NoticeAction(String(localized: "Delete forever"), kind: .destructive, input: { password in
                     Task { await performDeleteAccount(password: password) }
                 }),
-                NoticeAction("Cancel", kind: .quiet)
+                NoticeAction(String(localized: "Cancel"), kind: .quiet)
             ]
         ))
     }
@@ -254,7 +254,7 @@ private struct AccountActionsGroup: View {
             deleteError = message
             // A notice too: a delete that failed part-way can have taken the social
             // profile, and on Social this page goes with it once the call returns.
-            settings.showFailure("Couldn't delete your account", message: message)
+            settings.showFailure(String(localized: "Couldn't delete your account"), message: message)
         }
     }
 }

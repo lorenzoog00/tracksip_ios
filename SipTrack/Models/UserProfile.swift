@@ -7,9 +7,9 @@ enum DriverType: String, Codable, CaseIterable {
 
     var displayName: String {
         switch self {
-        case .general:    return "General"
-        case .novice:     return "Novice / Learner"
-        case .commercial: return "Commercial"
+        case .general:    return String(localized: "General")
+        case .novice:     return String(localized: "Novice / Learner")
+        case .commercial: return String(localized: "Commercial")
         }
     }
 
@@ -23,9 +23,9 @@ enum DriverType: String, Codable, CaseIterable {
 
     var sub: String {
         switch self {
-        case .general:    return "Standard driver licence"
-        case .novice:     return "First 2–3 years; under-21 in many places"
-        case .commercial: return "CDL, taxi, bus, heavy vehicle"
+        case .general:    return String(localized: "Standard driver licence")
+        case .novice:     return String(localized: "First 2–3 years; under-21 in many places")
+        case .commercial: return String(localized: "CDL, taxi, bus, heavy vehicle")
         }
     }
 }

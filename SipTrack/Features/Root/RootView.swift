@@ -89,9 +89,9 @@ struct RootView: View {
         guard let night = nightStore.activeEvent else {
             showNotice(Notice(
                 icon: "moon.zzz.fill",
-                title: "This night has ended",
-                message: "Photos can only be added while the night is running.",
-                actions: [NoticeAction("OK")]
+                title: String(localized: "This night has ended"),
+                message: String(localized: "Photos can only be added while the night is running."),
+                actions: [NoticeAction(String(localized: "OK"))]
             ))
             return
         }
@@ -121,9 +121,9 @@ struct RootView: View {
         showNotice(Notice(
             icon: "exclamationmark.triangle.fill",
             tone: .danger,
-            title: "Heads up",
+            title: String(localized: "Heads up"),
             message: liveNight.activeWarnings.map(\.message).joined(separator: "\n\n"),
-            actions: [NoticeAction("Got it") {
+            actions: [NoticeAction(String(localized: "Got it")) {
                 liveNight.dismissWarnings()
                 // The same drink's water nudge waited behind this.
                 presentWaterNudge(liveNight.showWaterNudge)
@@ -139,16 +139,16 @@ struct RootView: View {
         showNotice(Notice(
             icon: "drop.fill",
             tone: .water,
-            title: "Water break",
-            message: "You're falling behind on water. A glass now paces the rest of the night.",
+            title: String(localized: "Water break"),
+            message: String(localized: "You're falling behind on water. A glass now paces the rest of the night."),
             actions: [
-                NoticeAction("Add a glass") {
+                NoticeAction(String(localized: "Add a glass")) {
                     if let eventId = nightStore.activeEvent?.id {
                         nightOps.addWater(eventId: eventId)
                     }
                     liveNight.dismissWaterNudge()
                 },
-                NoticeAction("Not now", kind: .quiet) { liveNight.dismissWaterNudge() }
+                NoticeAction(String(localized: "Not now"), kind: .quiet) { liveNight.dismissWaterNudge() }
             ]
         ))
     }
@@ -187,11 +187,11 @@ struct RootView: View {
             title: WhatsNew.title,
             message: WhatsNew.message,
             actions: [
-                NoticeAction("Notify me") {
+                NoticeAction(String(localized: "Notify me")) {
                     WhatsNew.markSeen()
                     Task { await effects.turnOnAppNews() }
                 },
-                NoticeAction("Not now", kind: .quiet) { WhatsNew.markSeen() }
+                NoticeAction(String(localized: "Not now"), kind: .quiet) { WhatsNew.markSeen() }
             ]
         ))
     }
@@ -216,11 +216,11 @@ struct RootView: View {
                     title: CoachIntro.title,
                     message: CoachIntro.message,
                     actions: [
-                        NoticeAction("Turn on Coach") {
+                        NoticeAction(String(localized: "Turn on Coach")) {
                             CoachIntro.markAnswered(uid: uid)
                             profileStore.setAIReportsEnabled(true)
                         },
-                        NoticeAction("Not now", kind: .quiet) { CoachIntro.markAnswered(uid: uid) }
+                        NoticeAction(String(localized: "Not now"), kind: .quiet) { CoachIntro.markAnswered(uid: uid) }
                     ]
                 ))
                 return
@@ -381,9 +381,9 @@ struct RootView: View {
             guard let message else { return }
             showNotice(Notice(
                 icon: "sparkles",
-                title: "Report unavailable",
+                title: String(localized: "Report unavailable"),
                 message: message,
-                actions: [NoticeAction("OK") { app.reportErrorMessage = nil }]
+                actions: [NoticeAction(String(localized: "OK")) { app.reportErrorMessage = nil }]
             ))
         }
         .onChange(of: liveNight.activeWarnings.count) { _, count in presentDrinkWarnings(count: count) }

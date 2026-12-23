@@ -49,14 +49,14 @@ struct ContactsListContent: View {
         let people = FriendsLayout.filter(people: matches, query: query)
         let invites = FriendsLayout.filter(contacts: find.invitable(), query: query)
         VStack(alignment: .leading, spacing: 0) {
-            DSSearchField(text: $query, prompt: "Search contacts")
+            DSSearchField(text: $query, prompt: String(localized: "Search contacts"))
                 .autocorrectionDisabled()
                 .submitLabel(.search)
             if people.isEmpty && invites.isEmpty {
                 nothingToList
             }
             if !people.isEmpty {
-                DSSectionLabel("On Tracksip")
+                DSSectionLabel(String(localized: "On Tracksip"))
                 DSListGroup {
                     ForEach(people, id: \.uid) { person in
                         PersonRow(person, detail: PersonSuggestion.Reason.contact.subtitle, reason: .contact,
@@ -65,7 +65,7 @@ struct ContactsListContent: View {
                 }
             }
             if !invites.isEmpty {
-                DSSectionLabel("Invite")
+                DSSectionLabel(String(localized: "Invite"))
                 inviteRows(invites)
             }
             checkAgain
@@ -77,11 +77,11 @@ struct ContactsListContent: View {
     private var nothingToList: some View {
         let typed = query.trimmingCharacters(in: .whitespacesAndNewlines)
         if !typed.isEmpty {
-            DSEmptyState(title: "No contacts match \"\(typed)\".")
+            DSEmptyState(title: String(localized: "No contacts match \"\(typed)\"."))
         } else if find.contactsReadFailed {
-            DSEmptyState(title: "Couldn't read your contacts")
+            DSEmptyState(title: String(localized: "Couldn't read your contacts"))
         } else {
-            DSEmptyState(title: "None of your contacts are here yet")
+            DSEmptyState(title: String(localized: "None of your contacts are here yet"))
         }
     }
 

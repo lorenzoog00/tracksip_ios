@@ -25,7 +25,7 @@ struct CalendarContent: View {
                 DSSectionLabel(CalendarSnapshot.dayTitle(day, nights: snapshot.selectedNights.count))
                 CalendarDayNights(nights: snapshot.selectedNights)
             }
-            DSSectionLabel("BAC scale")
+            DSSectionLabel(String(localized: "BAC scale"))
             CalendarLegend()
         }
     }
@@ -121,7 +121,7 @@ struct CalendarDayCell: View {
 
     private var accessibilityValue: String {
         guard let bac = day.peakBAC else { return "" }
-        return bac > 0 ? "Night, peak \(BACFormat.percent(bac))" : "Night"
+        return bac > 0 ? String(localized: "Night, peak \(BACFormat.percent(bac))") : String(localized: "Night")
     }
 }
 

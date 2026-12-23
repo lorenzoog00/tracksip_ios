@@ -6,10 +6,10 @@ nonisolated enum RingPeriod: String, CaseIterable {
 
     var title: String {
         switch self {
-        case .week: "Week"
-        case .twoWeeks: "2 weeks"
-        case .month: "Month"
-        case .custom: "Custom"
+        case .week: String(localized: "Week")
+        case .twoWeeks: String(localized: "2 weeks")
+        case .month: String(localized: "Month")
+        case .custom: String(localized: "Custom")
         }
     }
 
@@ -63,10 +63,10 @@ nonisolated enum RingMetric: String, CaseIterable {
     /// In the menu.
     var title: String {
         switch self {
-        case .drinks: "Drinks"
-        case .peakBAC: "Average peak BAC"
-        case .calories: "Calories"
-        case .nights: "Nights out"
+        case .drinks: String(localized: "Drinks")
+        case .peakBAC: String(localized: "Average peak BAC")
+        case .calories: String(localized: "Calories")
+        case .nights: String(localized: "Nights out")
         }
     }
 
@@ -104,18 +104,18 @@ nonisolated enum RingMetric: String, CaseIterable {
     func unit(_ value: Double) -> String {
         let one = Int(value) == 1
         switch self {
-        case .drinks: return one ? "drink" : "drinks"
-        case .peakBAC: return "avg peak BAC"
-        case .calories: return "calories"
-        case .nights: return one ? "night out" : "nights out"
+        case .drinks: return one ? String(localized: "drink") : String(localized: "drinks")
+        case .peakBAC: return String(localized: "avg peak BAC")
+        case .calories: return String(localized: "calories")
+        case .nights: return one ? String(localized: "night out") : String(localized: "nights out")
         }
     }
 
     /// The line under that.
     func detail(nights: Int, days: Int) -> String {
         switch self {
-        case .nights: "in \(days) days"
-        default: nights == 1 ? "1 night" : "\(nights) nights"
+        case .nights: String(localized: "in \(days) days")
+        default: nights == 1 ? String(localized: "1 night") : String(localized: "\(nights) nights")
         }
     }
 }
@@ -126,8 +126,8 @@ nonisolated enum NightCardMode: String, CaseIterable {
 
     var title: String {
         switch self {
-        case .photos: "Photos"
-        case .stats: "Stats"
+        case .photos: String(localized: "Photos")
+        case .stats: String(localized: "Stats")
         }
     }
 }

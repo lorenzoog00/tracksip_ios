@@ -135,10 +135,10 @@ struct PendingPostCard: View {
 
     private var spokenStage: String {
         switch stage {
-        case .posting: "posting"
-        case .waiting: "waiting to post"
-        case .posted: "posted"
-        case .failed: "couldn't post"
+        case .posting: String(localized: "posting")
+        case .waiting: String(localized: "waiting to post")
+        case .posted: String(localized: "posted")
+        case .failed: String(localized: "couldn't post")
         }
     }
 

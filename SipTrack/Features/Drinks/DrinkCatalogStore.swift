@@ -36,8 +36,12 @@ final class DrinkCatalogStore {
         self.lookupService = lookup
     }
 
-    /// A new drink is added; an edited one keeps its place.
-    func save(_ type: DrinkType) {
+    /// A new drink is added; an edited one keeps its place. A preset saved under the name it is
+    /// shown with keeps its English one, so it follows the app's language like the others.
+    func save(_ edited: DrinkType) {
+        var type = edited
+        if let preset = DrinkType.presets.first(where: { $0.id == type.id && type.isPreset }),
+           type.name == String(localized: String.LocalizationValue(preset.name)) { type.name = preset.name }
         if let old = allDrinkTypes.first(where: { $0.id == type.id }),
            old.defaultVolumeMl != type.defaultVolumeMl || old.defaultAbv != type.defaultAbv {
             beforeDoseChange(old)

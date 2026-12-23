@@ -35,13 +35,13 @@ struct AccountProfileGroups: View {
             photoSection
             nameSection
             SettingsSection {
-                SettingsLinkRow("Username", value: "@\(profile.username)") {
+                SettingsLinkRow(String(localized: "Username"), value: "@\(profile.username)") {
                     ChooseUsernameView(mode: .rename)
                 }
                 ShareLink(
-                    item: "Add me on Tracksip: @\(profile.username) \(FriendLink.shareURL(for: profile.username).absoluteString)"
+                    item: String(localized: "Add me on Tracksip: @\(profile.username) \(FriendLink.shareURL(for: profile.username).absoluteString)")
                 ) {
-                    SettingsRowLabel("Share profile", accessory: .symbol("square.and.arrow.up"))
+                    SettingsRowLabel(String(localized: "Share profile"), accessory: .symbol("square.and.arrow.up"))
                 }
                 .buttonStyle(.dsListRow)
             }
@@ -81,7 +81,7 @@ struct AccountProfileGroups: View {
                    let image = UIImage(data: data) {
                     updateAvatar(image)
                 } else {
-                    settings.showFailure("Photo unavailable", message: "That photo couldn't be loaded. Try another one.")
+                    settings.showFailure(String(localized: "Photo unavailable"), message: String(localized: "That photo couldn't be loaded. Try another one."))
                 }
             }
         }
@@ -90,9 +90,9 @@ struct AccountProfileGroups: View {
     // MARK: Photo
 
     private var photoSection: some View {
-        SettingsSection("Profile") {
+        SettingsSection(String(localized: "Profile")) {
             Button { showAvatarOptions = true } label: {
-                DSListRow("Profile photo", subtitle: Text("Choose or remove your photo"), leading: {
+                DSListRow(String(localized: "Profile photo"), subtitle: Text("Choose or remove your photo"), leading: {
                     DSAvatar(name: profile.name ?? profile.username, colorHex: profile.avatarColor,
                              photoURL: profile.photoURL, size: .large)
                         .overlay {
@@ -102,7 +102,7 @@ struct AccountProfileGroups: View {
                             }
                         }
                 }, trailing: {
-                    SettingsPill("Edit")
+                    SettingsPill(String(localized: "Edit"))
                 })
             }
             .buttonStyle(.dsListRow)
@@ -119,7 +119,7 @@ struct AccountProfileGroups: View {
     /// Shown above the @username in friends' lists and search; blank shows the @username
     /// alone.
     private var nameSection: some View {
-        SettingsSection("Name") {
+        SettingsSection(String(localized: "Name")) {
             HStack(spacing: DSSpacing.s) {
                 TextField("Your name", text: $nameDraft)
                     .focused($nameFocused)
@@ -143,7 +143,7 @@ struct AccountProfileGroups: View {
             .padding(.vertical, DSSpacing.xs)
             .frame(minHeight: DSSize.rowCompact)
         } footer: {
-            SettingsFooterText("Shown above your @username. Leave it empty to show just your @username.",
+            SettingsFooterText(String(localized: "Shown above your @username. Leave it empty to show just your @username."),
                                error: nameError)
         }
     }
