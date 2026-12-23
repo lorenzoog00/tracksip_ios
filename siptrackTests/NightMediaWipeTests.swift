@@ -28,17 +28,23 @@ struct NightMediaWipeTests {
         return photo
     }
 
-    private func addStoryVideo(to store: DataStore, eventId: String, from folder: URL) throws -> URL {
-        let rendered = folder.appendingPathComponent("render-\(UUID().uuidString).mp4")
-        try Data([0, 1, 2]).write(to: rendered)
-        return try store.saveNightStoryVideo(from: rendered, eventId: eventId)
+    /// A story video as the versions before the morning recap left it.
+    private func addOldStoryVideo(to store: DataStore) throws -> URL {
+        let folder = store.oldStoryVideoFolder
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let video = folder.appendingPathComponent("\(UUID().uuidString).mp4")
+        try Data([0, 1, 2]).write(to: video)
+        return video
     }
 
-    private func addStory(to store: DataStore, eventId: String, leavingOut assetId: String) {
-        var state = NightStoryState()
-        state.setCaption("Best round", for: "peak")
-        state.excludedAssetIds.insert(assetId)
-        store.saveNightStoryState(state, eventId: eventId)
+    /// The nights' story state as the versions before the morning recap wrote it, with a
+    /// caption and the photo left out of each story.
+    private func addOldStories(in folder: URL, leavingOut assetId: String, of eventIds: [String]) throws {
+        let stories = eventIds.map {
+            "\"\($0)\":{\"generatedAt\":\"2026-11-01T02:00:00Z\",\"captions\":{\"peak\":\"Best round\"},\"excludedAssetIds\":[\"\(assetId)\"]}"
+        }
+        try Data("{\(stories.joined(separator: ","))}".utf8)
+            .write(to: folder.appendingPathComponent("siptrack_night_stories.json"))
     }
 
     private func exists(_ url: URL) -> Bool {
@@ -50,22 +56,17 @@ struct NightMediaWipeTests {
         defer { try? FileManager.default.removeItem(at: folder) }
         let event = night(in: store)
         let photo = try addPhoto(to: store, eventId: event.id)
-        addStory(to: store, eventId: event.id, leavingOut: "left-out")
-        let video = try addStoryVideo(to: store, eventId: event.id, from: folder)
-        #expect(exists(video))
+        try addOldStories(in: folder, leavingOut: "left-out", of: [event.id])
+        #expect(store.loadNightStoryState(eventId: event.id).excludedAssetIds == ["left-out"])
 
         store.clearForSignOut()
 
         // The account's data is gone from the phone...
         #expect(store.loadEvents().isEmpty)
-        // ...the photos, which are nowhere else, are not.
+        // ...the photos, which are nowhere else, are not, and the one left out of the
+        // story stays out of its recap.
         #expect(exists(photo))
-        let story = store.loadNightStoryState(eventId: event.id)
-        #expect(story.captions["peak"] == "Best round")
-        #expect(story.excludedAssetIds == ["left-out"])
-        // The video is made again from the photos.
-        #expect(!exists(video))
-        #expect(store.savedNightStoryVideo(eventId: event.id) == nil)
+        #expect(store.loadNightStoryState(eventId: event.id).excludedAssetIds == ["left-out"])
     }
 
     @Test func deletingTheAccountRemovesEveryNightsPhotos() throws {
@@ -75,8 +76,8 @@ struct NightMediaWipeTests {
         let second = night(in: store)
         let firstPhoto = try addPhoto(to: store, eventId: first.id)
         let secondPhoto = try addPhoto(to: store, eventId: second.id)
-        addStory(to: store, eventId: first.id, leavingOut: "left-out")
-        let video = try addStoryVideo(to: store, eventId: first.id, from: folder)
+        try addOldStories(in: folder, leavingOut: "left-out", of: [first.id])
+        let video = try addOldStoryVideo(to: store)
 
         // The order of `FirebaseManager.deleteAccount`: the media, then the sign-out.
         store.deleteNightMedia()
@@ -87,9 +88,8 @@ struct NightMediaWipeTests {
         #expect(!exists(store.nightPhotoFolder(eventId: first.id)))
         #expect(!exists(store.nightPhotoFolder(eventId: second.id)))
         #expect(!exists(video))
-        let story = store.loadNightStoryState(eventId: first.id)
-        #expect(story.captions.isEmpty)
-        #expect(story.excludedAssetIds.isEmpty)
+        #expect(!exists(folder.appendingPathComponent("siptrack_night_stories.json")))
+        #expect(store.loadNightStoryState(eventId: first.id).excludedAssetIds.isEmpty)
         #expect(store.loadEvents().isEmpty)
     }
 
@@ -100,21 +100,35 @@ struct NightMediaWipeTests {
         let kept = night(in: store)
         let deletedPhoto = try addPhoto(to: store, eventId: deleted.id)
         let keptPhoto = try addPhoto(to: store, eventId: kept.id)
-        addStory(to: store, eventId: deleted.id, leavingOut: "left-out")
-        addStory(to: store, eventId: kept.id, leavingOut: "left-out")
-        let deletedVideo = try addStoryVideo(to: store, eventId: deleted.id, from: folder)
-        let keptVideo = try addStoryVideo(to: store, eventId: kept.id, from: folder)
+        try addOldStories(in: folder, leavingOut: "left-out", of: [deleted.id, kept.id])
 
         store.deleteEvent(deleted.id)
 
         #expect(!exists(deletedPhoto))
         #expect(!exists(store.nightPhotoFolder(eventId: deleted.id)))
-        #expect(!exists(deletedVideo))
-        #expect(store.loadNightStoryState(eventId: deleted.id).captions.isEmpty)
+        #expect(store.loadNightStoryState(eventId: deleted.id).excludedAssetIds.isEmpty)
         #expect(exists(keptPhoto))
-        #expect(exists(keptVideo))
-        #expect(store.loadNightStoryState(eventId: kept.id).captions["peak"] == "Best round")
+        #expect(store.loadNightStoryState(eventId: kept.id).excludedAssetIds == ["left-out"])
         #expect(store.loadEvents().map(\.id) == [kept.id])
+    }
+
+    /// The launch removes the old story videos, and only them, every time it runs.
+    @Test func theLaunchRemovesTheOldStoryVideosAndKeepsThePhotos() throws {
+        let (store, folder) = try temporaryStore()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let event = night(in: store)
+        let photo = try addPhoto(to: store, eventId: event.id)
+        try addOldStories(in: folder, leavingOut: "left-out", of: [event.id])
+        let video = try addOldStoryVideo(to: store)
+
+        store.removeOldStoryVideos()
+        store.removeOldStoryVideos()
+
+        #expect(!exists(video))
+        #expect(!exists(store.oldStoryVideoFolder))
+        #expect(exists(photo))
+        #expect(store.loadNightStoryState(eventId: event.id).excludedAssetIds == ["left-out"])
+        #expect(store.loadEvents().map(\.id) == [event.id])
     }
 
     /// The two deletes above work on the folder `DataStore` computes. It has to be the

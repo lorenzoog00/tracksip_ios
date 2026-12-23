@@ -83,6 +83,7 @@ final class AppContainer {
             monitoring.error(unreadable, where: "storage.load")
         }
         FirebaseMonitoring.removeOldPostTrace()
+        DataStore.shared.removeOldStoryVideos()
         let services = AppServices.live()
         let auth = services.auth
         let state = AppLifecycle(services: services)
