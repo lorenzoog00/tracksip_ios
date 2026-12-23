@@ -5,9 +5,9 @@ enum StomachState: String, Codable {
 
     var displayName: String {
         switch self {
-        case .empty:    return "Empty"
-        case .snack:    return "Snack"
-        case .fullMeal: return "Full Meal"
+        case .empty:    return String(localized: "Empty")
+        case .snack:    return String(localized: "Snack")
+        case .fullMeal: return String(localized: "Full Meal")
         }
     }
 

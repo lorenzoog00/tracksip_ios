@@ -37,8 +37,8 @@ func buildWarnings(context: WarningContext) -> [DrinkWarning] {
         if context.previousBAC < limit && context.currentBAC >= limit {
             warnings.append(DrinkWarning(
                 kind: .bacExceeded,
-                title: "Do Not Drive",
-                message: "Your estimated BAC is over your limit. Arrange a sober ride. This app cannot determine when it is safe to drive.",
+                title: String(localized: "Do Not Drive"),
+                message: String(localized: "Your estimated BAC is over your limit. Arrange a sober ride. This app cannot determine when it is safe to drive."),
                 severity: .danger
             ))
         }
@@ -49,8 +49,8 @@ func buildWarnings(context: WarningContext) -> [DrinkWarning] {
     if context.drinksLastHour >= context.prefs.drinksPerHour {
         warnings.append(DrinkWarning(
             kind: .pace,
-            title: "Slow Down",
-            message: "You've had \(context.drinksLastHour) drink\(context.drinksLastHour > 1 ? "s" : "") in the last hour.",
+            title: String(localized: "Slow Down"),
+            message: context.drinksLastHour > 1 ? String(localized: "You've had \(context.drinksLastHour) drinks in the last hour.") : String(localized: "You've had \(context.drinksLastHour) drink in the last hour."),
             severity: .warn
         ))
     }
@@ -58,8 +58,8 @@ func buildWarnings(context: WarningContext) -> [DrinkWarning] {
     if context.showsCalories && context.totalCalories >= Double(context.prefs.caloriesPerNight) {
         warnings.append(DrinkWarning(
             kind: .calories,
-            title: "Calorie Limit Reached",
-            message: "You've reached \(Int(context.totalCalories)) calories tonight.",
+            title: String(localized: "Calorie Limit Reached"),
+            message: String(localized: "You've reached \(Int(context.totalCalories)) calories tonight."),
             severity: .info
         ))
     }
@@ -69,8 +69,8 @@ func buildWarnings(context: WarningContext) -> [DrinkWarning] {
         if context.prefs.bacApproachWarning && context.currentBAC >= limit * 0.8 && context.currentBAC < limit {
             warnings.append(DrinkWarning(
                 kind: .bacApproach,
-                title: "Approaching Your Limit",
-                message: "Your estimated BAC (\(BACFormat.percent(context.currentBAC))) is nearing your driving limit.",
+                title: String(localized: "Approaching Your Limit"),
+                message: String(localized: "Your estimated BAC (\(BACFormat.percent(context.currentBAC))) is nearing your driving limit."),
                 severity: .warn
             ))
         }
@@ -81,7 +81,7 @@ func buildWarnings(context: WarningContext) -> [DrinkWarning] {
        context.currentBAC >= 0.08 {
         warnings.append(DrinkWarning(
             kind: .stageUp,
-            title: "Stage Change: \(context.currentStage.name)",
+            title: String(localized: "Stage Change: \(context.currentStage.name)"),
             message: context.currentStage.blurb,
             severity: context.currentBAC >= 0.25 ? .danger : .warn
         ))

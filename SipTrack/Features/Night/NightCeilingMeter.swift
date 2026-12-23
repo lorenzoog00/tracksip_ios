@@ -66,7 +66,7 @@ struct NightCeilingMeter: View {
         .frame(height: DSSize.sliderThumb)
         .accessibilityElement()
         .accessibilityLabel("Tonight's ceiling")
-        .accessibilityValue(targetBAC.map { BACFormat.spoken($0) } ?? "Off")
+        .accessibilityValue(targetBAC.map { BACFormat.spoken($0) } ?? String(localized: "Off"))
         .accessibilityAdjustableAction { direction in
             let step = direction == .increment ? Self.snap : -Self.snap
             set(Self.snapped((targetBAC ?? 0) + step))

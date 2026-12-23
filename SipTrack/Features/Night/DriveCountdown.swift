@@ -21,9 +21,9 @@ nonisolated struct DriveCountdown: Equatable {
 
     /// "1 hour 20 minutes" for VoiceOver, which reads "1h 20m" letter by letter.
     var spokenText: String {
-        let mins = minutes == 1 ? "1 minute" : "\(minutes) minutes"
+        let mins = minutes == 1 ? String(localized: "1 minute") : String(localized: "\(minutes) minutes")
         guard hours > 0 else { return mins }
-        let hrs = hours == 1 ? "1 hour" : "\(hours) hours"
+        let hrs = hours == 1 ? String(localized: "1 hour") : String(localized: "\(hours) hours")
         return minutes == 0 ? hrs : "\(hrs) \(mins)"
     }
 }

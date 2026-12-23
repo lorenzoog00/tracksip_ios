@@ -286,7 +286,7 @@ private struct NightBACSelection: View {
                     }
                 }
             } trailing: {
-                Text(BACFormat.percent(bac) + " BAC")
+                Text("\(BACFormat.percent(bac)) BAC")
                     .monospacedDigit()
                     .contentTransition(reduceMotion ? .identity : .numericText(value: bac * 1000))
             }

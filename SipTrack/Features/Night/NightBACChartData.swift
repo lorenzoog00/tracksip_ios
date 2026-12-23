@@ -98,7 +98,7 @@ struct NightBACChartData {
             guard let firstDrinkTime = entries.map(\.timestamp).min() else { return nil }
             let drinks = Dictionary(grouping: entries, by: \.drinkTypeId).map { id, entries in
                 Drink(
-                    name: drinkTypes.first { $0.id == id }?.name ?? "Unknown drink",
+                    name: drinkTypes.first { $0.id == id }?.name ?? String(localized: "Unknown drink"),
                     quantity: entries.reduce(0) { $0 + $1.quantity }
                 )
             }.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }

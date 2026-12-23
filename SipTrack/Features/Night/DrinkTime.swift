@@ -35,16 +35,16 @@ nonisolated struct DrinkTime: Equatable, Sendable {
     /// Where a share is, in words: the bar shows no numbers.
     static func word(_ share: Double) -> String {
         switch share {
-        case ..<0.3: return "Just started"
-        case ..<0.7: return "Halfway"
-        case ..<1: return "Almost there"
-        default: return "No rush"
+        case ..<0.3: return String(localized: "Just started")
+        case ..<0.7: return String(localized: "Halfway")
+        case ..<1: return String(localized: "Almost there")
+        default: return String(localized: "No rush")
         }
     }
 
     /// "Your gin & tonic": the app's own drinks in lower case, the rest as they were typed.
     static func title(name: String, isPreset: Bool) -> String {
         let isAllCaps = name == name.uppercased()
-        return "Your \(isPreset && !isAllCaps ? name.lowercased() : name)"
+        return String(localized: "Your \(isPreset && !isAllCaps ? name.lowercased() : name)")
     }
 }

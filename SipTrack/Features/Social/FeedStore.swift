@@ -142,7 +142,7 @@ nonisolated enum PhotoFeedOrdering {
 nonisolated enum FailedPostsCopy {
     /// "1 photo didn't post", "3 photos didn't post".
     static func title(count: Int) -> String {
-        count == 1 ? "1 photo didn't post" : "\(count) photos didn't post"
+        count == 1 ? String(localized: "1 photo didn't post") : String(localized: "\(count) photos didn't post")
     }
 }
 
@@ -152,7 +152,7 @@ nonisolated enum LiveNowHeading {
     /// night shown has ended. Ended nights stay in the row for a day, so "tonight" would
     /// be wrong by the next afternoon.
     static func title(anyLive: Bool) -> String {
-        anyLive ? "Live now" : "Out earlier"
+        anyLive ? String(localized: "Live now") : String(localized: "Out earlier")
     }
 }
 

@@ -76,8 +76,8 @@ struct PostPhoto: View {
                 }
             }
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel(failed.isEmpty ? accessibilityText : accessibilityText + ", photo didn't load")
-            .accessibilityValue(pager.map { "Photo \($0.index + 1) of \($0.count)" } ?? "")
+            .accessibilityLabel(failed.isEmpty ? accessibilityText : String(localized: "\(accessibilityText), photo didn't load"))
+            .accessibilityValue(pager.map { String(localized: "Photo \($0.index + 1) of \($0.count)") } ?? "")
             .accessibilityAddTraits(.isImage)
             .accessibilityActions { voiceOverActions }
             .accessibilityFocused($focused)
@@ -230,7 +230,7 @@ struct PostPhoto: View {
     private func moveForVoiceOver() {
         let corner = self.corner.next
         settle(in: corner)
-        UIAccessibility.post(notification: .announcement, argument: "Small photo \(corner.spokenName)")
+        UIAccessibility.post(notification: .announcement, argument: String(localized: "Small photo \(corner.spokenName)"))
     }
 
     /// The small photo fades out or back in; at once under Reduce Motion.

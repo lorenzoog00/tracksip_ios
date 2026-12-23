@@ -1,0 +1,96 @@
+{
+  "sourceLanguage" : "en",
+  "strings" : {
+    "NSCameraUsageDescription" : {
+      "comment" : "Permission prompt shown by iOS (Info.plist).",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Take photos during your night. They post to your friends with your drink and BAC, unless the night is incognito."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Toma fotos durante tu noche. Se publican para tus amigos con tu bebida y tu nivel de alcohol estimado, salvo que la noche sea incógnito."
+          }
+        }
+      }
+    },
+    "NSContactsUsageDescription" : {
+      "comment" : "Permission prompt shown by iOS (Info.plist).",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Find friends who already use TrackSip and invite the rest. Phone numbers are checked and never stored on our servers."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Encuentra a los amigos que ya usan Tracksip e invita al resto. Los números se verifican y nunca se guardan en nuestros servidores."
+          }
+        }
+      }
+    },
+    "NSLocationWhenInUseUsageDescription" : {
+      "comment" : "Permission prompt shown by iOS (Info.plist).",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "One-time check to apply your country's drink-drive BAC limit. We never track your location, store it, or share it."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Una sola consulta para aplicar el límite legal de alcohol para manejar de tu país. Nunca rastreamos, guardamos ni compartimos tu ubicación."
+          }
+        }
+      }
+    },
+    "NSPhotoLibraryAddUsageDescription" : {
+      "comment" : "Permission prompt shown by iOS (Info.plist).",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Save your night video to your photo library when you choose to."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Guarda el video de tu noche en tu fototeca cuando tú lo decidas."
+          }
+        }
+      }
+    },
+    "NSUserTrackingUsageDescription" : {
+      "comment" : "Permission prompt shown by iOS (Info.plist).",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "We use this to measure which of our ads bring new people to Tracksip."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lo usamos para saber cuáles de nuestros anuncios traen gente nueva a Tracksip."
+          }
+        }
+      }
+    }
+  },
+  "version" : "1.0"
+}

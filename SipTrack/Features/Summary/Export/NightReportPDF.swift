@@ -38,7 +38,7 @@ func exportNightReportPDF(_ data: NightReportData) -> URL? {
 struct NightReportPDFPage: View {
     let data: NightReportData
 
-    private static let sectionTitles = ["Overview", "Physiology", "Health insight"]
+    private static let sectionTitles = [String(localized: "Overview"), String(localized: "Physiology"), String(localized: "Health insight")]
 
     private var sections: [(title: String, text: String)] {
         data.report
@@ -46,7 +46,7 @@ struct NightReportPDFPage: View {
             .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
             .filter { !$0.isEmpty }
             .enumerated()
-            .map { (title: Self.sectionTitles.indices.contains($0.offset) ? Self.sectionTitles[$0.offset] : "Notes",
+            .map { (title: Self.sectionTitles.indices.contains($0.offset) ? Self.sectionTitles[$0.offset] : String(localized: "Notes"),
                     text: $0.element) }
     }
 
@@ -107,11 +107,11 @@ struct NightReportPDFPage: View {
     /// The night's date and length, and what the estimate was made for.
     private var facts: some View {
         HStack(alignment: .top, spacing: DSSpacing.l) {
-            fact("Date", Text(AppDates.formatter("MMM d, yyyy").string(from: data.event.startTime)))
-            fact("Duration", Text(duration))
-            fact("Sex", Text(data.userProfile.sex.rawValue.capitalized))
-            fact("Weight", Text("\(Int(data.userProfile.weightKg)) kg"))
-            fact("Age", Text(age))
+            fact(String(localized: "Date"), Text(AppDates.formatter("MMM d, yyyy").string(from: data.event.startTime)))
+            fact(String(localized: "Duration"), Text(duration))
+            fact(String(localized: "Sex"), Text(LocalizedStringKey(data.userProfile.sex.rawValue)))
+            fact(String(localized: "Weight"), Text("\(Int(data.userProfile.weightKg)) kg"))
+            fact(String(localized: "Age"), Text(age))
         }
         .padding(.horizontal, DSSize.reportMargin)
         .padding(.vertical, DSSpacing.m)
@@ -134,15 +134,15 @@ struct NightReportPDFPage: View {
             Text("Night vitals")
                 .dsText(.caption, color: DSColor.Paper.inkSecondary)
             HStack(spacing: DSSize.hairline) {
-                vital(BACFormat.percent(data.peakBAC), "Peak BAC",
+                vital(BACFormat.percent(data.peakBAC), String(localized: "Peak BAC"),
                       color: data.peakBAC > data.userProfile.bacLimit ? DSColor.Paper.alcohol : DSColor.Paper.ink)
-                vital("\(data.drinkCount)", "Drinks")
-                vital(NightFormat.decimal(data.standardDrinks), "Std drinks")
+                vital("\(data.drinkCount)", String(localized: "Drinks"))
+                vital(NightFormat.decimal(data.standardDrinks), String(localized: "Std drinks"))
                 if let calories = data.calories {
-                    vital("\(Int(calories))", "Calories")
+                    vital("\(Int(calories))", String(localized: "Calories"))
                 }
-                vital("\(data.waterCount)", "Water")
-                vital(duration, "Duration")
+                vital("\(data.waterCount)", String(localized: "Water"))
+                vital(duration, String(localized: "Duration"))
             }
             // The gaps between the cells are the lines between them.
             .background(DSColor.Paper.rule)

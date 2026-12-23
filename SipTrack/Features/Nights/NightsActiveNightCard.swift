@@ -11,7 +11,7 @@ nonisolated struct NightsActiveNight {
     /// How long the night has run: "1h 20m".
     var elapsed: String
 
-    var drinksText: String { drinks == 1 ? "1 drink" : "\(drinks) drinks" }
+    var drinksText: String { drinks == 1 ? String(localized: "1 drink") : String(localized: "\(drinks) drinks") }
 }
 
 /// The running night at the top of Nights: live in green, the alcohol level in its stage's

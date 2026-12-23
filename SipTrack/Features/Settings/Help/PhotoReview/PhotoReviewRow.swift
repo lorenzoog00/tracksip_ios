@@ -19,7 +19,7 @@ struct PhotoReviewRow: Identifiable, Equatable {
 
     /// `Breakfast · MX`.
     var detail: String {
-        "\(item.kind.isEmpty ? "Item" : item.kind.capitalized) · \(Self.countryLabel(item.countries))"
+        "\(item.kind.isEmpty ? String(localized: "Item") : item.kind.capitalized) · \(Self.countryLabel(item.countries))"
     }
 
     /// What the tile shows until the photo loads, or when there is none.
@@ -31,17 +31,17 @@ struct PhotoReviewRow: Identifiable, Equatable {
     var badge: Badge? {
         switch item.photoStatus {
         case .ready where item.photoUrl != nil: nil
-        case .generating: Badge(text: "Generating")
-        case .failed: Badge(text: "Photo failed", isFailure: true)
-        case .capped: Badge(text: "No photo · daily cap")
-        case .ready, .unknown: Badge(text: "No photo")
+        case .generating: Badge(text: String(localized: "Generating"))
+        case .failed: Badge(text: String(localized: "Photo failed"), isFailure: true)
+        case .capped: Badge(text: String(localized: "No photo · daily cap"))
+        case .ready, .unknown: Badge(text: String(localized: "No photo"))
         }
     }
 
     /// `MX`, `US, MX`, or `Everywhere` for the shared set.
     static func countryLabel(_ countries: [String]) -> String {
-        if countries.isEmpty { return "No country" }
-        if countries.contains("*") { return "Everywhere" }
+        if countries.isEmpty { return String(localized: "No country") }
+        if countries.contains("*") { return String(localized: "Everywhere") }
         return countries.joined(separator: ", ")
     }
 }

@@ -25,7 +25,7 @@ nonisolated enum SocialFeedFooter: Equatable {
 /// "1 friend request", "3 friend requests".
 nonisolated enum FriendRequestsCopy {
     static func title(count: Int) -> String {
-        count == 1 ? "1 friend request" : "\(count) friend requests"
+        count == 1 ? String(localized: "1 friend request") : String(localized: "\(count) friend requests")
     }
 }
 
@@ -97,12 +97,12 @@ struct SocialFeedContent<Card: View>: View {
     @ViewBuilder let card: (PhotoFeedItem) -> Card
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    /// Back to the top goes to the scroll's top edge, under the top bar's inset: scrolling to a
-    /// row anchored it at the scroll view's own top, behind the bar (the cut-off avatar on 1.0.33).
-    /// It starts empty and is emptied again once that scroll ends: a position left on the top
-    /// edge was applied again at every layout (the keyboard of a comment sheet over the feed
-    /// included), sending the feed back to the top and a few points sideways.
+    /// Back to the top goes to the top edge, under the bar's inset (a row went behind it on
+    /// 1.0.33). Emptied once that scroll ends: a top edge left there was applied at every layout,
+    /// a comment sheet's keyboard included, sending the feed back up and a few points sideways.
     @State private var position = ScrollPosition(idType: String.self)
+    /// The feed's height between the top bar and the tab bar, for `PostCard` to fit in.
+    @State private var visibleHeight: CGFloat?
 
     var body: some View {
         if scrolls {
@@ -115,6 +115,8 @@ struct SocialFeedContent<Card: View>: View {
                     .padding(.horizontal, DSSpacing.m)
                     .padding(.vertical, DSSpacing.s)
             }
+            .environment(\.feedVisibleHeight, visibleHeight.map { $0 - 2 * DSSpacing.s })
+            .onGeometryChange(for: CGFloat.self) { $0.size.height - $0.safeAreaInsets.top - $0.safeAreaInsets.bottom } action: { visibleHeight = $0.rounded() }
             .scrollPosition($position)
             .scrollClipDisabled(zoomedPostId != nil)
             .scrollDisabled(zoomedPostId != nil)
@@ -123,9 +125,7 @@ struct SocialFeedContent<Card: View>: View {
                 if phase == .idle || phase == .interacting, position.edge != nil { position = ScrollPosition(idType: String.self) }
             }
             .onChange(of: scrollToTopTrigger) { _, _ in
-                withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.35)) {
-                    position.scrollTo(edge: .top)
-                }
+                withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.35)) { position.scrollTo(edge: .top) }
             }
             .background(DSColor.background)
         } else {
@@ -200,14 +200,14 @@ struct SocialFeedContent<Card: View>: View {
         case .none:
             EmptyView()
         case .noFriends:
-            DSEmptyState(systemImage: "person.2", title: "See your friends' nights",
-                         message: "Add friends to see their photos while they're out. Only friends ever see yours.") {
+            DSEmptyState(systemImage: "person.2", title: String(localized: "See your friends' nights"),
+                         message: String(localized: "Add friends to see their photos while they're out. Only friends ever see yours.")) {
                 Button("Add a friend", action: actions.addFriend)
                     .buttonStyle(.dsPrimary)
             }
         case .noFriendPhotos:
-            DSEmptyState(systemImage: "photo.on.rectangle.angled", title: "No photos from friends yet",
-                         message: "Your friends' photos show up here as their nights get going.")
+            DSEmptyState(systemImage: "photo.on.rectangle.angled", title: String(localized: "No photos from friends yet"),
+                         message: String(localized: "Your friends' photos show up here as their nights get going."))
         case .loading:
             VStack(alignment: .leading, spacing: DSSpacing.xl) {
                 PostSkeletonCard()

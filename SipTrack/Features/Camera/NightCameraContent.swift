@@ -65,8 +65,8 @@ struct NightCameraContent: View {
         case .camera:
             camera
         case .permission(let denied):
-            message(DSEmptyState(systemImage: "camera.fill", title: "Photos post to your friends during a night.",
-                                 message: denied ? "Turn on the camera for TrackSip in Settings." : nil) {
+            message(DSEmptyState(systemImage: "camera.fill", title: String(localized: "Photos post to your friends during a night."),
+                                 message: denied ? String(localized: "Turn on the camera for TrackSip in Settings.") : nil) {
                 Button(denied ? "Open Settings" : "Continue", action: denied ? actions.openSettings : actions.requestAccess)
                     .buttonStyle(.dsPrimary)
             })
@@ -83,7 +83,7 @@ struct NightCameraContent: View {
         } stamp: {
             // Friends' photos last a day (`SharedNight.expiresAt`).
             PhotoStampLine(stamp: model.stamp,
-                           footnote: model.privateLine ?? "Friends see it right after Post · gone in 24 h")
+                           footnote: model.privateLine ?? String(localized: "Friends see it right after Post · gone in 24 h"))
         } controls: {
             shutterRow
         }
@@ -91,11 +91,11 @@ struct NightCameraContent: View {
 
     /// Whom the photo is for, when it posts; one that stays on the phone says so by the stamp.
     private func topBar(showsFlash: Bool) -> some View {
-        CameraTopBar(title: model.privateLine == nil ? "Photo for your friends" : nil) {
-            CameraGlyphButton(systemName: "xmark", label: "Close camera", action: actions.close)
+        CameraTopBar(title: model.privateLine == nil ? String(localized: "Photo for your friends") : nil) {
+            CameraGlyphButton(systemName: "xmark", label: String(localized: "Close camera"), action: actions.close)
         } trailing: {
             if showsFlash {
-                CameraGlyphButton(systemName: model.isFlashOn ? "bolt.fill" : "bolt.slash.fill", label: "Flash",
+                CameraGlyphButton(systemName: model.isFlashOn ? "bolt.fill" : "bolt.slash.fill", label: String(localized: "Flash"),
                                   tint: model.isFlashOn ? DSColor.accent : DSColor.textPrimary,
                                   action: actions.toggleFlash)
                     .disabled(!model.isFlashAvailable)
@@ -235,11 +235,11 @@ extension NightCameraContent.Model.Stage {
     init(access: CameraAccess, cameraStatus: DualCameraController.Status) {
         switch access {
         case .authorized where cameraStatus == .unavailable:
-            self = .unavailable(title: "The camera couldn't start", detail: "Close it and try again.")
+            self = .unavailable(title: String(localized: "The camera couldn't start"), detail: String(localized: "Close it and try again."))
         case .authorized: self = .camera
         case .notDetermined: self = .permission(denied: false)
         case .denied: self = .permission(denied: true)
-        case .noCamera: self = .unavailable(title: "No camera on this device", detail: nil)
+        case .noCamera: self = .unavailable(title: String(localized: "No camera on this device"), detail: nil)
         }
     }
 }

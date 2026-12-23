@@ -77,8 +77,8 @@ struct RestoringProfileView: View {
 /// minimum. No close button: the only way out is the App Store.
 struct UpdateRequiredView: View {
     var body: some View {
-        DSEmptyState(systemImage: "arrow.down.app.fill", title: "Update required",
-                     message: "This version of Tracksip is no longer supported. Update to keep tracking your nights.") {
+        DSEmptyState(systemImage: "arrow.down.app.fill", title: String(localized: "Update required"),
+                     message: String(localized: "This version of Tracksip is no longer supported. Update to keep tracking your nights.")) {
             Link("Update on the App Store", destination: AppStoreUpdate.productURL)
                 .buttonStyle(.dsPrimary)
         }

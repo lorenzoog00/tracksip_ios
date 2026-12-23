@@ -16,22 +16,22 @@ nonisolated enum PostStampFormat {
 
     /// "Margarita"; "Drink" for a drink type since deleted; "No drinks yet" before the first.
     static func drinkName(_ name: String?, number: Int) -> String {
-        guard number > 0 else { return "No drinks yet" }
+        guard number > 0 else { return String(localized: "No drinks yet") }
         if let name, !name.isEmpty { return name }
-        return "Drink"
+        return String(localized: "Drink")
     }
 
     /// "Drinking now · Sat 14 Dec, 23:48", or "Night just started · …" before the first drink.
     static func when(_ time: String, number: Int) -> String {
-        (number > 0 ? "Drinking now" : "Night just started") + " · " + time
+        (number > 0 ? String(localized: "Drinking now") : String(localized: "Night just started")) + " · " + time
     }
 
     /// "Margarita, drink 4, out 2 hours 4 minutes, 0.05 BAC, Tipsy". On the main actor, where
     /// the level table lives.
     @MainActor static func spoken(name: String?, number: Int, out: TimeInterval?, bac: Double?) -> String {
-        var parts = [number > 0 ? "\(drinkName(name, number: number)), drink \(number)" : drinkName(name, number: number)]
-        if let out { parts.append("out " + spokenDuration(out)) }
-        if let bac { parts.append("\(BACFormat.text(bac, .glance)) BAC, \(IntoxicationStage.stage(for: bac).name)") }
+        var parts = [number > 0 ? String(localized: "\(drinkName(name, number: number)), drink \(number)") : drinkName(name, number: number)]
+        if let out { parts.append(String(localized: "out \(spokenDuration(out))")) }
+        if let bac { parts.append(String(localized: "\(BACFormat.text(bac, .glance)) BAC, \(IntoxicationStage.stage(for: bac).name)")) }
         return parts.joined(separator: ", ")
     }
 
@@ -40,8 +40,8 @@ nonisolated enum PostStampFormat {
         let minutes = FriendNightFormat.wholeMinutes(max(0, interval))
         let hours = minutes / 60, rest = minutes % 60
         var words: [String] = []
-        if hours > 0 { words.append(hours == 1 ? "1 hour" : "\(hours) hours") }
-        if rest > 0 || hours == 0 { words.append(rest == 1 ? "1 minute" : "\(rest) minutes") }
+        if hours > 0 { words.append(hours == 1 ? String(localized: "1 hour") : String(localized: "\(hours) hours")) }
+        if rest > 0 || hours == 0 { words.append(rest == 1 ? String(localized: "1 minute") : String(localized: "\(rest) minutes")) }
         return words.joined(separator: " ")
     }
 }
@@ -173,10 +173,10 @@ struct PostStamp: View {
     @ViewBuilder
     private var statItems: some View {
         if row.hasDrink {
-            DSStatInline("Drink", value: PostStampFormat.drink(row.drinkNumber))
+            DSStatInline(String(localized: "Drink"), value: PostStampFormat.drink(row.drinkNumber))
         }
         if let out = row.out {
-            DSStatInline("Out", value: PostStampFormat.out(out))
+            DSStatInline(String(localized: "Out"), value: PostStampFormat.out(out))
         }
         if let bac = row.bac {
             DSStatInline("BAC", value: BACFormat.text(bac, .glance), order: .valueFirst)

@@ -113,12 +113,12 @@ nonisolated enum AppTabBarCenter: Equatable {
     var symbol: String { self == .camera ? "camera" : "moon.fill" }
 
     /// Its name for VoiceOver and the Large Content Viewer; the disc has no label.
-    var label: String { self == .camera ? "Take a photo" : "Start a night" }
+    var label: String { self == .camera ? String(localized: "Take a photo") : String(localized: "Start a night") }
 
     /// VoiceOver's hint on the camera: "Photos stay on your phone" on an incognito night or
     /// without a username, where nothing posts; empty when the photo posts.
     static func cameraHint(isIncognito: Bool, hasUsername: Bool) -> String {
-        PhotoPosting.posts(isIncognito: isIncognito, hasUsername: hasUsername) ? "" : "Photos stay on your phone"
+        PhotoPosting.posts(isIncognito: isIncognito, hasUsername: hasUsername) ? "" : String(localized: "Photos stay on your phone")
     }
 }
 
@@ -137,7 +137,7 @@ nonisolated enum AppTabBarCenterTap: Equatable {
     }
 
     /// VoiceOver's hint on the moon while it leads to Create Account.
-    static let createAccountHint = "Create an account first"
+    static let createAccountHint = String(localized: "Create an account first")
 }
 
 /// Nights' stack for the centre's Create Account: sign-up alone, unless sign-up or sign-in is
@@ -171,10 +171,10 @@ nonisolated enum SearchTabStage: Equatable {
 nonisolated enum AppTabBarText {
     static func title(_ tab: AppTab) -> String {
         switch tab {
-        case .social: return "Social"
-        case .home: return "Nights"
-        case .search: return "Search"
-        case .settings: return "Settings"
+        case .social: return String(localized: "Social")
+        case .home: return String(localized: "Nights")
+        case .search: return String(localized: "Search")
+        case .settings: return String(localized: "Settings")
         }
     }
 
@@ -192,11 +192,11 @@ nonisolated enum AppTabBarText {
     static func label(_ tab: AppTab, unseenActivity: Int, friendsOut: Bool, nightRunning: Bool) -> String {
         switch tab {
         case .social:
-            if unseenActivity > 0 { return "Social, \(unseenActivity) new" }
-            if friendsOut { return "Social, friends out now" }
-            return "Social"
+            if unseenActivity > 0 { return String(localized: "Social, \(unseenActivity) new") }
+            if friendsOut { return String(localized: "Social, friends out now") }
+            return String(localized: "Social")
         case .home:
-            return nightRunning ? "Nights, night running" : "Nights"
+            return nightRunning ? String(localized: "Nights, night running") : String(localized: "Nights")
         case .search, .settings:
             return title(tab)
         }

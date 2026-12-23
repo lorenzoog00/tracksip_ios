@@ -20,11 +20,11 @@ final class SystemCoachReminders: CoachReminders {
     }
 
     func scheduleRecurring() {
-        add(Self.repeating("siptrack.coach-weekly-reminder", title: "Weekly Report Ready",
-                           body: "Your weekly health analysis is available in Coach.",
+        add(Self.repeating("siptrack.coach-weekly-reminder", title: String(localized: "Weekly Report Ready"),
+                           body: String(localized: "Your weekly health analysis is available in Coach."),
                            at: DateComponents(hour: 9, minute: 0, weekday: 2)))
-        add(Self.repeating("siptrack.coach-monthly-reminder", title: "Monthly Review Ready",
-                           body: "Your monthly health review is available in Coach.",
+        add(Self.repeating("siptrack.coach-monthly-reminder", title: String(localized: "Monthly Review Ready"),
+                           body: String(localized: "Your monthly health review is available in Coach."),
                            at: DateComponents(day: 1, hour: 9, minute: 30)))
     }
 
@@ -32,11 +32,11 @@ final class SystemCoachReminders: CoachReminders {
         let content = UNMutableNotificationContent()
         switch type {
         case .weekly:
-            content.title = "Weekly Report Ready"
-            content.body = "\(periodLabel) — your AI health analysis is ready in Coach."
+            content.title = String(localized: "Weekly Report Ready")
+            content.body = String(localized: "\(periodLabel) — your AI health analysis is ready in Coach.")
         case .monthly:
-            content.title = "Monthly Review Ready"
-            content.body = "\(periodLabel) — your monthly AI health review is ready."
+            content.title = String(localized: "Monthly Review Ready")
+            content.body = String(localized: "\(periodLabel) — your monthly AI health review is ready.")
         case .comparison:
             return
         }

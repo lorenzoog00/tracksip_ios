@@ -68,7 +68,7 @@ final class FriendActionCoordinator: ObservableObject {
     /// Sends a report unless one with the same key (the person's uid by default) is still
     /// out; then thanks and offers to block `profile`.
     func submitReport(_ profile: FriendProfile, key: String? = nil, _ send: @escaping () async throws -> Void) {
-        run(profile, key: key, failure: "Couldn't send report", send) { self.thanksTarget = profile }
+        run(profile, key: key, failure: String(localized: "Couldn't send report"), send) { self.thanksTarget = profile }
     }
 }
 
@@ -94,7 +94,7 @@ private struct FriendActionDialogs: ViewModifier {
                 presenting: coordinator.removeTarget
             ) { profile in
                 Button("Remove", role: .destructive) {
-                    coordinator.run(profile, failure: "Couldn't remove friend") { try await friends.remove(profile.uid) }
+                    coordinator.run(profile, failure: String(localized: "Couldn't remove friend")) { try await friends.remove(profile.uid) }
                 }
                 Button("Cancel", role: .cancel) {}
             }
@@ -104,7 +104,7 @@ private struct FriendActionDialogs: ViewModifier {
                 presenting: coordinator.blockTarget
             ) { profile in
                 Button("Block", role: .destructive) {
-                    coordinator.run(profile, failure: "Couldn't block") { try await friends.block(profile.uid) }
+                    coordinator.run(profile, failure: String(localized: "Couldn't block")) { try await friends.block(profile.uid) }
                 }
                 Button("Cancel", role: .cancel) {}
             } message: { profile in
@@ -126,7 +126,7 @@ private struct FriendActionDialogs: ViewModifier {
                 presenting: coordinator.thanksTarget
             ) { profile in
                 Button("Block @\(profile.username)", role: .destructive) {
-                    coordinator.run(profile, failure: "Couldn't block") { try await friends.block(profile.uid) }
+                    coordinator.run(profile, failure: String(localized: "Couldn't block")) { try await friends.block(profile.uid) }
                 }
                 Button("Done", role: .cancel) {}
             }

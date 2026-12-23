@@ -56,8 +56,8 @@ struct CalendarNightFacts {
 }
 
 extension CalendarSnapshot {
-    /// The weekdays over the grid, Monday first.
-    static let weekdayLetters = ["M", "T", "W", "T", "F", "S", "S"]
+    /// The weekdays over the grid, Monday first, in the app's language ("L M X J V S D").
+    static let weekdayLetters: [String] = { Array($0.dropFirst() + $0.prefix(1)) }(AppDates.formatter(dateStyle: .none).veryShortStandaloneWeekdaySymbols as [String])
 
     /// - Parameter events: The finished nights the person can see, as `visibleEvents` gives them.
     static func make(month: Date, selectedDay: Date?, events: [NightEvent], facts: CalendarNightFacts,
@@ -106,16 +106,16 @@ extension CalendarSnapshot {
         let drinks = events.reduce(0) { $0 + facts.drinks($1.id) }
         let calories = Int(events.reduce(0.0) { $0 + facts.calories($1.id) })
         var stats = [
-            Stat(id: "nights", value: "\(events.count)", label: "Nights"),
-            Stat(id: "drinks", value: "\(drinks)", label: "Drinks"),
+            Stat(id: "nights", value: "\(events.count)", label: String(localized: "Nights")),
+            Stat(id: "drinks", value: "\(drinks)", label: String(localized: "Drinks")),
         ]
         if showsCalories {
-            stats.append(Stat(id: "calories", value: calories.formatted(), label: "Calories"))
+            stats.append(Stat(id: "calories", value: calories.formatted(), label: String(localized: "Calories")))
         }
         let peaks = events.map { facts.peakBAC($0) }.filter { $0 > 0 }
         if !peaks.isEmpty {
             let average = peaks.reduce(0, +) / Double(peaks.count)
-            stats.append(Stat(id: "bac", value: BACFormat.percent(average), label: "Average peak BAC",
+            stats.append(Stat(id: "bac", value: BACFormat.percent(average), label: String(localized: "Average peak BAC"),
                               isAlcohol: true))
         }
         return stats
@@ -134,6 +134,6 @@ extension CalendarSnapshot {
     /// "Monday, Dec 15 · 1 night".
     static func dayTitle(_ date: Date, nights: Int) -> String {
         let day = AppDates.formatter("EEEE, MMM d").string(from: date)
-        return nights == 0 ? day : "\(day) · \(nights) night\(nights == 1 ? "" : "s")"
+        return nights == 0 ? day : nights == 1 ? String(localized: "\(day) · 1 night") : String(localized: "\(day) · \(nights) nights")
     }
 }

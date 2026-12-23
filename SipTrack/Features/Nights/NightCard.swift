@@ -19,8 +19,8 @@ nonisolated enum NightCardFace: Equatable {
 
     var accessibilityHint: String {
         switch self {
-        case .photos: "Plays the night's photos"
-        case .drinks, .stats: "Opens the night"
+        case .photos: String(localized: "Plays the night's photos")
+        case .drinks, .stats: String(localized: "Opens the night")
         }
     }
 }

@@ -56,11 +56,11 @@ struct FriendNightSummary {
         peak = night.peakBAC
         drinkCount = night.drinkCount
         status = FriendNightPeek.status(night, now: now, withLength: true)
-        self.ended = live ? nil : "ended \(FriendNightFormat.ago(now.timeIntervalSince(ended)))"
+        self.ended = live ? nil : String(localized: "ended \(FriendNightFormat.ago(now.timeIntervalSince(ended)))")
         let endpoint = night.endedAt ?? (live ? now : night.lastDrinkAt)
         duration = FriendNightFormat.duration(endpoint.timeIntervalSince(night.startedAt))
         lastDrink = night.drinks.max(by: { $0.at < $1.at }).map {
-            "Last: \($0.name) · \(FriendNightFormat.ago(now.timeIntervalSince($0.at)))"
+            String(localized: "Last: \($0.name) · \(FriendNightFormat.ago(now.timeIntervalSince($0.at)))")
         }
         chips = Self.chips(night.drinks)
         drinks = night.drinks.enumerated().map {
@@ -74,8 +74,8 @@ struct FriendNightSummary {
         let value = BACFormat.text(bac)
         let count = FriendNightFormat.drinkLabel(night.drinkCount)
         spoken = live
-            ? "\(who), live, BAC \(value), \(count), \(FriendNightFormat.duration(now.timeIntervalSince(night.startedAt)))"
-            : "\(who), peak \(value), \(count), \(self.ended ?? "")"
+            ? String(localized: "\(who), live, BAC \(value), \(count), \(FriendNightFormat.duration(now.timeIntervalSince(night.startedAt)))")
+            : String(localized: "\(who), peak \(value), \(count), \(self.ended ?? "")")
     }
 
     /// The first three of `DrinkSummary.chips`, then how many more.

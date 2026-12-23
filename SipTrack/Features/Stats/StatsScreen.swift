@@ -28,7 +28,7 @@ struct StatsScreen: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                DSSegmentedControl(selection: $tab, segments: StatsTab.allCases.map { (value: $0, title: $0.rawValue) })
+                DSSegmentedControl(selection: $tab, segments: StatsTab.allCases.map { (value: $0, title: String(localized: String.LocalizationValue($0.rawValue))) })
                     .padding(.bottom, DSSpacing.m)
                 switch tab {
                 case .allTime:
@@ -79,7 +79,7 @@ struct StatsScreen: View {
     private func period(_ period: ComparePeriod) -> PeriodStats {
         let range = period.dateRange()
         return AnalyticsEngine.period(
-            from: range.from, to: range.to, label: period.rawValue,
+            from: range.from, to: range.to, label: String(localized: String.LocalizationValue(period.rawValue)),
             events: nights.events, entries: nights.entries, foods: nights.foodEntries,
             drinkTypes: catalog.allDrinkTypes, profile: profile.userProfile
         )

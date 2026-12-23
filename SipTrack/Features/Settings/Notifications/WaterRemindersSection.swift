@@ -19,16 +19,16 @@ struct WaterRemindersSection: View {
     }
 
     var body: some View {
-        SettingsSection("Water reminders") {
-            DSToggleRow("In the app",
-                              subtitle: "Nudges to drink water between alcoholic drinks",
+        SettingsSection(String(localized: "Water reminders")) {
+            DSToggleRow(String(localized: "In the app"),
+                              subtitle: String(localized: "Nudges to drink water between alcoholic drinks"),
                               icon: "drop.fill",
                               isOn: profileStore.binding(\.waterSuggestions))
             if guideTarget == .water {
-                SettingsGuideHint("Turn on push reminders and choose the interval.")
+                SettingsGuideHint(String(localized: "Turn on push reminders and choose the interval."))
             }
-            DSToggleRow("Push reminders",
-                              subtitle: "Notify you if you haven't logged water during a night",
+            DSToggleRow(String(localized: "Push reminders"),
+                              subtitle: String(localized: "Notify you if you haven't logged water during a night"),
                               icon: "bell.badge.fill",
                               isOn: Binding(get: { pushRemindersOn }, set: { setPushReminders($0) }))
                 .settingsGuideHighlight(guideTarget == .water && !pushRemindersOn)
@@ -77,7 +77,7 @@ struct WaterRemindersSection: View {
 
     private var intervalRow: some View {
         VStack(alignment: .leading, spacing: DSSpacing.xs) {
-            SettingsValueLabel(title: "Remind me every", value: "\(numbers.waterInterval) min")
+            SettingsValueLabel(title: String(localized: "Remind me every"), value: "\(numbers.waterInterval) min")
                 .accessibilityHidden(true)
             Slider(value: Binding(get: { Double(numbers.waterInterval) },
                                   set: { numbers.set(.waterInterval, to: Int($0)) }),

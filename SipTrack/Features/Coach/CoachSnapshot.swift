@@ -6,9 +6,9 @@ enum CoachTab: Hashable, CaseIterable {
 
     var title: String {
         switch self {
-        case .weekly: "Weekly"
-        case .monthly: "Monthly"
-        case .comparison: "Comparison"
+        case .weekly: String(localized: "Weekly")
+        case .monthly: String(localized: "Monthly")
+        case .comparison: String(localized: "Comparison")
         }
     }
 }
@@ -128,7 +128,7 @@ extension CoachSnapshot {
             let pair = [report.eventAId, report.eventBId].map { id in id.flatMap { id in events.first { $0.id == id } } }
             period = CoachFormat.comparisonTitle(pair[0]?.displayName, pair[1]?.displayName)
             nights = pair.map { event in
-                guard let event else { return CoachReportItem.Night(title: "Deleted night", peak: nil, detail: "—") }
+                guard let event else { return CoachReportItem.Night(title: String(localized: "Deleted night"), peak: nil, detail: "—") }
                 let found = facts(event)
                 return CoachReportItem.Night(
                     title: CoachFormat.nightTitle(event.displayName, start: event.startTime),
@@ -159,7 +159,7 @@ enum CoachFormat {
 
     /// "Wedding vs Night Out"; a night that is gone reads "Deleted night".
     static func comparisonTitle(_ a: String?, _ b: String?) -> String {
-        "\(a ?? "Deleted night") vs \(b ?? "Deleted night")"
+        String(localized: "\(a ?? String(localized: "Deleted night")) vs \(b ?? String(localized: "Deleted night"))")
     }
 
     /// "Wedding · Sat 5"
@@ -169,7 +169,7 @@ enum CoachFormat {
 
     /// "7 drinks · 5h 30m"; a night still going has no length yet.
     static func nightDetail(drinks: Int, start: Date, end: Date?) -> String {
-        let count = drinks == 1 ? "1 drink" : "\(drinks) drinks"
+        let count = drinks == 1 ? String(localized: "1 drink") : String(localized: "\(drinks) drinks")
         guard let end else { return count }
         return "\(count) · \(NightFormat.duration(end.timeIntervalSince(start)))"
     }

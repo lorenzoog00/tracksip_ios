@@ -27,8 +27,8 @@ struct PhotoReviewContent: View {
                     .tint(DSColor.textSecondary)
                     .padding(.top, DSSpacing.xl)
             } else if model.rows.isEmpty && model.loadError == nil {
-                DSEmptyState(systemImage: "checkmark.seal", title: "Nothing to review",
-                             message: "New library photos wait here until you approve or reject them.")
+                DSEmptyState(systemImage: "checkmark.seal", title: String(localized: "Nothing to review"),
+                             message: String(localized: "New library photos wait here until you approve or reject them."))
             }
             ForEach(model.rows) { row in
                 PhotoReviewItem(row: row) { action in review(row.id, action) }
@@ -70,9 +70,9 @@ private struct PhotoReviewItem: View {
     }
 
     @ViewBuilder private var buttons: some View {
-        button(.approve, "Approve", systemImage: "checkmark", kind: .primary, isAllowed: row.item.canBeApproved)
-        button(.reject, "Reject", systemImage: "xmark", kind: .destructive)
-        button(.regenerate, "Regenerate", systemImage: "arrow.clockwise", kind: .neutral)
+        button(.approve, String(localized: "Approve"), systemImage: "checkmark", kind: .primary, isAllowed: row.item.canBeApproved)
+        button(.reject, String(localized: "Reject"), systemImage: "xmark", kind: .destructive)
+        button(.regenerate, String(localized: "Regenerate"), systemImage: "arrow.clockwise", kind: .neutral)
     }
 
     private func button(_ action: PhotoReviewAction, _ title: String, systemImage: String,

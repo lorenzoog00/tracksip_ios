@@ -138,11 +138,11 @@ struct NightsScreen: View {
         settings.showNotice(Notice(
             icon: "trash.fill",
             tone: .danger,
-            title: "Delete this night?",
-            message: "Every drink, water and snack logged that night goes with it. This can't be undone.",
+            title: String(localized: "Delete this night?"),
+            message: String(localized: "Every drink, water and snack logged that night goes with it. This can't be undone."),
             actions: [
-                NoticeAction("Delete", kind: .destructive) { nightActions.delete(id) },
-                NoticeAction("Cancel", kind: .quiet)
+                NoticeAction(String(localized: "Delete"), kind: .destructive) { nightActions.delete(id) },
+                NoticeAction(String(localized: "Cancel"), kind: .quiet)
             ]
         ))
     }

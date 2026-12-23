@@ -6,12 +6,12 @@ enum DrinkFilter: CaseIterable, Hashable {
 
     var title: String {
         switch self {
-        case .all: "All"
-        case .favorites: "Favorites"
-        case .beer: "Beer"
-        case .wine: "Wine"
-        case .spirits: "Spirits"
-        case .cocktail: "Cocktail"
+        case .all: String(localized: "All")
+        case .favorites: String(localized: "Favorites")
+        case .beer: String(localized: "Beer")
+        case .wine: String(localized: "Wine")
+        case .spirits: String(localized: "Spirits")
+        case .cocktail: String(localized: "Cocktail")
         }
     }
 
@@ -59,6 +59,6 @@ enum DrinkFormat {
     /// "5.0% · 355 ml", with " · 153 cal" while calories are shown.
     static func detail(_ drink: DrinkType, showsCalories: Bool) -> String {
         let pour = String(format: "%.1f%% · %d ml", drink.defaultAbv, Int(drink.defaultVolumeMl))
-        return showsCalories ? pour + " · \(Int(drink.caloriesPerServing)) cal" : pour
+        return showsCalories ? pour + String(localized: " · \(Int(drink.caloriesPerServing)) cal") : pour
     }
 }

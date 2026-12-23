@@ -28,10 +28,10 @@ struct LockScreenDrinksScreen: View {
     var body: some View {
         let chosen = chosenIds.compactMap { id in catalog.allDrinkTypes.first { $0.id == id } }
         let more = catalog.allDrinkTypes.filter { !chosenIds.contains($0.id) }
-        SettingsScrollPage("Lock Screen drinks") {
-            SettingsSection("On your Lock Screen") {
+        SettingsScrollPage(String(localized: "Lock Screen drinks")) {
+            SettingsSection(String(localized: "On your Lock Screen")) {
                 if chosen.isEmpty {
-                    DSListRow("None yet", subtitle: Text("Add up to \(LockScreenDrinks.limit) from the list below."),
+                    DSListRow(String(localized: "None yet"), subtitle: Text("Add up to \(LockScreenDrinks.limit) from the list below."),
                               size: .regular, subtitleLineLimit: nil)
                 } else {
                     ForEach(Array(chosen.enumerated()), id: \.element.id) { index, drink in
@@ -41,7 +41,7 @@ struct LockScreenDrinksScreen: View {
             } footer: {
                 Text("Your Lock Screen and Dynamic Island show the same Quick Picks as the drink list: the night's latest drinks first, then your favorites, then the drinks you choose here.")
             }
-            SettingsSection("More drinks") {
+            SettingsSection(String(localized: "More drinks")) {
                 ForEach(more, id: \.id) { drink in
                     drinkRow(drink, position: nil)
                 }
@@ -76,8 +76,8 @@ struct LockScreenDrinksScreen: View {
         }
         .buttonStyle(.dsListRow)
         .disabled(position == nil && isFull)
-        .accessibilityLabel(position.map { "\(drink.name), number \($0)" } ?? drink.name)
-        .accessibilityHint(position == nil ? "Adds it to the Lock Screen" : "Removes it from the Lock Screen")
+        .accessibilityLabel(position.map { String(localized: "\(drink.name), number \($0)") } ?? drink.name)
+        .accessibilityHint(position == nil ? String(localized: "Adds it to the Lock Screen") : String(localized: "Removes it from the Lock Screen"))
     }
 
     /// As the old picker did: the whole profile, not `updateSetting`.

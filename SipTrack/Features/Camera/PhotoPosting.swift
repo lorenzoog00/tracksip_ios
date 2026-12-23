@@ -7,8 +7,8 @@ import Foundation
 /// (`PostingIdentity.mayPost`): before it has loaded, photos post and the camera reads as
 /// usual.
 nonisolated enum PhotoPosting {
-    static let incognitoLine = "Incognito · photos stay on your phone"
-    static let noUsernameLine = "Pick a username to post · photos stay on your phone"
+    static let incognitoLine = String(localized: "Incognito · photos stay on your phone")
+    static let noUsernameLine = String(localized: "Pick a username to post · photos stay on your phone")
 
     static func posts(isIncognito: Bool, hasUsername: Bool) -> Bool {
         !isIncognito && hasUsername

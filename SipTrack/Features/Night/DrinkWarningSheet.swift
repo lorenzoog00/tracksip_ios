@@ -34,7 +34,7 @@ struct OverLimitWarningSheet: View {
                     .dsText(.largeTitle, weight: .bold, color: DSColor.textPrimary)
                 Text(isDriving
                      ? "With this \(warning.drinkType.name) your BAC is estimated to reach the edge of your driving limit."
-                     : "This \(warning.drinkType.name) would push you past \(warning.thresholdLabel).")
+                     : "This \(warning.drinkType.name) would push you past your ceiling.")
                     .dsText(.body, color: DSColor.textSecondary)
                     .multilineTextAlignment(.center)
             }
@@ -50,12 +50,12 @@ struct OverLimitWarningSheet: View {
             }
 
             VStack(spacing: DSSpacing.xs) {
-                option("Wait ~\(warning.waitMinutes) min",
-                       detail: "Your body burns it off — then this drink is in range",
+                option(String(localized: "Wait ~\(warning.waitMinutes) min"),
+                       detail: String(localized: "Your body burns it off — then this drink is in range"),
                        icon: "hourglass", tint: DSColor.textPrimary, action: onWait)
-                option("Add a glass of water", detail: "Doesn't lower BAC, but paces the night",
+                option(String(localized: "Add a glass of water"), detail: String(localized: "Doesn't lower BAC, but paces the night"),
                        icon: "drop.fill", tint: DSColor.water, action: onAddWater)
-                option("Grab a snack", detail: "Slows absorption of any drink you have next",
+                option(String(localized: "Grab a snack"), detail: String(localized: "Slows absorption of any drink you have next"),
                        icon: "fork.knife", tint: DSColor.food, action: onAddSnack)
                 Button("Drink anyway", action: onDrinkAnyway)
                     .buttonStyle(.dsDestructive)
@@ -71,15 +71,15 @@ struct OverLimitWarningSheet: View {
     /// Now, the peak ahead, and the line it crosses.
     @ViewBuilder
     private func levels(_ stage: IntoxicationStage) -> some View {
-        level("Now", warning.currentBAC, color: DSColor.textSecondary)
+        level(String(localized: "Now"), warning.currentBAC, color: DSColor.textSecondary)
         Image(systemName: "arrow.right")
             .dsText(.body, weight: .bold, color: DSColor.textTertiary)
             .accessibilityHidden(true)
-        level("Peak ahead", warning.projectedBAC, color: stage.color)
+        level(String(localized: "Peak ahead"), warning.projectedBAC, color: stage.color)
         Image(systemName: "minus")
             .dsText(.body, weight: .bold, color: DSColor.textTertiary)
             .accessibilityHidden(true)
-        level(isDriving ? "Warn at" : "Ceiling", warning.threshold, color: DSColor.textSecondary)
+        level(isDriving ? String(localized: "Warn at") : String(localized: "Ceiling"), warning.threshold, color: DSColor.textSecondary)
     }
 
     private func level(_ label: String, _ value: Double, color: Color) -> some View {

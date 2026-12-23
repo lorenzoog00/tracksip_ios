@@ -18,7 +18,7 @@ nonisolated enum Glance {
     static let water = Color(rgb: 0x40AAFF)
 
     /// "1 drink", "3 drinks".
-    static func drinks(_ count: Int) -> String { count == 1 ? "1 drink" : "\(count) drinks" }
+    static func drinks(_ count: Int) -> String { count == 1 ? String(localized: "1 drink") : String(localized: "\(count) drinks") }
 
     /// Glasses of water minus drinks, the in-app Hydration stat: "+2", "0", "-1".
     static func hydration(_ balance: Int) -> String { balance > 0 ? "+\(balance)" : "\(balance)" }

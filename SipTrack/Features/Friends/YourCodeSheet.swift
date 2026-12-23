@@ -90,7 +90,7 @@ struct YourCodeContent: View {
 
     private var bar: some View {
         HStack(spacing: DSSpacing.xs) {
-            DSIconButton(systemName: "xmark", label: "Close", action: onClose)
+            DSIconButton(systemName: "xmark", label: String(localized: "Close"), action: onClose)
             Text("Your code")
                 .dsText(.headline, color: DSColor.textPrimary)
                 .frame(maxWidth: .infinity)

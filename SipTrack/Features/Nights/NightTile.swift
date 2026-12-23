@@ -44,14 +44,14 @@ struct NightTile: View {
         let drinks = nights.totalDrinks(for: event.id)
         let peak = nights.peakBAC(for: event)
         var lines = [
-            NightCardStat(value: "\(drinks)", label: drinks == 1 ? "drink" : "drinks"),
-            NightCardStat(value: peak > 0 ? BACFormat.text(peak) : "–", label: "peak BAC"),
+            NightCardStat(value: "\(drinks)", label: drinks == 1 ? String(localized: "drink") : String(localized: "drinks")),
+            NightCardStat(value: peak > 0 ? BACFormat.text(peak) : "–", label: String(localized: "peak BAC")),
         ]
         if profile.showsCalories {
             let calories = Int(nights.totalCalories(for: event.id).rounded())
             lines.append(NightCardStat(value: calories.formatted(), label: "cal"))
         }
-        lines.append(NightCardStat(value: FriendNightFormat.duration(event.duration), label: "out"))
+        lines.append(NightCardStat(value: FriendNightFormat.duration(event.duration), label: String(localized: "out")))
         return lines
     }
 }

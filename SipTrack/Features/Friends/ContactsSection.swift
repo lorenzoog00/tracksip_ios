@@ -51,9 +51,9 @@ struct ContactsSection: View {
     var body: some View {
         if showsResult {
             // The full list is also where "Check again" is.
-            DSSectionLabel("From your contacts", actionTitle: "See all", action: onSeeAll)
+            DSSectionLabel(String(localized: "From your contacts"), actionTitle: String(localized: "See all"), action: onSeeAll)
         } else {
-            DSSectionLabel("From your contacts")
+            DSSectionLabel(String(localized: "From your contacts"))
         }
         DSListGroup {
             if showsResult {
@@ -69,19 +69,19 @@ struct ContactsSection: View {
         switch state {
         case .needsPhone:
             Button(action: onAddPhone) {
-                DSListRow("Find friends from your contacts", subtitle: Text("Add your number first"),
+                DSListRow(String(localized: "Find friends from your contacts"), subtitle: Text("Add your number first"),
                           accessory: .chevron)
             }
             .buttonStyle(.dsListRow)
         case .ready:
-            DSListRow("Find friends from your contacts",
+            DSListRow(String(localized: "Find friends from your contacts"),
                       subtitle: Text("Only phone numbers are checked, and nothing is stored on our servers."),
                       subtitleLineLimit: nil, trailing: {
                 Button("Check", action: onCheck)
                     .buttonStyle(.dsPill)
             })
         case .denied:
-            DSListRow("Contacts are off",
+            DSListRow(String(localized: "Contacts are off"),
                       subtitle: Text("Turn them on in Settings to find friends who already use it."),
                       subtitleLineLimit: nil, trailing: {
                 Button("Open Settings") {
@@ -92,15 +92,15 @@ struct ContactsSection: View {
                 .buttonStyle(.dsPill)
             })
         case .checking:
-            DSListRow("Checking your contacts…", leading: {
+            DSListRow(String(localized: "Checking your contacts…"), leading: {
                 ProgressView()
                     .tint(DSColor.textSecondary)
             })
         case .limitReached:
-            DSListRow("You've already checked today", subtitle: Text("Your results will be here tomorrow."),
+            DSListRow(String(localized: "You've already checked today"), subtitle: Text("Your results will be here tomorrow."),
                       subtitleLineLimit: nil)
         case .failed:
-            DSListRow("Couldn't check your contacts", trailing: {
+            DSListRow(String(localized: "Couldn't check your contacts"), trailing: {
                 Button("Try again", action: onCheck)
                     .buttonStyle(.dsPill)
             })
@@ -114,7 +114,7 @@ struct ContactsSection: View {
         let people = FriendsLayout.page(matches, limit: FriendsLayout.contactMatchRows).shown
         let invites = FriendsLayout.page(invitable, limit: FriendsLayout.inviteRows).shown
         if people.isEmpty {
-            DSListRow("None of your contacts are here yet")
+            DSListRow(String(localized: "None of your contacts are here yet"))
         }
         ForEach(people, id: \.uid) { person in
             PersonRow(person, detail: PersonSuggestion.Reason.contact.subtitle, reason: .contact,
@@ -126,7 +126,7 @@ struct ContactsSection: View {
             }
         }
         if invitable.isEmpty && contactsReadFailed {
-            DSListRow("Couldn't read your contacts")
+            DSListRow(String(localized: "Couldn't read your contacts"))
         }
     }
 }

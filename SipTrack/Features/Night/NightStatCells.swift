@@ -17,20 +17,20 @@ enum NightStatCells {
     static func common(_ review: NightReview) -> [NightStatCell] {
         let drinks = review.drinkCount
         var cells = [
-            NightStatCell(id: "drinks", value: "\(drinks)", label: drinks == 1 ? "Drink" : "Drinks"),
+            NightStatCell(id: "drinks", value: "\(drinks)", label: drinks == 1 ? String(localized: "Drink") : String(localized: "Drinks")),
             NightStatCell(id: "duration", value: NightFormat.duration(review.end.timeIntervalSince(review.event.startTime)),
-                          label: "Duration"),
-            NightStatCell(id: "water", value: "\(review.waters.count)", label: "Water", tone: .water),
+                          label: String(localized: "Duration")),
+            NightStatCell(id: "water", value: "\(review.waters.count)", label: String(localized: "Water"), tone: .water),
         ]
         if review.showsCalories && review.calories > 0 {
-            cells.append(NightStatCell(id: "calories", value: "\(Int(review.calories))", label: "Calories"))
+            cells.append(NightStatCell(id: "calories", value: "\(Int(review.calories))", label: String(localized: "Calories")))
         }
         if drinks > 0 {
             cells.append(NightStatCell(id: "standard", value: NightFormat.decimal(review.standardDrinks),
-                                       label: "Standard drinks"))
+                                       label: String(localized: "Standard drinks")))
         }
         if let minutes = review.minutesPerDrink {
-            cells.append(NightStatCell(id: "pace", value: NightFormat.duration(minutes * 60), label: "Per drink"))
+            cells.append(NightStatCell(id: "pace", value: NightFormat.duration(minutes * 60), label: String(localized: "Per drink")))
         }
         return cells
     }

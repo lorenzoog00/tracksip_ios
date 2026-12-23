@@ -45,13 +45,13 @@ struct PersonSuggestion: Equatable, Identifiable {
         var subtitle: String {
             switch self {
             case .contact:
-                return "In your contacts"
+                return String(localized: "In your contacts")
             case .mutualFriends(let count, let via):
-                guard let via else { return count == 1 ? "1 friend in common" : "\(count) friends in common" }
+                guard let via else { return count == 1 ? String(localized: "1 friend in common") : String(localized: "\(count) friends in common") }
                 switch count {
-                case ..<2: return "Friends with @\(via)"
-                case 2: return "Friends with @\(via) and 1 other"
-                default: return "Friends with @\(via) and \(count - 1) others"
+                case ..<2: return String(localized: "Friends with @\(via)")
+                case 2: return String(localized: "Friends with @\(via) and 1 other")
+                default: return String(localized: "Friends with @\(via) and \(count - 1) others")
                 }
             }
         }

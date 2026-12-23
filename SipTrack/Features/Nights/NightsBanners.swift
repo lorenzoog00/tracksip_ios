@@ -24,7 +24,7 @@ struct NightsUpdateBanner: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                DSIconButton(systemName: "xmark", label: "Dismiss this update", size: .small,
+                DSIconButton(systemName: "xmark", label: String(localized: "Dismiss this update"), size: .small,
                              fill: .raised, action: onDismiss)
             }
             Link("Update", destination: storeURL)

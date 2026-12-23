@@ -98,7 +98,7 @@ final class FirebaseManager: ObservableObject {
         guard result.user.isEmailVerified else {
             try? auth.signOut()
             throw NSError(domain: "FirebaseManager", code: 17095,
-                          userInfo: [NSLocalizedDescriptionKey: "Please verify your email before signing in. Check your inbox for the verification link."])
+                          userInfo: [NSLocalizedDescriptionKey: String(localized: "Please verify your email before signing in. Check your inbox for the verification link.")])
         }
         isSignedIn = true
         userEmail = result.user.email
@@ -228,13 +228,13 @@ final class FirebaseManager: ObservableObject {
         let plistDict = plistPath.flatMap { NSDictionary(contentsOfFile: $0) }
         guard let clientID = plistDict?["CLIENT_ID"] as? String else {
             throw NSError(domain: "FirebaseManager", code: 500,
-                          userInfo: [NSLocalizedDescriptionKey: "Google sign-in is not configured in this build."])
+                          userInfo: [NSLocalizedDescriptionKey: String(localized: "Google sign-in is not configured in this build.")])
         }
         GIDSignIn.sharedInstance.configuration = GIDConfiguration(clientID: clientID)
         let result = try await GIDSignIn.sharedInstance.signIn(withPresenting: anchor)
         guard let idToken = result.user.idToken?.tokenString else {
             throw NSError(domain: "FirebaseManager", code: 400,
-                          userInfo: [NSLocalizedDescriptionKey: "Google did not return an ID token. Please try again."])
+                          userInfo: [NSLocalizedDescriptionKey: String(localized: "Google did not return an ID token. Please try again.")])
         }
         return GoogleAuthProvider.credential(withIDToken: idToken, accessToken: result.user.accessToken.tokenString)
     }
@@ -303,7 +303,7 @@ final class FirebaseManager: ObservableObject {
     private func linkPhone(code: String, verificationID: String) async throws {
         guard let user = auth.currentUser else {
             throw NSError(domain: "FirebaseManager", code: 401,
-                          userInfo: [NSLocalizedDescriptionKey: "Please sign in and try again."])
+                          userInfo: [NSLocalizedDescriptionKey: String(localized: "Please sign in and try again.")])
         }
         // The code came from the phone-auth app (see `phoneAuth`); the credential
         // is plain data, linked here onto the signed-in user of the main app.
@@ -342,7 +342,7 @@ final class FirebaseManager: ObservableObject {
     func removePhoneNumber() async throws {
         guard let user = auth.currentUser else {
             throw NSError(domain: "FirebaseManager", code: 401,
-                          userInfo: [NSLocalizedDescriptionKey: "Please sign in and try again."])
+                          userInfo: [NSLocalizedDescriptionKey: String(localized: "Please sign in and try again.")])
         }
         _ = try await user.unlink(fromProvider: PhoneAuthProvider.id)
         phoneNumber = auth.currentUser?.phoneNumber
@@ -468,24 +468,24 @@ final class FirebaseManager: ObservableObject {
     nonisolated static func phoneErrorMessage(code: Int) -> String? {
         switch code {
         case AuthErrorCode.invalidVerificationCode.rawValue:
-            return "That code isn't right. Check the SMS and try again."
+            return String(localized: "That code isn't right. Check the SMS and try again.")
         case AuthErrorCode.sessionExpired.rawValue:
-            return "That code expired. Tap Resend for a new code."
+            return String(localized: "That code expired. Tap Resend for a new code.")
         case AuthErrorCode.credentialAlreadyInUse.rawValue:
-            return "This number already belongs to another TrackSip account. If it's your other account, sign in there and remove it under Social → Phone number."
+            return String(localized: "This number already belongs to another TrackSip account. If it's your other account, sign in there and remove it under Social → Phone number.")
         case AuthErrorCode.tooManyRequests.rawValue:
-            return "Too many tries. Try again later."
+            return String(localized: "Too many tries. Try again later.")
         case AuthErrorCode.requiresRecentLogin.rawValue:
-            return "To change your number, remove it under Social → Phone number, then add the new one."
+            return String(localized: "To change your number, remove it under Social → Phone number, then add the new one.")
         case AuthErrorCode.invalidPhoneNumber.rawValue:
-            return "That number doesn't look right."
+            return String(localized: "That number doesn't look right.")
         // The project's SMS quota, or phone auth itself being off or not set up
         // for this app: nothing the user can fix by trying again now.
         case AuthErrorCode.quotaExceeded.rawValue,
              AuthErrorCode.missingAppCredential.rawValue,
              AuthErrorCode.operationNotAllowed.rawValue,
              AuthErrorCode.appNotAuthorized.rawValue:
-            return "Adding a number isn't available right now. Try again later."
+            return String(localized: "Adding a number isn't available right now. Try again later.")
         default:
             return nil
         }
@@ -1127,7 +1127,7 @@ final class FirebaseManager: ObservableObject {
                                metadata: [String: Any] = [:]) async throws -> [String: Any] {
         guard DataStore.shared.loadUserProfile().aiReportsEnabled == true else {
             throw NSError(domain: "FirebaseManager", code: 403,
-                          userInfo: [NSLocalizedDescriptionKey: "Enable AI reports in Settings before sharing data with Anthropic."])
+                          userInfo: [NSLocalizedDescriptionKey: String(localized: "Enable AI reports in Settings before sharing data with Anthropic.")])
         }
         var data: [String: Any] = ["kind": kind, "id": id, "payload": payload]
         data["metadata"] = metadata.filter { ["period_start", "period_end", "event_a_id", "event_b_id"].contains($0.key) }
@@ -1143,7 +1143,7 @@ final class FirebaseManager: ObservableObject {
     func lookupDrink(query: String) async throws -> (result: DrinkLookupResult, remaining: Int?) {
         guard DataStore.shared.loadUserProfile().aiReportsEnabled == true else {
             throw NSError(domain: "FirebaseManager", code: 403,
-                          userInfo: [NSLocalizedDescriptionKey: "Enable AI features in Settings before sharing data with Anthropic."])
+                          userInfo: [NSLocalizedDescriptionKey: String(localized: "Enable AI features in Settings before sharing data with Anthropic.")])
         }
         let data: [String: Any] = ["query": try DrinkLookup.normalizedQuery(query)]
         let payload = try await callFunction("lookupDrink", data: data)
@@ -1229,7 +1229,7 @@ final class FirebaseManager: ObservableObject {
         guard let project = appCheck.projectID,
               let url = URL(string: "https://us-central1-\(project).cloudfunctions.net/\(name)") else {
             throw NSError(domain: "FirebaseManager", code: 500,
-                          userInfo: [NSLocalizedDescriptionKey: "This build is misconfigured. Please reinstall the app."])
+                          userInfo: [NSLocalizedDescriptionKey: String(localized: "This build is misconfigured. Please reinstall the app.")])
         }
         let token: String
         if let idToken {
@@ -1237,7 +1237,7 @@ final class FirebaseManager: ObservableObject {
         } else {
             guard let user = auth.currentUser else {
                 throw NSError(domain: "FirebaseManager", code: 401,
-                              userInfo: [NSLocalizedDescriptionKey: "Please sign in and try again."])
+                              userInfo: [NSLocalizedDescriptionKey: String(localized: "Please sign in and try again.")])
             }
             token = try await user.getIDToken(forcingRefresh: forcingTokenRefresh)
         }
@@ -1306,11 +1306,11 @@ final class FirebaseManager: ObservableObject {
         case 404:
             return "\(function) is not available on the server. This build's backend has not been deployed."
         case 401, 403:
-            return "The server rejected this request. Please sign in again and try again."
+            return String(localized: "The server rejected this request. Please sign in again and try again.")
         case 500..<600:
-            return "The server could not complete this request. Please try again in a moment."
+            return String(localized: "The server could not complete this request. Please try again in a moment.")
         default:
-            return "Unexpected server response (\(status)). Please try again."
+            return String(localized: "Unexpected server response (\(String(status))). Please try again.")
         }
     }
 
@@ -1406,7 +1406,7 @@ final class FirebaseManager: ObservableObject {
             try await user.reauthenticate(with: credential)
             guard let code = AppleSignInCoordinator.shared.authorizationCode else {
                 throw NSError(domain: "FirebaseManager", code: 400,
-                              userInfo: [NSLocalizedDescriptionKey: "Apple authorization did not complete. Please try again."])
+                              userInfo: [NSLocalizedDescriptionKey: String(localized: "Apple authorization did not complete. Please try again.")])
             }
             return code
         } else if providerIDs.contains("google.com") {
@@ -1414,7 +1414,7 @@ final class FirebaseManager: ObservableObject {
         } else if providerIDs.contains("password") {
             guard let email = user.email, let password, !password.isEmpty else {
                 throw NSError(domain: "FirebaseManager", code: 401,
-                              userInfo: [NSLocalizedDescriptionKey: "Please enter your password to delete your account."])
+                              userInfo: [NSLocalizedDescriptionKey: String(localized: "Please enter your password to delete your account.")])
             }
             try await user.reauthenticate(
                 with: EmailAuthProvider.credential(withEmail: email, password: password)
@@ -1457,25 +1457,25 @@ func friendlyAuthError(_ error: Error) -> String {
     // nothing in Crashlytics to find it by either.
     if nsError.domain == googleSignInErrorDomain {
         recordUnclassifiedAuthError(nsError)
-        return "Google sign-in could not be opened. Please try again."
+        return String(localized: "Google sign-in could not be opened. Please try again.")
     }
 
     // Firebase Auth error codes — stable across SDK versions
     switch nsError.code {
-    case 17009, 17004: return "Incorrect email or password."
-    case 17011:        return "No account found with that email."
-    case 17007:        return "That email is already registered. Try signing in."
-    case 17026:        return "Password must be at least 6 characters."
-    case 17008:        return "Please enter a valid email address."
-    case 17020:        return "Connection error. Check your internet and try again."
-    case 17010:        return "Too many attempts. Please wait a moment and try again."
-    case 17005:        return "This account has been disabled. Contact support."
-    case 17014:        return "For security, please sign in again to continue."
+    case 17009, 17004: return String(localized: "Incorrect email or password.")
+    case 17011:        return String(localized: "No account found with that email.")
+    case 17007:        return String(localized: "That email is already registered. Try signing in.")
+    case 17026:        return String(localized: "Password must be at least 6 characters.")
+    case 17008:        return String(localized: "Please enter a valid email address.")
+    case 17020:        return String(localized: "Connection error. Check your internet and try again.")
+    case 17010:        return String(localized: "Too many attempts. Please wait a moment and try again.")
+    case 17005:        return String(localized: "This account has been disabled. Contact support.")
+    case 17014:        return String(localized: "For security, please sign in again to continue.")
     default:
         // Anything landing here is unclassified, so keep a copy. Without this
         // the only trace of a failure is a sentence the user cannot act on.
         recordUnclassifiedAuthError(nsError)
-        return "Something went wrong. Please try again."
+        return String(localized: "Something went wrong. Please try again.")
     }
 }
 
@@ -1689,7 +1689,7 @@ extension FirebaseManager {
         let r = try await callFunction("addComment", data: key.threadData(["text": text]))
         guard let comment = ThreadComment.parse(r, uid: currentUserId() ?? "") else {
             throw NSError(domain: "FirebaseManager", code: 500,
-                          userInfo: [NSLocalizedDescriptionKey: "Please try again."])
+                          userInfo: [NSLocalizedDescriptionKey: String(localized: "Please try again.")])
         }
         return comment
     }

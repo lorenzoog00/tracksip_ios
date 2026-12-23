@@ -25,16 +25,16 @@ final class AppleSignInCoordinator: NSObject {
         let auth = try result.get()
         guard let appleIDCredential = auth.credential as? ASAuthorizationAppleIDCredential else {
             throw NSError(domain: "AppleSignIn", code: -1,
-                          userInfo: [NSLocalizedDescriptionKey: "Unexpected credential type."])
+                          userInfo: [NSLocalizedDescriptionKey: String(localized: "Unexpected credential type.")])
         }
         guard let nonce = currentNonce else {
             throw NSError(domain: "AppleSignIn", code: -2,
-                          userInfo: [NSLocalizedDescriptionKey: "Missing login nonce."])
+                          userInfo: [NSLocalizedDescriptionKey: String(localized: "Missing login nonce.")])
         }
         guard let tokenData = appleIDCredential.identityToken,
               let idToken = String(data: tokenData, encoding: .utf8) else {
             throw NSError(domain: "AppleSignIn", code: -3,
-                          userInfo: [NSLocalizedDescriptionKey: "Unable to fetch identity token."])
+                          userInfo: [NSLocalizedDescriptionKey: String(localized: "Unable to fetch identity token.")])
         }
         var fullName: PersonNameComponents? = appleIDCredential.fullName
         if let fn = fullName, (fn.givenName ?? "").isEmpty && (fn.familyName ?? "").isEmpty {
@@ -53,7 +53,7 @@ final class AppleSignInCoordinator: NSObject {
             continuation = nil
             stranded.resume(throwing: NSError(
                 domain: "AppleSignIn", code: -4,
-                userInfo: [NSLocalizedDescriptionKey: "Sign in with Apple was restarted. Please try again."]
+                userInfo: [NSLocalizedDescriptionKey: String(localized: "Sign in with Apple was restarted. Please try again.")]
             ))
         }
         authorizationCode = nil
@@ -117,18 +117,18 @@ extension AppleSignInCoordinator: ASAuthorizationControllerDelegate {
         Task { @MainActor in
             guard let appleIDCredential = authorization.credential as? ASAuthorizationAppleIDCredential else {
                 finish(.failure(NSError(domain: "AppleSignIn", code: -1,
-                                        userInfo: [NSLocalizedDescriptionKey: "Unexpected credential type."])))
+                                        userInfo: [NSLocalizedDescriptionKey: String(localized: "Unexpected credential type.")])))
                 return
             }
             guard let nonce = currentNonce else {
                 finish(.failure(NSError(domain: "AppleSignIn", code: -2,
-                                        userInfo: [NSLocalizedDescriptionKey: "Missing login nonce."])))
+                                        userInfo: [NSLocalizedDescriptionKey: String(localized: "Missing login nonce.")])))
                 return
             }
             guard let tokenData = appleIDCredential.identityToken,
                   let idToken = String(data: tokenData, encoding: .utf8) else {
                 finish(.failure(NSError(domain: "AppleSignIn", code: -3,
-                                        userInfo: [NSLocalizedDescriptionKey: "Unable to fetch identity token."])))
+                                        userInfo: [NSLocalizedDescriptionKey: String(localized: "Unable to fetch identity token.")])))
                 return
             }
 

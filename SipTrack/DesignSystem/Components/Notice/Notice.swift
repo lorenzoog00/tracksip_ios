@@ -86,7 +86,7 @@ struct Notice: Identifiable {
     /// A failure that has no place on the screen: what failed, why, and OK.
     static func failure(_ title: String, message: String) -> Notice {
         Notice(icon: "exclamationmark.triangle.fill", tone: .danger, title: title, message: message,
-               actions: [NoticeAction("OK")])
+               actions: [NoticeAction(String(localized: "OK"))])
     }
 }
 
@@ -131,6 +131,6 @@ struct Toast: Identifiable {
     var spokenText: String {
         guard let action else { return message }
         let sentence = message.hasSuffix(".") ? message : message + "."
-        return "\(sentence) \(action.title) is at the bottom of the screen."
+        return String(localized: "\(sentence) \(action.title) is at the bottom of the screen.")
     }
 }

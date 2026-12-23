@@ -123,7 +123,7 @@ struct CheersScreen: View {
                     .frame(minHeight: DSSize.touchTarget)
                     .background(DSColor.surface, in: Capsule())
                 VStack(spacing: DSSpacing.s) {
-                    Button(cheered ? "Cheered" : Cheers.cheersButton(friend: friend), action: onCheers)
+                    Button(cheered ? String(localized: "Cheered") : Cheers.cheersButton(friend: friend), action: onCheers)
                         .buttonStyle(.dsPrimary)
                         .disabled(cheered)
                     Button("Continue", action: onContinue)

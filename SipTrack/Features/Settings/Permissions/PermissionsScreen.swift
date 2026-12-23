@@ -51,7 +51,7 @@ struct PermissionsContent: View {
     let onOpenSettings: () -> Void
 
     var body: some View {
-        SettingsScrollPage("Permissions") {
+        SettingsScrollPage(String(localized: "Permissions")) {
             SettingsSection {
                 ForEach(DevicePermission.allCases, id: \.self) { permission in
                     row(permission)
@@ -76,14 +76,14 @@ struct PermissionsContent: View {
                 DSIconTile(systemName: copy.icon)
             }, trailing: {
                 if status == .notAsked {
-                    SettingsPill("Allow", kind: .primary)
+                    SettingsPill(String(localized: "Allow"), kind: .primary)
                 } else {
                     DSListValue(status.map(PermissionCopy.status) ?? "…")
                 }
             })
         }
         .buttonStyle(.dsListRow)
-        .accessibilityHint(status == .notAsked ? "Asks for it" : "Opens iPhone Settings")
+        .accessibilityHint(status == .notAsked ? String(localized: "Asks for it") : String(localized: "Opens iPhone Settings"))
     }
 }
 
@@ -92,20 +92,20 @@ enum PermissionCopy {
     /// Each permission's name, what Tracksip uses it for, and its icon.
     static func row(_ permission: DevicePermission) -> (title: String, purpose: String, icon: String) {
         switch permission {
-        case .camera: ("Camera", "Photos of your night", "camera.fill")
-        case .photos: ("Photos", "Saving your photos to your library", "photo.on.rectangle")
-        case .contacts: ("Contacts", "Finding friends who use Tracksip", "person.crop.circle")
-        case .notifications: ("Notifications", "Friends, water reminders and app news", "bell.fill")
-        case .location: ("Location", "Offering your country's drink-drive limit", "location.fill")
+        case .camera: (String(localized: "Camera"), String(localized: "Photos of your night"), "camera.fill")
+        case .photos: (String(localized: "Photos"), String(localized: "Saving your photos to your library"), "photo.on.rectangle")
+        case .contacts: (String(localized: "Contacts"), String(localized: "Finding friends who use Tracksip"), "person.crop.circle")
+        case .notifications: (String(localized: "Notifications"), String(localized: "Friends, water reminders and app news"), "bell.fill")
+        case .location: (String(localized: "Location"), String(localized: "Offering your country's drink-drive limit"), "location.fill")
         }
     }
 
     static func status(_ status: PermissionStatus) -> String {
         switch status {
-        case .notAsked: "Not asked"
-        case .allowed: "Allowed"
-        case .limited: "Limited"
-        case .denied: "Off"
+        case .notAsked: String(localized: "Not asked")
+        case .allowed: String(localized: "Allowed")
+        case .limited: String(localized: "Limited")
+        case .denied: String(localized: "Off")
         }
     }
 }
