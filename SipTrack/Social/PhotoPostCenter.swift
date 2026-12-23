@@ -601,6 +601,13 @@ final class PhotoPostCenter: ObservableObject {
         links.first { $0.localAssetId == assetId }
     }
 
+    /// The big and small photos of the photo `assetId` while its post waits in the queue.
+    func queuedParts(forPhoto assetId: String) -> (main: URL, inset: URL)? {
+        guard let id = link(forPhoto: assetId)?.photoId,
+              FileManager.default.fileExists(atPath: insetFile(id).path) else { return nil }
+        return (mainFile(id), insetFile(id))
+    }
+
     /// Writes the upload JPEGs and queues the post. Returns `asset`, or nil when the JPEGs
     /// couldn't be written (the photo stays on the phone).
     private func enqueue(asset: StoryAsset, main: Data, inset: Data?, event: NightEvent, stamp: PhotoStamp,

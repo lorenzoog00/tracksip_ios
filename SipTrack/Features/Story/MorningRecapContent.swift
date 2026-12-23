@@ -4,7 +4,9 @@ import UIKit
 /// The morning after a night: the night's photos one at a time, then the night in numbers.
 /// Each photo fills the screen and carries one thin strip: the level, the drink and the
 /// time. Tapped through like a story: the right of the screen goes on, the left back. Every
-/// tap counts, however fast: the photos on either side are already loaded.
+/// tap counts, however fast: the photos on either side are already loaded. A photo whose
+/// big and small shots are kept apart is edited for the video right here: its small one
+/// tapped to swap, dragged to a corner, or taken out with the trash.
 struct MorningRecapContent: View {
     struct Model {
         struct Heading {
@@ -72,8 +74,14 @@ struct MorningRecapContent: View {
     var actions = Actions()
     var openingImage: UIImage?
     var loadPhoto: (String, CGSize) -> AsyncStream<UIImage> = { _, _ in AsyncStream { $0.finish() } }
+    /// What the video does with each photo's small one.
+    @Binding var edits: [String: RecapShotEdit]
+    /// A photo's big and small shots apart; nil when it only has them as one.
+    var loadParts: (String) async -> (main: UIImage, inset: UIImage)? = { _ in nil }
     @State private var index: Int
     @State private var images: [String: UIImage] = [:]
+    @State private var parts: [String: (main: UIImage, inset: UIImage)] = [:]
+    @State private var confirmsRemoval = false
     @State private var size = CGSize.zero
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.playHaptic) private var playHaptic
@@ -83,11 +91,15 @@ struct MorningRecapContent: View {
     ///     on that photo, with `openingImage` already drawn.
     init(model: Model, actions: Actions = Actions(), start: Page = .photo(0), openingPhotoId: String? = nil,
          openingImage: UIImage? = nil,
-         loadPhoto: @escaping (String, CGSize) -> AsyncStream<UIImage> = { _, _ in AsyncStream { $0.finish() } }) {
+         loadPhoto: @escaping (String, CGSize) -> AsyncStream<UIImage> = { _, _ in AsyncStream { $0.finish() } },
+         edits: Binding<[String: RecapShotEdit]> = .constant([:]),
+         loadParts: @escaping (String) async -> (main: UIImage, inset: UIImage)? = { _ in nil }) {
         self.model = model
         self.actions = actions
         self.openingImage = openingImage
         self.loadPhoto = loadPhoto
+        _edits = edits
+        self.loadParts = loadParts
         let photo = openingPhotoId.flatMap { id in model.photos.firstIndex { $0.id == id } }
         _index = State(initialValue: model.pages.firstIndex(of: photo.map { .photo($0) } ?? start) ?? 0)
         if let openingPhotoId, let openingImage { _images = State(initialValue: [openingPhotoId: openingImage]) }
@@ -102,6 +114,9 @@ struct MorningRecapContent: View {
             DSColor.background.ignoresSafeArea()
             backdrop(pages[current])
             tapZones(count: pages.count)
+            if let id = editable(pages[current]), let shot = parts[id] {
+                RecapShotInset(parts: shot, edit: edit(id)).id(id)
+            }
             VStack(alignment: .leading, spacing: 0) {
                 top(current: current, count: pages.count)
                 Spacer(minLength: DSSpacing.l)
@@ -112,6 +127,14 @@ struct MorningRecapContent: View {
             .padding(.bottom, DSSpacing.m)
         }
         .foregroundStyle(DSColor.textPrimary)
+        .confirmationDialog("Remove the small photo from the video?", isPresented: $confirmsRemoval,
+                            titleVisibility: .visible) {
+            Button("Remove from video", role: .destructive) {
+                if let id = editable(pages[current]) { edits[id, default: .init()].keepsInset = false }
+            }
+        } message: {
+            Text("You can't undo this: the video will stay like this, with only the big photo. Your photos aren't deleted.")
+        }
         .onGeometryChange(for: CGSize.self) { $0.size } action: { size = $0 }
         // Waits for the size, so the first photos are not loaded at a single pixel.
         .task(id: PhotoWindow(page: current, size: size)) { await loadPhotos(around: current, in: pages) }
@@ -121,7 +144,7 @@ struct MorningRecapContent: View {
 
     @ViewBuilder
     private func backdrop(_ page: Page) -> some View {
-        if case .photo(let i) = page, let image = images[model.photos[i].id] {
+        if case .photo(let i) = page, let image = big(model.photos[i].id) {
             RecapBackdrop(image: image)
                 .id(model.photos[i].id)
                 .transition(.opacity)
@@ -179,6 +202,26 @@ struct MorningRecapContent: View {
         }
     }
 
+    // MARK: Editing
+
+    /// The photo on `page`, when its small one is there to edit.
+    private func editable(_ page: Page) -> String? {
+        guard case .photo(let i) = page, parts[model.photos[i].id] != nil,
+              edits[model.photos[i].id]?.keepsInset != false else { return nil }
+        return model.photos[i].id
+    }
+
+    /// The big photo as the video will show it: the small one when swapped, the photo with
+    /// both when its shots are not apart.
+    private func big(_ id: String) -> UIImage? {
+        guard let shot = parts[id] else { return images[id] }
+        return edits[id]?.swapped == true ? shot.inset : shot.main
+    }
+
+    private func edit(_ id: String) -> Binding<RecapShotEdit> {
+        Binding(get: { edits[id] ?? .init() }, set: { edits[id] = $0 })
+    }
+
     // MARK: Moving
 
     private func top(current: Int, count: Int) -> some View {
@@ -205,6 +248,11 @@ struct MorningRecapContent: View {
                 RecapHeading(title: model.title, date: model.heading.date)
                     .opacity(pages[current] == .summary ? 0 : 1)
                 Spacer(minLength: 0)
+                if editable(pages[current]) != nil {
+                    DSIconButton(systemName: "trash", label: String(localized: "Remove from video"), size: .small) {
+                        confirmsRemoval = true
+                    }
+                }
                 if let share = actions.share {
                     DSIconButton(systemName: "square.and.arrow.up", label: "Share video", size: .small,
                                  action: share)
@@ -258,6 +306,10 @@ struct MorningRecapContent: View {
                 return nil
             }
         images = images.filter { ids.contains($0.key) }
+        for id in ids where parts[id] == nil {
+            guard let shot = await loadParts(id), !Task.isCancelled else { continue }
+            parts[id] = shot
+        }
         for id in ids where images[id] == nil || images[id] === openingImage {
             // `loadPhoto` takes the screen in points and loads it at the phone's scale.
             for await image in loadPhoto(id, size) {

@@ -3,30 +3,36 @@ import Testing
 import UIKit
 @testable import siptrack
 
-/// The recap video's editor, into `build/screenshots/recap-video-editor/after/`, and what its
-/// edits do to the photo the video shows.
+/// A recap photo whose small one is edited on the page, into
+/// `build/screenshots/recap-shot-edit/after/`, and what the edits do to the video's photo.
 @Suite(.serialized)
 @MainActor
-struct RecapVideoEditorScreenshotTests {
+struct RecapShotEditScreenshotTests {
     @Test func rendersEveryState() async throws {
+        let model = MorningRecapScreenshotTests.model()
+        let id = model.photos[0].id
         let parts = (main: Self.solid(.systemTeal, CGSize(width: 900, height: 1200)),
-                     inset: Self.solid(.systemPink, CGSize(width: 300, height: 400)))
-        func editor(_ shots: [RecapEditShot], edits: [String: RecapShotEdit] = [:]) -> AnyView {
-            AnyView(RecapVideoEditor(shots: shots, edits: .constant(edits), loadPhoto: { _, _ in
-                AsyncStream { $0.yield(Self.solid(.systemOrange, CGSize(width: 900, height: 1200))); $0.finish() }
-            }, cancel: {}, create: {}))
+                     inset: Self.solid(.systemPink, CGSize(width: 450, height: 600)))
+        func page(_ edit: RecapShotEdit = .init()) -> AnyView {
+            AnyView(MorningRecapContent(model: model, actions: .init(share: {}), loadPhoto: MorningRecapScreenshotTests.photo,
+                                        edits: .constant([id: edit]), loadParts: { _ in parts }))
         }
-        let shot = RecapEditShot(id: "a", parts: parts, isLoading: false)
         try await ScreenshotRig.shoot([
-            ("typical", editor([shot, RecapEditShot(id: "b", parts: parts, isLoading: false)])),
-            ("moved", editor([shot], edits: ["a": RecapShotEdit(corner: .bottomTrailing)])),
-            ("swapped", editor([shot], edits: ["a": RecapShotEdit(swapped: true)])),
-            ("removed", editor([shot], edits: ["a": RecapShotEdit(keepsInset: false)])),
-            ("as-taken", editor([RecapEditShot(id: "c", isLoading: false)])),
-        ], into: "recap-video-editor/after") { view, text, scene in
+            ("typical", page()),
+            ("moved-swapped", page(RecapShotEdit(corner: .bottomTrailing, swapped: true))),
+            ("removed", page(RecapShotEdit(keepsInset: false))),
+        ], into: "recap-shot-edit/after") { view, text, scene in
             try await ScreenshotRig.draw(view.environment(\.dynamicTypeSize, text).preferredColorScheme(.dark),
                                          height: ScreenshotRig.phoneHeight, in: scene, settle: .seconds(1))
         }
+    }
+
+    @Test func theSmallPhotoSitsWhereThePagesFrameDrawsThePhoto() {
+        let page = CGSize(width: 393, height: 852)
+        let rect = RecapShotInset.photoRect(CGSize(width: 900, height: 1200), in: page)
+        #expect(rect.width == 393)
+        #expect(abs(rect.midY - page.height / 2) < 0.001)
+        #expect(RecapShotInset.photoRect(CGSize(width: 1080, height: 2340), in: page).height >= page.height)
     }
 
     @Test func anEditMovesSwapsOrDropsTheSmallPhoto() throws {

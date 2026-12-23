@@ -4599,16 +4599,6 @@
         }
       }
     },
-    "Create video" : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Crear video"
-          }
-        }
-      }
-    },
     "Create your account" : {
       "localizations" : {
         "es" : {
@@ -5411,16 +5401,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Editar bebida"
-          }
-        }
-      }
-    },
-    "Edit your video" : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Edita tu video"
           }
         }
       }
@@ -13299,16 +13279,6 @@
         }
       }
     },
-    "Tap the small photo to swap it. Drag it to a corner." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Toca la foto pequeña para cambiarla por la grande. Arrástrala a una esquina."
-          }
-        }
-      }
-    },
     "Tap to log a serving. Touch and hold for other sizes." : {
       "localizations" : {
         "es" : {
@@ -13853,26 +13823,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Este teléfono"
-          }
-        }
-      }
-    },
-    "This photo goes in as it was taken." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Esta foto va tal como la tomaste."
-          }
-        }
-      }
-    },
-    "This photo goes in without its small photo." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Esta foto va sin su foto pequeña."
           }
         }
       }
