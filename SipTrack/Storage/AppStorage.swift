@@ -1,16 +1,11 @@
 import Foundation
 import CryptoKit
 
+/// What is left of a night's story from the versions before the morning recap: the photos
+/// taken out of it, which the recap leaves out too. Nothing writes it any more. Those
+/// versions also wrote `generatedAt` and `captions`, which decoding ignores.
 struct NightStoryState: Codable {
-    var generatedAt: Date?
-    var captions: [String: String] = [:]
     var excludedAssetIds: Set<String> = []
-
-    mutating func setCaption(_ text: String, for momentId: String) {
-        let clean = String(text.split(whereSeparator: \.isNewline).joined(separator: " ")
-            .trimmingCharacters(in: .whitespacesAndNewlines).prefix(90))
-        captions[momentId] = clean.isEmpty ? nil : clean
-    }
 }
 
 // Stores all data as JSON files in the app's Documents folder.
@@ -174,9 +169,6 @@ final class DataStore {
         edit(NightEvent.self, "siptrack_events") { $0.removeAll { $0.id == id } }
         var stories = load([String: NightStoryState].self, key: "siptrack_night_stories") ?? [:]
         if stories.removeValue(forKey: id) != nil { saveNightStories(stories) }
-        if let video = savedNightStoryVideo(eventId: id) {
-            try? FileManager.default.removeItem(at: video)
-        }
         try? FileManager.default.removeItem(at: nightPhotoFolder(eventId: id))
         // Cascade-delete entries and water
         edit(DrinkEntry.self, "siptrack_entries") { $0.removeAll { $0.eventId == id } }
@@ -288,36 +280,15 @@ final class DataStore {
         return states?[eventId] ?? NightStoryState()
     }
 
-    func saveNightStoryState(_ state: NightStoryState, eventId: String) {
-        var states = load([String: NightStoryState].self, key: "siptrack_night_stories") ?? [:]
-        states[eventId] = state
-        saveNightStories(states)
+    /// Removes the story videos the versions before the morning recap rendered, the app's
+    /// largest files: nothing plays them any more. Run at every launch (`AppContainer`);
+    /// once the folder is gone it does nothing.
+    func removeOldStoryVideos() {
+        try? FileManager.default.removeItem(at: oldStoryVideoFolder)
     }
 
-    func savedNightStoryVideo(eventId: String) -> URL? {
-        let video = nightStoryVideoURL(eventId: eventId)
-        return FileManager.default.fileExists(atPath: video.path) ? video : nil
-    }
-
-    func saveNightStoryVideo(from source: URL, eventId: String) throws -> URL {
-        guard loadEvents().contains(where: { $0.id == eventId }) else { throw CocoaError(.fileNoSuchFile) }
-        let files = FileManager.default
-        var folder = nightStoryVideoFolder
-        try files.createDirectory(at: folder, withIntermediateDirectories: true)
-        var values = URLResourceValues()
-        values.isExcludedFromBackup = true
-        try folder.setResourceValues(values)
-
-        let video = nightStoryVideoURL(eventId: eventId)
-        if files.fileExists(atPath: video.path) {
-            return try files.replaceItemAt(video, withItemAt: source) ?? video
-        }
-        try files.moveItem(at: source, to: video)
-        return video
-    }
-
-    /// Where the night photos and the story videos live: Application Support, or a
-    /// test's own folder.
+    /// Where the night photos live, and where the old story videos did: Application
+    /// Support, or a test's own folder.
     private var mediaContainerURL: URL {
         directory ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
     }
@@ -346,12 +317,9 @@ final class DataStore {
         Self.nightPhotosRoot(in: mediaContainerURL).appendingPathComponent(Self.nightPhotoFolderName(eventId: eventId), isDirectory: true)
     }
 
-    private var nightStoryVideoFolder: URL {
+    /// Not private so that a test can put an old video in it.
+    var oldStoryVideoFolder: URL {
         mediaContainerURL.appendingPathComponent("Night Story Videos", isDirectory: true)
-    }
-
-    private func nightStoryVideoURL(eventId: String) -> URL {
-        nightStoryVideoFolder.appendingPathComponent("\(Self.sha256Hex(eventId)).mp4")
     }
 
     private func saveNightStories(_ states: [String: NightStoryState]) {
@@ -373,13 +341,11 @@ final class DataStore {
     ///
     /// The photos of a night stay. They exist on this phone only, so the nights that
     /// come back from the cloud at the next sign-in would come back without them. So
-    /// does each story's own state (`siptrack_night_stories`: its captions and the
-    /// photos left out of it), or a photo taken out of a story would be back in it.
-    /// Both are keyed by the night's id, and a night is only ever loaded for the
-    /// account that owns it, so another account on this phone never sees them.
-    ///
-    /// The rendered story videos go: they are made again from the photos, and they
-    /// are the largest files. `deleteNightMedia()` removes what this keeps.
+    /// does each story's own state (`siptrack_night_stories`: the photos left out of
+    /// it), or a photo taken out of a story would be back in its recap. Both are keyed
+    /// by the night's id, and a night is only ever loaded for the account that owns it,
+    /// so another account on this phone never sees them. `deleteNightMedia()` removes
+    /// what this keeps.
     func clearForSignOut() {
         let keys = ["siptrack_events","siptrack_entries","siptrack_water","siptrack_drink_types","siptrack_challenges","siptrack_profile","siptrack_coach_reports","siptrack_night_recoveries","siptrack_morning_plans","siptrack_morning_allowance","siptrack_food","siptrack_ceiling_crossed","siptrack_cloud_ledger"]
         for key in keys {
@@ -389,14 +355,13 @@ final class DataStore {
         for copy in unreadableCopies() {
             try? FileManager.default.removeItem(at: copy)
         }
-        try? FileManager.default.removeItem(at: nightStoryVideoFolder)
     }
 
-    /// Every night's photos, story state and story video. For a deleted account:
-    /// a sign-out keeps the photos (`clearForSignOut()`).
+    /// Every night's photos and story state, and any old story video the launch did not
+    /// remove. For a deleted account: a sign-out keeps the photos (`clearForSignOut()`).
     func deleteNightMedia() {
         try? FileManager.default.removeItem(at: url(key: "siptrack_night_stories"))
-        try? FileManager.default.removeItem(at: nightStoryVideoFolder)
+        removeOldStoryVideos()
         try? FileManager.default.removeItem(at: Self.nightPhotosRoot(in: mediaContainerURL))
     }
 }

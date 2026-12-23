@@ -132,13 +132,13 @@ struct NightRecapTests {
         #expect(review(event, entries: []).minutesPerDrink == nil)
     }
 
-    @Test func captionsAndExclusionsRoundTrip() throws {
-        var state = NightStoryState()
-        state.setCaption("  Keep\n\(String(repeating: "🍋", count: 100))", for: "photo")
-        state.excludedAssetIds.insert("other")
-        let saved = try JSONDecoder().decode(NightStoryState.self, from: JSONEncoder().encode(state))
-        #expect(saved.captions["photo"]?.count == 90)
-        #expect(saved.captions["photo"]?.hasPrefix("Keep ") == true)
+    /// A story state written before the morning recap, captions and all, still gives the
+    /// photos left out of the story.
+    @Test func anOldStoryStateKeepsItsExclusions() throws {
+        let old = #"{"generatedAt":"2026-11-01T02:00:00Z","captions":{"photo":"Keep"},"excludedAssetIds":["other"]}"#
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        let saved = try decoder.decode(NightStoryState.self, from: Data(old.utf8))
         #expect(saved.excludedAssetIds == ["other"])
     }
 
