@@ -160,14 +160,16 @@ extension View {
     }
 }
 
-/// A tap on Share: the recap to make a video of.
+/// A tap on Share: the recap to make a video of, and what its photos' small ones do there.
 struct RecapVideoRequest: Identifiable {
     let id = UUID()
     let model: MorningRecapContent.Model
+    var edits: [String: RecapShotEdit] = [:]
 }
 
 private struct RecapVideoSharing: ViewModifier {
     @Binding var request: RecapVideoRequest?
+    @Environment(NightStoryStore.self) private var stories
     @State private var progress = 0.0
     @State private var made: MadeVideo?
     /// The file last made, deleted when its share is done or another is made.
@@ -177,15 +179,19 @@ private struct RecapVideoSharing: ViewModifier {
     func body(content: Content) -> some View {
         content
             .overlay {
-                if request != nil { making }
+                if request != nil { makingCover }
             }
             .task(id: request?.id) {
                 guard let request else { return }
                 discardVideo()
                 progress = 0
+                let photos = await edited(request.edits)
                 do {
                     // An update that lands after this video is done or cancelled is not the next one's.
-                    let url = try await RecapVideo.make(request.model) { value in
+                    let url = try await RecapVideo.make(request.model, loadPhoto: { id, size in
+                        guard let photo = photos[id] else { return NightPhotoStore.thumbnail(for: id, size: size) }
+                        return AsyncStream { $0.yield(photo); $0.finish() }
+                    }) { value in
                         if self.request?.id == request.id { progress = value }
                     }
                     kept = url
@@ -212,7 +218,18 @@ private struct RecapVideoSharing: ViewModifier {
         kept = nil
     }
 
-    private var making: some View {
+    /// The photos the recap changed, drawn off the main actor under the progress cover.
+    private func edited(_ edits: [String: RecapShotEdit]) async -> [String: UIImage] {
+        var changed: [(String, RecapShotEdit, UIImage, UIImage)] = []
+        for (id, edit) in edits where edit != RecapShotEdit() {
+            if let parts = await stories.parts(of: id) { changed.append((id, edit, parts.main, parts.inset)) }
+        }
+        return await Task.detached(priority: .userInitiated) {
+            Dictionary(uniqueKeysWithValues: changed.map { ($0.0, $0.1.image(main: $0.2, inset: $0.3)) })
+        }.value
+    }
+
+    private var makingCover: some View {
         VStack(spacing: DSSpacing.m) {
             Text("Making your video")
                 .dsText(.headline, color: DSColor.textPrimary)

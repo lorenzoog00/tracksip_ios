@@ -11333,6 +11333,16 @@
         }
       }
     },
+    "Remove from video" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quitar del video"
+          }
+        }
+      }
+    },
     "Remove number" : {
       "localizations" : {
         "es" : {
@@ -11349,6 +11359,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Quitar foto"
+          }
+        }
+      }
+    },
+    "Remove the small photo from the video?" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¿Quitar la foto pequeña del video?"
           }
         }
       }
@@ -15505,6 +15525,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Tú y %@ · ¡salud! a las %@"
+          }
+        }
+      }
+    },
+    "You can't undo this: the video will stay like this, with only the big photo. Your photos aren't deleted." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se puede deshacer: así quedará el video, solo con la foto grande. Tus fotos no se borran."
           }
         }
       }

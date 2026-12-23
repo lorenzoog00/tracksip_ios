@@ -26,15 +26,18 @@ struct MorningRecapScreen: View {
     @State private var model: MorningRecapContent.Model?
     @State private var loaded = false
     @State private var sharing: RecapVideoRequest?
+    /// What the video does with each photo's small one, as edited on the recap.
+    @State private var edits: [String: RecapShotEdit] = [:]
 
     var body: some View {
         Group {
             if let model {
                 MorningRecapContent(model: model,
                                     actions: .init(close: done, checkIn: { checkIn?() },
-                                                   share: { sharing = RecapVideoRequest(model: model) }),
+                                                   share: { sharing = RecapVideoRequest(model: model, edits: edits) }),
                                     openingPhotoId: openingPhoto?.asset.id, openingImage: openingPhoto?.image,
-                                    loadPhoto: NightPhotoStore.thumbnail(for:size:))
+                                    loadPhoto: NightPhotoStore.thumbnail(for:size:),
+                                    edits: $edits, loadParts: { await stories.parts(of: $0) })
             } else if loaded {
                 DSEmptyState(systemImage: "moon.zzz", title: String(localized: "This night is no longer here")) {
                     Button("Close", action: done)
