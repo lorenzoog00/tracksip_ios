@@ -5053,16 +5053,6 @@
         }
       }
     },
-    "Drag the small photo to a corner. Tap it to swap or remove it." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Arrastra la foto pequeña a una esquina. Tócala para cambiarla o quitarla."
-          }
-        }
-      }
-    },
     "Drag to replay your night" : {
       "localizations" : {
         "es" : {
@@ -13309,6 +13299,16 @@
         }
       }
     },
+    "Tap the small photo to swap it. Drag it to a corner." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Toca la foto pequeña para cambiarla por la grande. Arrástrala a una esquina."
+          }
+        }
+      }
+    },
     "Tap to log a serving. Touch and hold for other sizes." : {
       "localizations" : {
         "es" : {
@@ -13863,6 +13863,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Esta foto va tal como la tomaste."
+          }
+        }
+      }
+    },
+    "This photo goes in without its small photo." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esta foto va sin su foto pequeña."
           }
         }
       }

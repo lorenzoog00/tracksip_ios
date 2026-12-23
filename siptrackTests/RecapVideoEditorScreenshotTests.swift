@@ -11,16 +11,16 @@ struct RecapVideoEditorScreenshotTests {
     @Test func rendersEveryState() async throws {
         let parts = (main: Self.solid(.systemTeal, CGSize(width: 900, height: 1200)),
                      inset: Self.solid(.systemPink, CGSize(width: 300, height: 400)))
-        func editor(_ shots: [RecapEditShot], edits: [String: RecapShotEdit] = [:], selected: String? = nil) -> AnyView {
+        func editor(_ shots: [RecapEditShot], edits: [String: RecapShotEdit] = [:]) -> AnyView {
             AnyView(RecapVideoEditor(shots: shots, edits: .constant(edits), loadPhoto: { _, _ in
                 AsyncStream { $0.yield(Self.solid(.systemOrange, CGSize(width: 900, height: 1200))); $0.finish() }
-            }, cancel: {}, create: {}, selected: selected))
+            }, cancel: {}, create: {}))
         }
         let shot = RecapEditShot(id: "a", parts: parts, isLoading: false)
         try await ScreenshotRig.shoot([
             ("typical", editor([shot, RecapEditShot(id: "b", parts: parts, isLoading: false)])),
             ("moved", editor([shot], edits: ["a": RecapShotEdit(corner: .bottomTrailing)])),
-            ("selected", editor([shot], selected: "a")),
+            ("swapped", editor([shot], edits: ["a": RecapShotEdit(swapped: true)])),
             ("removed", editor([shot], edits: ["a": RecapShotEdit(keepsInset: false)])),
             ("as-taken", editor([RecapEditShot(id: "c", isLoading: false)])),
         ], into: "recap-video-editor/after") { view, text, scene in

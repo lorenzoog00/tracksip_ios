@@ -26,15 +26,14 @@ struct RecapEditShot: Identifiable {
 }
 
 /// Before the recap's video is made: each of its photos a swipe apart, the small one dragged
-/// to a corner, or tapped to swap the two or to take it out of the video.
+/// to a corner or tapped to swap the two (as on Social), and a trash under it that takes it
+/// out of the video.
 struct RecapVideoEditor: View {
     let shots: [RecapEditShot]
     @Binding var edits: [String: RecapShotEdit]
     var loadPhoto: (String, CGSize) -> AsyncStream<UIImage> = NightPhotoStore.thumbnail(for:size:)
     let cancel: () -> Void
     let create: () -> Void
-    /// The shot whose small photo was tapped; set by a test to draw its tools.
-    @State var selected: String?
     @State private var page: String?
     @State private var confirmsRemoval = false
 
@@ -52,7 +51,7 @@ struct RecapVideoEditor: View {
             ScrollView(.horizontal) {
                 LazyHStack(spacing: .zero) {
                     ForEach(shots) { shot in
-                        RecapShotPage(shot: shot, edit: binding(shot.id), selected: $selected, loadPhoto: loadPhoto)
+                        RecapShotPage(shot: shot, edit: binding(shot.id), loadPhoto: loadPhoto)
                             .containerRelativeFrame(.horizontal)
                     }
                 }
@@ -67,12 +66,10 @@ struct RecapVideoEditor: View {
         }
         .padding(DSSpacing.m)
         .background(DSColor.background.ignoresSafeArea())
-        .onChange(of: page) { selected = nil }
         .confirmationDialog("Remove the small photo from the video?", isPresented: $confirmsRemoval,
                             titleVisibility: .visible) {
             Button("Remove from video", role: .destructive) {
-                if let selected { edits[selected, default: .init()].keepsInset = false }
-                selected = nil
+                if let shot = current { edits[shot.id, default: .init()].keepsInset = false }
             }
         } message: {
             Text("You can't undo this: the video will stay like this, with only the big photo. Your photos aren't deleted.")
@@ -80,22 +77,19 @@ struct RecapVideoEditor: View {
     }
 
     private var index: Int { shots.firstIndex { $0.id == page } ?? 0 }
+    private var current: RecapEditShot? { shots.indices.contains(index) ? shots[index] : nil }
 
-    /// Under the photo: what a tap on the small one offers, else what can be done here.
+    /// Under the photo: the trash while it has a small photo, and what can be done here.
     @ViewBuilder private var tools: some View {
-        if let selected {
-            HStack(spacing: DSSpacing.l) {
-                DSIconButton(systemName: "arrow.triangle.2.circlepath", label: String(localized: "Swap photos")) {
-                    edits[selected, default: .init()].swapped.toggle()
-                }
-                DSIconButton(systemName: "trash", label: String(localized: "Remove from video")) { confirmsRemoval = true }
-            }
-        } else if shots.indices.contains(index), shots[index].isLoading {
+        if current?.isLoading == true {
             ProgressView()
         } else {
-            Text(shots.indices.contains(index) && shots[index].parts == nil
-                 ? "This photo goes in as it was taken."
-                 : "Drag the small photo to a corner. Tap it to swap or remove it.")
+            let editable = current?.parts != nil && edits[current?.id ?? ""]?.keepsInset != false
+            if editable {
+                DSIconButton(systemName: "trash", label: String(localized: "Remove from video")) { confirmsRemoval = true }
+            }
+            Text(current?.parts == nil ? "This photo goes in as it was taken."
+                 : editable ? "Tap the small photo to swap it. Drag it to a corner." : "This photo goes in without its small photo.")
                 .dsText(.footnote, color: DSColor.textSecondary)
                 .multilineTextAlignment(.center)
         }
@@ -110,7 +104,6 @@ struct RecapVideoEditor: View {
 private struct RecapShotPage: View {
     let shot: RecapEditShot
     @Binding var edit: RecapShotEdit
-    @Binding var selected: String?
     let loadPhoto: (String, CGSize) -> AsyncStream<UIImage>
     @GestureState private var drag: CGSize = .zero
     @State private var photo: UIImage?
@@ -128,8 +121,6 @@ private struct RecapShotPage: View {
                 }
             }
             .frame(width: size.width, height: size.height)
-            .contentShape(Rectangle())
-            .onTapGesture { selected = nil }
             .background(DSColor.surface)
             .clipShape(RoundedRectangle(cornerRadius: DSRadius.card, style: .continuous))
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -157,9 +148,9 @@ private struct RecapShotPage: View {
             .frame(width: rect.width, height: rect.height)
             .clipShape(shape)
             .overlay(shape.stroke(DSColor.textPrimary,
-                                  lineWidth: DualCaptureLayout.borderWidth * scale * (selected == shot.id ? 2 : 1)))
+                                  lineWidth: DualCaptureLayout.borderWidth * scale))
             .contentShape(shape)
-            .onTapGesture { selected = selected == shot.id ? nil : shot.id }
+            .onTapGesture { withAnimation(reduceMotion ? nil : PostInsetDrag.settle) { edit.swapped.toggle() } }
             // Ahead of the pages' swipe: a drag that starts on the small photo moves it.
             .highPriorityGesture(DragGesture(minimumDistance: 8, coordinateSpace: .global)
                 .updating($drag) { value, drag, _ in drag = edit.corner.dragOffset(value.translation, from: topLeft, in: size) }
@@ -174,8 +165,8 @@ private struct RecapShotPage: View {
                 edit.corner = edit.corner.next
                 UIAccessibility.post(notification: .announcement, argument: String(localized: "Small photo \(edit.corner.spokenName)"))
             }
-            .accessibilityAction(named: Text("Swap photos")) { edit.swapped.toggle() }
-            .accessibilityAddTraits(selected == shot.id ? [.isButton, .isSelected] : .isButton)
+            .accessibilityHint(Text("Swap photos"))
+            .accessibilityAddTraits(.isButton)
     }
 
     /// The largest 3:4 that fits.
