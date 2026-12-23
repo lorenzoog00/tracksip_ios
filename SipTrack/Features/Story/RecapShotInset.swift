@@ -41,7 +41,8 @@ struct RecapShotInset: View {
                 .offsetBy(dx: photo.minX + moved.width, dy: photo.minY + moved.height)
             let trash = CGPoint(x: page.width / 2, y: page.height - DSSize.button * 2)
             ZStack {
-                if drag != nil { trashZone(at: trash, height: page.height / 3).transition(.opacity) }
+                // The red reaches no higher than the trash.
+                if drag != nil { trashZone(at: trash, height: page.height - trash.y).transition(.opacity) }
                 small(rect: rect, scale: DualCaptureLayout.scale(for: photo.size))
                     .scaleEffect(drag == nil ? 1 : overTrash ? 0.4 : 1.06)
                     .opacity(overTrash ? 0.6 : 1)
@@ -97,7 +98,7 @@ struct RecapShotInset: View {
     /// which grows and fills with red when the photo is over it.
     private func trashZone(at trash: CGPoint, height: CGFloat) -> some View {
         ZStack {
-            LinearGradient(colors: [.clear, DSColor.danger.opacity(overTrash ? 0.9 : 0.7)],
+            LinearGradient(colors: [.clear, DSColor.danger.opacity(overTrash ? 0.6 : 0.35)],
                            startPoint: .top, endPoint: .bottom)
                 .frame(height: height)
                 .frame(maxHeight: .infinity, alignment: .bottom)
