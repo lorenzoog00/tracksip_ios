@@ -66,7 +66,7 @@ struct NightsScreenshotTests {
 
     private static func statLines(_ night: NightEvent) -> [NightCardStat] {
         guard let number = numbers[night.id] else { return [] }
-        let peak = curve(night).max() ?? 0
+        let peak = store.peakBAC(for: night)
         var lines = [
             NightCardStat(value: "\(number.drinks)", label: number.drinks == 1 ? "drink" : "drinks"),
             NightCardStat(value: peak > 0 ? BACFormat.text(peak) : "–", label: "peak BAC", level: peak > 0 ? peak : nil),
@@ -76,8 +76,7 @@ struct NightsScreenshotTests {
         return lines
     }
 
-    /// What was drunk each night and when, in minutes from its start: the cards draw the real
-    /// model's curve of it.
+    /// What was drunk each night and when, in minutes from its start, for `store`.
     private static let logged: [String: [(drink: String, minute: Double)]] = [
         "n1": [("beer", 10), ("beer", 80)],
         "n2": [("red-wine", 15), ("red-wine", 60), ("margarita", 110), ("beer", 150)],
@@ -89,13 +88,27 @@ struct NightsScreenshotTests {
         "l3": [("beer", 30)],
     ]
 
-    private static func curve(_ night: NightEvent) -> [Double] {
-        let entries = (logged[night.id] ?? []).enumerated().map { index, item in
-            DrinkEntry(id: "\(night.id)-\(index)", eventId: night.id, drinkTypeId: item.drink,
-                       timestamp: night.startTime.addingTimeInterval(item.minute * 60), quantity: 1)
+    /// The nights in the app's own store, which works out every curve and peak on the cards.
+    /// The birthday starts with doubles, so one night reaches Danger.
+    private static let store: NightStore = {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("nights-shots-\(UUID().uuidString)")
+        let store = NightStore(storage: DataStore(directory: folder))
+        store.events = nights + longNights
+        store.entries = store.events.flatMap { night in
+            (logged[night.id] ?? []).enumerated().map { index, item in
+                DrinkEntry(id: "\(night.id)-\(index)", eventId: night.id, drinkTypeId: item.drink,
+                           timestamp: night.startTime.addingTimeInterval(item.minute * 60),
+                           quantity: night.id == "l1" && index < 5 ? 2 : 1)
+            }
         }
-        return NightStats.timeline(NightLog(night, from: entries, water: [], food: []),
-                                   drinkTypes: DrinkType.presets, profile: UserProfile()).map(\.bac)
+        return store
+    }()
+
+    private static func curve(_ night: NightEvent) -> BACPath { store.curve(for: night) }
+
+    /// The average the ring shows for these nights, from the same peaks as their cards.
+    private static func averagePeak(_ nights: [NightEvent]) -> Double {
+        RingMetric.peakBAC.value(of: nights.map { NightNumbers(peakBAC: store.peakBAC(for: $0)) })
     }
 
     // MARK: - Pages
@@ -170,13 +183,13 @@ struct NightsScreenshotTests {
 
     private static let live = NightsActiveNight(
         name: "Night Out", bac: 0.064, stageName: "Tipsy",
-        stageColor: IntoxicationStage.stage(for: 0.064).color, drinks: 3,
+        stageColor: IntoxicationStage.stage(for: 0.064).colorOnDark, drinks: 3,
         elapsed: FriendNightFormat.duration(80 * 60)
     )
 
     private static let longLive = NightsActiveNight(
-        name: "Cumpleaños de Fernanda en la terraza del Hotel Condesa", bac: 0.287,
-        stageName: "Very Drunk", stageColor: IntoxicationStage.stage(for: 0.287).color,
+        name: "Cumpleaños de Fernanda en la terraza del Hotel Condesa", bac: 0.362,
+        stageName: "Danger", stageColor: IntoxicationStage.stage(for: 0.362).colorOnDark,
         drinks: 104, elapsed: FriendNightFormat.duration((26 * 60 + 5) * 60)
     )
 
@@ -195,7 +208,7 @@ struct NightsScreenshotTests {
         }))
 
         pages.append(("stats-mode", screen(nights: nights, mode: .stats, coachHasNews: true,
-                                           hero: ring(.twoWeeks, .peakBAC, value: 0.0803, of: nights, days: 14),
+                                           hero: ring(.twoWeeks, .peakBAC, value: averagePeak(nights), of: nights, days: 14),
                                            faces: .stats) {
             EmptyView()
         }))

@@ -37,10 +37,10 @@ struct NightCard<Photo: View>: View {
     private let name: String
     private let face: NightCardFace
     private let size: CGSize
-    private let curve: [Double]
+    private let curve: BACPath?
     private let photo: Photo
 
-    init(date: String, name: String, face: NightCardFace, size: CGSize, curve: [Double] = [],
+    init(date: String, name: String, face: NightCardFace, size: CGSize, curve: BACPath? = nil,
          @ViewBuilder photo: () -> Photo) {
         self.curve = curve
         self.date = date
@@ -81,14 +81,15 @@ struct NightCard<Photo: View>: View {
     }
 
     /// Two lines where the face has the room, so a long name reads further.
-    private func nameLine(lines: Int) -> some View {
+    private func nameLine(lines: Int, reservesSpace: Bool = false) -> some View {
         Text(name)
             .dsText(.body, weight: .semibold)
-            .lineLimit(lines)
+            .lineLimit(lines, reservesSpace: reservesSpace)
             .multilineTextAlignment(.leading)
     }
 
-    /// The hill takes the height the text leaves, so a name of two lines never touches it.
+    /// The hill takes the height the text leaves. The name keeps the room of two lines even
+    /// when it has one, so every night's hill is as tall and they compare at a glance.
     private func drinksFace(_ count: Int) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             VStack(alignment: .leading, spacing: 0) {
@@ -101,16 +102,17 @@ struct NightCard<Photo: View>: View {
                     .lineLimit(1)
                     .minimumScaleFactor(0.4)
                     .accessibilityLabel(count == 1 ? "1 drink" : "\(count) drinks")
-                nameLine(lines: 2)
+                nameLine(lines: 2, reservesSpace: true)
                     .foregroundStyle(DSColor.textPrimary)
             }
             .padding(.horizontal, DSSpacing.s)
             .layoutPriority(1)
-            Spacer(minLength: DSSpacing.s)
+            Spacer(minLength: DSSpacing.xs)
             NightHill(curve: curve)
                 .frame(maxWidth: .infinity, maxHeight: size.height * 0.33)
         }
-        .padding(.vertical, DSSpacing.s)
+        .padding(.top, DSSpacing.s)
+        .padding(.bottom, DSSpacing.xs)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
     }
 
@@ -127,7 +129,7 @@ struct NightCard<Photo: View>: View {
                         Text(stat.value)
                             .dsText(.body, weight: .bold)
                             .monospacedDigit()
-                            .foregroundStyle(stat.level.map { IntoxicationStage.stage(for: $0).color } ?? DSColor.textPrimary)
+                            .foregroundStyle(stat.level.map { IntoxicationStage.stage(for: $0).colorOnDark } ?? DSColor.textPrimary)
                         Text(stat.label)
                             .dsText(.footnote, color: DSColor.textSecondary)
                     }
@@ -183,7 +185,7 @@ struct NightCard<Photo: View>: View {
 
 extension NightCard where Photo == EmptyView {
     /// A card with no photo to draw: the drinks and the stats faces.
-    init(date: String, name: String, face: NightCardFace, size: CGSize, curve: [Double] = []) {
+    init(date: String, name: String, face: NightCardFace, size: CGSize, curve: BACPath? = nil) {
         self.init(date: date, name: name, face: face, size: size, curve: curve) {
             EmptyView()
         }

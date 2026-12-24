@@ -1,4 +1,5 @@
 import Foundation
+import SwiftUI
 import Testing
 @testable import siptrack
 
@@ -254,5 +255,60 @@ struct NightStoreTests {
         #expect(night.removalImpact(ofEntry: "d1") != nil)
         #expect(night.removalImpact(ofEntry: "unknown") == nil)
         #expect(night.nightReview(for: n).drinkCount == 2)
+    }
+
+    /// The card's hill and its numbers must tell the same night, and the same one as Summary.
+    @Test func aNightsCardCurveReachesItsPeakOverTheStretchOfItsSummary() throws {
+        let night = store()
+        let start = Date(timeIntervalSince1970: 1_796_767_200)
+        func add(_ id: String, hours: Double, drinksAt minutes: [Double]) -> NightEvent {
+            let event = NightEvent(id: id, name: nil, startTime: start, endTime: start.addingTimeInterval(hours * 3600),
+                                   drivingMode: false, createdAt: start)
+            night.events.append(event)
+            for minute in minutes {
+                night.entries.append(DrinkEntry(id: "\(id)-\(minute)", eventId: id, drinkTypeId: "tequila",
+                                                timestamp: start.addingTimeInterval(minute * 60), quantity: 2))
+            }
+            return event
+        }
+        let long = add("long", hours: 8, drinksAt: [20, 60, 100])
+        // Closed right after the last drink, so its peak is still to come.
+        let short = add("short", hours: 1, drinksAt: [10, 55])
+        let dry = add("dry", hours: 2, drinksAt: [])
+
+        for event in [long, short] {
+            let curve = night.curve(for: event)
+            let summary = try #require(NightCurve.of(night.nightReview(for: event)))
+            #expect(curve.samples.map(\.bac).max() == night.peakBAC(for: event))
+            #expect(curve.samples.first?.date == start, "From the night's start, not its first drink")
+            #expect(curve.samples.last?.date == summary.end)
+            #expect(curve.start == summary.start && curve.end == summary.end)
+        }
+        #expect(night.curve(for: long).end == long.endTime)
+        #expect(try night.curve(for: short).end > #require(short.endTime))
+        #expect(night.curve(for: dry).samples.isEmpty)
+    }
+
+    @Test func everyStageReadsOnACard() {
+        for stage in IntoxicationStage.all {
+            let contrast = Self.contrast(UIColor(stage.colorOnDark), UIColor(DSColor.surface))
+            #expect(contrast >= 3, "\(stage.name) is \(contrast) to 1")
+        }
+    }
+
+    /// WCAG's contrast of two opaque colours.
+    private static func contrast(_ a: UIColor, _ b: UIColor) -> Double {
+        func luminance(_ color: UIColor) -> Double {
+            var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, alpha: CGFloat = 0
+            color.getRed(&r, green: &g, blue: &b, alpha: &alpha)
+            func linear(_ channel: CGFloat) -> Double {
+                let value = Double(channel)
+                return value <= 0.03928 ? value / 12.92 : pow((value + 0.055) / 1.055, 2.4)
+            }
+            let (red, green, blue) = (0.2126 * linear(r), 0.7152 * linear(g), 0.0722 * linear(b))
+            return red + green + blue
+        }
+        let both = [luminance(a), luminance(b)].sorted()
+        return (both[1] + 0.05) / (both[0] + 0.05)
     }
 }

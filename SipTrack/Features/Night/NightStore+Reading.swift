@@ -68,9 +68,11 @@ extension NightStore {
         NightStats.peakBAC(log(for: event), drinkTypes: sources.drinkTypes(), profile: sources.profile())
     }
 
-    /// The night's BAC every five minutes, from its first drink until it is gone.
-    func curve(for event: NightEvent) -> [Double] {
-        NightStats.timeline(log(for: event), drinkTypes: sources.drinkTypes(), profile: sources.profile()).map(\.bac)
+    /// The night's curve for its card, over the same stretch as on its Summary (`NightCurve`).
+    func curve(for event: NightEvent, now: Date = .now) -> BACPath {
+        let timeline = NightStats.timeline(log(for: event), drinkTypes: sources.drinkTypes(), profile: sources.profile())
+        return BACPath(timeline: timeline, start: event.startTime,
+                       end: NightStats.curveEnd(timeline, closed: event.endTime ?? now))
     }
 
     /// What removing this drink does to BAC now and to the peak ahead, for the
