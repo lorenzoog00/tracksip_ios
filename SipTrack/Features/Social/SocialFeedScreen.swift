@@ -64,9 +64,6 @@ struct SocialFeedScreen: View {
             let pages = Dictionary(cards.map { ($0.id, $0.pages) }, uniquingKeysWith: { first, _ in first })
             let pairs = Cheers.pairs(in: posts)
             let liveRow = PhotoFeedOrdering.liveRow(nights: friends.feed, now: now)
-            let tonight: [CheersPair] = pairs.filter { now.timeIntervalSince($0.at) < Self.tonight }
-            let paired: Set<String> = Set(tonight.map { $0.friend.profile.uid })
-            let outToo: FriendProfile? = Cheers.outTooFriend(liveRow, iCanPost: friends.postingIdentity.canPost(during: nights.activeEvent), paired: paired, now: now)
             let split = PhotoFeedOrdering.splitPending(Array(photoFeed.myPending.reversed()),
                                                        activeEventId: nights.activeEvent?.id, now: now)
             SocialFeedContent(
@@ -76,7 +73,6 @@ struct SocialFeedScreen: View {
                 pending: SocialPendingRows(cards: split.cards, collapsed: split.collapsed,
                                            postedAwaiting: photoFeed.myPostedAwaiting, offline: photoFeed.isOffline),
                 myProfile: friends.myProfile,
-                outToo: outToo,
                 posts: cards.map(\.lead),
                 cheers: pairs,
                 cheersRow: FeedCards.cardIds(cards),
@@ -165,10 +161,6 @@ struct SocialFeedScreen: View {
                 loadPhotos(of: FeedPhotoPrefetch.posts(after: first.id, in: order))
             },
             widthChanged: { photoWidth = $0 },
-            openCamera: {
-                guard let id = nights.activeEvent?.id else { return }
-                router.open(.camera(eventId: id))
-            },
             openCheers: { open($0.friend) }
         )
     }
@@ -179,9 +171,6 @@ struct SocialFeedScreen: View {
         threadTyping = typing
         thread = item.threadKey
     }
-
-    /// A ¡Salud! from earlier tonight still counts: no second invite to the same friend.
-    private static var tonight: TimeInterval { 6 * 60 * 60 }
 
     /// The newest fresh ¡Salud! not shown yet, full screen, once: only while the feed is in
     /// front with nothing over it.

@@ -80,20 +80,6 @@ nonisolated enum Cheers {
     }
 
     static func cheersButton(friend: String) -> String { String(localized: "Cheers on \(friend)'s photo") }
-
-    /// The friend for "leo is out too": while I'm out and can post, the friend out longest who
-    /// has no ¡Salud! with me yet tonight. None while I'm not out.
-    static func outTooFriend(_ row: [FeedItem], iCanPost: Bool, paired: Set<String>, now: Date) -> FriendProfile? {
-        guard iCanPost else { return nil }
-        return row
-            .filter { $0.night.isLive(now: now) && !paired.contains($0.profile.uid) }
-            .min { $0.night.startedAt < $1.night.startedAt }?
-            .profile
-    }
-
-    /// The card that invites a ¡Salud!: "leo is out too".
-    static func outToo(_ friend: String) -> String { String(localized: "\(friend) is out too") }
-    static let outTooLine = String(localized: "Post a photo at the same time and you cheers")
 }
 
 /// One card of the feed: a photo, or the photos of a night that has ended.

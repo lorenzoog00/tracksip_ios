@@ -1,44 +1,5 @@
 import SwiftUI
 
-/// "leo is out too · Post a photo at the same time and you cheers": above the posts while I'm
-/// out and a friend is too. It opens the camera.
-struct OutTooCard: View {
-    let friend: FriendProfile
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            HStack(spacing: DSSpacing.s) {
-                Text(PhotoDoubleTap.reaction.emoji)
-                    .dsText(.title)
-                    .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 0) {
-                    Text(Cheers.outToo(friend.username))
-                        .dsText(.body, weight: .semibold)
-                        .foregroundStyle(DSColor.textPrimary)
-                    Text(Cheers.outTooLine)
-                        .dsText(.footnote)
-                        .foregroundStyle(DSColor.textSecondary)
-                }
-                .fixedSize(horizontal: false, vertical: true)
-                Spacer(minLength: DSSpacing.xs)
-                Image(systemName: "chevron.right")
-                    .dsText(.footnote, weight: .semibold)
-                    .foregroundStyle(DSColor.textTertiary)
-                    .accessibilityHidden(true)
-            }
-            .padding(.horizontal, DSSpacing.m)
-            .padding(.vertical, DSSpacing.s)
-            .frame(minHeight: DSSize.row)
-            .background(DSColor.surface, in: RoundedRectangle(cornerRadius: DSRadius.control, style: .continuous))
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(DSPlainButtonStyle())
-        .accessibilityElement(children: .combine)
-        .accessibilityHint("Opens the camera")
-    }
-}
-
 /// A ¡Salud! in the feed, above the newer of its two posts: both photos side by side and
 /// "You and leo · cheers at 23:50". It opens the friend's photo.
 struct CheersPairRow: View {
