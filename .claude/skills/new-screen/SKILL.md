@@ -115,7 +115,7 @@ Components (`DesignSystem/Components/`):
 | `DSSegmentedControl(selection:, segments: [(value:, title:)], fitsContent:)` | switching what is under it |
 | `DSSearchField(text:, prompt:)` | search |
 | `DSAvatar(name:, colorHex:, photoURL:, size: .regular/.large/.profile)` | a person |
-| `DSShortcutLabel(_, systemImage:, hasNews:)` | a circle shortcut, inside a link with `DSPlainButtonStyle()` |
+| `DSShortcutLabel(_, systemImage:, tint:, hasNews:)` | a circle shortcut, its icon in a `DSColor.Section` colour, inside a link with `DSPlainButtonStyle()` |
 | `.dsTouchTarget(width:, height:)` | a control that draws smaller than 44 pt |
 
 If the screen needs something two screens already write by hand (a row, a header, a layout), add it to `Components/` with a page in `DesignSystemGalleryTests`, and switch the other screen to it in the same pull request.

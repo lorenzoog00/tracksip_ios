@@ -3,9 +3,11 @@ import SwiftUI
 /// The app's colours, named for what they mean. The app is dark only, so each is one value.
 ///
 /// Amber (`accent`) is for the alcohol level, for something new the person has not seen
-/// yet, and for the one main action of a screen (`brand`), and nothing else: not decoration. "Live" is `success`. The colours of
-/// the alcohol stages are information, in `Stage`, and reach screens through
-/// `IntoxicationStage`.
+/// yet, for the one main action of a screen (`brand`) and for the ring round its one number
+/// (`DSRing`), and nothing else: not decoration.
+/// "Live" is `success`. The colours of the alcohol stages are information, in `Stage`, and
+/// reach screens through `IntoxicationStage`. What is coloured only to be told apart is cool
+/// (`Section`): the warm colours always say a level.
 nonisolated enum DSColor {
     // The ones the Lock Screen, the Dynamic Island and the Watch share are set in `Glance`.
     static let background = Glance.background
@@ -38,6 +40,14 @@ nonisolated enum DSColor {
     /// its label in black: Start Night, Post, Accept.
     static let brand = accent
     static let onBrand = background
+
+    /// The parts of the app Nights leads to, each told apart by its colour.
+    nonisolated enum Section {
+        static let stats = Color(rgb: 0x4C94FF)
+        static let coach = Color(rgb: 0x9D7BFF)
+        static let goals = Color(rgb: 0xE58BFF)
+        static let drinks = Color(rgb: 0x52CDF2)
+    }
 
     /// A drink's colour when it has none of its own, by its icon (`DrinkType.color`).
     nonisolated enum Drink {

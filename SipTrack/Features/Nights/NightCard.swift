@@ -4,6 +4,8 @@ import SwiftUI
 nonisolated struct NightCardStat: Identifiable, Equatable {
     var value: String
     var label: String
+    /// The alcohol level the value is, if it is one: it is written in its stage's colour.
+    var level: Double?
 
     var id: String { label }
 }
@@ -25,8 +27,9 @@ nonisolated enum NightCardFace: Equatable {
     }
 }
 
-/// One past night in the Nights carousel: a flat, neutral card with the date, the name and
-/// one of three faces. It is a label; the screen wraps it in the link that opens the night.
+/// One past night in the Nights carousel: a flat card with the date, the name and one of
+/// three faces, the drinks one coloured by the night's own alcohol curve. It is a label; the
+/// screen wraps it in the link that opens the night.
 /// `photo` is drawn edge to edge under the text of the photos face, and not at all on the
 /// other two.
 struct NightCard<Photo: View>: View {
@@ -34,10 +37,12 @@ struct NightCard<Photo: View>: View {
     private let name: String
     private let face: NightCardFace
     private let size: CGSize
+    private let curve: [Double]
     private let photo: Photo
 
-    init(date: String, name: String, face: NightCardFace, size: CGSize,
+    init(date: String, name: String, face: NightCardFace, size: CGSize, curve: [Double] = [],
          @ViewBuilder photo: () -> Photo) {
+        self.curve = curve
         self.date = date
         self.name = name
         self.face = face
@@ -83,22 +88,29 @@ struct NightCard<Photo: View>: View {
             .multilineTextAlignment(.leading)
     }
 
+    /// The hill takes the height the text leaves, so a name of two lines never touches it.
     private func drinksFace(_ count: Int) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            dateLine
-                .foregroundStyle(DSColor.textSecondary)
-            Spacer(minLength: DSSpacing.xxs)
-            Text("\(count)")
-                .dsText(.display)
-                .monospacedDigit()
-                .foregroundStyle(DSColor.textPrimary)
-                .lineLimit(1)
-                .minimumScaleFactor(0.4)
-                .accessibilityLabel(count == 1 ? "1 drink" : "\(count) drinks")
-            nameLine(lines: 2)
-                .foregroundStyle(DSColor.textPrimary)
+            VStack(alignment: .leading, spacing: 0) {
+                dateLine
+                    .foregroundStyle(DSColor.textSecondary)
+                Text("\(count)")
+                    .dsText(.display)
+                    .monospacedDigit()
+                    .foregroundStyle(DSColor.textPrimary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.4)
+                    .accessibilityLabel(count == 1 ? "1 drink" : "\(count) drinks")
+                nameLine(lines: 2)
+                    .foregroundStyle(DSColor.textPrimary)
+            }
+            .padding(.horizontal, DSSpacing.s)
+            .layoutPriority(1)
+            Spacer(minLength: DSSpacing.s)
+            NightHill(curve: curve)
+                .frame(maxWidth: .infinity, maxHeight: size.height * 0.33)
         }
-        .padding(DSSpacing.s)
+        .padding(.vertical, DSSpacing.s)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
     }
 
@@ -115,7 +127,7 @@ struct NightCard<Photo: View>: View {
                         Text(stat.value)
                             .dsText(.body, weight: .bold)
                             .monospacedDigit()
-                            .foregroundStyle(DSColor.textPrimary)
+                            .foregroundStyle(stat.level.map { IntoxicationStage.stage(for: $0).color } ?? DSColor.textPrimary)
                         Text(stat.label)
                             .dsText(.footnote, color: DSColor.textSecondary)
                     }
@@ -171,8 +183,8 @@ struct NightCard<Photo: View>: View {
 
 extension NightCard where Photo == EmptyView {
     /// A card with no photo to draw: the drinks and the stats faces.
-    init(date: String, name: String, face: NightCardFace, size: CGSize) {
-        self.init(date: date, name: name, face: face, size: size) {
+    init(date: String, name: String, face: NightCardFace, size: CGSize, curve: [Double] = []) {
+        self.init(date: date, name: name, face: face, size: size, curve: curve) {
             EmptyView()
         }
     }
