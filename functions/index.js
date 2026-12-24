@@ -55,6 +55,7 @@ const nightEnd = require("./night-end");
 const {setAvatar, verdictOf} = require("./avatar");
 const nightPhotos = require("./night-photos");
 const {clientConfig} = require("./client-config");
+const {makeSwitches, readSwitches} = require("./switches");
 const {
   requireAdmin,
   listPendingPhotos,
@@ -63,6 +64,10 @@ const {
 
 initializeApp();
 setGlobalOptions({region: "us-central1", maxInstances: 10});
+// What the owner has turned off from the console, read at most twice a minute
+// (docs/remote-switches.md). Every callable that has a switch goes through
+// `switches.pausable` and refuses while it is off.
+const switches = makeSwitches({read: () => readSwitches(getFirestore())});
 const claudeKey = defineSecret("CLAUDE_API_KEY");
 const appleKey = defineSecret("APPLE_IAP_PRIVATE_KEY");
 const keyId = defineString("APPLE_IAP_KEY_ID");
@@ -103,7 +108,7 @@ exports.requestReport = onCall(
       timeoutSeconds: 120,
       enforceAppCheck: true,
     },
-    async (request) => {
+    switches.pausable("requestReport", async (request) => {
       if (!request.auth) {
         throw new HttpsError("unauthenticated", "Please sign in.");
       }
@@ -240,7 +245,7 @@ exports.requestReport = onCall(
               .join("\n");
         },
       });
-    },
+    }),
 );
 
 exports.lookupDrink = onCall(
@@ -249,7 +254,7 @@ exports.lookupDrink = onCall(
       timeoutSeconds: 30,
       enforceAppCheck: true,
     },
-    async (request) => {
+    switches.pausable("lookupDrink", async (request) => {
       if (!request.auth) {
         throw new HttpsError("unauthenticated", "Please sign in.");
       }
@@ -292,7 +297,7 @@ exports.lookupDrink = onCall(
               .join("\n");
         },
       });
-    },
+    }),
 );
 
 exports.deleteAccount = onCall(
@@ -356,7 +361,7 @@ exports.pushLiveActivities = onSchedule(
 // interactions.js for night reactions and comments).
 const socialCallable = (fn, handlers = social) => onCall(
     {timeoutSeconds: 30, enforceAppCheck: true},
-    async (request) => {
+    switches.pausable(fn, async (request) => {
       if (!request.auth) {
         throw new HttpsError("unauthenticated", "Please sign in.");
       }
@@ -365,7 +370,7 @@ const socialCallable = (fn, handlers = social) => onCall(
         uid: request.auth.uid,
         data: request.data,
       });
-    },
+    }),
 );
 
 // Request and accept pushes go out with an APNs client built per call. A
@@ -392,7 +397,7 @@ const pushingCallable = (
     fn, handlers = social, notifier = social.notifyFromPushTokens,
 ) => onCall(
     {secrets: [apnsKey], timeoutSeconds: 30, enforceAppCheck: true},
-    async (request) => {
+    switches.pausable(fn, async (request) => {
       if (!request.auth) {
         throw new HttpsError("unauthenticated", "Please sign in.");
       }
@@ -410,7 +415,7 @@ const pushingCallable = (
       } finally {
         if (client) client.close();
       }
-    },
+    }),
 );
 
 exports.claimUsername = socialCallable("claimUsername");
@@ -575,7 +580,7 @@ async function callerHasPhone(uid) {
 // this one carries the APNs key like the friend-request callables.
 exports.matchContacts = onCall(
     {secrets: [apnsKey], timeoutSeconds: 60, enforceAppCheck: true},
-    async (request) => {
+    switches.pausable("matchContacts", async (request) => {
       if (!request.auth) {
         throw new HttpsError("unauthenticated", "Please sign in.");
       }
@@ -595,7 +600,7 @@ exports.matchContacts = onCall(
       } finally {
         if (client) client.close();
       }
-    },
+    }),
 );
 
 let visionClient;
@@ -618,7 +623,7 @@ const warmSafeSearch = async () => {
 
 exports.setAvatar = onCall(
     {timeoutSeconds: 30, enforceAppCheck: true},
-    async (request) => {
+    switches.pausable("setAvatar", async (request) => {
       if (!request.auth) {
         throw new HttpsError("unauthenticated", "Please sign in.");
       }
@@ -629,7 +634,7 @@ exports.setAvatar = onCall(
         data: request.data,
         safeSearch,
       });
-    },
+    }),
 );
 
 // Each request holds ~10 MB (the JSON body, decoded images, Vision payloads),
@@ -641,7 +646,7 @@ exports.postNightPhoto = onCall(
       timeoutSeconds: 60, memory: "512MiB", concurrency: 16,
       enforceAppCheck: true,
     },
-    async (request) => {
+    switches.pausable("postNightPhoto", async (request) => {
       if (!request.auth) {
         throw new HttpsError("unauthenticated", "Please sign in.");
       }
@@ -673,7 +678,7 @@ exports.postNightPhoto = onCall(
         data: request.data,
         safeSearch,
       });
-    },
+    }),
 );
 
 exports.deleteNightPhoto = onCall(

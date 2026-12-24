@@ -46,6 +46,10 @@ The owner's Mac is a self-hosted GitHub Actions runner with the label `tracksip`
 
 `scripts/release-local.sh` (`make testflight`) ships what is checked out to TestFlight by hand, without a merge: archive, export and upload, with the API key from `~/.appstoreconnect/private_keys/AuthKey_<id>.p8` and its IDs in `~/.tracksip/asc.env`. `--no-upload` stops at the `.ipa`. It never bumps `MARKETING_VERSION`.
 
+## Remote switches
+
+The owner can turn some backend features off from the Firebase console (Firestore `server_config/switches`), with no deploy and no build: `docs/remote-switches.md`. A new callable that costs money or that people can abuse gets a switch there (`functions/switches.js`); what people protect themselves with never does.
+
 ## Adding files
 
 `SipTrack/`, `Firebase/`, `siptrackTests/` and `siptrackUITests/` are synchronized folders in the Xcode project: a file there joins its target by being on disk. Do not register it in `siptrack.xcodeproj/project.pbxproj`.
