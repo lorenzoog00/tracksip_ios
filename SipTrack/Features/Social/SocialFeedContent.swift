@@ -51,8 +51,6 @@ struct SocialFeedActions {
     var postAppeared: (PhotoFeedItem) -> Void = { _ in }
     /// The feed's width inside its margins, which is every photo's width.
     var widthChanged: (CGFloat) -> Void = { _ in }
-    /// "leo is out too": the camera, for a photo at the same time.
-    var openCamera: () -> Void = {}
     /// A ¡Salud! row: the friend's photo.
     var openCheers: (CheersPair) -> Void = { _ in }
 }
@@ -67,8 +65,8 @@ struct SocialPendingRows {
     var offline = false
 }
 
-/// The Social feed, direction A ("now"): requests, friends out tonight, "leo is out too", my
-/// photos on their way, then the photos of friends' nights and mine, newest first (a live
+/// The Social feed, direction A ("now"): requests, friends out tonight, my photos on their
+/// way, then the photos of friends' nights and mine, newest first (a live
 /// night's one by one, an ended night's on one card), with a ¡Salud! row over two photos posted
 /// minutes apart.
 struct SocialFeedContent<Card: View>: View {
@@ -77,8 +75,6 @@ struct SocialFeedContent<Card: View>: View {
     var liveRow: [FeedItem] = []
     var pending = SocialPendingRows()
     var myProfile: FriendProfile?
-    /// A friend out while I am too: "leo is out too", above the posts.
-    var outToo: FriendProfile?
     let posts: [PhotoFeedItem]
     /// ¡Salud! pairs, each shown above the newer of its two posts.
     var cheers: [CheersPair] = []
@@ -137,9 +133,6 @@ struct SocialFeedContent<Card: View>: View {
         if requestCount > 0 { requestsRow }
         if !liveRow.isEmpty {
             LiveNowRow(items: liveRow, now: now, onOpen: actions.openLive)
-        }
-        if let outToo {
-            OutTooCard(friend: outToo, action: actions.openCamera)
         }
         ForEach(pending.cards, id: \.feedRowID) { queued in
             PendingPostCard(post: queued, profile: myProfile,
