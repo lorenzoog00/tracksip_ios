@@ -352,16 +352,6 @@
         }
       }
     },
-    "%@ is out too" : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ también está afuera"
-          }
-        }
-      }
-    },
     "%@ is your go-to drink." : {
       "localizations" : {
         "es" : {
@@ -9805,16 +9795,6 @@
         }
       }
     },
-    "Opens the camera" : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Abre la cámara"
-          }
-        }
-      }
-    },
     "Opens the comments" : {
       "localizations" : {
         "es" : {
@@ -10677,16 +10657,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Publicar"
-          }
-        }
-      }
-    },
-    "Post a photo at the same time and you cheers" : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Publiquen una foto al mismo tiempo y es un ¡Salud!"
           }
         }
       }

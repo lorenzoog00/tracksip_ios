@@ -10,7 +10,7 @@ import UIKit
 @testable import siptrack
 
 /// The rebuilt Social feed in direction A ("now"), from its content views and hand-made data:
-/// the full feed (out tonight, "leo is out too", a ¡Salud! row), a feed with an ended night's photos on one
+/// the full feed (out tonight, a ¡Salud! row), a feed with an ended night's photos on one
 /// card (its first page and its second), one post, the top bar (wordmark, night pill, bell), the stamp's four states (with BAC, without, first drink, drink 9), the ¡Salud!
 /// moment, posts on their way, posts that failed, each
 /// empty state, the screens before the feed and the comment sheet, at the default text size
@@ -97,11 +97,11 @@ struct SocialAfterScreenshotTests {
         }
         func feed(_ posts: [PhotoFeedItem], footer: SocialFeedFooter, live: [FeedItem] = [],
                   requests: Int = 0, pending: SocialPendingRows = SocialPendingRows(),
-                  outToo: FriendProfile? = nil, scrolls: Bool = true) -> some View {
+                  scrolls: Bool = true) -> some View {
             let cards = FeedCards.cards(posts, now: SocialShots.now)
             let pages = Dictionary(cards.map { ($0.id, $0.pages) }, uniquingKeysWith: { first, _ in first })
             return SocialFeedContent(now: SocialShots.now, requestCount: requests, liveRow: live, pending: pending,
-                                     myProfile: SocialShots.me, outToo: outToo, posts: cards.map(\.lead),
+                                     myProfile: SocialShots.me, posts: cards.map(\.lead),
                                      cheers: Cheers.pairs(in: posts), cheersRow: FeedCards.cardIds(cards),
                                      footer: footer, scrolls: scrolls) { item in
                 card(item, item.id == friendPost.id ? busy : quiet, pages: pages[item.id] ?? [])
@@ -159,7 +159,7 @@ struct SocialAfterScreenshotTests {
             let pages: [(String, AnyView, CGFloat?)] = [
                 ("full-feed", AnyView(feed(allPosts, footer: .none, live: SocialShots.liveRow,
                                            requests: 2, pending: SocialPendingRows(cards: [posting]),
-                                           outToo: SocialShots.diego, scrolls: false)), nil),
+                                           scrolls: false)), nil),
                 ("mixed-feed", AnyView(feed([myPost, friendPost] + sofiaPhotos + [oldPost], footer: .none,
                                             scrolls: false)), nil),
                 ("ended-night-page-1", AnyView(card(sofiaPages[2], busy, pages: sofiaPages).padding(DSSpacing.m)), nil),

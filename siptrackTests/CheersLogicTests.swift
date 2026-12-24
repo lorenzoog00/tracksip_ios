@@ -80,18 +80,6 @@ struct CheersLogicTests {
         #expect(Cheers.decodeShown(many).last == "new")
     }
 
-    // MARK: - The invite
-
-    @Test func theInviteNamesALiveFriendOnlyWhileICanPost() {
-        let row = SocialShots.liveRow
-        // sofia has been out longest of the live ones; marco and lu have ended.
-        #expect(Cheers.outTooFriend(row, iCanPost: true, paired: [], now: now)?.uid == "sofia")
-        #expect(Cheers.outTooFriend(row, iCanPost: true, paired: ["sofia"], now: now)?.uid == "ana")
-        #expect(Cheers.outTooFriend(row, iCanPost: false, paired: [], now: now) == nil)
-        let ended = row.filter { !$0.night.isLive(now: now) }
-        #expect(Cheers.outTooFriend(ended, iCanPost: true, paired: [], now: now) == nil)
-    }
-
     @Test func copyNamesTheFriend() {
         #expect(Cheers.title(friend: "leo") == "¡Salud, leo!")
         #expect(Cheers.pairLine(friend: "leo", at: "23:50") == "You and leo · cheers at 23:50")
