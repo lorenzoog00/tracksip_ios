@@ -151,6 +151,11 @@ enum NightStats {
         timeline.filter { $0.bac > 0 }.max { $0.bac < $1.bac }
     }
 
+    /// Where a night's curve ends: when the night was closed, or at a peak still to come then.
+    static func curveEnd(_ timeline: [BACDataPoint], closed: Date) -> Date {
+        max(closed, peak(timeline)?.date ?? closed)
+    }
+
     /// Calories of these drinks, each scaled by the size it was logged at.
     static func totalCalories(_ entries: [DrinkEntry], drinkTypes: [DrinkType]) -> Double {
         entries.reduce(0.0) { $0 + calories(of: $1, drinkTypes: drinkTypes) }

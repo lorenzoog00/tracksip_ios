@@ -180,7 +180,7 @@ private struct NightsRunningNight: View {
             name: event.displayName,
             bac: bac,
             stageName: stage.name,
-            stageColor: stage.color,
+            stageColor: stage.colorOnDark,
             drinks: nights.totalDrinks(for: event.id),
             elapsed: FriendNightFormat.duration(-event.startTime.timeIntervalSinceNow)
         ))

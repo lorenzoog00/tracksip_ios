@@ -15,6 +15,11 @@ extension IntoxicationStage {
         }
     }
 
+    /// `color` for text and lines on black or on a card: every stage's own but Danger's.
+    nonisolated var colorOnDark: Color {
+        level == .danger ? DSColor.Stage.dangerOnDark : color
+    }
+
     /// `color` as "#RRGGBB", for the Live Activity and the synced BAC history.
     nonisolated var colorHex: String {
         DSColor.Stage.hex(rgb)

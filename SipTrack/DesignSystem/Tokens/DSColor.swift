@@ -88,6 +88,8 @@ nonisolated enum DSColor {
         static let drunk = Color(rgb: RGB.drunk)
         static let veryDrunk = Color(rgb: RGB.veryDrunk)
         static let danger = Color(rgb: RGB.danger)
+        /// Danger as text or a line on black or on a card, where its own red is too dark to read.
+        static let dangerOnDark = Color(rgb: 0xFF2D6F)
 
         /// "#92E35F".
         static func hex(_ value: UInt32) -> String {
