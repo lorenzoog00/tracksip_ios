@@ -22,7 +22,7 @@ struct NightTile: View {
     var body: some View {
         NavigationLink(value: showsPhotos ? Route.stories(event.id) : Route.summary(event.id)) {
             NightCard(date: AppDates.formatter("EEE d MMM").string(from: event.startTime),
-                      name: event.displayName, face: face, size: size) {
+                      name: event.displayName, face: face, size: size, curve: nights.curve(for: event)) {
                 if showsPhotos {
                     NightPhotoReel(photos: photos, size: size, isPlaying: isOnScreen, index: $photoIndex)
                 }
@@ -45,7 +45,8 @@ struct NightTile: View {
         let peak = nights.peakBAC(for: event)
         var lines = [
             NightCardStat(value: "\(drinks)", label: drinks == 1 ? String(localized: "drink") : String(localized: "drinks")),
-            NightCardStat(value: peak > 0 ? BACFormat.text(peak) : "–", label: String(localized: "peak BAC")),
+            NightCardStat(value: peak > 0 ? BACFormat.text(peak) : "–", label: String(localized: "peak BAC"),
+                         level: peak > 0 ? peak : nil),
         ]
         if profile.showsCalories {
             let calories = Int(nights.totalCalories(for: event.id).rounded())

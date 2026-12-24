@@ -1,9 +1,8 @@
 import SwiftUI
 
 /// A ring that fills with a share of something, round the one number a screen is about.
-/// The line is white on a quiet track: what the number means colours the number, not the
-/// ring. It grows with the text size as the number in it does. VoiceOver reads the middle
-/// only.
+/// The line is the brand's amber on a quiet track, the same however full it is. It grows with
+/// the text size as the number in it does. VoiceOver reads the middle only.
 ///
 ///     DSRing(progress: 3.0 / 7.0) {
 ///         Text("12").dsText(.display)
@@ -30,7 +29,7 @@ struct DSRing<Center: View>: View {
             Circle()
                 .inset(by: DSSize.ringLine / 2)
                 .trim(from: 0, to: DSRingLayout.filled(progress))
-                .stroke(DSColor.textPrimary, style: StrokeStyle(lineWidth: DSSize.ringLine, lineCap: .round))
+                .stroke(DSColor.accent, style: StrokeStyle(lineWidth: DSSize.ringLine, lineCap: .round))
                 .rotationEffect(.degrees(-90))
                 .accessibilityHidden(true)
             center

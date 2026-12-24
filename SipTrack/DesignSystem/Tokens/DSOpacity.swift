@@ -7,6 +7,8 @@ nonisolated enum DSOpacity {
     /// The stage colours of a slider's track, before a value is picked and after.
     static let trackOff: Double = 0.18
     static let trackOn: Double = 0.32
+    /// The colour under a night's curve, at its top; it is gone at the bottom.
+    static let underCurve: Double = 0.28
 
     /// A disabled control does not also answer a press.
     static func control(isPressed: Bool, isEnabled: Bool) -> Double {

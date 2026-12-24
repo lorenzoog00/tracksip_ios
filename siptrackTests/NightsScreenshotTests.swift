@@ -44,7 +44,7 @@ struct NightsScreenshotTests {
         night("n4", "Rooftop", daysAgo: 6, hours: 0.75),
     ]
 
-    private static let drinks: [String: Int] = ["n1": 2, "n2": 4, "n3": 9, "n4": 1]
+    private static let drinks: [String: Int] = ["n1": 2, "n2": 4, "n3": 9, "n4": 0]
 
     private static let longNights: [NightEvent] = [
         night("l1", "Cumpleaños de Fernanda en la terraza del Hotel Condesa", daysAgo: 0, hours: 11),
@@ -58,38 +58,63 @@ struct NightsScreenshotTests {
         AppDates.formatter("EEE d MMM").string(from: night.startTime)
     }
 
-    private static func statLines(drinks: Int, peak: String, calories: String?, out: String) -> [NightCardStat] {
+    /// Each night's drinks, calories and time out; its peak is its own curve's.
+    private static let numbers: [String: (drinks: Int, calories: String?, out: String)] = [
+        "n1": (2, "310", "4h 0m"), "n2": (4, "720", "2h 30m"), "n3": (9, "1,640", "7h 0m"), "n4": (0, "0", "45m"),
+        "l1": (128, "18,240", "11h 0m"), "l2": (104, "14,905", "26h 0m"), "l3": (1, nil, "4h 0m"),
+    ]
+
+    private static func statLines(_ night: NightEvent) -> [NightCardStat] {
+        guard let number = numbers[night.id] else { return [] }
+        let peak = curve(night).max() ?? 0
         var lines = [
-            NightCardStat(value: "\(drinks)", label: drinks == 1 ? "drink" : "drinks"),
-            NightCardStat(value: peak, label: "peak BAC"),
+            NightCardStat(value: "\(number.drinks)", label: number.drinks == 1 ? "drink" : "drinks"),
+            NightCardStat(value: peak > 0 ? BACFormat.text(peak) : "–", label: "peak BAC", level: peak > 0 ? peak : nil),
         ]
-        if let calories { lines.append(NightCardStat(value: calories, label: "cal")) }
-        lines.append(NightCardStat(value: out, label: "out"))
+        if let calories = number.calories { lines.append(NightCardStat(value: calories, label: "cal")) }
+        lines.append(NightCardStat(value: number.out, label: "out"))
         return lines
     }
 
-    private static let stats: [String: [NightCardStat]] = [
-        "n1": statLines(drinks: 2, peak: "0.031", calories: "310", out: "4h 0m"),
-        "n2": statLines(drinks: 4, peak: "0.062", calories: "720", out: "2h 30m"),
-        "n3": statLines(drinks: 9, peak: "0.148", calories: "1,640", out: "7h 0m"),
-        "n4": statLines(drinks: 1, peak: "–", calories: "150", out: "45m"),
-        "l1": statLines(drinks: 128, peak: "0.312", calories: "18,240", out: "11h 0m"),
-        "l2": statLines(drinks: 104, peak: "0.287", calories: "14,905", out: "26h 0m"),
-        "l3": statLines(drinks: 1, peak: "0.012", calories: nil, out: "4h 0m"),
+    /// What was drunk each night and when, in minutes from its start: the cards draw the real
+    /// model's curve of it.
+    private static let logged: [String: [(drink: String, minute: Double)]] = [
+        "n1": [("beer", 10), ("beer", 80)],
+        "n2": [("red-wine", 15), ("red-wine", 60), ("margarita", 110), ("beer", 150)],
+        "n3": [("champagne", 20), ("mezcal", 50), ("beer", 80), ("mezcal", 120), ("paloma", 170), ("mezcal", 220),
+               ("beer", 260), ("mezcal", 300), ("carajillo", 380)],
+        "l1": [("beer", 10), ("tequila", 40), ("tequila", 70), ("beer", 100), ("tequila", 140), ("tequila", 180),
+               ("tequila", 220), ("tequila", 260), ("beer", 320), ("tequila", 360), ("tequila", 400)],
+        "l2": [("beer", 30), ("beer", 90), ("margarita", 160), ("beer", 700), ("tequila", 760), ("beer", 820)],
+        "l3": [("beer", 30)],
     ]
+
+    private static func curve(_ night: NightEvent) -> [Double] {
+        let entries = (logged[night.id] ?? []).enumerated().map { index, item in
+            DrinkEntry(id: "\(night.id)-\(index)", eventId: night.id, drinkTypeId: item.drink,
+                       timestamp: night.startTime.addingTimeInterval(item.minute * 60), quantity: 1)
+        }
+        return NightStats.timeline(NightLog(night, from: entries, water: [], food: []),
+                                   drinkTypes: DrinkType.presets, profile: UserProfile()).map(\.bac)
+    }
 
     // MARK: - Pages
 
     private static func ring(_ period: RingPeriod = .week, _ metric: RingMetric = .drinks,
-                             value: Double, nights: Int, days: Int = 7, out: Int,
+                             value: Double, of nights: [NightEvent], count: Int? = nil, days: Int = 7,
                              range: String = "") -> NightsPeriodHero {
         NightsPeriodHero(
-            values: NightsRingValues(period: period, metric: metric, value: value, nights: nights,
-                                     days: days, share: Double(out) / Double(max(1, days)),
+            values: NightsRingValues(period: period, metric: metric, value: value, nights: count ?? nights.count,
+                                     days: days, share: share(nights, days: days),
                                      rangeText: range, metricChoices: RingMetric.allCases),
             onChoosePeriod: { _ in }, onSwipeToPeriod: { _ in }, onChooseMetric: { _ in },
             onPickRange: {}
         )
+    }
+
+    /// The share of the period's days with one of a page's nights, as the app works it out.
+    private static func share(_ nights: [NightEvent], days: Int) -> Double {
+        Double(Set(nights.map { Calendar.current.startOfDay(for: $0.startTime) }).count) / Double(days)
     }
 
     /// A photo for the photos face: no file, only colour.
@@ -111,17 +136,17 @@ struct NightsScreenshotTests {
         switch faces {
         case .drinks(let counts):
             return AnyView(NightCard(date: date(night), name: night.displayName,
-                                     face: .drinks(counts[night.id] ?? 0), size: size))
+                                     face: .drinks(counts[night.id] ?? 0), size: size, curve: curve(night)))
         case .stats:
             return AnyView(NightCard(date: date(night), name: night.displayName,
-                                     face: .stats(stats[night.id] ?? []), size: size))
+                                     face: .stats(statLines(night)), size: size, curve: curve(night)))
         case .photosFirst(let counts):
             guard night.id == first else {
                 return AnyView(NightCard(date: date(night), name: night.displayName,
-                                         face: .drinks(counts[night.id] ?? 0), size: size))
+                                         face: .drinks(counts[night.id] ?? 0), size: size, curve: curve(night)))
             }
             return AnyView(NightCard(date: date(night), name: night.displayName,
-                                     face: .photos(count: 5, showing: 1), size: size) {
+                                     face: .photos(count: 5, showing: 1), size: size, curve: curve(night)) {
                 photo(size)
             })
         }
@@ -159,32 +184,31 @@ struct NightsScreenshotTests {
         var pages: [(name: String, view: AnyView)] = []
 
         // A new account: nothing tracked, nothing running.
-        pages.append(("no-nights", screen(greeting: "Hey", hero: ring(value: 0, nights: 0, out: 0)) {
+        pages.append(("no-nights", screen(greeting: "Hey", hero: ring(value: 0, of: [])) {
             EmptyView()
         }))
 
         pages.append(("photos-mode", screen(nights: nights, mode: .photos,
-                                            hero: ring(value: 16, nights: 4, out: 4),
+                                            hero: ring(value: 15, of: nights),
                                             faces: .drinks(drinks)) {
             EmptyView()
         }))
 
         pages.append(("stats-mode", screen(nights: nights, mode: .stats, coachHasNews: true,
-                                           hero: ring(.twoWeeks, .peakBAC, value: 0.0803, nights: 4,
-                                                      days: 14, out: 4),
+                                           hero: ring(.twoWeeks, .peakBAC, value: 0.0803, of: nights, days: 14),
                                            faces: .stats) {
             EmptyView()
         }))
 
-        // The first card plays its photos; the others have none.
-        pages.append(("photo-card", screen(nights: nights, mode: .photos,
-                                           hero: ring(.month, .nights, value: 4, nights: 4, days: 30, out: 4),
+        // The first card plays its photos; the others have none, and the second no alcohol either.
+        pages.append(("photo-card", screen(nights: [nights[0], nights[3], nights[2]], mode: .photos,
+                                           hero: ring(.month, .nights, value: 4, of: nights, days: 30),
                                            faces: .photosFirst(drinks)) {
             EmptyView()
         }))
 
         pages.append(("night-in-progress", screen(nights: nights, active: true,
-                                                  hero: ring(value: 19, nights: 5, out: 4),
+                                                  hero: ring(value: 18, of: nights, count: 5),
                                                   faces: .drinks(drinks)) {
             NightsActiveNightCard(night: live)
         }))
@@ -193,15 +217,15 @@ struct NightsScreenshotTests {
         // a custom range with five-digit calories, and an update to install.
         pages.append(("long-values", screen(nights: longNights, active: true, mode: .photos,
                                             coachHasNews: true, greeting: "Hey, Maximiliano Alejandro",
-                                            hero: ring(.custom, .calories, value: 33_295, nights: 3,
-                                                       days: 90, out: 3, range: "9 Sep – 8 Dec"),
+                                            hero: ring(.custom, .calories, value: 33_295, of: longNights,
+                                                       days: 90, range: "9 Sep – 8 Dec"),
                                             faces: .drinks(longDrinks)) {
             NightsActiveNightCard(night: longLive)
             NightsUpdateBanner(version: "1.0.29", storeURL: AppStoreUpdate.productURL) {}
         }))
 
         pages.append(("long-values-stats", AnyView(VStack(spacing: 0) {
-            screen(nights: longNights, mode: .stats, hero: ring(value: 233, nights: 3, out: 3),
+            screen(nights: longNights, mode: .stats, hero: ring(value: 233, of: longNights),
                    faces: .stats) {
                 EmptyView()
             }
@@ -209,7 +233,7 @@ struct NightsScreenshotTests {
         })))
 
         pages.append(("signed-out", screen(signedIn: false, greeting: "Hey",
-                                           hero: ring(value: 0, nights: 0, out: 0)) {
+                                           hero: ring(value: 0, of: [])) {
             EmptyView()
         }))
 
@@ -259,7 +283,7 @@ struct NightsScreenshotTests {
         .environment(\.dynamicTypeSize, text)
         .preferredColorScheme(.dark)
         // Longer than the ring's own animation, should it run after all.
-        return try await ScreenshotRig.draw(stack, height: height + slack, in: scene, settle: .milliseconds(1_500)) {
+        return try await ScreenshotRig.draw(stack, height: height + slack, in: scene, settle: .milliseconds(1_100)) {
             // The page's own word on where it is; the bare measure if it never said.
             let reported = placed.frame.height >= 1
             let top = reported ? placed.frame.minY : 0

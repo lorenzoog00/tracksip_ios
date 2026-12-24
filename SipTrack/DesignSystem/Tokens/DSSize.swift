@@ -29,6 +29,8 @@ nonisolated enum DSSize {
     /// The ring round a screen's one number, and the width of its line.
     static let ring: CGFloat = 156
     static let ringLine: CGFloat = 10
+    /// The dot at the top of a night's curve on its card.
+    static let peakDot: CGFloat = 7
     /// The circle of a shortcut to another part of the app.
     static let shortcut: CGFloat = 48
     /// The dot that says something is live, or new.
