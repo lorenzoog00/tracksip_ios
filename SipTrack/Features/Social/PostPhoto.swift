@@ -283,6 +283,14 @@ struct PhotoPager {
     let select: (Int) -> Void
 
     var count: Int { posts.count }
+
+    /// The photo on show and those a swipe away: their threads are held (`PhotoPostCard`), so
+    /// their reactions and comments are in before the swipe.
+    var nearby: [NightKey] {
+        posts.indices.filter { abs($0 - index) <= 1 }.map { page in
+            NightKey(owner: posts[page].owner, startedAt: posts[page].startedAt, photoId: posts[page].id)
+        }
+    }
 }
 
 /// A night's photos as one card: holds which one is on show and hands `card` the photo with

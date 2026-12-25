@@ -51,6 +51,7 @@ struct PendingPostCard: View {
                         }
                     }
                     .background(DSColor.surface)
+                    .compositingGroup() // Dimmed as one, or the surface shows through the photo.
                     .opacity(PendingPostLook.photoOpacity(stage))
                     .clipShape(PostStamp.photoShape)
                     .accessibilityElement(children: .ignore)

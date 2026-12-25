@@ -38,21 +38,11 @@ struct PhotoPostCard: View {
         // The store listens while its card or its sheet is on screen.
         .holdsThread(store)
         .background {
-            ForEach(nearby) { Color.clear.holdsThread(ThreadStore.store(for: $0)) }
+            ForEach(pager?.nearby ?? []) { Color.clear.holdsThread(ThreadStore.store(for: $0)) }
         }
         .onAppear(perform: syncUsername)
         .onChange(of: store.key) { _, _ in syncUsername() }
         .onDisappear { actions.zoom(false) }
-    }
-
-    /// The photo on show and those a swipe away, held too, so their reactions and comments are
-    /// in before the swipe. None on a card of one photo.
-    private var nearby: [NightKey] {
-        guard let pager else { return [] }
-        return pager.posts.indices.filter { abs($0 - pager.index) <= 1 }.map { page in
-            let post = pager.posts[page]
-            return NightKey(owner: post.owner, startedAt: post.startedAt, photoId: post.id)
-        }
     }
 
     private var actionsReactingHere: PostActions {

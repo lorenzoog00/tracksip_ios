@@ -71,7 +71,7 @@ struct LiveNowRow: View {
                     ForEach(items) { friend($0, column: column) }
                 }
                 // A friend goes out, or their night ends and their bubble moves back and dims.
-                .animation(reduceMotion ? DSMotion.fade : DSMotion.settle,
+                .animation(reduceMotion ? nil : DSMotion.settle,
                            value: items.map { $0.night.isLive(now: now) ? $0.id : "ended \($0.id)" })
                 .padding(.horizontal, LiveNowLayout.sideInset(columnWidth: column))
             }
