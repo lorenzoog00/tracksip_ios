@@ -44,7 +44,7 @@ nonisolated enum DSSize {
     /// A card of a sideways list, at the default text size. It grows with the text, its
     /// width up to `carouselCardMaxWidth` so the next card still shows on a small phone.
     static let carouselCardWidth: CGFloat = 136
-    static let carouselCardHeight: CGFloat = 168
+    static let carouselCardHeight: CGFloat = 176
     static let carouselCardMaxWidth: CGFloat = 280
 
     /// A `DSSparkline`: its height, the width of its line and the side of a mark under it.

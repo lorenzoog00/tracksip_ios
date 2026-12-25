@@ -110,10 +110,11 @@ private struct NoticeHost: ViewModifier {
                             .transition(.opacity)
                     }
                 }
-                // A notice handed from a closing sheet's host to another fades in too.
-                .animation(.easeOut(duration: 0.18), value: draws)
+                // A notice handed from a closing sheet's host to another fades in too. On the
+                // notice alone: on the screen under it, whatever changed with it moved as well.
+                .animation(DSMotion.fade, value: draws)
+                .animation(DSMotion.fade, value: center.current?.id)
             }
-            .animation(.easeOut(duration: 0.18), value: center.current?.id)
             .onAppear {
                 if isActive && !isRoot { center.hostAppeared(hostID) }
             }

@@ -120,10 +120,7 @@ struct AppTabBarHost: ViewModifier {
     private func updateShown(_ wants: Bool) {
         guard wants != shown else { return }
         if wants {
-            let animation: Animation = reduceMotion
-                ? .easeOut(duration: 0.2)
-                : .spring(response: 0.35, dampingFraction: 0.85)
-            withAnimation(animation) { shown = true }
+            withAnimation(reduceMotion ? DSMotion.fade : DSMotion.settle) { shown = true }
         } else {
             var instant = Transaction()
             instant.disablesAnimations = true
@@ -142,10 +139,10 @@ struct AppTabBarHost: ViewModifier {
             .accessibilityHidden(true)
     }
 
-    private func tap(_ tab: AppTab) {
+    private func tap(_ tab: AppTab, ticked: Bool) {
         switch AppTabTap.action(tapped: tab, selected: router.selectedTab) {
         case .select:
-            playHaptic(.selection)
+            if !ticked { playHaptic(.selection) }
             router.selectedTab = tab
         case .reselect:
             playHaptic(.light)
@@ -190,7 +187,7 @@ private struct AppTabBarSlot: View {
     let shown: Bool
     let margin: CGFloat
     let reduceMotion: Bool
-    let onTap: (AppTab) -> Void
+    let onTap: (AppTab, Bool) -> Void
     let onCenter: () -> Void
 
     var body: some View {
@@ -209,7 +206,8 @@ private struct AppTabBarSlot: View {
                     onCenter: onCenter
                 )
                 .padding(.bottom, margin)
-                .transition(barTransition)
+                // Back with a short slide, or a fade under Reduce Motion (`updateShown`).
+                .transition(DSMotion.slide(from: .bottom, reduceMotion: reduceMotion))
             }
         }
         .frame(maxWidth: .infinity)
@@ -223,10 +221,6 @@ private struct AppTabBarSlot: View {
                     .transition(.opacity)
             }
         }
-    }
-
-    private var barTransition: AnyTransition {
-        reduceMotion ? AnyTransition.opacity : AnyTransition.move(edge: .bottom).combined(with: .opacity)
     }
 
     /// A gold ring round the camera for a while after a drink (`PhotoNudge`), where the photo

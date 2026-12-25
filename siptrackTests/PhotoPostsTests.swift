@@ -510,7 +510,8 @@ struct PhotoPostsTests {
     }
 
     @Test func transientBacksOffThenGivesUp() {
-        for status in ["RESOURCE_EXHAUSTED", "UNAVAILABLE", "INTERNAL", nil] as [String?] {
+        // ABORTED is what a callable the owner paused answers (functions/switches.js).
+        for status in ["RESOURCE_EXHAUSTED", "UNAVAILABLE", "ABORTED", "INTERNAL", nil] as [String?] {
             #expect(PostRetryPolicy.classify(callableError(status)) == .transient)
         }
         #expect(PostRetryPolicy.classify(URLError(.notConnectedToInternet)) == .transient)

@@ -22,7 +22,7 @@ struct NightTile: View {
     var body: some View {
         NavigationLink(value: showsPhotos ? Route.stories(event.id) : Route.summary(event.id)) {
             NightCard(date: AppDates.formatter("EEE d MMM").string(from: event.startTime),
-                      name: event.displayName, face: face, size: size, curve: nights.curve(for: event)) {
+                      name: event.displayName, face: face, size: size, curve: curve) {
                 if showsPhotos {
                     NightPhotoReel(photos: photos, size: size, isPlaying: isOnScreen, index: $photoIndex)
                 }
@@ -38,6 +38,11 @@ struct NightTile: View {
         if showsPhotos { return .photos(count: photos.count, showing: photoIndex) }
         if mode == .stats { return .stats(stats) }
         return .drinks(nights.totalDrinks(for: event.id))
+    }
+
+    /// Worked out only for the face that draws it.
+    private var curve: BACPath? {
+        if case .drinks = face { nights.curve(for: event) } else { nil }
     }
 
     private var stats: [NightCardStat] {

@@ -134,7 +134,7 @@ struct ActivityListContent: View {
     private func rowView(_ row: Row) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             Button { actions.open(row.source) } label: { line(row) }
-                .buttonStyle(ActivityRowPressStyle())
+                .buttonStyle(DSListRowButtonStyle(resting: .clear, held: DSColor.surface))
                 .accessibilityLabel(row.spoken)
                 .accessibilityHint(row.photo == nil ? "Opens their profile" : "Opens the photo")
             if case .request(let request, let accepted) = row.source {
@@ -255,7 +255,7 @@ struct ActivityListContent: View {
         await Task.yield()
         guard !Task.isCancelled else { return }
         highlighted = true
-        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.35)) {
+        withAnimation(reduceMotion ? nil : DSMotion.scroll) {
             proxy.scrollTo(rowId, anchor: .center)
         }
         guard !reduceMotion else { return }
@@ -264,14 +264,6 @@ struct ActivityListContent: View {
         withAnimation(.easeInOut(duration: 0.3)) { pulsingRow = rowId }
         try? await clock.sleep(for: .milliseconds(350))
         withAnimation(.easeInOut(duration: 0.3)) { pulsingRow = nil }
-    }
-}
-
-/// A row of the list: lights up while pressed, like a table row.
-private struct ActivityRowPressStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .background(configuration.isPressed ? DSColor.surface : Color.clear)
     }
 }
 

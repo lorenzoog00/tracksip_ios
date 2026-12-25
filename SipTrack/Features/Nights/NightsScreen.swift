@@ -65,7 +65,7 @@ struct NightsScreen: View {
         // switches tabs.
         .toolbar(.hidden, for: .navigationBar)
         .onChange(of: router.nightsReselect) { _, _ in
-            withAnimation(.easeInOut(duration: 0.35)) { scrollPosition.scrollTo(edge: .top) }
+            withAnimation(reduceMotion ? nil : DSMotion.scroll) { scrollPosition.scrollTo(edge: .top) }
         }
         .task(id: scenePhase) { await checkForUpdate() }
     }
@@ -180,7 +180,7 @@ private struct NightsRunningNight: View {
             name: event.displayName,
             bac: bac,
             stageName: stage.name,
-            stageColor: stage.color,
+            stageColor: stage.colorOnDark,
             drinks: nights.totalDrinks(for: event.id),
             elapsed: FriendNightFormat.duration(-event.startTime.timeIntervalSinceNow)
         ))

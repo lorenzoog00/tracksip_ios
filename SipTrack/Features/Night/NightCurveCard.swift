@@ -15,7 +15,7 @@ struct NightCurve {
         return NightCurve(
             values: review.timeline.map { (date: $0.date, value: $0.bac) },
             drinks: review.entries.map(\.timestamp),
-            start: review.event.startTime, end: max(review.end, review.peak?.date ?? review.end)
+            start: review.event.startTime, end: NightStats.curveEnd(review.timeline, closed: review.end)
         )
     }
 }

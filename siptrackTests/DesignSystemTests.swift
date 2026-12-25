@@ -4,6 +4,7 @@
 //
 
 import Foundation
+import SwiftUI
 import Testing
 @testable import siptrack
 
@@ -82,6 +83,13 @@ struct DesignSystemTests {
         #expect(DSOpacity.control(isPressed: true, isEnabled: true) == DSOpacity.pressed)
         #expect(DSOpacity.control(isPressed: false, isEnabled: false) == DSOpacity.disabled)
         #expect(DSOpacity.control(isPressed: true, isEnabled: false) == DSOpacity.disabled)
+    }
+
+    @Test func aPressShowsInItsFirstFrameAndEasesBack() {
+        // Going down nothing animates, so the dim is whole in the frame the finger lands:
+        // an ease has done a fifth of its way after one frame, and a quick tap is over.
+        #expect(DSMotion.press(true) == nil)
+        #expect(DSMotion.press(false) == .easeOut(duration: 0.15))
     }
 
     @Test func aSmallControlTakesTouchesOutToTheMinimum() {

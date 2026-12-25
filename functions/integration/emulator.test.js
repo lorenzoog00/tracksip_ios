@@ -4541,3 +4541,59 @@ test("activity: an owner deleting a post takes its rows from every inbox", async
   assert.deepEqual(await rowsOf(P1), []);
   assert.deepEqual(await rowsOf(P2), otherPhoto);
 });
+
+// The owner's switches (docs/remote-switches.md), read the way index.js reads
+// them. No app may read or write the document: flipping one from a phone
+// would let anyone turn the app's features on and off.
+const {
+  makeSwitches, readSwitches, SWITCH_OF, SWITCHES_PATH,
+} = require("../switches");
+test("the switches document fills itself in and only the console changes it",
+    async () => {
+      // This is about the document, not about a slow read: wait for it.
+      const waits = {first: 60000, later: 60000, limit: 60000};
+      const isOff = (callable) => makeSwitches({
+        read: () => readSwitches(db), waits,
+      }).isOff(callable);
+      const stored = async () => (await db.doc(SWITCHES_PATH).get()).data();
+
+      // Production's starting state: no document, and no app can make one.
+      const visitor = env.unauthenticatedContext().firestore();
+      const member = env.authenticatedContext("alice").firestore();
+      for (const client of [visitor, member]) {
+        await assertFails(
+            setDoc(doc(client, SWITCHES_PATH), {photo_posting: false}));
+        await assertFails(getDoc(doc(client, SWITCHES_PATH)));
+      }
+
+      // The first read writes every switch as on, so the owner changes a
+      // value that is already there.
+      assert.equal(await isOff("postNightPhoto"), false);
+      const everyField = [...new Set(Object.values(SWITCH_OF))].sort();
+      assert.deepEqual(Object.keys(await stored()).sort(), everyField);
+      assert.ok(Object.values(await stored()).every((value) => value === true));
+
+      await db.doc(SWITCHES_PATH).update({photo_posting: false});
+      assert.equal(await isOff("postNightPhoto"), true);
+      assert.equal(await isOff("requestReport"), false);
+
+      // A switch added later is filled in around what the owner has set.
+      await db.doc(SWITCHES_PATH)
+          .set({photo_posting: false, ai_reports: "false", note: "by hand"});
+      assert.equal(await isOff("postNightPhoto"), true);
+      assert.equal(await isOff("requestReport"), false, "only a boolean");
+      const after = await stored();
+      assert.equal(after.photo_posting, false);
+      assert.equal(after.ai_reports, "false");
+      assert.equal(after.note, "by hand");
+      assert.equal(after.drink_lookup, true);
+
+      for (const client of [visitor, member]) {
+        await assertFails(getDoc(doc(client, SWITCHES_PATH)));
+        await assertFails(
+            setDoc(doc(client, SWITCHES_PATH), {photo_posting: true}));
+        await assertFails(
+            updateDoc(doc(client, SWITCHES_PATH), {photo_posting: true}));
+        await assertFails(deleteDoc(doc(client, SWITCHES_PATH)));
+      }
+    });

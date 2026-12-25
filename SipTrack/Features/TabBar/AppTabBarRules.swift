@@ -26,17 +26,24 @@ nonisolated enum AppTabTap: Equatable {
     }
 }
 
-/// A finger on the bar, from coming down to letting go. The bar has this one touch for taps
-/// and slides alike, as a system tab bar does: the tabs used to be buttons of their own under
-/// the slide, and after a quick slide to the next tab the first tab's button could still take
-/// the release, so nothing changed.
+/// A finger on the bar, from coming down to letting go, the same one if it goes out of reach
+/// and comes back. The bar has this one touch for taps and slides alike, as a system tab bar
+/// does: the tabs used to be buttons of their own under the slide, and after a quick slide to
+/// the next tab the first tab's button could still take the release, so nothing changed.
 nonisolated struct AppTabBarTouch: Equatable {
-    /// Where along the bar it came down, and when.
     let startX: CGFloat
     let startedAt: Date
     private(set) var x: CGFloat
     /// It has moved along the bar, so it is no tap.
     private(set) var slid = false
+    /// Near enough to the bar to pick. Further above it than `AppTabBarLayout.reach` nothing
+    /// is lifted, lit or pressed, and letting go picks nothing.
+    private(set) var reaches = true
+    /// When the lens last lifted for it: `liftTime` later it has come, and follows a slide.
+    var liftedAt: Date?
+    private(set) var followed = false
+    /// The slot the lens last ticked onto under it: letting go there owes no second tick.
+    private(set) var ticked: Int?
 
     init(x: CGFloat, at time: Date) {
         startX = x
@@ -44,15 +51,61 @@ nonisolated struct AppTabBarTouch: Equatable {
         self.x = x
     }
 
-    mutating func move(to newX: CGFloat) {
-        x = newX
-        if abs(newX - startX) > AppTabBarLayout.slideDistance { slid = true }
+    /// `location` is from the bar's top leading corner.
+    mutating func move(to location: CGPoint, at time: Date) {
+        x = location.x
+        // Back in reach, the lens lifts for it again.
+        if !reaches { liftedAt = nil }
+        reaches = location.y > -AppTabBarLayout.reach
+        if abs(x - startX) > AppTabBarLayout.slideDistance { slid = true }
+        followed = reaches && slid && liftedAt.map { time.timeIntervalSince($0) >= AppTabBarLayout.liftTime } == true
     }
 
-    /// The slot letting go now picks, with the tab in slot `open` on screen and the finger
-    /// moving at `speed` points a second along the bar.
-    func slot(open: Int, speed: CGFloat = 0, barWidth: CGFloat) -> Int {
-        AppTabBarLayout.slot(from: startX, to: x, speed: speed, open: open, barWidth: barWidth)
+    /// Whether the lens going onto slot `new` ticks: under the finger, not on its way home.
+    mutating func ticks(from old: Int?, to new: Int?) -> Bool {
+        guard reaches, old != nil, let new else { return false }
+        ticked = new
+        return true
+    }
+
+    /// How long a lens let down at `time` waits before it settles: what is left of its lift.
+    func settleDelay(at time: Date) -> TimeInterval {
+        let lift = AppTabBarLayout.liftTime
+        return min(lift, max(0, lift - time.timeIntervalSince(liftedAt ?? startedAt)))
+    }
+
+    /// It shows the centre button pressed: it came down on it, an action and no tab to rest
+    /// a lens on, and has not slid off it.
+    func pressesCenter(barWidth: CGFloat) -> Bool {
+        let center = AppTabBarLayout.centerSlot
+        return reaches && AppTabBarLayout.slot(at: startX, barWidth: barWidth) == center
+            && (!slid || AppTabBarLayout.slot(at: x, barWidth: barWidth) == center)
+    }
+
+    /// Whether it lifts the mark into the lens: on a tab as it lands, a tap included, and
+    /// anywhere once it slides. Under Reduce Motion only a slide does, where a tap would
+    /// just flash it.
+    func liftsLens(barWidth: CGFloat, reduceMotion: Bool) -> Bool {
+        reaches && !pressesCenter(barWidth: barWidth) && (slid || !reduceMotion)
+    }
+
+    /// The slot letting go now picks, none out of reach, with the tab in slot `open` on screen
+    /// and the finger moving at `speed` points a second along the bar. Until it slides that is
+    /// where it came down, as on a button: a tap that slips over its tab's edge is still that tab.
+    func slot(open: Int, speed: CGFloat = 0, barWidth: CGFloat) -> Int? {
+        guard reaches else { return nil }
+        guard slid else { return AppTabBarLayout.slot(at: startX, barWidth: barWidth) }
+        return AppTabBarLayout.slot(from: startX, to: x, speed: speed, open: open, barWidth: barWidth)
+    }
+
+    /// The middle of the lens over it: the middle of the tab it came down on until it
+    /// slides, so a tap lifts that tab and has nowhere to go when let go; then under the
+    /// finger, no further than the middle of the first and last tabs, where the lens is as
+    /// far from the bar's end as from its top.
+    func lensX(barWidth: CGFloat) -> CGFloat {
+        func middle(_ slot: Int) -> CGFloat { AppTabBarLayout.slotCenter(slot, barWidth: barWidth) }
+        guard slid else { return middle(AppTabBarLayout.slot(at: startX, barWidth: barWidth)) }
+        return min(max(x, middle(0)), middle(AppTabBarLayout.slots - 1))
     }
 
     /// How fast it leaves the bar: as `measured`, or for a touch that comes and goes in a
@@ -77,8 +130,8 @@ nonisolated enum AppTabBarPick: Equatable {
     /// The tab already open, after a slide or a rest: only a tap goes back to its root.
     case nothing
 
-    static func pick(slot: Int, selected: AppTab, isTap: Bool) -> AppTabBarPick {
-        guard AppTabBarLayout.tabs.indices.contains(slot) else { return .nothing }
+    static func pick(slot: Int?, selected: AppTab, isTap: Bool) -> AppTabBarPick {
+        guard let slot, AppTabBarLayout.tabs.indices.contains(slot) else { return .nothing }
         guard let tab = AppTabBarLayout.tabs[slot] else { return .center }
         return tab == selected && !isTap ? .nothing : .tab(tab)
     }
