@@ -207,7 +207,7 @@ private struct AppTabBarSlot: View {
                 )
                 .padding(.bottom, margin)
                 // Back with a short slide, or a fade under Reduce Motion (`updateShown`).
-                .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
+                .transition(DSMotion.slide(from: .bottom, reduceMotion: reduceMotion))
             }
         }
         .frame(maxWidth: .infinity)

@@ -130,7 +130,7 @@ struct CommentsSheetContent: View {
                     ForEach(rows) { row in
                         commentRow(row)
                             .id(row.id)
-                            .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
+                            .transition(DSMotion.slide(from: .bottom, reduceMotion: reduceMotion))
                     }
                     Color.clear.frame(height: DSSize.hairline).id(Self.bottomID)
                 }
@@ -269,7 +269,7 @@ struct CommentsSheetContent: View {
         return VStack(spacing: DSSpacing.xs) {
             if !shown.isEmpty {
                 suggestionList(shown)
-                    .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
+                    .transition(DSMotion.slide(from: .bottom, reduceMotion: reduceMotion))
             }
             if !pills.isEmpty {
                 pillRow(pills).transition(.opacity)

@@ -117,7 +117,7 @@ struct SocialFeedContent<Card: View>: View {
                 if phase == .idle || phase == .interacting, position.edge != nil { position = ScrollPosition(idType: String.self) }
             }
             .onChange(of: scrollToTopTrigger) { _, _ in
-                withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.35)) { position.scrollTo(edge: .top) }
+                withAnimation(reduceMotion ? nil : DSMotion.scroll) { position.scrollTo(edge: .top) }
             }
             .background(DSColor.background)
         } else {

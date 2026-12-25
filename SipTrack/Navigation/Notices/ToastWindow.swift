@@ -212,26 +212,17 @@ private struct ToastLayer: View {
             }
         }
         .padding(.bottom, center.bottomInset)
-        .animation(appearAnimation, value: center.current?.id)
+        .animation(reduceMotion ? DSMotion.fade : DSMotion.settle, value: center.current?.id)
         // A bar coming or going under a toast that is up (the night screen coming back,
         // Nights and Social switching) moves it there rather than making it jump.
-        .animation(moveAnimation, value: center.bottomInset)
-    }
-
-    private var appearAnimation: Animation {
-        reduceMotion ? .easeOut(duration: 0.2) : .spring(response: 0.36, dampingFraction: 0.86)
-    }
-
-    private var moveAnimation: Animation {
-        reduceMotion ? .easeOut(duration: 0.2) : .spring(response: 0.4, dampingFraction: 0.9)
+        .animation(reduceMotion ? DSMotion.fade : DSMotion.travel, value: center.bottomInset)
     }
 
     /// From the bottom edge; above a bar it rises a little and fades in instead, so it never
     /// slides across the bar's buttons.
     private func transition(raised: Bool) -> AnyTransition {
-        if reduceMotion { return .opacity }
-        if raised { return AnyTransition.offset(y: DSSpacing.s).combined(with: .opacity) }
-        return AnyTransition.move(edge: .bottom).combined(with: .opacity)
+        if raised && !reduceMotion { return AnyTransition.offset(y: DSSpacing.s).combined(with: .opacity) }
+        return DSMotion.slide(from: .bottom, reduceMotion: reduceMotion)
     }
 }
 

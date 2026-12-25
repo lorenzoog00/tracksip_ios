@@ -65,7 +65,7 @@ struct NightsScreen: View {
         // switches tabs.
         .toolbar(.hidden, for: .navigationBar)
         .onChange(of: router.nightsReselect) { _, _ in
-            withAnimation(.easeInOut(duration: 0.35)) { scrollPosition.scrollTo(edge: .top) }
+            withAnimation(reduceMotion ? nil : DSMotion.scroll) { scrollPosition.scrollTo(edge: .top) }
         }
         .task(id: scenePhase) { await checkForUpdate() }
     }
