@@ -18,13 +18,8 @@ struct NightOverContent: View {
     /// taken over.
     @GestureState private var scrub: Double? = nil
     /// Where the finger let go, for the moon to run back to the end from.
-    @State private var released: Release?
+    @State private var released: (from: Double, at: Date)?
     @State private var hasDragged = false
-
-    private struct Release {
-        let from: Double
-        let at: Date
-    }
 
     /// The glass at rest, as the night screen draws it.
     private static let glassSize = CGSize(width: 142, height: 230)
@@ -97,7 +92,7 @@ struct NightOverContent: View {
     }
 
     private func settle() {
-        withAnimation(.easeOut(duration: 0.25)) { settled = true }
+        withAnimation(DSMotion.fade) { settled = true }
         playHaptic(.light)
     }
 
@@ -108,7 +103,7 @@ struct NightOverContent: View {
                 playHaptic(.selection)
             }
         } else if let old {
-            released = reduceMotion ? nil : Release(from: old, at: Date())
+            released = reduceMotion ? nil : (from: old, at: Date())
         } else if new != nil {
             hasDragged = true
             released = nil
@@ -231,6 +226,7 @@ struct NightOverContent: View {
                     .opacity(NightOverTiming.buttons(t))
             }
         }
+        .animation(DSMotion.fade, value: scrub == nil)
     }
 
     private var titleBlock: some View {
@@ -296,9 +292,9 @@ struct NightOverContent: View {
             ZStack {
                 baseline(plot)
                 curve(upTo: moon.x, in: plot)
-                if scrub != nil {
-                    dropLine(from: moon, in: plot)
-                }
+                dropLine(from: moon, in: plot)
+                    .opacity(scrub == nil ? 0 : 1)
+                    .animation(DSMotion.fade, value: scrub == nil)
                 ForEach(summary.drinks.indices, id: \.self) { index in
                     star(index, fraction: fraction, clock: clock, in: plot)
                 }
@@ -383,8 +379,8 @@ struct NightOverContent: View {
                     .fill(DSColor.background)
                     .frame(width: Self.moonDisc, height: Self.moonDisc)
             }
-            .scaleEffect(scrub == nil ? 1 : 1.2)
-            .animation(.spring(response: 0.3, dampingFraction: 0.7), value: scrub == nil)
+            .scaleEffect(scrub == nil || reduceMotion ? 1 : 1.2)
+            .animation(DSMotion.snap, value: scrub == nil)
     }
 }
 

@@ -6,6 +6,8 @@ struct WaterSheet: View {
     let onAdd: (_ volumeMl: Double) -> Void
     let onCancel: () -> Void
     @State private var amount: Double
+    /// The digits rolling to another amount, on the sheet and on its button at once.
+    private static let roll: Animation = .snappy
 
     /// - Parameter usual: The amount it opens at, the person's last glass
     ///   (`NightStore.usualWaterMl`).
@@ -37,7 +39,6 @@ struct WaterSheet: View {
                 }
                 .disabled(amount >= WaterAmount.range.upperBound)
             }
-            .animation(.snappy, value: amount)
 
             DSSegmentedControl(selection: $amount,
                                segments: WaterAmount.sizes.map { (value: $0, title: "\(Int($0))") })
@@ -46,10 +47,12 @@ struct WaterSheet: View {
             VStack(spacing: DSSpacing.xs) {
                 Button("Add \(WaterAmount.text(amount))") { onAdd(amount) }
                     .buttonStyle(.dsPrimary)
+                    .contentTransition(.numericText(value: amount))
                 Button("Cancel", action: onCancel)
                     .buttonStyle(.dsPill)
             }
         }
+        .animation(Self.roll, value: amount)
         .padding(.horizontal, DSSpacing.m)
         .padding(.vertical, DSSpacing.l)
         .frame(maxWidth: .infinity)

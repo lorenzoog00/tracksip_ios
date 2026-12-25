@@ -6,6 +6,7 @@ import SwiftUI
 struct NightCeilingMeter: View {
     @Binding var targetBAC: Double?
     @Environment(\.playHaptic) private var playHaptic
+    @GestureState private var isDragging = false
 
     private static let stages = Array(IntoxicationStage.all.prefix(5))
     private static let maxBAC = 0.20
@@ -61,7 +62,9 @@ struct NightCeilingMeter: View {
             }
             .frame(height: DSSize.sliderThumb)
             .contentShape(Rectangle())
-            .gesture(DragGesture(minimumDistance: 0).onChanged { drag(to: $0.location.x / width) })
+            .gesture(DragGesture(minimumDistance: 0)
+                .updating($isDragging) { _, isDragging, _ in isDragging = true }
+                .onChanged { set(Self.ceiling(at: $0.location.x / width)) })
         }
         .frame(height: DSSize.sliderThumb)
         .accessibilityElement()
@@ -73,23 +76,23 @@ struct NightCeilingMeter: View {
         }
     }
 
-    @ViewBuilder
+    /// One thumb, a dashed ring at the start while the ceiling is off, so it slides from there.
     private func thumb(in width: CGFloat) -> some View {
         let radius = DSSize.sliderThumb / 2
-        if let targetBAC {
-            let x = width * min(1, max(0, targetBAC / Self.maxBAC))
-            Circle()
-                .fill(stage?.color ?? DSColor.accent)
-                .overlay(Circle().stroke(DSColor.textPrimary, lineWidth: DSSize.hairline * 2))
-                .frame(width: DSSize.sliderThumb, height: DSSize.sliderThumb)
-                .offset(x: max(-radius, min(width - radius, x - radius)))
-                .animation(.spring(response: 0.28, dampingFraction: 0.85), value: targetBAC)
-        } else {
-            Circle()
-                .stroke(DSColor.textTertiary, style: StrokeStyle(lineWidth: DSSize.hairline, dash: [3, 3]))
-                .frame(width: DSSize.sliderThumb, height: DSSize.sliderThumb)
-                .offset(x: -radius)
+        let x = width * min(1, max(0, (targetBAC ?? 0) / Self.maxBAC))
+        return ZStack {
+            if let stage {
+                Circle()
+                    .fill(stage.color)
+                    .overlay(Circle().stroke(DSColor.textPrimary, lineWidth: DSSize.hairline * 2))
+            } else {
+                Circle()
+                    .stroke(DSColor.textTertiary, style: StrokeStyle(lineWidth: DSSize.hairline, dash: [3, 3]))
+            }
         }
+        .frame(width: DSSize.sliderThumb, height: DSSize.sliderThumb)
+        .offset(x: max(-radius, min(width - radius, x - radius)))
+        .animation(isDragging ? DSMotion.follow : DSMotion.settle, value: targetBAC)
     }
 
     private var labels: some View {
@@ -147,10 +150,6 @@ struct NightCeilingMeter: View {
     private static func snapped(_ bac: Double) -> Double? {
         let notch = (min(maxBAC, bac) / snap).rounded() * snap
         return notch < snap ? nil : notch
-    }
-
-    private func drag(to point: Double) {
-        set(Self.ceiling(at: point))
     }
 
     /// A tick for each notch the ceiling moves to.

@@ -8,6 +8,7 @@ struct NightDial: View {
     let counts: [String: Int]
     let onPick: (DrinkType, ServingSizeOption?) -> Void
     @Environment(NightActions.self) private var actions
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         HStack(alignment: .top, spacing: DSSpacing.m) {
@@ -17,7 +18,7 @@ struct NightDial: View {
         }
         .frame(maxWidth: .infinity)
         // A drink new to the row fades in where the one that left was.
-        .animation(.easeInOut(duration: 0.3), value: drinks.map(\.id))
+        .animation(DSMotion.fade, value: drinks.map(\.id))
         // Three to a row: past this a name no longer fits under its circle.
         .dynamicTypeSize(...DynamicTypeSize.xxLarge)
     }
@@ -43,7 +44,7 @@ struct NightDial: View {
                             .contentTransition(.numericText(value: Double(count)))
                             .frame(minWidth: DSSize.dialBadge, minHeight: DSSize.dialBadge)
                             .background(drink.color, in: Circle())
-                            .transition(.scale.combined(with: .opacity))
+                            .transition(reduceMotion ? .opacity : AnyTransition.scale.combined(with: .opacity))
                     }
                 }
                 Text(drink.name)
@@ -53,7 +54,7 @@ struct NightDial: View {
                     .minimumScaleFactor(0.8)
                     .frame(width: DSSize.dialLabel)
             }
-            .animation(.spring(response: 0.3, dampingFraction: 0.6), value: count)
+            .animation(DSMotion.snap, value: count)
             .contentShape(Rectangle())
         } primaryAction: {
             onPick(drink, nil)
@@ -103,7 +104,7 @@ struct NightActionRow: View {
             .overlay(shape.stroke(tint.opacity(0.25), lineWidth: DSSize.hairline))
             .contentShape(shape)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(DSPlainButtonStyle())
         // Four to a row.
         .dynamicTypeSize(...DynamicTypeSize.xxLarge)
     }

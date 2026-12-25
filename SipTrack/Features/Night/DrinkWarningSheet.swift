@@ -97,7 +97,6 @@ struct OverLimitWarningSheet: View {
         Button(action: action) {
             DSListRow(title, subtitle: Text(detail), titleWeight: .semibold, subtitleLineLimit: 2,
                       accessory: .chevron, leading: { DSIconTile(systemName: icon, tint: tint) })
-            .background(DSColor.surface, in: RoundedRectangle(cornerRadius: DSRadius.control, style: .continuous))
         }
         .buttonStyle(.dsListRow)
     }

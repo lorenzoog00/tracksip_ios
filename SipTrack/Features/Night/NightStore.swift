@@ -373,6 +373,15 @@ final class NightStore {
     /// Puts removed food back as it was. False when it is already here.
     func restoreFood(_ entry: FoodEntry) -> Bool { restore(entry, in: \.foodEntries, save: storage.addFoodEntry) }
 
+    /// What the night screen's toast says was added and offers to take back: the newest of the
+    /// drink and the glass of water still on offer.
+    func newestUndo(on eventId: String) -> NightLogItem? {
+        let drink = drinkUndo.entry.flatMap { $0.eventId == eventId ? NightLogItem.drink($0) : nil }
+        let water = waterUndo.entry.flatMap { $0.eventId == eventId ? NightLogItem.water($0) : nil }
+        guard let drink, let water else { return drink ?? water }
+        return drink.timestamp > water.timestamp ? drink : water
+    }
+
     /// Saves a removed log and puts it back in its list. False when it is already there.
     private func restore<Entry: Identifiable>(
         _ entry: Entry, in list: ReferenceWritableKeyPath<NightStore, [Entry]>, save: (Entry) -> Void

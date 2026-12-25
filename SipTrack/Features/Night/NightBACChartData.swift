@@ -52,7 +52,10 @@ struct NightBACChartData {
         self.current = current
         self.history = history
         self.projection = projection
-        self.hours = Self.groupByHour(entries: logged, drinkTypes: drinkTypes, calendar: calendar)
+        self.hours = Self.groupByHour(logged.map { entry in
+            let name = drinkTypes.first { $0.id == entry.drinkTypeId }?.name ?? String(localized: "Unknown drink")
+            return (at: entry.timestamp, kind: entry.drinkTypeId, name: name, quantity: entry.quantity)
+        }, calendar: calendar)
         self.isFinished = isFinished
     }
 
@@ -90,19 +93,17 @@ struct NightBACChartData {
 
     var xStrideHours: Int { Self.xStrideHours(span: end.timeIntervalSince(start)) }
 
-    private static func groupByHour(entries: [DrinkEntry], drinkTypes: [DrinkType], calendar: Calendar) -> [Hour] {
-        let byHour = Dictionary(grouping: entries) { entry in
-            calendar.dateInterval(of: .hour, for: entry.timestamp)?.start ?? entry.timestamp
-        }
-        return byHour.compactMap { start, entries -> Hour? in
-            guard let firstDrinkTime = entries.map(\.timestamp).min() else { return nil }
-            let drinks = Dictionary(grouping: entries, by: \.drinkTypeId).map { id, entries in
-                Drink(
-                    name: drinkTypes.first { $0.id == id }?.name ?? String(localized: "Unknown drink"),
-                    quantity: entries.reduce(0) { $0 + $1.quantity }
-                )
+    /// One drink logged; `kind` tells one drink from another.
+    private typealias Pour = (at: Date, kind: String, name: String, quantity: Int)
+
+    private static func groupByHour(_ pours: [Pour], calendar: Calendar) -> [Hour] {
+        let byHour = Dictionary(grouping: pours) { calendar.dateInterval(of: .hour, for: $0.at)?.start ?? $0.at }
+        return byHour.compactMap { start, pours -> Hour? in
+            guard let first = pours.map({ $0.at }).min() else { return nil }
+            let drinks = Dictionary(grouping: pours) { $0.kind }.values.map { same in
+                Drink(name: same[0].name, quantity: same.reduce(0) { $0 + $1.quantity })
             }.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
-            return Hour(start: start, end: start.addingTimeInterval(3600), firstDrinkTime: firstDrinkTime, drinks: drinks)
+            return Hour(start: start, end: start.addingTimeInterval(3600), firstDrinkTime: first, drinks: drinks)
         }.sorted { $0.start < $1.start }
     }
 }
@@ -144,21 +145,9 @@ extension NightBACChartData {
         self.history = history
         self.projection = projection
         self.hours = Self.groupByHour(
-            shared: night.drinks.filter { $0.at <= cut && $0.at >= chartStart }, calendar: calendar
+            night.drinks.filter { $0.at <= cut && $0.at >= chartStart }
+                .map { (at: $0.at, kind: $0.name, name: $0.name, quantity: 1) }, calendar: calendar
         )
         self.isFinished = !live
-    }
-
-    private static func groupByHour(shared drinks: [SharedDrink], calendar: Calendar) -> [Hour] {
-        let byHour = Dictionary(grouping: drinks) { drink in
-            calendar.dateInterval(of: .hour, for: drink.at)?.start ?? drink.at
-        }
-        return byHour.compactMap { start, drinks -> Hour? in
-            guard let first = drinks.map(\.at).min() else { return nil }
-            let grouped = Dictionary(grouping: drinks, by: \.name).map { name, same in
-                Drink(name: name, quantity: same.count)
-            }.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
-            return Hour(start: start, end: start.addingTimeInterval(3600), firstDrinkTime: first, drinks: grouped)
-        }.sorted { $0.start < $1.start }
     }
 }
