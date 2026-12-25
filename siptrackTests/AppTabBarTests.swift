@@ -240,7 +240,8 @@ struct AppTabBarTests {
         // measured, not averaged over the moment since it came back, so it is no flick.
         var slide = AppTabBarTouch(x: 41, at: start)
         slide.move(to: CGPoint(x: 58, y: 30), at: start.addingTimeInterval(0.3))
-        #expect(slide.ticks(from: 1, to: 0))
+        let ticksOnSocial = slide.ticks(from: 1, to: 0)
+        #expect(ticksOnSocial)
         slide.move(to: CGPoint(x: 58, y: -200), at: start.addingTimeInterval(0.6))
         slide.move(to: CGPoint(x: 58, y: 30), at: start.addingTimeInterval(1))
         let slideEnds = start.addingTimeInterval(1.07)
@@ -427,16 +428,15 @@ struct AppTabBarTests {
     @Test func theLensTicksOnlyUnderTheFinger() {
         var finger = AppTabBarTouch(x: 41, at: Date(timeIntervalSince1970: 1_000))
         // Lifting on the tab it came down on, and going down again, are silent.
-        #expect(!finger.ticks(from: nil, to: 0))
-        #expect(!finger.ticks(from: 0, to: nil))
-        #expect(finger.ticked == nil)
+        let lifting = finger.ticks(from: nil, to: 0), settling = finger.ticks(from: 0, to: nil)
+        #expect(!lifting && !settling && finger.ticked == nil)
         finger.move(to: 110)
-        #expect(finger.ticks(from: 0, to: 1))
-        #expect(finger.ticked == 1)
+        let ontoNights = finger.ticks(from: 0, to: 1)
+        #expect(ontoNights && finger.ticked == 1)
         // Out of reach the lens goes home to the open tab in silence, and that is no pick.
         finger.move(to: CGPoint(x: 110, y: -200), at: finger.startedAt)
-        #expect(!finger.ticks(from: 1, to: 0))
-        #expect(finger.ticked == 1)
+        let goingHome = finger.ticks(from: 1, to: 0)
+        #expect(!goingHome && finger.ticked == 1)
     }
 
     @Test func theTabUnderTheLensReadsAsChosen() {
