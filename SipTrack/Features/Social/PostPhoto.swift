@@ -75,7 +75,7 @@ struct PostPhoto: View {
             }
             // Notification Center, a call or the app leaving takes the touch.
             .onChange(of: scenePhase) { _, phase in
-                if phase != .active { holding = false }
+                if phase != .active { (holding, dragSawPinch) = (false, false) }
             }
             .onDisappear {
                 holding = false
@@ -193,7 +193,7 @@ struct PostPhoto: View {
 
     /// A tap on the inset swaps; the lift that ends a drag of it, or a pinch, doesn't.
     private func tapInset() {
-        if let ended = dragEndedAt, Date().timeIntervalSince(ended) < 0.5 { return }
+        if pinching || dragEndedAt.map({ Date().timeIntervalSince($0) < 0.5 }) == true { return }
         swap()
     }
 
