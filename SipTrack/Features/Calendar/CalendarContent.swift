@@ -146,8 +146,7 @@ struct CalendarDayNights: View {
         DSListGroup {
             if nights.isEmpty {
                 Text("No nights recorded")
-                    .dsText(.body)
-                    .foregroundStyle(DSColor.textSecondary)
+                    .dsText(.body, color: DSColor.textSecondary)
                     .frame(maxWidth: .infinity, minHeight: DSSize.row)
                     .padding(.horizontal, DSSpacing.m)
             } else {
@@ -170,8 +169,7 @@ struct CalendarDayNights: View {
                             .monospacedDigit()
                             .foregroundStyle(stage.color)
                         Text(stage.name)
-                            .dsText(.footnote)
-                            .foregroundStyle(DSColor.textSecondary)
+                            .dsText(.footnote, color: DSColor.textSecondary)
                     }
                 })
             }
@@ -209,8 +207,7 @@ struct CalendarLegend: View {
                             HStack(spacing: DSSpacing.xs) {
                                 StatsDot(color: Self.stages[index].color)
                                 Text(Self.stages[index].name)
-                                    .dsText(.footnote)
-                                    .foregroundStyle(DSColor.textSecondary)
+                                    .dsText(.footnote, color: DSColor.textSecondary)
                             }
                             .frame(maxWidth: .infinity, alignment: .leading)
                         }

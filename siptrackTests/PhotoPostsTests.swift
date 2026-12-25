@@ -2477,29 +2477,57 @@ extension PhotoPostsTests {
         #expect(size.height <= 1080 && size.width < size.height)
     }
 
-    @Test func aPinchGrowsThePhotoButNeverShrinksIt() {
-        #expect(PhotoPinch.scale(for: 0.5) == 1)
-        #expect(PhotoPinch.scale(for: 1.8) == 1.8)
-        #expect(PhotoPinch.scale(for: 9) == PhotoPinch.maxScale)
-        // The feed behind it dims as it grows, never fully black.
-        #expect(PhotoPinch.dim(for: 1) == 0)
-        #expect(PhotoPinch.dim(for: 1.2) > 0)
-        #expect(PhotoPinch.dim(for: PhotoPinch.maxScale) == 0.75)
-        // Its shadow comes in with the growth: none on a pinch inward, whole a little way up.
-        #expect(PhotoPinch.lift(for: PhotoPinch.scale(for: 0.5)) == 0)
-        #expect(PhotoPinch.lift(for: 1.05) > 0 && PhotoPinch.lift(for: 1.05) < 1)
-        #expect(PhotoPinch.lift(for: 2) == 1)
+    /// What is under the fingers stays under them, as in BeReal.
+    @Test func aPinchGrowsThePhotoAboutTheFingersAndCarriesItAlong() {
+        let frame = CGSize(width: 300, height: 400)
+        let start = CGPoint(x: 100, y: 100)
+        let grown = PhotoZoom().moved(by: 2, from: start, to: start, in: frame)
+        #expect(grown == PhotoZoom(spread: 2, offset: CGSize(width: -100, height: -100)))
+        // Moved without spreading, it goes along.
+        let moved = grown.moved(by: 1, from: start, to: CGPoint(x: 60, y: 150), in: frame)
+        #expect(moved == PhotoZoom(spread: 2, offset: CGSize(width: -140, height: -50)))
+        // Grown again from there, the point under the fingers (100, 100 of the photo) stays.
+        let more = moved.moved(by: 1.5, from: CGPoint(x: 60, y: 150), to: CGPoint(x: 60, y: 150), in: frame)
+        #expect(more == PhotoZoom(spread: 3, offset: CGSize(width: -240, height: -150)))
     }
 
-    @Test func onlyThePinchedPostIsRaised() {
-        let zoom = PhotoZoom()
-        zoom.set("a", zooming: true)
-        #expect(zoom.postId == "a")
-        // Another card letting go doesn't drop the one still pinched.
-        zoom.set("b", zooming: false)
-        #expect(zoom.postId == "a")
-        zoom.set("a", zooming: false)
-        #expect(zoom.postId == nil)
+    @Test func aPinchedPhotoAlwaysFillsItsFrame() {
+        let frame = CGSize(width: 300, height: 400)
+        let middle = CGPoint(x: 150, y: 200)
+        // Inward it never shrinks, and the fingers trembling there don't grow it.
+        let closed = PhotoZoom().moved(by: 0.5, from: middle, to: middle, in: frame)
+        #expect(closed.scale == 1 && closed.offset == .zero)
+        #expect(closed.moved(by: 1.05, from: middle, to: middle, in: frame).scale == 1)
+        // Past the most it stops growing, still about the fingers.
+        let most = PhotoZoom().moved(by: 9, from: middle, to: middle, in: frame)
+        #expect(most.scale == PhotoZoom.maxScale)
+        #expect(most.offset == CGSize(width: -450, height: -600))
+        // Pushed far past either edge, it stops at the edge.
+        let far = most.moved(by: 1, from: middle, to: CGPoint(x: 5000, y: -5000), in: frame)
+        #expect(far.offset == CGSize(width: 0, height: -1200))
+        // Closed again near a corner, it is back in its place.
+        let shut = far.moved(by: 0.1, from: middle, to: middle, in: frame)
+        #expect(shut.scale == 1 && shut.offset == .zero)
+    }
+
+    /// Pinched again on its way back, a photo is taken from where it is.
+    @Test func aPhotoLetGoOfGoesBackWithoutPassingItsPlace() {
+        let letGo = PhotoZoom(spread: 9, offset: CGSize(width: -300, height: 0))
+        #expect(letGo.back(after: 0) == PhotoZoom(spread: 4, offset: letGo.offset))
+        var last = letGo.scale
+        for step in 1...9 {
+            let now = letGo.back(after: PhotoZoom.backSeconds * Double(step) / 10)
+            #expect(now.scale < last && now.scale >= 1)
+            #expect(abs(now.offset.width + (now.scale - 1) * 100) < 0.001)
+            last = now.scale
+        }
+        #expect(letGo.back(after: 60) == PhotoZoom())
+    }
+
+    @Test func onlyTheCardThatHoldsTheFeedFreesIt() {
+        #expect(PhotoZoom.holder(nil, card: "a", pinched: true) == "a")
+        #expect(PhotoZoom.holder("a", card: "b", pinched: false) == "a")
+        #expect(PhotoZoom.holder("a", card: "a", pinched: false) == nil)
     }
 
     @Test func holdingTheBigPhotoHidesTheSmallOneOnlyWhenThereIsOne() {

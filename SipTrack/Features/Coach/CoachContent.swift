@@ -161,37 +161,31 @@ struct CoachReportBody: View {
         VStack(alignment: .leading, spacing: DSSpacing.xs) {
             if item.nights.isEmpty {
                 Text(item.period)
-                    .dsText(.caption)
-                    .foregroundStyle(DSColor.textSecondary)
+                    .dsText(.caption, color: DSColor.textSecondary)
             }
             switch item.status {
             case .ready:
                 if let headline = item.headline {
                     Text(headline)
-                        .dsText(.title)
-                        .foregroundStyle(DSColor.textPrimary)
+                        .dsText(.title, color: DSColor.textPrimary)
                 }
                 if let summary = item.summary {
                     Text(summary)
-                        .dsText(.body)
-                        .foregroundStyle(DSColor.textSecondary)
+                        .dsText(.body, color: DSColor.textSecondary)
                 }
             case .writing:
                 HStack(spacing: DSSpacing.s) {
                     ProgressView()
                         .tint(DSColor.textSecondary)
                     Text("Writing your report…")
-                        .dsText(.body)
-                        .foregroundStyle(DSColor.textSecondary)
+                        .dsText(.body, color: DSColor.textSecondary)
                 }
                 .padding(.vertical, DSSpacing.xs)
             case .failed:
                 Text("This report could not be written")
-                    .dsText(.headline)
-                    .foregroundStyle(DSColor.textPrimary)
+                    .dsText(.headline, color: DSColor.textPrimary)
                 Text("The Coach could not be reached. Try again in a moment.")
-                    .dsText(.body)
-                    .foregroundStyle(DSColor.textSecondary)
+                    .dsText(.body, color: DSColor.textSecondary)
                 Button("Try again") {
                     actions.retry(item.id)
                 }
@@ -209,11 +203,9 @@ struct CoachReportBody: View {
             DSIconTile(systemName: section.icon)
             VStack(alignment: .leading, spacing: DSSpacing.xxs) {
                 Text(section.title)
-                    .dsText(.body, weight: .semibold)
-                    .foregroundStyle(DSColor.textPrimary)
+                    .dsText(.body, weight: .semibold, color: DSColor.textPrimary)
                 Text(section.body)
-                    .dsText(.body)
-                    .foregroundStyle(DSColor.textSecondary)
+                    .dsText(.body, color: DSColor.textSecondary)
             }
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)

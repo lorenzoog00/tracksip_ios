@@ -59,8 +59,7 @@ struct NewComparisonContent: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 Text("Pick two nights. The first is A, the second B.")
-                    .dsText(.body)
-                    .foregroundStyle(DSColor.textSecondary)
+                    .dsText(.body, color: DSColor.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.horizontal, DSSpacing.xxs)
                     .padding(.bottom, DSSpacing.s)
@@ -115,16 +114,14 @@ struct NewComparisonContent: View {
         let night = id.flatMap { id in nights.first { $0.id == id } }
         return VStack(alignment: .leading, spacing: DSSpacing.xxs) {
             Text("Night \(letter)")
-                .dsText(.caption)
-                .foregroundStyle(DSColor.textSecondary)
+                .dsText(.caption, color: DSColor.textSecondary)
             Text(night?.title ?? String(localized: "Not picked"))
                 .dsText(.headline)
                 .foregroundStyle(night == nil ? DSColor.textTertiary : DSColor.textPrimary)
                 .contentTransition(.opacity)
             if let night {
                 Text(night.subtitle)
-                    .dsText(.footnote)
-                    .foregroundStyle(DSColor.textSecondary)
+                    .dsText(.footnote, color: DSColor.textSecondary)
             }
         }
         .fixedSize(horizontal: false, vertical: true)

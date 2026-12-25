@@ -43,7 +43,8 @@ struct SocialFeedScreen: View {
     /// My posts being deleted: gone from here at once, before the listener confirms it.
     @State private var deleting: Set<String> = []
     @StateObject private var actions = FriendActionCoordinator()
-    @StateObject private var zoom = PhotoZoom()
+    /// The card whose photo is under two fingers.
+    @State private var pinchedCard: String?
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.displayScale) private var displayScale
     /// The photos' width, so photos loaded ahead are loaded at the size their cards ask for.
@@ -85,7 +86,7 @@ struct SocialFeedScreen: View {
                 footer: SocialFeedFooter.pick(nightsKnown: friends.nightsKnown, hasFriends: !friends.friends.isEmpty,
                                               hasFriendPosts: posts.contains { !$0.isMine },
                                               friendPhotosLoaded: photoFeed.friendPhotosLoaded),
-                zoomedPostId: zoom.postId,
+                holdsStill: pinchedCard != nil,
                 scrollToTopTrigger: reselect,
                 actions: feedActions(order: FeedCards.loadOrder(cards), pages: pages)
             ) { item in
@@ -206,7 +207,7 @@ struct SocialFeedScreen: View {
     }
 
     /// `item`, the photo on show of the card `cardId`: comments and reactions are that photo's,
-    /// and a pinch lifts the whole card.
+    /// and a pinch holds the feed still.
     private func postCard(_ item: PhotoFeedItem, now: Date, pager: PhotoPager?, cardId: String) -> some View {
         PhotoPostCard(item: item, now: now, pager: pager, actions: PostActions(
             openThread: { open(item, typing: true) },
@@ -221,7 +222,7 @@ struct SocialFeedScreen: View {
                 actions.reportPost(item.post, by: item.profile, store: friends)
             },
             block: { actions.blockTarget = item.profile },
-            zoom: { zoom.set(cardId, zooming: $0) }
+            zoom: { pinchedCard = PhotoZoom.holder(pinchedCard, card: cardId, pinched: $0) }
         ))
     }
 
