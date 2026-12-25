@@ -44,6 +44,7 @@ struct AddFriendSheet: View {
 
     @EnvironmentObject private var friends: FriendsStore
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.playHaptic) private var playHaptic
     @StateObject private var coordinator = FriendActionCoordinator()
     @State private var lookup: AddFriendLookup = .loading
     @State private var errorText: String?
@@ -84,21 +85,16 @@ struct AddFriendSheet: View {
         return coordinator.isBusy(profile) || friends.pending.isPending(profile.uid)
     }
 
-    // The store flips the button at once; a failure flips it back and shows under it.
+    private func add() { run(.add, failure: String(localized: "Couldn't send request")) }
+    private func accept() { run(.accept, failure: String(localized: "Couldn't accept request")) }
 
-    private func add() {
+    /// The store flips the button at once; a failure flips it back and shows under it.
+    private func run(_ action: FriendRowAction, failure: String) {
         guard case .found(let profile) = lookup else { return }
+        playHaptic(action.haptic)
         errorText = nil
-        coordinator.run(profile, failure: String(localized: "Couldn't send request")) {
-            try await friends.sendRequest(to: profile.uid)
-        }
-    }
-
-    private func accept() {
-        guard case .found(let profile) = lookup else { return }
-        errorText = nil
-        coordinator.run(profile, failure: String(localized: "Couldn't accept request")) {
-            try await friends.respond(to: profile.uid, accept: true)
+        coordinator.run(profile, failure: failure) {
+            try await action.perform(on: profile.uid, with: friends)
         }
     }
 
@@ -129,37 +125,23 @@ struct AddFriendSheet: View {
 /// What the add-friend sheet draws, from values: its bar, then the person and the button,
 /// or why there is no one to show.
 struct AddFriendContent: View {
-    private let lookup: AddFriendLookup
-    private let relation: AddFriendRelation?
-    private let errorText: String?
-    private let isBusy: Bool
-    private let onClose: () -> Void
-    private let onRetry: () -> Void
-    private let onAdd: () -> Void
-    private let onAccept: () -> Void
-    private let onReport: (FriendProfile) -> Void
-    private let onBlock: (FriendProfile) -> Void
-
-    /// - Parameters:
-    ///   - relation: Where I stand with the person found; nil until someone is.
-    ///   - errorText: Why the last action or lookup failed, under the button.
-    init(lookup: AddFriendLookup, relation: AddFriendRelation?, errorText: String?, isBusy: Bool,
-         onClose: @escaping () -> Void, onRetry: @escaping () -> Void,
-         onAdd: @escaping () -> Void, onAccept: @escaping () -> Void,
-         onReport: @escaping (FriendProfile) -> Void, onBlock: @escaping (FriendProfile) -> Void) {
-        self.lookup = lookup
-        self.relation = relation
-        self.errorText = errorText
-        self.isBusy = isBusy
-        self.onClose = onClose
-        self.onRetry = onRetry
-        self.onAdd = onAdd
-        self.onAccept = onAccept
-        self.onReport = onReport
-        self.onBlock = onBlock
-    }
+    let lookup: AddFriendLookup
+    /// Where I stand with the person found; nil until someone is.
+    let relation: AddFriendRelation?
+    /// Why the last action or lookup failed, under the button.
+    let errorText: String?
+    let isBusy: Bool
+    let onClose: () -> Void
+    let onRetry: () -> Void
+    let onAdd: () -> Void
+    let onAccept: () -> Void
+    let onReport: (FriendProfile) -> Void
+    let onBlock: (FriendProfile) -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
+        // The person takes the spinner's place, and the button gives way to what it did.
+        let change = reduceMotion ? nil : DSMotion.travel
         VStack(spacing: DSSpacing.l) {
             bar
             content
@@ -170,6 +152,9 @@ struct AddFriendContent: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
+        .animation(change, value: lookup)
+        .animation(change, value: relation)
+        .animation(change, value: errorText)
         .padding(DSSpacing.m)
     }
 
@@ -225,7 +210,7 @@ struct AddFriendContent: View {
             }
         case .found(let profile):
             VStack(spacing: DSSpacing.l) {
-                ProfileHeader(profile)
+                ProfileHeader(profile: profile)
                 if let relation {
                     action(for: relation)
                 }

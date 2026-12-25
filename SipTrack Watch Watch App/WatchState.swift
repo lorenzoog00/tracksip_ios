@@ -17,8 +17,15 @@ final class WatchState: NSObject, ObservableObject {
     @Published private(set) var snapshot = WatchLink.Snapshot.empty
     /// The BAC now, read off the night's projected curve every half minute.
     @Published private(set) var currentBAC = 0.0
-    @Published var isPhoneReachable = false
-    @Published private(set) var isSending = false
+    /// Nil until the session has started: before that the Watch cannot know.
+    @Published private(set) var isPhoneReachable: Bool?
+    /// The tap the iPhone has not answered yet. One at a time.
+    @Published private(set) var sending: WatchLink.Request?
+
+    /// How every change on the Watch comes in: the short fade the app has as `DSMotion.fade`,
+    /// which this target does not compile. A view that moves something with it drops the move
+    /// under Reduce Motion.
+    static let change = Animation.easeOut(duration: 0.2)
 
     private var tick: AnyCancellable?
 
@@ -29,6 +36,7 @@ final class WatchState: NSObject, ObservableObject {
         WCSession.default.activate()
     }
 
+    var isSending: Bool { sending != nil }
     var hasActiveEvent: Bool { snapshot.night != nil }
     var eventName: String { snapshot.night?.name ?? String(localized: "Night Out") }
     var drinkCount: Int { snapshot.night?.drinkCount ?? 0 }
@@ -39,60 +47,107 @@ final class WatchState: NSObject, ObservableObject {
 
     // MARK: - Actions
 
-    func requestState() {
-        send(.requestState)
-    }
-
     func startEvent() {
-        // A second tap before the button redraws as disabled sends nothing.
-        guard !isSending, !hasActiveEvent else { return }
-        send(.startNight)
+        guard !hasActiveEvent else { return }
+        act(.startNight)
     }
 
-    func addDrink(drinkTypeId: String) {
-        WKInterfaceDevice.current().play(.click)
-        send(.addDrink(typeId: drinkTypeId))
+    /// `onCounted` runs once the iPhone has the drink, and never for one that was not logged.
+    func addDrink(drinkTypeId: String, onCounted: @escaping @MainActor () -> Void) {
+        act(.addDrink(typeId: drinkTypeId), onCounted: onCounted)
     }
 
-    func addWater() {
-        WKInterfaceDevice.current().play(.click)
-        send(.addWater)
+    /// `onCounted` runs once the iPhone has the glass.
+    func addWater(onCounted: @escaping @MainActor () -> Void) {
+        act(.addWater, onCounted: onCounted)
     }
 
     func endEvent() {
-        guard !isSending, let id = snapshot.night?.id else { return }
-        send(.endNight(id: id))
+        guard let id = snapshot.night?.id else { return }
+        act(.endNight(id: id))
     }
 
     // MARK: - Sending
 
-    /// Sends a request and shows the iPhone's answer. With the iPhone out of reach, or no
-    /// answer, the tap fails with a buzz rather than looking as if it counted.
-    private func send(_ request: WatchLink.Request) {
+    /// Sends a tap and shows the iPhone's answer, with at most one buzz, once it is known
+    /// whether the tap counted. With the iPhone out of reach, or no answer, it is the failure one.
+    private func act(_ request: WatchLink.Request, onCounted: @escaping @MainActor () -> Void = {}) {
+        // A second tap before the buttons redraw as disabled sends nothing.
+        guard !isSending else { return }
         guard WCSession.default.isReachable else {
             WKInterfaceDevice.current().play(.failure)
             return
         }
-        isSending = true
+        // Kept from before the tap: the iPhone may push the new night ahead of its answer.
+        let before = snapshot.night
+        withAnimation(Self.change) { self.sending = request }
+        send(request) { answer in
+            var counted = false
+            if let answer { counted = Self.counted(request, before: before, after: answer.night) }
+            withAnimation(Self.change) {
+                self.sending = nil
+                if let answer { self.apply(answer) }
+                if counted { onCounted() }
+            }
+            if !counted {
+                WKInterfaceDevice.current().play(.failure)
+            } else if let haptic = Self.haptic(for: request) {
+                WKInterfaceDevice.current().play(haptic)
+            }
+        }
+    }
+
+    /// Asks for the night as it is now. Nobody tapped, so it is silent whatever comes of it.
+    private func requestState() {
+        guard WCSession.default.isReachable else { return }
+        send(.requestState) { answer in
+            if let answer { self.apply(answer) }
+        }
+    }
+
+    /// `completion` gets the iPhone's answer, or nil when none came.
+    private func send(_ request: WatchLink.Request,
+                      completion: @escaping @MainActor (WatchLink.Snapshot?) -> Void) {
         WCSession.default.sendMessage(WatchLink.message(request), replyHandler: { reply in
             let snapshot = WatchLink.read(WatchLink.Snapshot.self, from: reply)
-            Task { @MainActor in
-                self.isSending = false
-                if let snapshot { self.apply(snapshot) }
-            }
+            Task { @MainActor in completion(snapshot) }
         }, errorHandler: { _ in
-            Task { @MainActor in
-                self.isSending = false
-                WKInterfaceDevice.current().play(.failure)
-            }
+            Task { @MainActor in completion(nil) }
         })
+    }
+
+    /// Whether the night in the answer shows what was asked: the iPhone also answers when it
+    /// did nothing, as with no night running or nobody signed in.
+    private static func counted(_ request: WatchLink.Request, before: WatchLink.Night?,
+                                after: WatchLink.Night?) -> Bool {
+        switch request {
+        case .requestState: return true
+        case .startNight, .addWater: return after != nil
+        case .addDrink:
+            // The iPhone may be on a newer night than the Watch showed: that one counts from zero.
+            let shown = after?.id == before?.id ? before?.drinkCount ?? 0 : 0
+            return (after?.drinkCount ?? 0) > shown
+        case .endNight(let id): return after?.id != id
+        }
+    }
+
+    /// The buzz for a tap that counted. None for the end of a night: a locked iPhone that has
+    /// not read its files yet also answers with no night, so the answer does not prove it ended.
+    private static func haptic(for request: WatchLink.Request) -> WKHapticType? {
+        switch request {
+        case .startNight: return .start
+        case .endNight: return nil
+        case .requestState, .addDrink, .addWater: return .success
+        }
     }
 
     // MARK: - The night
 
     private func apply(_ snapshot: WatchLink.Snapshot) {
-        self.snapshot = snapshot
-        updateBAC()
+        withAnimation(Self.change) {
+            self.snapshot = snapshot
+            self.updateBAC()
+        }
         if snapshot.night == nil {
             tick = nil
         } else if tick == nil {
@@ -103,7 +158,13 @@ final class WatchState: NSObject, ObservableObject {
     }
 
     private func updateBAC() {
-        currentBAC = max(0, snapshot.night?.bac(at: Date()) ?? 0)
+        let bac = max(0, snapshot.night?.bac(at: Date()) ?? 0)
+        withAnimation(Self.change) { self.currentBAC = bac }
+    }
+
+    private func reachabilityChanged() {
+        withAnimation(Self.change) { self.isPhoneReachable = WCSession.default.isReachable }
+        requestState()
     }
 }
 
@@ -111,17 +172,17 @@ extension WatchState: WCSessionDelegate {
     nonisolated func session(_ session: WCSession,
                              activationDidCompleteWith state: WCSessionActivationState,
                              error: Error?) {
+        // The last night the iPhone pushed, so a running one shows before the iPhone answers,
+        // or with it out of reach.
+        let last = WatchLink.read(WatchLink.Snapshot.self, from: session.receivedApplicationContext)
         Task { @MainActor in
-            isPhoneReachable = WCSession.default.isReachable
-            requestState()
+            if let last { apply(last) }
+            reachabilityChanged()
         }
     }
 
     nonisolated func sessionReachabilityDidChange(_ session: WCSession) {
-        Task { @MainActor in
-            isPhoneReachable = session.isReachable
-            if session.isReachable { requestState() }
-        }
+        Task { @MainActor in reachabilityChanged() }
     }
 
     nonisolated func session(_ session: WCSession,

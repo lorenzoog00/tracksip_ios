@@ -189,10 +189,9 @@ struct AnalyticsEngine {
         var best: (event: NightEvent, total: Int)?
         for event in events {
             let total = entries.filter { $0.eventId == event.id }.reduce(0) { $0 + $1.quantity }
-            if best == nil || total > best!.total { best = (event, total) }
+            if total > best?.total ?? -1 { best = (event, total) }
         }
-        guard let b = best else { return nil }
-        return (b.event.displayName, b.event.startTime, b.total)
+        return best.map { ($0.event.displayName, $0.event.startTime, $0.total) }
     }
 
     private static func drinksByType(entries: [DrinkEntry], drinkTypes: [DrinkType]) -> [(name: String, count: Int)] {
@@ -203,23 +202,14 @@ struct AnalyticsEngine {
             .sorted { $0.count > $1.count }
     }
 
-    private static func isoWeek(_ date: Date) -> String {
-        let cal = Calendar(identifier: .iso8601)
-        let year = cal.component(.yearForWeekOfYear, from: date)
-        let week = cal.component(.weekOfYear, from: date)
-        return "\(year)-W\(String(format: "%02d", week))"
-    }
-
     static func weeklyStreak(events: [NightEvent]) -> Int {
-        let weeks = Set(events.map { isoWeek($0.startTime) }).sorted(by: >)
+        let cal = Calendar(identifier: .iso8601)
+        let weeks = Set(events.compactMap { cal.dateInterval(of: .weekOfYear, for: $0.startTime)?.start }).sorted(by: >)
         guard !weeks.isEmpty else { return 0 }
         var streak = 1
-        let cal = Calendar(identifier: .iso8601)
-        for i in 1..<weeks.count {
-            guard let prev = isoWeekDate(weeks[i-1], cal: cal),
-                  let curr = isoWeekDate(weeks[i], cal: cal) else { break }
-            let diff = cal.dateComponents([.weekOfYear], from: curr, to: prev).weekOfYear ?? 0
-            if diff == 1 { streak += 1 } else { break }
+        for (week, before) in zip(weeks, weeks.dropFirst()) {
+            guard cal.dateComponents([.weekOfYear], from: before, to: week).weekOfYear == 1 else { break }
+            streak += 1
         }
         return streak
     }
@@ -231,18 +221,6 @@ struct AnalyticsEngine {
             return wd == 1 || wd == 6 || wd == 7
         }
         return weeklyStreak(events: weekendEvents)
-    }
-
-    private static func isoWeekDate(_ isoWeek: String, cal: Calendar) -> Date? {
-        let parts = isoWeek.split(separator: "-W")
-        guard parts.count == 2,
-              let year = Int(parts[0]),
-              let week = Int(parts[1]) else { return nil }
-        var comps = DateComponents()
-        comps.yearForWeekOfYear = year
-        comps.weekOfYear = week
-        comps.weekday = 2
-        return cal.date(from: comps)
     }
 
     private static func generateInsights(stats: AllTimeStats) -> [String] {

@@ -182,15 +182,6 @@ extension ProfileStats {
 
     /// A finite number however Firestore hands it back.
     private nonisolated static func number(_ raw: Any?) -> Double? {
-        guard let raw else { return nil }
-        let value: Double
-        switch raw {
-        case let int as Int: value = Double(int)
-        case let int as Int64: value = Double(int)
-        case let double as Double: value = double
-        case let boxed as NSNumber: value = boxed.doubleValue
-        default: return nil
-        }
-        return value.isFinite ? value : nil
+        ThreadValue.number(raw).flatMap { $0.isFinite ? $0 : nil }
     }
 }

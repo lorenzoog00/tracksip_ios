@@ -57,12 +57,15 @@ final class NightActions {
 
     /// Takes one thing out of the night, with "Undo" on a toast for a few seconds: the night
     /// screen's swipe and "How am I going?" both remove through here.
-    func remove(_ item: NightLogItem, drinkTypes: [DrinkType], playHaptic: (HapticPattern) -> Void) {
+    func remove(_ item: NightLogItem, drinkTypes: [DrinkType], playHaptic: @escaping @MainActor (HapticPattern) -> Void) {
         let name = item.name(among: drinkTypes)
         deleteLog(item)
         playHaptic(.light)
         showToast(Toast(icon: "trash", tone: .danger, message: String(localized: "\(name) removed"),
-                        action: ToastAction(String(localized: "Undo")) { [restoreLog] in restoreLog(item) }))
+                        action: ToastAction(String(localized: "Undo")) { [restoreLog] in
+                            restoreLog(item)
+                            playHaptic(.light)
+                        }))
     }
 }
 

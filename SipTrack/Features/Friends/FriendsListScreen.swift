@@ -15,13 +15,9 @@ struct FriendsListScreen: View {
 
 /// What the friends list draws, from values. A `List`, for the swipe.
 struct FriendsListContent: View {
-    private let snapshot: FriendsSnapshot
-    private let handlers: FriendsRowHandlers
-
-    init(snapshot: FriendsSnapshot, handlers: FriendsRowHandlers) {
-        self.snapshot = snapshot
-        self.handlers = handlers
-    }
+    let snapshot: FriendsSnapshot
+    let handlers: FriendsRowHandlers
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         let friends = FriendsLayout.orderedFriends(snapshot.friends, liveUids: snapshot.liveUids)
@@ -33,13 +29,16 @@ struct FriendsListContent: View {
                         .listRowBackground(DSColor.surface)
                 }
                 ForEach(friends, id: \.uid) { friend in
-                    PersonRow(friend, isLive: snapshot.liveUids.contains(friend.uid), handlers: handlers)
+                    PersonRow(profile: friend, isLive: snapshot.liveUids.contains(friend.uid), handlers: handlers)
                         .listRowInsets(EdgeInsets())
                         .listRowBackground(DSColor.surface)
                         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                            Button("Remove", role: .destructive) {
+                            // No destructive role: it takes the row away on the tap, and
+                            // this only asks. The red is the one the role gives.
+                            Button("Remove") {
                                 handlers.remove(friend)
                             }
+                            .tint(.red)
                             .disabled(handlers.isBusy(friend))
                         }
                 }
@@ -61,6 +60,7 @@ struct FriendsListContent: View {
         .listStyle(.insetGrouped)
         .scrollContentBackground(.hidden)
         .background(DSColor.background)
+        .animation(reduceMotion ? nil : DSMotion.travel, value: [friends, snapshot.blocked].map { $0.map(\.uid) })
     }
 
     private func header(_ title: String) -> some View {

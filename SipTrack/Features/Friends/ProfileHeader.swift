@@ -3,11 +3,7 @@ import SwiftUI
 /// The top of a person's profile, and of the add-friend sheet: their photo, their name and
 /// their @username. With no name, the @username is the title.
 struct ProfileHeader: View {
-    private let profile: FriendProfile
-
-    init(_ profile: FriendProfile) {
-        self.profile = profile
-    }
+    let profile: FriendProfile
 
     var body: some View {
         VStack(spacing: DSSpacing.s) {

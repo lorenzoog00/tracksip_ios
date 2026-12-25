@@ -23,7 +23,7 @@ struct FoodSheet: View {
                         .padding(.vertical, DSSpacing.l)
                         .background(DSColor.surface, in: RoundedRectangle(cornerRadius: DSRadius.card, style: .continuous))
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(DSPlainButtonStyle())
                 }
             }
             .padding(.horizontal, DSSpacing.m)

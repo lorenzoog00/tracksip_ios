@@ -15,6 +15,9 @@ struct NightHill: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var isDrawn = false
 
+    /// How long the line takes to run from the night's start to its close.
+    private static let drawIn = Animation.easeInOut(duration: 0.9)
+
     /// - Parameter curve: The night's BAC; nil or empty with no drinks.
     init(curve: BACPath?) {
         let samples = curve?.samples ?? []
@@ -70,7 +73,7 @@ struct NightHill: View {
             }
         }
         .onAppear {
-            withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.9)) { isDrawn = true }
+            withAnimation(reduceMotion ? nil : Self.drawIn) { isDrawn = true }
         }
         .accessibilityHidden(true)
     }

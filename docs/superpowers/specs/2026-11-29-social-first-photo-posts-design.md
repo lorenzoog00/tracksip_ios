@@ -169,8 +169,8 @@ cards go. *(Claude's call: night cards leave the feed, reachable from this row.)
   small rounded inset with a white edge; tapping it swaps the two with a spring.
   Double-tapping the photo sends the default reaction, with a haptic, and a big 🍻 pops on
   the photo and fades (a plain fade under Reduce Motion; owner's call, 2026-11-30).
-  Pinching grows the photo above the dimmed feed and springs back on release; no
-  double-tap zoom.
+  Pinching grows and moves the photo inside its frame, under the fingers, and it eases back
+  on release (like BeReal; owner's call, 2026-12-25); no double-tap zoom.
 - **Stamp:** bottom-left, on a dark frosted chip: `🍸 Margarita · drink 3 · 0.061%`. The
   BAC is coloured by stage, with no stage word. With "Show BAC on my photos" off it is
   `🍸 Margarita · drink 3`. With no drinks yet it is `Night just started`.

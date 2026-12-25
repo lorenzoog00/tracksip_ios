@@ -97,7 +97,7 @@ struct CountryDetectedSheet: View {
     private func unknown(code: String, name: String) -> some View {
         VStack(alignment: .leading, spacing: DSSpacing.m) {
             DSListGroup {
-                CountryRow(flag: Self.flagEmoji(for: code), name: name,
+                CountryRow(flag: PhoneNumbers.flag(code), name: name,
                            detail: Text("No drink-drive data on file").foregroundStyle(DSColor.danger),
                            note: nil)
             }
@@ -115,13 +115,6 @@ struct CountryDetectedSheet: View {
 
     private var dontCheckAgain: some View {
         OnboardingTextButton(String(localized: "Don't check again"), action: onDontAskAgain)
-    }
-
-    private static func flagEmoji(for code: String) -> String {
-        code.uppercased().unicodeScalars.compactMap { scalar -> String? in
-            guard scalar.value >= 65, scalar.value <= 90 else { return nil }
-            return UnicodeScalar(127397 + scalar.value).map { String($0) }
-        }.joined()
     }
 }
 

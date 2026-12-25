@@ -10,10 +10,10 @@ struct ToastCard: View {
     let focusChanged: (Bool) -> Void
     let moved: (CGRect) -> Void
 
-    /// Which part of the toast VoiceOver is on.
+    /// Which part of which toast VoiceOver is on: the next toast's message is a new place.
     nonisolated private enum Focus: Hashable {
-        case message
-        case action
+        case message(UUID)
+        case action(UUID)
     }
 
     @AccessibilityFocusState private var focus: Focus?
@@ -30,7 +30,9 @@ struct ToastCard: View {
     }
 
     var body: some View {
-        row
+        // One pill for as long as toasts follow each other: what it says fades over to the
+        // next, and the pill eases to its width.
+        ZStack { row.id(toast.id).transition(.opacity) }
             .padding(.leading, DSSpacing.m)
             .padding(.trailing, toast.action != nil && !stacksAction ? DSSpacing.xxs : DSSpacing.m)
             .frame(minHeight: DSSize.touchTarget)
@@ -39,6 +41,7 @@ struct ToastCard: View {
             .shadow(color: .black.opacity(0.4), radius: DSSpacing.s, y: DSSpacing.xs)
             .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .global) }) { cardFrame = $0 }
             .onChange(of: cardFrame, initial: true) { _, frame in moved(frame) }
+            .onChange(of: toast.id) { moved(cardFrame) }
             .padding(.horizontal, DSSpacing.m)
             .padding(.bottom, DSSpacing.xs)
             // Up for as long as VoiceOver is on it.
@@ -78,7 +81,7 @@ struct ToastCard: View {
             .fixedSize(horizontal: false, vertical: true)
             // Room above and below a message that wraps; one line sits in the pill.
             .padding(.vertical, DSSpacing.s)
-            .accessibilityFocused($focus, equals: Focus.message)
+            .accessibilityFocused($focus, equals: Focus.message(toast.id))
             .modifier(ToastMagicTap(perform: magicTap))
     }
 
@@ -96,10 +99,10 @@ struct ToastCard: View {
                     .frame(minWidth: DSSize.touchTarget, minHeight: DSSize.touchTarget)
                     .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(DSPlainButtonStyle())
             // First to get its room in the row; the message takes what is left.
             .layoutPriority(1)
-            .accessibilityFocused($focus, equals: Focus.action)
+            .accessibilityFocused($focus, equals: Focus.action(toast.id))
             .modifier(ToastMagicTap(perform: magicTap))
         }
     }

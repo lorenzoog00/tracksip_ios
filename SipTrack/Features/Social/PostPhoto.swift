@@ -3,7 +3,7 @@ import UIKit
 
 /// A post's photos, like BeReal: the big one with the small one inset in a corner (tap the
 /// inset to swap the two, drag it anywhere and it settles in the nearest corner), held to see
-/// the big one whole, pinched to grow it over the feed (the inset steps aside meanwhile),
+/// the big one whole, pinched to grow and move it in its frame (the inset steps aside meanwhile),
 /// double tapped to react. Its stamp is a row under it (`PostStamp`). Swaps, moves and
 /// holds are this viewer's own and never saved. One element for VoiceOver, with an
 /// action for each of those.
@@ -14,7 +14,7 @@ struct PostPhoto: View {
     /// Changes with each double tap: the 🍻 pops on the photo.
     let pop: Int
     let onDoubleTap: () -> Void
-    /// A pinch began (true) or ended (false).
+    /// Two fingers are on the photo (true), or left it (false).
     let onZoom: (Bool) -> Void
     /// Where this photo is among its night's, in the card's pager; nil when it is the only one.
     var pager: PhotoPager? = nil
@@ -33,13 +33,14 @@ struct PostPhoto: View {
     @State private var movedCorner: PostInsetCorner?
     private var corner: PostInsetCorner { movedCorner ?? initialCorner }
     @GestureState(reset: PostInsetDrag.reset) private var drag: PostInsetDrag? = nil
-    /// The lift that ends a drag of the inset isn't a tap.
+    /// The lift that ends a drag of the inset, or a pinch, isn't a tap.
     @State private var dragEndedAt: Date?
     /// A pinch ran during this drag of the inset: its finger isn't moving the photo.
     @State private var dragSawPinch = false
     @State private var pinchHides = false
-    @GestureState(resetTransaction: Transaction(animation: .spring(response: 0.35, dampingFraction: 0.82)))
-    private var pinch: PhotoPinch? = nil
+    @State private var zoom = PhotoZoom()
+    @State private var pinching = false
+    @State private var letGo: (from: PhotoZoom, at: Date)?
     /// Reloads asked for per photo, and the photos that couldn't load.
     @State private var reloads: [URL: Int] = [:]
     @State private var failed: Set<URL> = []
@@ -54,27 +55,15 @@ struct PostPhoto: View {
         Color.clear
             .aspectRatio(3 / 4, contentMode: .fit)
             .frame(maxWidth: .infinity)
-            .overlay { GeometryReader { layers(in: $0.size) } }
+            .overlay {
+                GeometryReader { proxy in layers(in: proxy.size).gesture(pinchGesture(in: proxy.size)) }
+            }
             .overlay { ReactionPop(trigger: pop, reduceMotion: reduceMotion) }
             .clipShape(shape)
             .contentShape(shape)
             // The hold is each photo's own, under this: a tap lifts before the hold shows,
             // so a double tap reacts and never hides the small photo.
             .onTapGesture(count: 2, perform: onDoubleTap)
-            .simultaneousGesture(pinchGesture)
-            .scaleEffect(pinch?.scale ?? 1, anchor: pinch?.anchor ?? .center)
-            .shadow(color: .black.opacity(pinch == nil ? 0 : 0.45), radius: pinch == nil ? 0 : DSSpacing.l,
-                    y: pinch == nil ? 0 : DSSpacing.xs)
-            // The rest of the feed dims behind a pinched photo, deeper as it grows.
-            .background {
-                if let pinch {
-                    Color.black
-                        .opacity(PhotoPinch.dim(for: pinch.scale))
-                        .frame(width: 6000, height: 6000)
-                        .allowsHitTesting(false)
-                        .accessibilityHidden(true)
-                }
-            }
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(failed.isEmpty ? accessibilityText : String(localized: "\(accessibilityText), photo didn't load"))
             .accessibilityValue(pager.map { String(localized: "Photo \($0.index + 1) of \($0.count)") } ?? "")
@@ -84,18 +73,15 @@ struct PostPhoto: View {
             .onChange(of: focused) { _, focused in
                 if !focused, wholeForVoiceOver { wholeForVoiceOver = false }
             }
-            .onChange(of: pinch == nil) { _, ended in
-                onZoom(!ended)
-                fade { pinchHides = !ended }
-            }
             // Notification Center, a call or the app leaving takes the touch.
             .onChange(of: scenePhase) { _, phase in
-                if phase != .active { holding = false }
+                if phase != .active { (holding, dragSawPinch) = (false, false) }
             }
             .onDisappear {
                 holding = false
                 wholeForVoiceOver = false
-                onZoom(false)
+                if pinching { onZoom(false) }
+                (pinching, pinchHides, zoom) = (false, false, PhotoZoom())
             }
     }
 
@@ -156,18 +142,34 @@ struct PostPhoto: View {
                 if !small || !pressing { press(pressing) }
             })
             .opacity(small && insetHidden ? 0 : 1)
+            // On its own: fingers down start a hold first, whose fade waits.
+            .opacity(small && pinchHides ? 0 : 1)
+            .scaleEffect(small ? 1 : zoom.scale, anchor: .topLeading)
             .offset(x: rect.minX, y: rect.minY)
+            .offset(small ? .zero : zoom.offset)
             .zIndex(small ? 1 : 0)
     }
 
     // MARK: - Gestures
 
-    /// Two fingers grow the photo about where they first came down.
-    private var pinchGesture: some Gesture {
-        MagnifyGesture(minimumScaleDelta: 0.01)
-            .updating($pinch) { value, pinch, _ in
-                pinch = PhotoPinch(scale: PhotoPinch.scale(for: value.magnification), anchor: value.startAnchor)
-            }
+    /// Two fingers grow the photo under them and carry it along; it goes back when they leave.
+    private func pinchGesture(in size: CGSize) -> PhotoPinchGesture {
+        PhotoPinchGesture {
+            if let letGo { zoom = letGo.from.back(after: Date().timeIntervalSince(letGo.at)) }
+            pinching = true
+            onZoom(true)
+        } onMoved: { factor, from, to in
+            zoom = zoom.moved(by: factor, from: from, to: to, in: size)
+            // A pinch inward never makes it bigger, and hides nothing.
+            if zoom.scale > 1.01, !pinchHides { fade { pinchHides = true } }
+        } onEnded: {
+            letGo = reduceMotion ? nil : (zoom, Date())
+            dragEndedAt = Date()
+            pinching = false
+            fade { pinchHides = false }
+            withAnimation(reduceMotion ? nil : PhotoZoom.back) { zoom = PhotoZoom() }
+            onZoom(false)
+        }
     }
 
     /// The finger down on the big photo: the small one fades out once the press has lasted
@@ -178,7 +180,7 @@ struct PostPhoto: View {
             if holding { fade { holding = false } }
             return
         }
-        let wait = Animation.easeOut(duration: reduceMotion ? 0 : PostWholePhoto.fade)
+        let wait = Animation.easeOut(duration: PostWholePhoto.fade)
             .delay(PostWholePhoto.minimumPressSeconds)
         withAnimation(wait) { holding = true }
     }
@@ -186,16 +188,12 @@ struct PostPhoto: View {
     /// The big photo shrinks into the inset while the inset grows to fill the frame.
     private func swap() {
         services.haptic(.selection)
-        if reduceMotion {
-            swapped.toggle()
-        } else {
-            withAnimation(.spring(response: 0.4, dampingFraction: 0.8)) { swapped.toggle() }
-        }
+        withAnimation(reduceMotion ? nil : DSMotion.travel) { swapped.toggle() }
     }
 
-    /// A tap on the inset swaps; the lift that ends a drag of it doesn't.
+    /// A tap on the inset swaps; the lift that ends a drag of it, or a pinch, doesn't.
     private func tapInset() {
-        if let ended = dragEndedAt, Date().timeIntervalSince(ended) < 0.5 { return }
+        if pinching || dragEndedAt.map({ Date().timeIntervalSince($0) < 0.5 }) == true { return }
         swap()
     }
 
@@ -206,16 +204,16 @@ struct PostPhoto: View {
             .updating($drag) { value, drag, _ in
                 if drag == nil { drag = PostInsetDrag(reduceMotion: reduceMotion) }
                 // A pinch that began with a finger on the inset grows the photo; the inset stays.
-                guard pinch == nil else { return }
+                guard !pinching else { return }
                 drag?.offset = corner.dragOffset(value.translation, from: topLeft, in: size)
             }
             .onChanged { _ in
-                if pinch != nil, !dragSawPinch { dragSawPinch = true }
+                if pinching, !dragSawPinch { dragSawPinch = true }
             }
             .onEnded { value in
                 dragEndedAt = Date()
                 defer { dragSawPinch = false }
-                guard !dragSawPinch, pinch == nil else { return }
+                guard !dragSawPinch, !pinching else { return }
                 settle(in: corner.settled(projected: value.predictedEndTranslation, from: topLeft, in: size))
             }
     }
@@ -233,13 +231,9 @@ struct PostPhoto: View {
         UIAccessibility.post(notification: .announcement, argument: String(localized: "Small photo \(corner.spokenName)"))
     }
 
-    /// The small photo fades out or back in; at once under Reduce Motion.
+    /// The small photo fades out or back in.
     private func fade(_ change: () -> Void) {
-        if reduceMotion {
-            change()
-        } else {
-            withAnimation(.easeOut(duration: PostWholePhoto.fade), change)
-        }
+        withAnimation(.easeOut(duration: PostWholePhoto.fade), change)
     }
 
     /// React, swap, show it whole, move the small photo, and reload one that didn't load
@@ -278,6 +272,14 @@ struct PhotoPager {
     let select: (Int) -> Void
 
     var count: Int { posts.count }
+
+    /// The photo on show and those a swipe away: their threads are held (`PhotoPostCard`), so
+    /// their reactions and comments are in before the swipe.
+    var nearby: [NightKey] {
+        posts.indices.filter { abs($0 - index) <= 1 }.map { page in
+            NightKey(owner: posts[page].owner, startedAt: posts[page].startedAt, photoId: posts[page].id)
+        }
+    }
 }
 
 /// A night's photos as one card: holds which one is on show and hands `card` the photo with
@@ -291,9 +293,9 @@ struct NightPhotoCarousel<Card: View>: View {
     @State private var index = 0
 
     var body: some View {
-        if let first = pages.first {
+        if !pages.isEmpty {
             let shown = min(index, pages.count - 1)
-            card(pages.indices.contains(shown) ? pages[shown] : first,
+            card(pages[shown],
                  pages.count > 1 ? PhotoPager(posts: pages.map(\.post), index: shown, select: select) : nil)
         }
     }
@@ -303,24 +305,22 @@ struct NightPhotoCarousel<Card: View>: View {
     }
 }
 
-extension PhotoStamp {
-    /// What a post says about its drink.
-    nonisolated init(_ post: PhotoPost) {
-        self.init(drinkName: post.drinkName, drinkIcon: post.drinkIcon, drinkNumber: post.drinkNumber, bac: post.bac)
-    }
-}
-
-/// A post's big photo at a small size, loaded like the feed's.
-struct PostPhotoThumb: View {
+/// A post's big photo, small, loaded like the feed's: the two photos of a ¡Salud!.
+struct PostThumb: View {
     let post: PhotoPost
     let width: CGFloat
 
     @Environment(\.displayScale) private var displayScale
 
     var body: some View {
+        let shape = RoundedRectangle(cornerRadius: DSRadius.inner, style: .continuous)
         PostPhotoImage(source: post.feedMain, preview: post.preview,
                        pixels: FeedPhotoLoader.pixels(forWidth: width, scale: displayScale), small: true,
                        reload: 0, onRetry: {}, onFailedChange: { _ in })
+            .frame(width: width, height: width * 4 / 3)
+            .clipShape(shape)
+            .overlay { shape.strokeBorder(DSColor.textPrimary, lineWidth: DSSize.hairline) }
+            .accessibilityHidden(true)
     }
 }
 
@@ -342,17 +342,11 @@ private struct PostPhotoImage: View {
     /// True when the failure placeholder comes up, false when it goes.
     let onFailedChange: (Bool) -> Void
 
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.socialServices) private var services
     /// The photo as loaded here, and for which key: one that lands after the size changed
     /// never shows.
-    @State private var loaded: Loaded?
+    @State private var loaded: (key: String, image: UIImage)?
     @State private var failed = false
-
-    private struct Loaded {
-        let key: String
-        let image: UIImage
-    }
 
     private var key: String { FeedPhotoLoader.key(source.url, pixels: pixels) }
 
@@ -363,26 +357,26 @@ private struct PostPhotoImage: View {
 
     var body: some View {
         let photo = self.photo
-        let blurred = photo == nil ? preview.flatMap { services.preview($0, source.postedURL) } : nil
+        // Kept under a photo that loaded here: with both of them half faded, the dark behind
+        // would show through.
+        let blurred = photo == nil || loaded != nil ? preview.flatMap { services.preview($0, source.postedURL) } : nil
         ZStack {
+            if let blurred {
+                Image(uiImage: blurred)
+                    .resizable()
+                    .scaledToFill()
+            }
             if let photo {
                 Image(uiImage: photo)
                     .resizable()
                     .scaledToFill()
                     .transition(.opacity)
-            } else {
-                if let blurred {
-                    Image(uiImage: blurred)
-                        .resizable()
-                        .scaledToFill()
-                }
-                if failed {
-                    failure
-                        .onAppear { onFailedChange(true) }
-                        .onDisappear { onFailedChange(false) }
-                } else if blurred == nil {
-                    SkeletonSweepBand()
-                }
+            } else if failed {
+                failure
+                    .onAppear { onFailedChange(true) }
+                    .onDisappear { onFailedChange(false) }
+            } else if blurred == nil {
+                SkeletonSweepBand()
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -402,8 +396,8 @@ private struct PostPhotoImage: View {
         do {
             let image = try await services.loadPhoto(source, pixels)
             guard !Task.isCancelled else { return }
-            withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) {
-                loaded = Loaded(key: key, image: image)
+            withAnimation(DSMotion.fade) {
+                loaded = (key: key, image: image)
             }
         } catch {
             guard !Task.isCancelled else { return }
@@ -473,17 +467,22 @@ private struct ReactionPop: View {
     }
 
     private var pop: some View {
-        Text(PhotoDoubleTap.reaction.emoji)
+        // The 🍻's size before it pops in.
+        let small: CGFloat = reduceMotion ? 2 : 0.8
+        return Text(PhotoDoubleTap.reaction.emoji)
             .dsText(.display)
             .dynamicTypeSize(.large)
             .shadow(color: .black.opacity(0.35), radius: DSSpacing.s, y: DSSpacing.xxs)
-            .keyframeAnimator(initialValue: Frame(scale: reduceMotion ? 2 : 0.8, opacity: 0),
+            .keyframeAnimator(initialValue: Frame(scale: small, opacity: 0),
                               trigger: trigger) { content, frame in
                 content
                     .scaleEffect(frame.scale)
                     .opacity(frame.opacity)
-            } keyframes: { _ in
+            } keyframes: { current in
                 KeyframeTrack(\.scale) {
+                    // The last pop left it big: out of sight it starts small again, and one still
+                    // showing goes on from where it is.
+                    MoveKeyframe(current.opacity > 0 ? current.scale : small)
                     SpringKeyframe(reduceMotion ? 2 : 2.3, duration: 0.25, spring: .bouncy)
                     SpringKeyframe(2, duration: 0.2)
                     LinearKeyframe(2, duration: 0.35)
@@ -495,7 +494,5 @@ private struct ReactionPop: View {
                     LinearKeyframe(0, duration: 0.3)
                 }
             }
-            .allowsHitTesting(false)
-            .accessibilityHidden(true)
     }
 }

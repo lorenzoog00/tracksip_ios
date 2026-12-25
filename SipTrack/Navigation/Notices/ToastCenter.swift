@@ -91,7 +91,6 @@ final class ToastCenter: ObservableObject {
         queue.show(toast.id, duration: duration, now: Date())
         up = toast
         publishDrawn()
-        scheduleExpiry()
         // Queued behind what VoiceOver is already saying, such as the screen a closing
         // camera lands on, rather than cutting it off. Over a sheet or the camera the toast
         // has no button, so its button isn't named either.
@@ -163,10 +162,13 @@ final class ToastCenter: ObservableObject {
         publishDrawn()
     }
 
-    /// Puts on screen the toast that draws now (`ToastLayering`). The window comes up first,
-    /// so a toast comes in on a window already on screen.
+    /// Puts on screen the toast that draws now (`ToastLayering`), its time running only while
+    /// it does. The window comes up first, so a toast comes in on a window already on screen.
     private func publishDrawn() {
-        let drawn = ToastLayering.draws(noticeUp: noticeUp, walled: walled) ? up : nil
+        let draws = ToastLayering.draws(noticeUp: noticeUp, walled: walled)
+        queue.setDrawn(draws, now: Date())
+        scheduleExpiry()
+        let drawn = draws ? up : nil
         guard drawn?.id != current?.id else { return }
         ToastWindow.setDrawing(drawn != nil)
         // Known before the toast's first frame, so one raised over a sheet or the camera

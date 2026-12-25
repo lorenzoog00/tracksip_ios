@@ -26,6 +26,7 @@ struct MorningCheckInContent: View {
     var actions = Actions()
     @State private var selected: Set<Symptom>
     @Environment(\.playHaptic) private var playHaptic
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     init(model: Model, actions: Actions = Actions(), selected: Set<Symptom> = []) {
         self.model = model
@@ -73,6 +74,8 @@ struct MorningCheckInContent: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.top, DSSpacing.s)
         }
+        // What stands in the button's place is taller than it: the line under it moves along.
+        .animation(reduceMotion ? nil : DSMotion.travel, value: model.status)
         .dsScreenColumn()
     }
 
@@ -92,6 +95,7 @@ struct MorningCheckInContent: View {
             .padding(DSSpacing.m)
             .background(on ? DSColor.primaryFill : DSColor.surface,
                         in: RoundedRectangle(cornerRadius: DSRadius.card, style: .continuous))
+            .animation(DSMotion.snap, value: on)
         }
         .buttonStyle(DSPlainButtonStyle())
         .accessibilityLabel(symptom.label)

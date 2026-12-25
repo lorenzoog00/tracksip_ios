@@ -65,7 +65,7 @@ struct RecapShotInset: View {
                     .position(x: rect.midX, y: rect.midY)
             }
             .frame(width: page.width, height: page.height)
-            .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: drag == nil)
+            .animation(reduceMotion ? nil : PostInsetDrag.settle, value: drag == nil)
             .animation(reduceMotion ? nil : PostInsetDrag.settle, value: overTrash)
         }
         .ignoresSafeArea()

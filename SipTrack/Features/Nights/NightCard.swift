@@ -33,22 +33,12 @@ nonisolated enum NightCardFace: Equatable {
 /// `photo` is drawn edge to edge under the text of the photos face, and not at all on the
 /// other two.
 struct NightCard<Photo: View>: View {
-    private let date: String
-    private let name: String
-    private let face: NightCardFace
-    private let size: CGSize
-    private let curve: BACPath?
-    private let photo: Photo
-
-    init(date: String, name: String, face: NightCardFace, size: CGSize, curve: BACPath? = nil,
-         @ViewBuilder photo: () -> Photo) {
-        self.curve = curve
-        self.date = date
-        self.name = name
-        self.face = face
-        self.size = size
-        self.photo = photo()
-    }
+    let date: String
+    let name: String
+    let face: NightCardFace
+    let size: CGSize
+    var curve: BACPath? = nil
+    @ViewBuilder let photo: Photo
 
     private var shape: RoundedRectangle {
         RoundedRectangle(cornerRadius: DSRadius.card, style: .continuous)
@@ -172,7 +162,7 @@ struct NightCard<Photo: View>: View {
                                 .frame(height: DSSize.progressLine)
                         }
                     }
-                    .animation(.easeInOut(duration: 0.3), value: showing)
+                    .animation(DSMotion.fade, value: showing)
                     .accessibilityHidden(true)
                 }
             }

@@ -58,17 +58,6 @@ nonisolated struct ThreadComment: Identifiable, Equatable {
     /// Sent but not yet confirmed by the server.
     var isPending: Bool = false
 
-    init(id: String, uid: String, username: String, text: String,
-         mentions: [ThreadMention], at: Date, isPending: Bool = false) {
-        self.id = id
-        self.uid = uid
-        self.username = username
-        self.text = text
-        self.mentions = mentions
-        self.at = at
-        self.isPending = isPending
-    }
-
     /// A comment row from Firestore or a callable. `uid` and `username` may be
     /// absent (addComment returns neither); they fall back to the given values.
     static func parse(_ row: [String: Any], uid fallbackUid: String = "",

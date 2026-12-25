@@ -53,7 +53,12 @@ struct ReactionPills: View {
                 }
             }
             .socialPill(selected: isMine)
-            .overlay { ReactionBurst(color: reaction.tint, trigger: bursts[reaction] ?? 0) }
+            .overlay {
+                // A new shot for each of my reactions, which plays once as it appears.
+                if let shot = bursts[reaction] {
+                    ReactionBurst(color: reaction.tint).id(shot)
+                }
+            }
         }
         .buttonStyle(DSPlainButtonStyle())
         .accessibilityLabel("\(reaction.spokenName), \(count)")
@@ -62,7 +67,8 @@ struct ReactionPills: View {
 
     /// The same reaction takes it back, another replaces it: the counts move at once.
     private func react(_ reaction: Reaction) {
-        services.haptic(.selection)
+        // The same tap in the hand as a double tap's; quieter taking it back.
+        services.haptic(mine == reaction ? .selection : .light)
         if mine != reaction && !reduceMotion {
             pulses[reaction, default: 0] &+= 1
             bursts[reaction, default: 0] &+= 1
@@ -71,7 +77,7 @@ struct ReactionPills: View {
     }
 
     private var change: Animation {
-        reduceMotion ? .easeInOut(duration: 0.2) : .spring(response: 0.38, dampingFraction: 0.68)
+        reduceMotion ? DSMotion.fade : DSMotion.snap
     }
 }
 
@@ -93,40 +99,20 @@ extension View {
     }
 }
 
-/// A short ring of particles flying out of a reaction, in its colour, each time `trigger`
-/// changes. Nothing shows between bursts.
+/// A short ring of particles flying out of a reaction, in its colour, once, as it appears.
+/// Nothing shows after.
 private struct ReactionBurst: View {
-    let color: Color
-    let trigger: Int
-
-    var body: some View {
-        // A new shot for each trigger, which plays once as it appears.
-        if trigger > 0 {
-            BurstShot(color: color)
-                .id(trigger)
-                .allowsHitTesting(false)
-                .accessibilityHidden(true)
-        }
-    }
-}
-
-private struct BurstShot: View {
     let color: Color
     @State private var progress = 0.0
 
     private static let particles = 10
     private static let distance = DSSpacing.xl
+    /// How long a particle takes to fly out and fade.
+    private static let flight: TimeInterval = 0.6
 
     var body: some View {
-        burst(progress)
-            .onAppear {
-                withAnimation(.easeOut(duration: 0.6)) { progress = 1 }
-            }
-    }
-
-    private func burst(_ progress: Double) -> some View {
         let reach = Self.distance * CGFloat(progress)
-        return ZStack {
+        ZStack {
             Circle()
                 .stroke(color.opacity(0.7 * (1 - progress)), lineWidth: DSSize.hairline)
                 .frame(width: DSSize.pill, height: DSSize.pill)
@@ -139,6 +125,11 @@ private struct BurstShot: View {
                     .offset(x: CGFloat(cos(angle)) * reach, y: CGFloat(sin(angle)) * reach)
                     .opacity(1 - progress)
             }
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+        .onAppear {
+            withAnimation(.easeOut(duration: Self.flight)) { progress = 1 }
         }
     }
 }

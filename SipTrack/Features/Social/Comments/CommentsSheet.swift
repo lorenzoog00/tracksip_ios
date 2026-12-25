@@ -51,7 +51,7 @@ struct CommentsSheet: View {
                     react: { reaction in Task { await store.react(reaction) } },
                     send: send,
                     delete: { comment in
-                        services.haptic(.warning)
+                        services.haptic(.light)
                         Task { await store.delete(comment) }
                     },
                     report: { reportTarget = $0 },

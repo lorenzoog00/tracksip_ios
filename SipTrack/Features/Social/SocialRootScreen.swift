@@ -63,6 +63,9 @@ struct SocialRootScreen: View {
     /// Holds a friend link back while the phone prompt animates away (see
     /// `holdFriendLinkWhilePromptCloses`).
     @State private var friendLinkTask: Task<Void, Never>?
+    /// The last friend link, for its sheet to show until it has gone: closing it empties the
+    /// router's at once.
+    @State private var lastFriendLink = ""
     /// Changing this rebuilds the navigation stack: every pushed screen pops and
     /// every sheet presented inside it closes.
     @State private var stackID = UUID()
@@ -89,20 +92,23 @@ struct SocialRootScreen: View {
         NavigationStack {
             Group {
             switch stage {
+            // Nothing in the navigation bar of these: the content starts under the status bar.
             case .signedOut:
-                signedOut
+                SocialSignedOutContent()
+                    .navigationTitle("Social")
+                    .toolbar(.hidden, for: .navigationBar)
             case .connecting:
-                connecting
+                SocialConnectingContent()
+                    .toolbar(.hidden, for: .navigationBar)
             case .couldNotConnect:
-                couldNotConnect
+                SocialCouldNotConnectContent { friends.retryProfileConnection() }
+                    .toolbar(.hidden, for: .navigationBar)
             case .chooseUsername:
                 ChooseUsernameView(mode: .create)
             case .feed:
                 feed
                     .sheet(isPresented: friendLinkBinding) {
-                        if let name = router.pendingFriendLink {
-                            AddFriendSheet(username: name)
-                        }
+                        AddFriendSheet(username: router.pendingFriendLink ?? lastFriendLink)
                     }
                     // Any way it closes counts as answered, a swipe down included.
                     .sheet(isPresented: $showPhonePrompt, onDismiss: { markPhonePromptAnswered() }) {
@@ -121,8 +127,10 @@ struct SocialRootScreen: View {
                     // two sheets never collide. The hold starts here too, in the same
                     // update, so the render that sees the prompt closing doesn't
                     // already present the link.
-                    .onChange(of: router.pendingFriendLink) { _, name in
-                        guard name != nil, showPhonePrompt else { return }
+                    .onChange(of: router.pendingFriendLink, initial: true) { _, name in
+                        guard let name else { return }
+                        lastFriendLink = name
+                        guard showPhonePrompt else { return }
                         markPhonePromptAnswered()
                         holdFriendLinkWhilePromptCloses()
                         showPhonePrompt = false
@@ -145,6 +153,8 @@ struct SocialRootScreen: View {
             // On every Social root state, above the feed's Live now row; on the feed, with
             // the bell beside it. Only the root has the row: pushed screens never show it.
             .liveNightPill(bellAction: stage == .feed ? { showsActivity = true } : nil)
+            // One screen fades to the next, the top bar with it.
+            .animation(DSMotion.fade, value: stage)
             .endsAboveAppTabBar()
         }
         .id(stackID)
@@ -183,26 +193,6 @@ struct SocialRootScreen: View {
             host.friendPhotosLoaded(loaded)
         }
         .modifier(PhotoRejectionNotice(feed: photoFeed))
-    }
-
-    /// Before the profile has loaded: "Connecting…" over two posts still loading.
-    private var connecting: some View {
-        SocialConnectingContent()
-            // Nothing in the navigation bar: the content starts under the status bar.
-            .toolbar(.hidden, for: .navigationBar)
-    }
-
-    /// Signed out after "Not now" on the welcome: what an account brings, and the two ways in.
-    private var signedOut: some View {
-        SocialSignedOutContent()
-            .navigationTitle("Social")
-            .toolbar(.hidden, for: .navigationBar)
-    }
-
-    /// The profile listener failed, or nothing came back in time; FriendsStore keeps trying.
-    private var couldNotConnect: some View {
-        SocialCouldNotConnectContent { friends.retryProfileConnection() }
-            .toolbar(.hidden, for: .navigationBar)
     }
 
     /// Attached to the feed only, so a user still choosing a username sees the sheet after.
@@ -395,8 +385,7 @@ private struct PhotoRejectionNotice: ViewModifier {
     func body(content: Content) -> some View {
         content
             // One turned down before this view existed is still owed.
-            .onAppear { announce() }
-            .onChange(of: feed.lastRejection) { _, _ in announce() }
+            .onChange(of: feed.lastRejection, initial: true) { _, _ in announce() }
     }
 
     private func announce() {

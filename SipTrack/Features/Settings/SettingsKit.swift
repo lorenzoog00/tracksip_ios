@@ -116,13 +116,8 @@ extension SettingsSection where Footer == EmptyView {
 
 /// A group's footer: why the last change failed, in red, or else what the group is for.
 struct SettingsFooterText: View {
-    private let text: String?
-    private let error: String?
-
-    init(_ text: String? = nil, error: String?) {
-        self.text = text
-        self.error = error
-    }
+    var text: String? = nil
+    let error: String?
 
     var body: some View {
         if let error {
@@ -219,13 +214,8 @@ struct SettingsValueLabel: View {
 /// A word in a capsule at the end of a row: what the row does ("Edit", "Allow") or what is
 /// left to do ("Add phone"). Drawn, not a button: the whole row is the button.
 struct SettingsPill: View {
-    private let title: String
-    private let kind: DSPillButtonStyle.Kind
-
-    init(_ title: String, kind: DSPillButtonStyle.Kind = .neutral) {
-        self.title = title
-        self.kind = kind
-    }
+    let title: String
+    var kind: DSPillButtonStyle.Kind = .neutral
 
     var body: some View {
         Text(title)
@@ -239,13 +229,8 @@ struct SettingsPill: View {
 
 /// A row that opens a web page outside the app.
 struct SettingsWebRow: View {
-    private let title: String
-    private let url: URL
-
-    init(_ title: String, url: URL) {
-        self.title = title
-        self.url = url
-    }
+    let title: String
+    let url: URL
 
     var body: some View {
         Link(destination: url) {
@@ -257,17 +242,10 @@ struct SettingsWebRow: View {
 
 /// A row that is one action: Sign out, Remove number. Red only when it deletes.
 struct SettingsActionRow: View {
-    private let title: String
-    private let isDestructive: Bool
-    private let isBusy: Bool
-    private let action: () -> Void
-
-    init(_ title: String, isDestructive: Bool = false, isBusy: Bool = false, action: @escaping () -> Void) {
-        self.title = title
-        self.isDestructive = isDestructive
-        self.isBusy = isBusy
-        self.action = action
-    }
+    let title: String
+    var isDestructive = false
+    var isBusy = false
+    let action: () -> Void
 
     var body: some View {
         Button(action: action) {
@@ -280,7 +258,9 @@ struct SettingsActionRow: View {
                     .dsText(.body, weight: .medium)
                     .foregroundStyle(isDestructive ? DSColor.danger : DSColor.textPrimary)
                     .multilineTextAlignment(.center)
+                    .contentTransition(.opacity)
             }
+            .animation(DSMotion.fade, value: isBusy)
             // Room above and below once the text is larger than the row.
             .padding(.vertical, DSSpacing.xs)
             .frame(maxWidth: .infinity, minHeight: DSSize.rowCompact)
@@ -294,11 +274,7 @@ struct SettingsActionRow: View {
 /// The Getting Started arrow above the row it points at. To scroll to it, give the whole
 /// `SettingsSection` the `.id`: a row inside a group loses its own.
 struct SettingsGuideHint: View {
-    private let title: String
-
-    init(_ title: String) {
-        self.title = title
-    }
+    let title: String
 
     var body: some View {
         Label(title, systemImage: "arrow.down")

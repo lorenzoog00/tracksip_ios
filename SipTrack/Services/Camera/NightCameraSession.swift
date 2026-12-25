@@ -32,7 +32,6 @@ struct TakenShot: Identifiable {
     let stamp: PhotoStamp
 }
 
-
 /// The night camera's capture side: the permission, the two cameras, and the shot on the
 /// preview until Post or ✕. The screen shows it and sends it its intents.
 @MainActor

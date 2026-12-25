@@ -99,14 +99,16 @@ enum ToastWindow {
     }
 
     static func appIsPresenting(in scene: UIWindowScene?) -> Bool {
-        guard let scene else { return false }
-        let appWindows = scene.windows.filter { !($0 is ToastPassthroughWindow) }
-        let appWindow = appWindows.first { $0.isKeyWindow }
-            ?? appWindows.first { $0.windowLevel == .normal }
-        guard let presented = appWindow?.rootViewController?.presentedViewController else {
+        guard let presented = appWindow(in: scene)?.rootViewController?.presentedViewController else {
             return false
         }
         return !presented.isBeingDismissed
+    }
+
+    /// The app's own window, which this one is over.
+    static func appWindow(in scene: UIWindowScene?) -> UIWindow? {
+        let appWindows = scene?.windows.filter { !($0 is ToastPassthroughWindow) } ?? []
+        return appWindows.first { $0.isKeyWindow } ?? appWindows.first { $0.windowLevel == .normal }
     }
 }
 
@@ -146,11 +148,7 @@ private final class ToastHostingController: UIHostingController<ToastLayer> {
     /// presented full screen (a sheet leaves it to the one under it), or the root. One on its
     /// way out no longer counts, so the status bar comes back as the camera closes.
     private var appStatusBarOwner: UIViewController? {
-        guard let scene = view.window?.windowScene else { return nil }
-        let appWindows = scene.windows.filter { !($0 is ToastPassthroughWindow) }
-        let appWindow = appWindows.first { $0.isKeyWindow }
-            ?? appWindows.first { $0.windowLevel == .normal }
-        guard let root = appWindow?.rootViewController else { return nil }
+        guard let root = ToastWindow.appWindow(in: view.window?.windowScene)?.rootViewController else { return nil }
         var owner = root
         var top = root
         while let presented = top.presentedViewController, !presented.isBeingDismissed {
@@ -206,13 +204,13 @@ private struct ToastLayer: View {
                           run: { center.run($0, of: toast.id) },
                           focusChanged: { center.setFocused($0, on: toast.id) },
                           moved: { ToastWindow.cardMoved(to: $0, of: toast.id) })
-                    // A new id per toast: the newest comes in as the one it replaces goes.
-                    .id(toast.id)
                     .transition(transition(raised: raised))
             }
         }
         .padding(.bottom, center.bottomInset)
         .animation(reduceMotion ? DSMotion.fade : DSMotion.settle, value: center.current?.id)
+        // A sheet opening or closing under it takes its button away or gives it back.
+        .animation(reduceMotion ? DSMotion.fade : DSMotion.settle, value: center.overPresentation)
         // A bar coming or going under a toast that is up (the night screen coming back,
         // Nights and Social switching) moves it there rather than making it jump.
         .animation(reduceMotion ? DSMotion.fade : DSMotion.travel, value: center.bottomInset)

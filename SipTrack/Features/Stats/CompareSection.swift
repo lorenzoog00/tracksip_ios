@@ -11,19 +11,26 @@ struct CompareSection: View {
     @Binding var periodB: ComparePeriod
     let showsCalories: Bool
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             pickers
                 .padding(.bottom, DSSpacing.m)
-            DSStatHero(label: String(localized: "Drinks per night · \(b.label)"), value: StatsFormat.perNight(b),
-                       detail: comparisonLine, tone: .neutral)
-            DSSectionLabel(String(localized: "Breakdown"))
-            CompareTableView(rows: CompareTable.rows(a: a, b: b, showsCalories: showsCalories))
-            if a.totalEvents > 0 || b.totalEvents > 0 {
-                DSSectionLabel(String(localized: "By day of week"))
-                CompareWeekdayCard(a: a, b: b)
+            // Everything a period changes but the pickers, whose labels the menus change.
+            VStack(alignment: .leading, spacing: 0) {
+                DSStatHero(label: String(localized: "Drinks per night · \(b.label)"), value: StatsFormat.perNight(b),
+                           detail: comparisonLine, tone: .neutral)
+                DSSectionLabel(String(localized: "Breakdown"))
+                CompareTableView(rows: CompareTable.rows(a: a, b: b, showsCalories: showsCalories))
+                    .contentTransition(.numericText())
+                if a.totalEvents > 0 || b.totalEvents > 0 {
+                    DSSectionLabel(String(localized: "By day of week"))
+                    CompareWeekdayCard(a: a, b: b)
+                }
             }
+            .contentTransition(.opacity)
+            .animation(reduceMotion ? nil : DSMotion.travel, value: [periodA, periodB])
         }
     }
 

@@ -127,6 +127,31 @@ struct NightStoreTests {
         #expect(night.drinkUndo.entry?.id == second.id)
     }
 
+    @Test func theToastOffersTheNewestOfADrinkAndAGlass() {
+        let night = store()
+        let now = Date()
+        func water(_ id: String, after seconds: Double) -> WaterEntry {
+            WaterEntry(id: id, eventId: "n1", timestamp: now.addingTimeInterval(seconds), volumeMl: 250)
+        }
+        #expect(night.newestUndo(on: "n1") == nil)
+
+        night.drinkUndo.offer(drink("d1", on: "n1"))
+        #expect(night.newestUndo(on: "n1")?.id == "dd1")
+
+        // The drink is still on offer; the glass came after it.
+        night.waterUndo.offer(water("w1", after: 60))
+        #expect(night.newestUndo(on: "n1")?.id == "ww1")
+        #expect(night.newestUndo(on: "n2") == nil)
+
+        // The other way round, the drink is the newest.
+        night.waterUndo.offer(water("w2", after: -60))
+        #expect(night.newestUndo(on: "n1")?.id == "dd1")
+
+        // The newest taken back, what is left is offered for the rest of its time.
+        _ = night.drinkUndo.take()
+        #expect(night.newestUndo(on: "n1")?.id == "ww2")
+    }
+
     @Test func takingAnUndoHandsBackItsLogOnce() {
         let undo = UndoOffer<WaterEntry>()
         undo.offer(WaterEntry(id: "w1", eventId: "n1", timestamp: Date(), volumeMl: 250))

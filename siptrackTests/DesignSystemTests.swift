@@ -76,6 +76,27 @@ struct DesignSystemTests {
         #expect(DSStatGridLayout.rows(count: 3, columns: 1) == [[0], [1], [2]])
     }
 
+    // MARK: - Avatars
+
+    @MainActor @Test func aFaceAlreadySeenIsInTheFirstFrame() throws {
+        func firstFrame(_ photos: AvatarPhotos) throws -> Data {
+            let avatar = DSAvatar(name: "Mariana", colorHex: "#FF8000", photoURL: URL(string: "https://example.com/m.jpg"))
+                .environment(\.avatarPhotos, photos)
+            return try #require(ImageRenderer(content: avatar).uiImage?.pngData())
+        }
+        let face = UIGraphicsImageRenderer(size: CGSize(width: 8, height: 8)).image { context in
+            UIColor.blue.setFill()
+            context.fill(CGRect(x: 0, y: 0, width: 8, height: 8))
+        }
+        let letter = AvatarPhotos(cached: { _, _ in nil }, load: { _, _ in nil })
+        let seen = AvatarPhotos(cached: { _, _ in face }, load: { _, _ in nil })
+        let withLetter = try firstFrame(letter)
+        let again = try firstFrame(letter)
+        let withFace = try firstFrame(seen)
+        #expect(withLetter == again)
+        #expect(withFace != withLetter)
+    }
+
     // MARK: - Controls
 
     @Test func aDisabledControlDoesNotAnswerAPress() {

@@ -17,15 +17,16 @@ struct SummaryScreen: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.playHaptic) private var playHaptic
     @State private var notes = ""
-    @State private var notesSavedAt: Date? = nil
+    @State private var notesSaved = false
     @State private var sharing: SharedItem?
     @State private var sharingVideo: RecapVideoRequest?
     @State private var chartFocus: SummaryChartFocus?
     @State private var destination: SummaryDestination?
     @State private var openedPhoto: OpenedPhoto?
     @State private var story: SummarySnapshot.Story?
+    /// Delete was confirmed: the night goes once this page has.
+    @State private var deletesOnLeaving = false
 
     private var event: NightEvent? { nights.events.first { $0.id == eventId } }
 
@@ -45,7 +46,7 @@ struct SummaryScreen: View {
         )
 
         return ScrollView {
-            SummaryContent(snapshot: snapshot, notes: $notes, notesSaved: notesSavedAt != nil,
+            SummaryContent(snapshot: snapshot, notes: $notes, notesSaved: notesSaved,
                            actions: actions)
         }
         .background(DSColor.background)
@@ -78,10 +79,14 @@ struct SummaryScreen: View {
             // Filling the field from the saved note is not an edit.
             guard newValue != (self.event?.notes ?? "") else { return }
             nightActions.saveNotes(eventId, newValue)
-            notesSavedAt = Date()
+            withAnimation(reduceMotion ? nil : DSMotion.settle) { notesSaved = true }
         }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { refreshStory(for: event) }
+        }
+        .onDisappear {
+            guard deletesOnLeaving else { return }
+            withAnimation(reduceMotion ? nil : DSMotion.settle) { nightActions.delete(eventId) }
         }
     }
 
@@ -90,7 +95,6 @@ struct SummaryScreen: View {
     private var actions: SummaryActions {
         SummaryActions(
             openChart: { moment in
-                if moment != nil { playHaptic(.selection) }
                 chartFocus = SummaryChartFocus(time: moment?.time, relatedTime: moment?.relatedTime)
             },
             open: { destination = $0 },
@@ -166,19 +170,10 @@ struct SummaryScreen: View {
     }
 
     private func confirmDelete() {
-        settings.showNotice(Notice(
-            icon: "trash.fill",
-            tone: .danger,
-            title: String(localized: "Delete this night?"),
-            message: String(localized: "Every drink, water and snack logged that night goes with it. This can't be undone."),
-            actions: [
-                NoticeAction(String(localized: "Delete"), kind: .destructive) {
-                    nightActions.delete(eventId)
-                    dismiss()
-                },
-                NoticeAction(String(localized: "Cancel"), kind: .quiet)
-            ]
-        ))
+        settings.showNotice(.deleteNight {
+            deletesOnLeaving = true
+            dismiss()
+        })
     }
 
     // MARK: Share

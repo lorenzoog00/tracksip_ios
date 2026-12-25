@@ -15,6 +15,7 @@ struct NightBACChartCard: View {
     @State private var isExpanded = false
     /// The scene the full-screen chart turned, while it is up.
     @State private var chartScene: UIWindowScene?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var typeSize
 
     /// The plot's least height full screen, and the widest the hourly log gets beside it.
@@ -33,7 +34,7 @@ struct NightBACChartCard: View {
                 .frame(height: DSSize.chart)
             chartLegend
             NightBACSelection(data: data, selection: selection.wrappedValue)
-            NightBACChartRow(typeSize) {
+            NightBACChartRow {
                 Text("Tap or drag to explore")
                     .dsText(.footnote, color: DSColor.textSecondary)
             } trailing: {
@@ -115,7 +116,7 @@ struct NightBACChartCard: View {
     }
 
     private var chartLegend: some View {
-        NightBACChartRow(typeSize) {
+        NightBACChartRow {
             HStack(spacing: DSSpacing.s) {
                 Label("Estimated BAC", systemImage: "line.diagonal")
                     .foregroundStyle(DSColor.accent)
@@ -155,7 +156,9 @@ struct NightBACChartCard: View {
 
     private func hourButton(_ hour: NightBACChartData.Hour) -> some View {
         let isSelected = data.hour(containing: selection.wrappedValue ?? data.current.date)?.id == hour.id
-        return Button { selection.wrappedValue = hour.firstDrinkTime } label: {
+        return Button {
+            withAnimation(reduceMotion ? nil : DSMotion.snap) { selection.wrappedValue = hour.firstDrinkTime }
+        } label: {
             VStack(alignment: .leading, spacing: DSSpacing.xxs) {
                 Text(NightReview.time(hour.start))
                     .dsText(.body, weight: .semibold)
@@ -167,7 +170,7 @@ struct NightBACChartCard: View {
             .background(isSelected ? DSColor.surfaceRaised : DSColor.surface,
                         in: RoundedRectangle(cornerRadius: DSRadius.inner, style: .continuous))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(DSPlainButtonStyle())
     }
 }
 
@@ -269,14 +272,13 @@ private struct NightBACSelection: View {
     let data: NightBACChartData
     let selection: Date?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         let time = selection.map { min(max($0, data.start), data.end) } ?? data.current.date
         let isFuture = time > data.current.date
         let bac = data.bac(at: time)
         VStack(alignment: .leading, spacing: DSSpacing.xxs) {
-            NightBACChartRow(typeSize) {
+            NightBACChartRow {
                 HStack(spacing: DSSpacing.xs) {
                     Text(NightReview.time(time))
                     if time == data.current.date {
@@ -308,16 +310,9 @@ private struct NightBACSelection: View {
 /// A row of the card, one under the other at the accessibility text sizes, where side by side
 /// the words would break: what it says, then what sits at its end.
 private struct NightBACChartRow<Leading: View, Trailing: View>: View {
-    private let typeSize: DynamicTypeSize
-    private let leading: Leading
-    private let trailing: Trailing
-
-    init(_ typeSize: DynamicTypeSize, @ViewBuilder leading: () -> Leading,
-         @ViewBuilder trailing: () -> Trailing = { EmptyView() }) {
-        self.typeSize = typeSize
-        self.leading = leading()
-        self.trailing = trailing()
-    }
+    @ViewBuilder let leading: Leading
+    @ViewBuilder let trailing: Trailing
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         if typeSize.isAccessibilitySize {

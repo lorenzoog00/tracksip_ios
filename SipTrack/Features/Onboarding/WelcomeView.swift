@@ -13,6 +13,8 @@ struct WelcomeView: View {
     @State private var showsEmail = false
     /// The three lines under the name fade in once, as the launch logo steps aside.
     @State private var featuresShown = false
+    /// Starts once the launch logo has faded out, slow enough to read the lines as they come.
+    private static let featuresFade = Animation.easeOut(duration: 0.5).delay(0.3)
 
     private static let features: [(icon: String, text: String)] = [
         ("chart.line.uptrend.xyaxis", String(localized: "See your estimated BAC as the night goes on")),
@@ -34,6 +36,8 @@ struct WelcomeView: View {
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 actions
             }
+            // An error makes room for itself above the buttons, and the hero moves with them.
+            .animation(reduceMotion ? DSMotion.fade : DSMotion.settle, value: errorMessage)
             .background(DSColor.background.ignoresSafeArea())
             .toolbar(.hidden, for: .navigationBar)
             .navigationDestination(isPresented: $showsEmail) {
@@ -41,14 +45,7 @@ struct WelcomeView: View {
             }
         }
         .tint(DSColor.textPrimary)
-        .onAppear {
-            guard !featuresShown else { return }
-            if reduceMotion {
-                featuresShown = true
-            } else {
-                withAnimation(.easeOut(duration: 0.5).delay(0.3)) { featuresShown = true }
-            }
-        }
+        .onAppear { withAnimation(Self.featuresFade) { featuresShown = true } }
     }
 
     private var hero: some View {
@@ -57,12 +54,10 @@ struct WelcomeView: View {
                 Image("LaunchLogo")
                     .accessibilityHidden(true)
                 Text("Tracksip")
-                    .dsText(.largeTitle)
-                    .foregroundStyle(DSColor.textPrimary)
+                    .dsText(.largeTitle, color: DSColor.textPrimary)
                     .accessibilityAddTraits(.isHeader)
                 Text("Track your nights, pace yourself and share the good moments with friends.")
-                    .dsText(.body)
-                    .foregroundStyle(DSColor.textSecondary)
+                    .dsText(.body, color: DSColor.textSecondary)
                     .multilineTextAlignment(.center)
             }
             VStack(alignment: .leading, spacing: DSSpacing.s) {
@@ -71,14 +66,13 @@ struct WelcomeView: View {
                     HStack(spacing: DSSpacing.s) {
                         DSIconTile(systemName: feature.icon)
                         Text(feature.text)
-                            .dsText(.body)
-                            .foregroundStyle(DSColor.textPrimary)
+                            .dsText(.body, color: DSColor.textPrimary)
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
                 }
             }
             .opacity(featuresShown ? 1 : 0)
-            .offset(y: featuresShown ? 0 : DSSpacing.s)
+            .offset(y: featuresShown || reduceMotion ? 0 : DSSpacing.s)
         }
         .fixedSize(horizontal: false, vertical: true)
         .padding(.horizontal, DSSpacing.xl)
@@ -110,8 +104,7 @@ struct WelcomeView: View {
             .disabled(isLoading)
 
             Text(legal)
-                .dsText(.footnote)
-                .foregroundStyle(DSColor.textTertiary)
+                .dsText(.footnote, color: DSColor.textTertiary)
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
         }

@@ -12,11 +12,9 @@ struct AuthSentAddress: View {
     var body: some View {
         VStack(alignment: .leading, spacing: DSSpacing.xxs) {
             Text(label)
-                .dsText(.footnote)
-                .foregroundStyle(DSColor.textSecondary)
+                .dsText(.footnote, color: DSColor.textSecondary)
             Text(address)
-                .dsText(.headline)
-                .foregroundStyle(DSColor.textPrimary)
+                .dsText(.headline, color: DSColor.textPrimary)
                 .fixedSize(horizontal: false, vertical: true)
         }
         .onboardingField()

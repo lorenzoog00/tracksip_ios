@@ -163,7 +163,7 @@ struct CheersLogicTests {
 
     @Test func outTonightSaysWhoAndForHowLongNeverBAC() {
         #expect(OutTonightCopy.heading(liveCount: 3) == "Out tonight · 3")
-        #expect(OutTonightCopy.heading(liveCount: 0) == LiveNowHeading.title(anyLive: false))
+        #expect(OutTonightCopy.heading(liveCount: 0) == "Out earlier")
         #expect(OutTonightCopy.spokenTimeOut(since: now.addingTimeInterval(-60), now: now) == "out for 1 minute")
         #expect(OutTonightCopy.spokenTimeOut(since: now.addingTimeInterval(-3700), now: now) == "out for 1 hour")
     }

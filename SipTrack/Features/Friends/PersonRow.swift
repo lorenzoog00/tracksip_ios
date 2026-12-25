@@ -5,28 +5,16 @@ import SwiftUI
 /// row opens their profile; holding it offers Report and Block, and Remove friend for a
 /// friend.
 struct PersonRow: View {
-    private let profile: FriendProfile
-    private let detail: String?
-    private let isLive: Bool
-    private let reason: PersonSuggestion.Reason?
-    private let showsDecline: Bool
-    private let handlers: FriendsRowHandlers
-
-    /// - Parameters:
-    ///   - detail: What goes after the @username on the second line: "In your contacts".
-    ///   - isLive: The person has a night running now.
-    ///   - reason: Why the person is suggested, for the profile the row opens.
-    ///   - showsDecline: A request sent to me: an X beside "Accept".
-    init(_ profile: FriendProfile, detail: String? = nil, isLive: Bool = false,
-         reason: PersonSuggestion.Reason? = nil, showsDecline: Bool = false,
-         handlers: FriendsRowHandlers) {
-        self.profile = profile
-        self.detail = detail
-        self.isLive = isLive
-        self.reason = reason
-        self.showsDecline = showsDecline
-        self.handlers = handlers
-    }
+    let profile: FriendProfile
+    /// What goes after the @username on the second line: "In your contacts".
+    var detail: String? = nil
+    /// The person has a night running now.
+    var isLive = false
+    /// Why the person is suggested, for the profile the row opens.
+    var reason: PersonSuggestion.Reason? = nil
+    /// A request sent to me: an X beside "Accept".
+    var showsDecline = false
+    let handlers: FriendsRowHandlers
 
     private var action: FriendRowAction {
         FriendRowAction(handlers.rowState(profile.uid))
@@ -44,6 +32,11 @@ struct PersonRow: View {
             } trailing: {
                 buttons
             }
+            // On the whole row: the chevron comes in as the last button goes.
+            .animation(DSMotion.fade, value: action)
+            .animation(DSMotion.fade, value: handlers.isBusy(profile))
+            // Its place in the list moves with the list, never with the fades above.
+            .geometryGroup()
         }
         .buttonStyle(.dsListRow)
         .accessibilityHint("Opens their profile")
@@ -86,8 +79,10 @@ struct PersonRow: View {
             HStack(spacing: DSSpacing.xs) {
                 Button(title, action: act)
                     .buttonStyle(.dsPill(action == .accept ? .primary : .neutral))
+                    .contentTransition(.opacity)
                     // "Pending" is quieter than the buttons that add someone, and still cancels.
-                    .opacity(busy ? DSOpacity.disabled : action == .pending ? DSOpacity.pressed : 1)
+                    // It looks the same while the request is on its way: "Add" dims once.
+                    .opacity(action == .pending ? DSOpacity.pressed : busy ? DSOpacity.disabled : 1)
                 if showsDecline, action == .accept {
                     DSIconButton(systemName: "xmark", label: String(localized: "Decline"), size: .small, fill: .raised,
                                  action: decline)
@@ -110,18 +105,11 @@ struct PersonRow: View {
 
 /// A contact who is not on Tracksip, with the button that invites them.
 struct ContactInviteRow: View {
-    private let entry: ContactEntry
-    private let isInvited: Bool
-    private let canInvite: Bool
-    private let onInvite: () -> Void
-
-    /// - Parameter canInvite: False without a username: the invite text carries it.
-    init(_ entry: ContactEntry, isInvited: Bool, canInvite: Bool, onInvite: @escaping () -> Void) {
-        self.entry = entry
-        self.isInvited = isInvited
-        self.canInvite = canInvite
-        self.onInvite = onInvite
-    }
+    let entry: ContactEntry
+    let isInvited: Bool
+    /// False without a username: the invite text carries it.
+    let canInvite: Bool
+    let onInvite: () -> Void
 
     var body: some View {
         DSListRow(entry.name, subtitle: Text("Not on Tracksip yet"), titleWeight: .semibold) {
@@ -130,6 +118,8 @@ struct ContactInviteRow: View {
             Button(isInvited ? "Invited" : "Invite", action: onInvite)
                 .buttonStyle(.dsPill)
                 .disabled(isInvited || !canInvite)
+                .contentTransition(.opacity)
+                .animation(DSMotion.fade, value: isInvited)
         }
     }
 }

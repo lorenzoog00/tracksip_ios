@@ -4,19 +4,14 @@ import SwiftUI
 /// A block of Stats that is not a list or a table: a chart and the words round it, on a
 /// surface with the corners of a list group.
 struct StatsCard<Content: View>: View {
-    private let content: Content
-
-    init(@ViewBuilder content: () -> Content) {
-        self.content = content()
-    }
+    @ViewBuilder let content: Content
 
     var body: some View {
         VStack(alignment: .leading, spacing: DSSpacing.s) {
             content
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(DSSpacing.m)
-        .background(DSColor.surface, in: RoundedRectangle(cornerRadius: DSRadius.card, style: .continuous))
+        .dsCard()
     }
 }
 
@@ -202,20 +197,26 @@ struct MonthStepper: View {
     let title: String
     var canGoForward = true
     let onStep: (Int) -> Void
+    @Environment(\.playHaptic) private var playHaptic
 
     var body: some View {
         HStack(spacing: DSSpacing.s) {
-            DSIconButton(systemName: "chevron.left", label: String(localized: "Previous month")) { onStep(-1) }
+            DSIconButton(systemName: "chevron.left", label: String(localized: "Previous month")) { step(-1) }
             Text(title)
                 .dsText(.headline)
                 .foregroundStyle(DSColor.textPrimary)
                 .multilineTextAlignment(.center)
                 .frame(maxWidth: .infinity)
                 .accessibilityAddTraits(.isHeader)
-            DSIconButton(systemName: "chevron.right", label: String(localized: "Next month")) { onStep(1) }
+            DSIconButton(systemName: "chevron.right", label: String(localized: "Next month")) { step(1) }
                 .disabled(!canGoForward)
         }
         .padding(.vertical, DSSpacing.xs)
+    }
+
+    private func step(_ months: Int) {
+        playHaptic(.selection)
+        onStep(months)
     }
 }
 

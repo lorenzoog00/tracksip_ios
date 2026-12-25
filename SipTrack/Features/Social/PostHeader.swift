@@ -64,16 +64,15 @@ struct PostHeader<Trailing: View>: View {
         .accessibilityLabel("Live")
     }
 
+    @ViewBuilder
     private var who: some View {
-        Group {
-            if let openProfile {
-                Button(action: openProfile) { avatar }
-                    .buttonStyle(DSPlainButtonStyle())
-                    .accessibilityLabel("@\(item.profile.username)")
-                    .accessibilityHint("Opens the profile")
-            } else {
-                avatar.accessibilityHidden(true)
-            }
+        if let openProfile {
+            Button(action: openProfile) { avatar }
+                .buttonStyle(DSPlainButtonStyle())
+                .accessibilityLabel("@\(item.profile.username)")
+                .accessibilityHint("Opens the profile")
+        } else {
+            avatar.accessibilityHidden(true)
         }
     }
 
@@ -83,36 +82,18 @@ struct PostHeader<Trailing: View>: View {
             .avatarRing(item.post.bac.map { IntoxicationStage.stage(for: $0).color })
     }
 
+    @ViewBuilder
     private var name: some View {
         let label = Text(item.isMine ? String(localized: "You") : item.profile.username)
             .dsText(.body, weight: .semibold)
             .foregroundStyle(DSColor.textPrimary)
             .lineLimit(1)
-        return Group {
-            if let openProfile {
-                Button(action: openProfile) { label }
-                    .buttonStyle(DSPlainButtonStyle())
-                    .accessibilityHidden(true)
-            } else {
-                label
-            }
+        if let openProfile {
+            Button(action: openProfile) { label }
+                .buttonStyle(DSPlainButtonStyle())
+                .accessibilityHidden(true)
+        } else {
+            label
         }
-    }
-}
-
-/// A post's big photo, small: the two photos of a ¡Salud!, tilted towards each other.
-struct PostThumb: View {
-    let post: PhotoPost
-    let width: CGFloat
-
-    var body: some View {
-        PostPhotoThumb(post: post, width: width)
-            .frame(width: width, height: width * 4 / 3)
-            .clipShape(RoundedRectangle(cornerRadius: DSRadius.inner, style: .continuous))
-            .overlay {
-                RoundedRectangle(cornerRadius: DSRadius.inner, style: .continuous)
-                    .strokeBorder(DSColor.textPrimary, lineWidth: DSSize.hairline)
-            }
-            .accessibilityHidden(true)
     }
 }

@@ -17,6 +17,8 @@ struct NightOverHost: ViewModifier {
     @EnvironmentObject private var launch: LaunchFeedState
     @Environment(\.scenePhase) private var scenePhase
     @State private var shown: Shown?
+    /// Over the night screen before that turns into its summary, 0.4 s in (`NightScreen`).
+    private static let fade = Animation.easeOut(duration: 0.3)
 
     private struct Shown {
         let summary: NightOverSummary
@@ -49,7 +51,7 @@ struct NightOverHost: ViewModifier {
             }
             // A new night, or a sign-out.
             .onChange(of: nightOps.nightEnding) { _, ending in
-                if ending == nil, shown != nil { hide() }
+                if ending == nil, shown != nil { withAnimation(Self.fade) { shown = nil } }
             }
     }
 
@@ -64,7 +66,7 @@ struct NightOverHost: ViewModifier {
                                        bacNow: nightStore.currentBAC(for: night.id))
         let onNightScreen = ending.how == .you && router.selectedTab == .home
         nightOps.nightEndingPlayed()
-        withAnimation(.easeOut(duration: 0.3)) {
+        withAnimation(Self.fade) {
             shown = Shown(summary: summary, glassStart: onNightScreen ? NightGlass.frameOnScreen : nil)
         }
     }
@@ -72,25 +74,25 @@ struct NightOverHost: ViewModifier {
     /// The full summary, on Nights. A night screen already there has turned into it.
     private func seeNight(_ summary: NightOverSummary) {
         router.selectedTab = .home
-        if path != NavigationPath(.event(summary.eventId)) { setPath(NavigationPath(.summary(summary.eventId))) }
+        if path != NavigationPath(.event(summary.eventId)) {
+            withoutAnimation { path = NavigationPath(.summary(summary.eventId)) }
+        }
         nightOps.nightEndingClosed()
     }
 
     /// Off the night that ended, back to Nights' own page. A night that ended by itself
     /// leaves any other page where it is.
     private func done(_ summary: NightOverSummary) {
-        if summary.how == .you || path == NavigationPath(.event(summary.eventId)) { setPath(NavigationPath()) }
+        if summary.how == .you || path == NavigationPath(.event(summary.eventId)) {
+            withoutAnimation { path = NavigationPath() }
+        }
         nightOps.nightEndingClosed()
     }
+}
 
-    /// Under the screen, so nothing slides about as it fades.
-    private func setPath(_ new: NavigationPath) {
-        var still = Transaction()
-        still.disablesAnimations = true
-        withTransaction(still) { path = new }
-    }
-
-    private func hide() {
-        withAnimation(.easeOut(duration: 0.3)) { shown = nil }
-    }
+/// Changes what is under a screen that covers it, so nothing slides about as that comes or goes.
+func withoutAnimation(_ change: () -> Void) {
+    var still = Transaction()
+    still.disablesAnimations = true
+    withTransaction(still) { change() }
 }

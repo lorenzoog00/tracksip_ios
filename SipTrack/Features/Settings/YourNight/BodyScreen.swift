@@ -7,6 +7,7 @@ import SwiftUI
 /// Save Changes applied.
 struct BodyScreen: View {
     @Environment(ProfileStore.self) private var profileStore
+    @Environment(\.playHaptic) private var playHaptic
 
     enum Field: Hashable, CaseIterable { case weight, height, birthYear }
 
@@ -28,10 +29,10 @@ struct BodyScreen: View {
                 numberRow(String(localized: "Height"), unit: "cm", placeholder: "175", field: .height, optional: true)
                 numberRow(String(localized: "Birth year"), unit: nil, placeholder: "1995", field: .birthYear, optional: true)
             } footer: {
-                SettingsFooterText(String(localized: "Tracksip works out your blood alcohol from these."), error: fieldError)
+                SettingsFooterText(text: String(localized: "Tracksip works out your blood alcohol from these."), error: fieldError)
             }
         }
-        .scrollDismissesKeyboard(.immediately)
+        .scrollDismissesKeyboard(.interactively)
         .toolbar {
             ToolbarItemGroup(placement: .keyboard) {
                 Spacer()
@@ -128,6 +129,7 @@ struct BodyScreen: View {
             fieldError = nil
             profileStore.updateSetting { apply(&$0, nil) }
         case .rejected:
+            playHaptic(.warning)
             fieldError = BodyFieldRules.refusal(field, currentYear: currentYear)
             texts[field] = savedText(field)
         }

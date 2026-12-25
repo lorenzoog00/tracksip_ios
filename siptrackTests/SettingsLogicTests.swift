@@ -65,6 +65,23 @@ struct SettingsLogicTests {
         #expect(BodyFieldRules.wholeText(72.6) == "72")
     }
 
+    // MARK: - Push reminders
+
+    /// Asked and refused, the interval never shows; asked and granted, it shows with the save.
+    @Test func theIntervalShowsOnlyOnceRemindersAreSaved() {
+        let asking = PushReminderRows(isSaved: false, isAsking: true)
+        #expect(asking.switchIsOn)
+        #expect(!asking.showsInterval)
+
+        let refused = PushReminderRows(isSaved: false, isAsking: false)
+        #expect(!refused.switchIsOn)
+        #expect(!refused.showsInterval)
+
+        let granted = PushReminderRows(isSaved: true, isAsking: false)
+        #expect(granted.switchIsOn)
+        #expect(granted.showsInterval)
+    }
+
     // MARK: - Notification numbers
 
     /// A fresh `AppLifecycle` over a folder of its own (`TestApp`).

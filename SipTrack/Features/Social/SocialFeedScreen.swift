@@ -8,6 +8,9 @@ struct SocialFeedScreen: View {
     @Environment(Router.self) private var router
     @Environment(\.socialServices) private var services
     @Environment(\.showNotice) private var showNotice
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.clock) private var clock
+    @EnvironmentObject private var launch: LaunchFeedState
     /// The photos, owned by SocialRootScreen.
     let photoFeed: FeedStore
     /// The night I'm out on; its photos are recounted when I delete one.
@@ -29,6 +32,8 @@ struct SocialFeedScreen: View {
     /// The ¡Salud! up full screen, and the pairs already shown on this phone.
     @State private var cheersUp: CheersPair?
     @AppStorage("social.cheersShown") private var cheersShown = ""
+    /// Bumped a beat after `cheersCue` changes.
+    @State private var cheersBeat = 0
     /// The night pushed from the Live now row (after its half sheet) or a post's "Live".
     @State private var openedNight: FeedItem?
     @State private var peekedNight: FeedItem?
@@ -38,7 +43,8 @@ struct SocialFeedScreen: View {
     /// My posts being deleted: gone from here at once, before the listener confirms it.
     @State private var deleting: Set<String> = []
     @StateObject private var actions = FriendActionCoordinator()
-    @StateObject private var zoom = PhotoZoom()
+    /// The card whose photo is under two fingers.
+    @State private var pinchedCard: String?
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.displayScale) private var displayScale
     /// The photos' width, so photos loaded ahead are loaded at the size their cards ask for.
@@ -64,7 +70,8 @@ struct SocialFeedScreen: View {
             let pages = Dictionary(cards.map { ($0.id, $0.pages) }, uniquingKeysWith: { first, _ in first })
             let pairs = Cheers.pairs(in: posts)
             let liveRow = PhotoFeedOrdering.liveRow(nights: friends.feed, now: now)
-            let split = PhotoFeedOrdering.splitPending(Array(photoFeed.myPending.reversed()),
+            let pending = photoFeed.myPending.filter { !deleting.contains($0.photoId) }
+            let split = PhotoFeedOrdering.splitPending(pending.reversed(),
                                                        activeEventId: nights.activeEvent?.id, now: now)
             SocialFeedContent(
                 now: now,
@@ -79,7 +86,7 @@ struct SocialFeedScreen: View {
                 footer: SocialFeedFooter.pick(nightsKnown: friends.nightsKnown, hasFriends: !friends.friends.isEmpty,
                                               hasFriendPosts: posts.contains { !$0.isMine },
                                               friendPhotosLoaded: photoFeed.friendPhotosLoaded),
-                zoomedPostId: zoom.postId,
+                holdsStill: pinchedCard != nil,
                 scrollToTopTrigger: reselect,
                 actions: feedActions(order: FeedCards.loadOrder(cards), pages: pages)
             ) { item in
@@ -126,8 +133,13 @@ struct SocialFeedScreen: View {
             if isCovered != covered { isCovered = covered }
             if !covered { showNextCheers() }
         }
-        // A new ¡Salud!, or Social back in front with one waiting.
-        .onChange(of: Cheers.pairs(in: shownPosts(now: Date())).map(\.id), initial: true) { _, _ in showNextCheers() }
+        // A new ¡Salud! waits a beat: its card lands in the feed, or the launch logo fades, first.
+        .task(id: cheersCue) {
+            try? await clock.sleep(for: .milliseconds(600))
+            if !Task.isCancelled { cheersBeat &+= 1 }
+        }
+        .onChange(of: cheersBeat) { _, _ in showNextCheers() }
+        // Social back in front with one waiting.
         .onChange(of: router.selectedTab) { _, _ in showNextCheers() }
         .onChange(of: barCoverUp) { _, up in if !up { showNextCheers() } }
         // Back to the app, new posts at the top, or the photos' size known: the newest photos
@@ -150,11 +162,11 @@ struct SocialFeedScreen: View {
             openLive: { peekedNight = $0 },
             addFriend: onAddFriend,
             // Retry on one that couldn't post; Retry now sends every waiting post now.
-            retry: { $0.state == .failed ? feed.retry($0.localAssetId) : feed.makeDueNow() },
-            discard: { feed.discard(localAssetIds: [$0.localAssetId]) },
-            deletePending: { confirmDelete(localAssetId: $0.localAssetId) },
+            retry: { $0.state == .failed ? feed.retry(localAssetIds: [$0.localAssetId]) : feed.makeDueNow() },
+            discard: { post in takeAway { feed.discard(localAssetIds: [post.localAssetId]) } },
+            deletePending: { confirmDelete($0) },
             retryFailed: { feed.retry(localAssetIds: $0.map(\.localAssetId)) },
-            discardFailed: { feed.discard(localAssetIds: $0.map(\.localAssetId)) },
+            discardFailed: { posts in takeAway { feed.discard(localAssetIds: posts.map(\.localAssetId)) } },
             // A card came on screen, on its first page: what follows it loads ahead.
             postAppeared: { card in
                 let first = pages[card.id]?.first ?? card
@@ -172,10 +184,20 @@ struct SocialFeedScreen: View {
         thread = item.threadKey
     }
 
+    /// A card taken off the feed fades, and the ones under it close the gap.
+    private func takeAway(_ change: () -> Void) {
+        withAnimation(reduceMotion ? nil : DSMotion.travel, change)
+    }
+
+    /// The feed's ¡Salud! pairs, and whether the launch logo still covers it.
+    private var cheersCue: [String] {
+        Cheers.pairs(in: shownPosts(now: Date())).map(\.id) + (launch.isCovered ? ["covered"] : [])
+    }
+
     /// The newest fresh ¡Salud! not shown yet, full screen, once: only while the feed is in
-    /// front with nothing over it.
+    /// front with nothing over it, the launch logo included.
     private func showNextCheers() {
-        guard cheersUp == nil, !coverState, !barCoverUp, scenePhase == .active,
+        guard cheersUp == nil, !coverState, !barCoverUp, !launch.isCovered, scenePhase == .active,
               router.selectedTab == .social else { return }
         let now = Date()
         let shown = Cheers.decodeShown(cheersShown)
@@ -185,7 +207,7 @@ struct SocialFeedScreen: View {
     }
 
     /// `item`, the photo on show of the card `cardId`: comments and reactions are that photo's,
-    /// and a pinch lifts the whole card.
+    /// and a pinch holds the feed still.
     private func postCard(_ item: PhotoFeedItem, now: Date, pager: PhotoPager?, cardId: String) -> some View {
         PhotoPostCard(item: item, now: now, pager: pager, actions: PostActions(
             openThread: { open(item, typing: true) },
@@ -196,11 +218,11 @@ struct SocialFeedScreen: View {
             report: {
                 // Hidden for me at once, and still hidden if the report fails (its notice
                 // says so); then the thanks and the offer to block.
-                photoFeed.hide(item.post.id)
+                takeAway { photoFeed.hide(item.post.id) }
                 actions.reportPost(item.post, by: item.profile, store: friends)
             },
             block: { actions.blockTarget = item.profile },
-            zoom: { zoom.set(cardId, zooming: $0) }
+            zoom: { pinchedCard = PhotoZoom.holder(pinchedCard, card: cardId, pinched: $0) }
         ))
     }
 
@@ -231,23 +253,25 @@ struct SocialFeedScreen: View {
 
     /// One of my posted photos: off the feed, and off this phone when it was taken here.
     private func confirmDelete(_ post: PhotoPost) {
-        let isLocal = photoFeed.isOnThisPhone(post)
-        showNotice(.deletePhoto(message: PhotoDeleteCopy.message(isLocal: isLocal, isPending: false)) {
-            deleting.insert(post.id)
-            Task {
-                await photoFeed.deletePost(post)
-                nights.photoRevision += 1
-            }
-        })
+        confirmDelete(post.id, isLocal: photoFeed.isOnThisPhone(post), isPending: false) {
+            await photoFeed.deletePost(post)
+        }
     }
 
     /// One of my photos still on its way. One already posted that only waits for the feed may
     /// be live for friends, so it says so.
-    private func confirmDelete(localAssetId: String) {
-        let alreadyPosted = photoFeed.isAwaitingFeed(localAssetId: localAssetId)
-        showNotice(.deletePhoto(message: PhotoDeleteCopy.message(isLocal: true, isPending: !alreadyPosted)) {
+    private func confirmDelete(_ post: QueuedPost) {
+        confirmDelete(post.photoId, isLocal: true, isPending: !photoFeed.isAwaitingFeed(localAssetId: post.localAssetId)) {
+            await photoFeed.delete(localAssetId: post.localAssetId)
+        }
+    }
+
+    private func confirmDelete(_ photoId: String, isLocal: Bool, isPending: Bool,
+                               delete: @escaping () async -> Void) {
+        showNotice(.deletePhoto(message: PhotoDeleteCopy.message(isLocal: isLocal, isPending: isPending)) {
+            takeAway { _ = deleting.insert(photoId) }
             Task {
-                await photoFeed.delete(localAssetId: localAssetId)
+                await delete()
                 nights.photoRevision += 1
             }
         })

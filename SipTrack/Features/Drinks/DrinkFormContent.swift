@@ -22,6 +22,8 @@ struct DrinkFormContent: View {
     let onAutofill: () -> Void
     let onCancel: () -> Void
     let onSave: () -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.playHaptic) private var playHaptic
 
     static let calorieFieldID = "calories-per-serving"
 
@@ -72,6 +74,10 @@ struct DrinkFormContent: View {
                 }
                 .padding(.horizontal, DSSpacing.m)
                 .padding(.bottom, DSSpacing.xl)
+                // The sections make room as the examples go and the lookup's line changes.
+                .animation(roomChange, value: query.isEmpty)
+                .animation(roomChange, value: lookup)
+                .animation(roomChange, value: note)
             }
             .task {
                 guard highlightsCalories else { return }
@@ -90,10 +96,11 @@ struct DrinkFormContent: View {
         }
     }
 
+    private var roomChange: Animation? { reduceMotion ? nil : DSMotion.settle }
+
     private func footnote(_ text: String) -> some View {
         Text(text)
-            .dsText(.footnote)
-            .foregroundStyle(DSColor.textSecondary)
+            .dsText(.footnote, color: DSColor.textSecondary)
             .fixedSize(horizontal: false, vertical: true)
             .padding(.horizontal, DSSpacing.xxs)
             .padding(.top, DSSpacing.xs)
@@ -118,7 +125,8 @@ struct DrinkFormContent: View {
                     .frame(minHeight: DSSize.touchTarget)
                     .background(DSColor.surfaceRaised, in: Self.tile)
                 Button(action: onAutofill) {
-                    Group {
+                    // A stack, so the two glyphs fade over one tile.
+                    ZStack {
                         if lookup == .loading {
                             ProgressView().tint(DSColor.onPrimary)
                         } else {
@@ -131,6 +139,7 @@ struct DrinkFormContent: View {
                     .frame(width: DSSize.touchTarget, height: DSSize.touchTarget)
                     .background(canAutofill || lookup == .loading ? DSColor.primaryFill : DSColor.surfaceRaised,
                                 in: Self.tile)
+                    .animation(DSMotion.fade, value: lookup)
                 }
                 .buttonStyle(DSPlainButtonStyle())
                 .disabled(!canAutofill)
@@ -158,17 +167,14 @@ struct DrinkFormContent: View {
     private var lookupLine: some View {
         Group {
             if case .failed(let message) = lookup {
-                Text(message)
-                    .foregroundStyle(DSColor.danger)
+                Text(message).foregroundStyle(DSColor.danger)
             } else if let note {
                 Text(note)
-                    .foregroundStyle(DSColor.textSecondary)
             } else {
                 Text("Name any drink — even one that isn't in the list. We'll estimate the \(showsCalories ? String(localized: "pour, ABV and calories") : String(localized: "pour and ABV")) for you to check. Looked up with AI. Only the name you type is sent.")
-                    .foregroundStyle(DSColor.textSecondary)
             }
         }
-        .dsText(.footnote)
+        .dsText(.footnote, color: DSColor.textSecondary)
         .fixedSize(horizontal: false, vertical: true)
     }
 
@@ -176,10 +182,9 @@ struct DrinkFormContent: View {
 
     private var icons: some View {
         choiceGrid(DrinkFormValues.iconNames, id: \.symbol) { icon in
-            let symbol = icon.symbol
-            let isOn = values.icon == symbol
-            choice(icon.name, isOn: isOn, action: { values.icon = symbol }) {
-                Image(systemName: symbol)
+            let isOn = values.icon == icon.symbol
+            choice(icon.name, isOn: isOn, action: { pick(icon.symbol, for: \.icon) }) {
+                Image(systemName: icon.symbol)
                     .dsText(.title, weight: .regular)
                     .dynamicTypeSize(.large)
                     .foregroundStyle(isOn ? DSColor.onPrimary : DSColor.textSecondary)
@@ -193,7 +198,7 @@ struct DrinkFormContent: View {
     private var colorLabel: some View {
         if values.colorHex != nil {
             DSSectionLabel(String(localized: "Color"), actionTitle: String(localized: "Clear")) {
-                values.colorHex = nil
+                pick(nil, for: \.colorHex)
             }
         } else {
             DSSectionLabel(String(localized: "Color"))
@@ -203,7 +208,7 @@ struct DrinkFormContent: View {
     private var swatches: some View {
         choiceGrid(DrinkFormValues.swatches, id: \.hex) { swatch in
             let isOn = values.colorHex == swatch.hex
-            choice(swatch.name, isOn: isOn, action: { values.colorHex = isOn ? nil : swatch.hex }) {
+            choice(swatch.name, isOn: isOn, action: { pick(isOn ? nil : swatch.hex, for: \.colorHex) }) {
                 Circle()
                     .fill(DrinkType.color(hex: swatch.hex) ?? DSColor.surfaceRaised)
                     .frame(width: DSSize.swatch, height: DSSize.swatch)
@@ -232,6 +237,13 @@ struct DrinkFormContent: View {
         .dsCard()
     }
 
+    /// An icon or a colour chosen: its mark fades across, with a tick.
+    private func pick<Value: Equatable>(_ value: Value, for field: WritableKeyPath<DrinkFormValues, Value>) {
+        guard values[keyPath: field] != value else { return }
+        playHaptic(.selection)
+        withAnimation(DSMotion.fade) { values[keyPath: field] = value }
+    }
+
     /// One choice of a grid, named for VoiceOver and marked when it is the one picked.
     private func choice<Content: View>(_ name: String, isOn: Bool, action: @escaping () -> Void,
                                        @ViewBuilder label: () -> Content) -> some View {
@@ -254,15 +266,6 @@ struct DrinkFieldRow: View {
     var keyboard: UIKeyboardType = .default
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
-    init(label: String, placeholder: String, unit: String? = nil, text: Binding<String>,
-         keyboard: UIKeyboardType = .default) {
-        self.label = label
-        self.placeholder = placeholder
-        self.unit = unit
-        _text = text
-        self.keyboard = keyboard
-    }
-
     var body: some View {
         let stacked = dynamicTypeSize.isAccessibilitySize
         let layout = stacked
@@ -270,8 +273,7 @@ struct DrinkFieldRow: View {
             : AnyLayout(HStackLayout(spacing: DSSpacing.s))
         layout {
             Text(label)
-                .dsText(.body, weight: .medium)
-                .foregroundStyle(DSColor.textPrimary)
+                .dsText(.body, weight: .medium, color: DSColor.textPrimary)
                 .fixedSize(horizontal: false, vertical: true)
             HStack(spacing: DSSpacing.xxs) {
                 TextField(placeholder, text: $text)
@@ -282,8 +284,7 @@ struct DrinkFieldRow: View {
                     .accessibilityLabel(label)
                 if let unit {
                     Text(unit)
-                        .dsText(.body)
-                        .foregroundStyle(DSColor.textSecondary)
+                        .dsText(.body, color: DSColor.textSecondary)
                         .fixedSize()
                 }
             }

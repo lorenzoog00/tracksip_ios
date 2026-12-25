@@ -333,9 +333,7 @@ private nonisolated final class DualCaptureEngine: @unchecked Sendable {
         backDevice = back.device
         hasFront = frontCamera != nil
         Self.sizePhotos(backOutput, device: back.device)
-        if let frontCamera {
-            Self.sizePhotos(frontOutput, device: frontCamera.device)
-        }
+        if let frontCamera { Self.sizePhotos(frontOutput, device: frontCamera.device) }
         setup = .configured
         let flashAvailable = backOutput.supportedFlashModes.contains(.on) || back.device.hasTorch
         onEvent?(.configured(hasFront: hasFront, flashAvailable: flashAvailable))
@@ -352,41 +350,27 @@ private nonisolated final class DualCaptureEngine: @unchecked Sendable {
         else { return nil }
         session.addInputWithNoConnections(input)
         let camera = Camera(device: device, input: input)
-        guard session.canAddOutput(output) else {
-            remove(camera, output: output)
-            return nil
-        }
+        var isWired = false
+        defer { if !isWired { remove(camera, output: output) } }
+        guard session.canAddOutput(output) else { return nil }
         session.addOutputWithNoConnections(output)
 
         guard let port = input.ports(for: .video, sourceDeviceType: device.deviceType,
                                      sourceDevicePosition: position).first
-        else {
-            remove(camera, output: output)
-            return nil
-        }
+        else { return nil }
         let photoConnection = AVCaptureConnection(inputPorts: [port], output: output)
-        guard session.canAddConnection(photoConnection) else {
-            remove(camera, output: output)
-            return nil
-        }
+        guard session.canAddConnection(photoConnection) else { return nil }
         session.addConnection(photoConnection)
         let previewConnection = AVCaptureConnection(inputPort: port, videoPreviewLayer: preview)
-        guard session.canAddConnection(previewConnection) else {
-            remove(camera, output: output)
-            return nil
-        }
+        guard session.canAddConnection(previewConnection) else { return nil }
         session.addConnection(previewConnection)
+        isWired = true
 
-        for connection in [photoConnection, previewConnection] where connection.isVideoRotationAngleSupported(90) {
-            connection.videoRotationAngle = 90
-        }
-        if photoConnection.isVideoMirroringSupported {
-            photoConnection.automaticallyAdjustsVideoMirroring = false
-            photoConnection.isVideoMirrored = false
-        }
-        if previewConnection.isVideoMirroringSupported {
-            previewConnection.automaticallyAdjustsVideoMirroring = false
-            previewConnection.isVideoMirrored = mirrorsPreview
+        for (connection, mirrors) in [(photoConnection, false), (previewConnection, mirrorsPreview)] {
+            if connection.isVideoRotationAngleSupported(90) { connection.videoRotationAngle = 90 }
+            guard connection.isVideoMirroringSupported else { continue }
+            connection.automaticallyAdjustsVideoMirroring = false
+            connection.isVideoMirrored = mirrors
         }
         return camera
     }

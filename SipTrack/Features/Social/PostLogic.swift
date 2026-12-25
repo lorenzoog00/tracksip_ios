@@ -27,6 +27,7 @@ enum FriendNightFormat {
         return Int(min(interval / 60, 144_000).rounded(.down))
     }
 
+    /// "1 drink", "3 drinks".
     static func drinkLabel(_ count: Int) -> String {
         count == 1 ? String(localized: "1 drink") : String(localized: "\(count) drinks")
     }
@@ -99,36 +100,45 @@ extension Reaction {
     }
 }
 
-/// Pinching a post's photo: it grows under the fingers above the rest of the feed, which
-/// dims, and springs back on release. No double-tap zoom: a double tap reacts.
-nonisolated struct PhotoPinch: Equatable {
-    var scale: CGFloat
-    var anchor: UnitPoint
+/// A post's photo as two fingers grow and move it, inside its frame like BeReal's: what is under
+/// the fingers stays under them, and the photo always fills the frame. Let go of, it goes back
+/// (`PhotoZoom()`). No double-tap zoom: a double tap reacts.
+nonisolated struct PhotoZoom: Equatable {
+    /// How far the fingers have spread since they came down, past what the photo follows:
+    /// closed too far, they open that much again before it grows.
+    var spread: CGFloat = 1
+    /// The photo's top-left corner, from the frame's.
+    var offset = CGSize.zero
 
+    var scale: CGFloat { min(max(spread, 1), Self.maxScale) }
     static let maxScale: CGFloat = 4
+    /// Back to its place. A spring would keep the fingers' speed and leave the frame's edge.
+    static let back = Animation.timingCurve(backCurve, duration: backSeconds)
+    private static let backCurve = UnitCurve.easeOut
+    static let backSeconds = 0.35
 
-    /// Never smaller than the photo, never past `maxScale`.
-    static func scale(for magnification: CGFloat) -> CGFloat {
-        min(max(magnification, 1), maxScale)
+    /// Where the photo is, `seconds` after it was let go of here: a new pinch takes it from there.
+    func back(after seconds: TimeInterval) -> PhotoZoom {
+        let left = 1 - Self.backCurve.value(at: min(max(seconds / Self.backSeconds, 0), 1))
+        return PhotoZoom(spread: 1 + (scale - 1) * left, offset: CGSize(width: offset.width * left, height: offset.height * left))
     }
 
-    /// How dark the feed around it goes: deeper as the photo grows, at most 0.75.
-    static func dim(for scale: CGFloat) -> Double {
-        min(0.75, max(0, Double(scale - 1) * 1.5))
+    /// The card whose photo holds the feed still, once `card` is pinched or let go of: another
+    /// card letting go doesn't free it.
+    static func holder(_ holder: String?, card: String, pinched: Bool) -> String? {
+        pinched ? card : holder == card ? nil : holder
     }
-}
 
-/// Which post's photo is being pinched, for the feed around it: that post draws above the
-/// others and the feed stops scrolling. Owned by the screen that lists the posts.
-final class PhotoZoom: ObservableObject {
-    @Published private(set) var postId: String?
-
-    func set(_ id: String, zooming: Bool) {
-        if zooming {
-            if postId != id { postId = id }
-        } else if postId == id {
-            postId = nil
+    /// The fingers' middle went from `start` to `now`, and they are `factor` times further apart.
+    func moved(by factor: CGFloat, from start: CGPoint, to now: CGPoint, in size: CGSize) -> PhotoZoom {
+        var zoom = PhotoZoom(spread: spread * factor)
+        let growth = zoom.scale / scale
+        func corner(_ start: CGFloat, _ now: CGFloat, _ offset: CGFloat, _ side: CGFloat) -> CGFloat {
+            min(0, max(side * (1 - zoom.scale), now - (start - offset) * growth))
         }
+        zoom.offset = CGSize(width: corner(start.x, now.x, offset.width, size.width),
+                             height: corner(start.y, now.y, offset.height, size.height))
+        return zoom
     }
 }
 
@@ -137,14 +147,11 @@ final class PhotoZoom: ObservableObject {
 /// same until the photo loses focus. Each viewer's own.
 nonisolated enum PostWholePhoto {
     static let minimumPress: Duration = .milliseconds(250)
-    /// The small photo's fade out and back; none under Reduce Motion.
+    /// The small photo's fade out and back.
     static let fade: TimeInterval = 0.15
 
     /// `minimumPress` in seconds, for an animation's delay.
-    static var minimumPressSeconds: TimeInterval {
-        let parts = minimumPress.components
-        return TimeInterval(parts.seconds) + TimeInterval(parts.attoseconds) / 1e18
-    }
+    static var minimumPressSeconds: TimeInterval { minimumPress / Duration.seconds(1) }
 
     /// Whether the small photo is out of sight: the big one held or pinched, or VoiceOver
     /// showing it whole. Never on a post without a small photo.

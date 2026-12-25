@@ -6,7 +6,7 @@ import UIKit
 /// beyond its own capture: the night as it is now and its stamp, whether a shot posts, the
 /// one-time notice, and what becomes of a shot once Post (or Save) is tapped. A shot that
 /// posts is queued, and "Posted · Undo" comes once the server confirms it (`posted`); one
-/// kept on the phone (`keepsOnPhone`) is only saved, with a light tap and never "Posted".
+/// kept on the phone (`keepsOnPhone`) is only saved, never "Posted".
 @MainActor
 @Observable
 final class NightCameraStore {
@@ -122,7 +122,7 @@ final class NightCameraStore {
     }
 
     /// Post (or Save) on the preview: `shot` as the camera arranged it at the shutter, on
-    /// `event` as it is now. Says what became of it.
+    /// `event` as it is now. Says what became of it. The button played the tap's own haptic.
     @discardableResult
     func post(_ shot: TakenShot, on event: NightEvent) async -> CaptureOutcome {
         var night = self.night(event)
@@ -136,23 +136,19 @@ final class NightCameraStore {
         case .queued:
             // "Posted · Undo" comes when the server confirms it (`posted`), never before:
             // until then its card on the hub says "Posting…".
-            effects.playHaptic(.light)
             Self.announce(String(localized: "Posting"))
         case .savedPrivately:
-            effects.playHaptic(.light)
             // No toast on an incognito night, so VoiceOver hears it said.
             Self.announce(String(localized: "Saved to your night"))
-        case .savedNotQueued:
-            effects.playHaptic(.warning)
-            effects.showToast(Toast(icon: "exclamationmark.circle.fill", tone: .danger,
-                                    message: String(localized: "Couldn't post this photo. It's saved in your night.")),
-                              Toast.defaultSeconds)
-        case .notSaved:
-            effects.playHaptic(.warning)
-            effects.showToast(Toast(icon: "exclamationmark.circle.fill", tone: .danger,
-                                    message: String(localized: "Couldn't save this photo.")), Toast.defaultSeconds)
+        case .savedNotQueued: failed(String(localized: "Couldn't post this photo. It's saved in your night."))
+        case .notSaved: failed(String(localized: "Couldn't save this photo."))
         }
         return outcome
+    }
+
+    private func failed(_ message: String) {
+        effects.playHaptic(.warning)
+        effects.showToast(Toast(icon: "exclamationmark.circle.fill", tone: .danger, message: message), Toast.defaultSeconds)
     }
 
     /// The server confirmed a post (`PhotoPostCenter.didPost`): the success tap now, as the

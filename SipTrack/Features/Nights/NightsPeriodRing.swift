@@ -1,8 +1,7 @@
 import SwiftUI
 
-/// The chosen number over the chosen period, read from the nights for `NightsPeriodHero`,
-/// the running night included. It keeps the choices and the custom range, and presents the
-/// range's sheet.
+/// The chosen number over the chosen period, from the nights and the running one, for
+/// `NightsPeriodHero`. It keeps the choices and the custom range, and presents its sheet.
 struct NightsPeriodRing: View {
     @Environment(NightStore.self) private var nights
     @Environment(ProfileStore.self) private var profile
@@ -33,6 +32,8 @@ struct NightsPeriodRing: View {
             onChooseMetric: { chooseMetric($0) },
             onPickRange: { picking = true }
         )
+        // By day: a range never chosen has the time of each redraw in it, and would always move.
+        .animation(move, value: period == .custom ? [range.from, range.to] : [])
         .sheet(isPresented: $picking) {
             NightsRangePicker(from: $customFrom, to: $customTo)
         }
@@ -62,20 +63,19 @@ struct NightsPeriodRing: View {
             metricChoices: RingMetric.choices(showsCalories: profile.showsCalories))
     }
 
-    private var spring: Animation? {
-        reduceMotion ? nil : .spring(response: 0.5, dampingFraction: 0.8)
-    }
+    /// Whatever changes what the ring shows moves it the same way.
+    private var move: Animation? { reduceMotion ? nil : DSMotion.travel }
 
     private func chooseMetric(_ next: RingMetric) {
         guard next != metric else { return }
         playHaptic(.selection)
-        withAnimation(spring) { storedMetric = next.rawValue }
+        withAnimation(move) { storedMetric = next.rawValue }
     }
 
     private func choose(_ next: RingPeriod) {
         guard next != period else { return }
         playHaptic(.selection)
-        withAnimation(spring) { stored = next.rawValue }
+        withAnimation(move) { stored = next.rawValue }
     }
 }
 

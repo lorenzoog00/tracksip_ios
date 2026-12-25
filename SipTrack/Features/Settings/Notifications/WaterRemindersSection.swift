@@ -1,5 +1,16 @@
 import SwiftUI
 
+/// What the push reminders show while they are off, being asked for, or saved.
+nonisolated struct PushReminderRows {
+    let isSaved: Bool
+    let isAsking: Bool
+
+    /// On while the permission question is up, so the switch doesn't jump back mid-ask.
+    var switchIsOn: Bool { isAsking || isSaved }
+    /// Only once they are allowed: a refusal would open the row and shut it again.
+    var showsInterval: Bool { isSaved }
+}
+
 /// The water reminders, a group of Notifications of their own: the nudges in the app, the
 /// push reminders during a night, and how often they come. Getting Started's water step
 /// lands here.
@@ -9,14 +20,18 @@ struct WaterRemindersSection: View {
     @Environment(ProfileStore.self) private var profileStore
     @Environment(SettingsEnvironment.self) private var settings
     @Environment(\.openURL) private var openURL
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @State private var checkingPermission = false
     @State private var permissionDenied = false
 
-    /// On while the permission question is up, so the switch doesn't jump back mid-ask.
-    private var pushRemindersOn: Bool {
-        checkingPermission || profileStore.userProfile.waterReminderIntervalMinutes != nil
+    private var push: PushReminderRows {
+        PushReminderRows(isSaved: profileStore.userProfile.waterReminderIntervalMinutes != nil,
+                         isAsking: checkingPermission)
     }
+
+    /// The rows under the switch coming or going, with the groups below making room.
+    private var makingRoom: Animation? { reduceMotion ? nil : DSMotion.travel }
 
     var body: some View {
         SettingsSection(String(localized: "Water reminders")) {
@@ -25,18 +40,18 @@ struct WaterRemindersSection: View {
                               icon: "drop.fill",
                               isOn: profileStore.binding(\.waterSuggestions))
             if guideTarget == .water {
-                SettingsGuideHint(String(localized: "Turn on push reminders and choose the interval."))
+                SettingsGuideHint(title: String(localized: "Turn on push reminders and choose the interval."))
             }
             DSToggleRow(String(localized: "Push reminders"),
                               subtitle: String(localized: "Notify you if you haven't logged water during a night"),
                               icon: "bell.badge.fill",
-                              isOn: Binding(get: { pushRemindersOn }, set: { setPushReminders($0) }))
-                .settingsGuideHighlight(guideTarget == .water && !pushRemindersOn)
+                              isOn: Binding(get: { push.switchIsOn }, set: { setPushReminders($0) }))
+                .settingsGuideHighlight(guideTarget == .water && !push.switchIsOn)
                 .disabled(checkingPermission)
             if guideTarget == .water && permissionDenied {
                 permissionDeniedRow
             }
-            if pushRemindersOn {
+            if push.showsInterval {
                 intervalRow
                     .settingsGuideHighlight(guideTarget == .water)
             }
@@ -46,18 +61,21 @@ struct WaterRemindersSection: View {
     /// On asks for notification permission first and saves only once it's granted.
     private func setPushReminders(_ on: Bool) {
         guard on else {
-            profileStore.updateSetting { $0.waterReminderIntervalMinutes = nil }
+            withAnimation(makingRoom) { profileStore.updateSetting { $0.waterReminderIntervalMinutes = nil } }
             return
         }
-        checkingPermission = true
-        permissionDenied = false
+        withAnimation(makingRoom) {
+            checkingPermission = true
+            permissionDenied = false
+        }
         Task {
             let granted = await settings.requestNotifications()
-            checkingPermission = false
-            permissionDenied = !granted
-            if granted {
-                let minutes = numbers.waterInterval
-                profileStore.updateSetting { $0.waterReminderIntervalMinutes = minutes }
+            let minutes = numbers.waterInterval
+            // In one go: the switch must not read "off" between the answer and the save.
+            withAnimation(makingRoom) {
+                checkingPermission = false
+                permissionDenied = !granted
+                if granted { profileStore.updateSetting { $0.waterReminderIntervalMinutes = minutes } }
             }
         }
     }

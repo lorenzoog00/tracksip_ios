@@ -1,8 +1,9 @@
 import SwiftUI
 
-/// A notice over the whole screen: the scrim, and the card with its icon, title, message,
-/// field and buttons. `dismiss` takes it off screen; a button dismisses first, then runs its
-/// handler, so the notice is gone before the handler opens anything of its own.
+/// A notice's card, with its icon, title, message, field and buttons, and the tap on the scrim
+/// around it, which `NoticeHost` draws. `dismiss` takes it off screen; a button dismisses
+/// first, then runs its handler, so the notice is gone before the handler opens anything of
+/// its own.
 struct NoticeCard: View {
     let notice: Notice
     let dismiss: () -> Void
@@ -22,18 +23,19 @@ struct NoticeCard: View {
 
     var body: some View {
         ZStack {
-            DSColor.scrim
+            Color.clear
+                .contentShape(Rectangle())
                 .ignoresSafeArea()
                 .onTapGesture { if let escape { run(escape) } }
 
             card
                 .scaleEffect(shown || reduceMotion ? 1 : 0.94)
-                .opacity(shown ? 1 : 0)
                 .padding(.horizontal, DSSpacing.xl)
         }
         .accessibilityAddTraits(.isModal)
         .onAppear {
-            withAnimation(reduceMotion ? DSMotion.fade : DSMotion.settle) { shown = true }
+            // It grows into place as the host fades it in.
+            withAnimation(DSMotion.settle) { shown = true }
             if notice.field != nil { fieldFocused = true }
         }
     }

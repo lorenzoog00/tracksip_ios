@@ -58,6 +58,7 @@ struct LiveActivityLockScreen: View {
                             Text(BACFormat.text(state.bac))
                                 .font(.liveNumber(46))
                                 .foregroundStyle(stageColor)
+                                .contentTransition(.numericText(value: state.bac))
                                 .minimumScaleFactor(0.8)
                                 .lineLimit(1)
                             Text("%")
@@ -76,6 +77,7 @@ struct LiveActivityLockScreen: View {
                                     Image(systemName: "wineglass.fill").font(.system(size: 13))
                                     Text("\(state.drinkCount)")
                                         .font(.liveNumber(16))
+                                        .contentTransition(.numericText(value: Double(state.drinkCount)))
                                 }
                                 .foregroundStyle(.white.opacity(0.85))
                                 .accessibilityLabel(Glance.drinks(state.drinkCount))
@@ -200,6 +202,7 @@ struct LiveActivityHydration: View {
             Image(systemName: "drop.fill").font(.system(size: size - 2))
             Text(Glance.hydration(balance))
                 .font(.liveNumber(size, .semibold))
+                .contentTransition(.numericText(value: Double(balance)))
         }
         .foregroundStyle(Glance.hydrationColor(balance))
         .accessibilityLabel("Hydration \(balance)")

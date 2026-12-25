@@ -7,6 +7,8 @@ struct DrinksScreen: View {
     @Environment(DrinkCatalogStore.self) private var catalog
     @Environment(ProfileStore.self) private var profile
     @Environment(SettingsEnvironment.self) private var settings
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.playHaptic) private var playHaptic
     @State private var editingDrink: DrinkType? = nil
     @State private var showCreate = false
     @State private var filter: DrinkFilter = .all
@@ -21,13 +23,16 @@ struct DrinksScreen: View {
             highlightsCalories: highlightsCalories,
             actions: DrinksActions(
                 edit: { id in editingDrink = drink(id) },
-                favorite: { profile.toggleFavorite(id: $0) },
+                favorite: { id in
+                    playHaptic(.selection)
+                    withAnimation(rowChange) { profile.toggleFavorite(id: id) }
+                },
                 delete: { deleteConfirm = drink($0) },
                 create: { showCreate = true }
             )
         )
-        .sheet(item: $editingDrink) { form($0) }
-        .sheet(isPresented: $showCreate) { form(nil) }
+        .sheet(item: $editingDrink) { DrinkFormScreen(existing: $0, highlightsCalories: highlightsCalories) }
+        .sheet(isPresented: $showCreate) { DrinkFormScreen(existing: nil, highlightsCalories: highlightsCalories) }
         // Asked once the long-press menu that offered Delete has gone.
         .onChange(of: deleteConfirm?.id) { _, id in
             guard id != nil, let drink = deleteConfirm else { return }
@@ -36,9 +41,8 @@ struct DrinksScreen: View {
         }
     }
 
-    private func form(_ existing: DrinkType?) -> some View {
-        DrinkFormScreen(existing: existing, highlightsCalories: highlightsCalories)
-    }
+    /// A row leaving the list; at once under Reduce Motion. The heart fades by itself.
+    private var rowChange: Animation? { reduceMotion ? nil : DSMotion.settle }
 
     private func drink(_ id: String) -> DrinkType? {
         catalog.allDrinkTypes.first { $0.id == id }
@@ -55,7 +59,7 @@ struct DrinksScreen: View {
                 : String(localized: "It comes off your list. Nights you already logged keep it."),
             actions: [
                 NoticeAction(resetting ? String(localized: "Reset to default") : String(localized: "Delete"), kind: .destructive) {
-                    catalog.delete(drink.id)
+                    withAnimation(rowChange) { catalog.delete(drink.id) }
                 },
                 NoticeAction(String(localized: "Cancel"), kind: .quiet)
             ]

@@ -13,23 +13,21 @@ struct NightProgressActions {
 /// night's Summary: the level now over the night's curve, in one card that opens the full
 /// chart; the numbers, the Summary's cells with the peak first; then the timeline.
 struct NightProgressContent: View {
-    private let snapshot: NightProgressSnapshot
-    private let actions: NightProgressActions
-
-    init(snapshot: NightProgressSnapshot, actions: NightProgressActions) {
-        self.snapshot = snapshot
-        self.actions = actions
-    }
+    let snapshot: NightProgressSnapshot
+    let actions: NightProgressActions
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             hero
+                .contentTransition(.numericText())
                 .padding(.top, DSSpacing.m)
             DSStatGrid {
                 ForEach(snapshot.cells) { cell in
                     DSStatCell(value: cell.value, label: cell.label, tone: cell.tone)
                 }
             }
+            .contentTransition(.numericText())
             .padding(.top, DSSpacing.s)
             DSSectionLabel(String(localized: "Timeline"))
             timeline
@@ -40,6 +38,7 @@ struct NightProgressContent: View {
                 .padding(.horizontal, DSSpacing.xxs)
                 .padding(.top, DSSpacing.m)
         }
+        .animation(reduceMotion ? nil : DSMotion.settle, value: [snapshot.bac] + snapshot.timeline.map(\.id))
         .padding(.horizontal, DSSpacing.m)
         .padding(.bottom, DSSpacing.xl)
     }

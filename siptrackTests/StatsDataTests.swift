@@ -161,6 +161,22 @@ struct StatsDataTests {
         #expect(CalendarSnapshot.stats([], facts: facts, showsCalories: true).isEmpty)
     }
 
+    /// Another month never lists the nights of a day left open in this one; back here it does.
+    @Test func anOpenDayShowsOnlyInItsOwnMonth() {
+        let open = Self.date(2026, 12, 4)
+        let facts = CalendarNightFacts(drinks: { _ in 2 }, calories: { _ in 0 }, peakBAC: { _ in 0.05 },
+                                       hasMedia: { _ in false })
+        func snapshot(month: Date) -> CalendarSnapshot {
+            CalendarSnapshot.make(month: month, selectedDay: open, events: [Self.night("a", open)],
+                                  facts: facts, showsCalories: false, today: open, calendar: Self.calendar)
+        }
+        let november = snapshot(month: Self.date(2026, 11, 4))
+        #expect(november.selectedDay == nil)
+        #expect(november.selectedNights.isEmpty)
+        #expect(snapshot(month: Self.date(2026, 12, 20)).selectedDay == open)
+        #expect(snapshot(month: Self.date(2026, 12, 20)).selectedNights.map(\.id) == ["a"])
+    }
+
     /// Stats' and Goals' mean BAC count a night's food and stomach as its Summary does.
     @Test func theMeanBACIsTheSummarysWithTheNightsFood() {
         let start = Self.date(2026, 12, 5)
@@ -188,5 +204,16 @@ struct StatsDataTests {
         let progress = ChallengeUtils.progress(challenge: goal, events: [night], entries: drinks, foods: food,
                                                drinkTypes: DrinkType.presets, profile: profile)
         #expect(progress.current == summary)
+    }
+
+    // MARK: - Weeks in a row
+
+    @Test func weeksInARowRunAcrossTheNewYear() {
+        // Fridays: 19 and 26 December 2025, 2 January 2026, and one two weeks earlier.
+        let run = [Self.night("a", Self.date(2025, 12, 19)), Self.night("b", Self.date(2025, 12, 26)),
+                   Self.night("c", Self.date(2026, 1, 2)), Self.night("d", Self.date(2026, 1, 3))]
+        #expect(AnalyticsEngine.weeklyStreak(events: run) == 3)
+        #expect(AnalyticsEngine.weeklyStreak(events: run + [Self.night("e", Self.date(2025, 12, 5))]) == 3)
+        #expect(AnalyticsEngine.weeklyStreak(events: []) == 0)
     }
 }

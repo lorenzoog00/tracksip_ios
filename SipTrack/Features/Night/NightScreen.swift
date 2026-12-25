@@ -14,6 +14,7 @@ struct NightScreen: View {
     @Environment(Router.self) private var router
     @Environment(\.playHaptic) private var playHaptic
     @Environment(\.hapticEngine) private var hapticEngine
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @State private var showsFood = false
     @State private var showsWater = false
@@ -21,12 +22,13 @@ struct NightScreen: View {
     @State private var pendingDrink: PendingDrinkWarning?
     @State private var showsProgress = false
     @State private var showsDrawer = false
-    /// Picked in the drawer, logged once it has closed: the limit warning is a sheet too.
-    @State private var drawerPick: (drink: DrinkType, size: ServingSizeOption?)?
-    @State private var wantsDrinksScreen = false
+    /// "Heads up" for a drink picked in the drawer: a sheet too, so it waits for that to close.
+    @State private var drawerWarning: PendingDrinkWarning?
     @State private var showsDrinksScreen = false
     @State private var screenHeight: CGFloat = 700
     private static let drinkPickerAnchor = "drink-picker"
+    /// The night into its summary, timed with "Night over" as it covers the screen (`NightOverHost`).
+    private static let summaryFade: Animation = .easeInOut(duration: 0.35)
 
     private var event: NightEvent? { nights.events.first { $0.id == eventId } }
 
@@ -55,7 +57,7 @@ struct NightScreen: View {
             }
         }
         // Once "Night over" covers it: changing sooner shows through as it fades in.
-        .animation(.easeInOut(duration: 0.35).delay(actions.isNightEnding() ? 0.4 : 0), value: event?.isActive)
+        .animation(Self.summaryFade.delay(actions.isNightEnding() ? 0.4 : 0), value: event?.isActive)
     }
 
     private func content(event: NightEvent, scroll: ScrollViewProxy) -> some View {
@@ -88,15 +90,20 @@ struct NightScreen: View {
             }
             .onAppear { hapticEngine.prepare() }
             .navigationDestination(isPresented: $showsDrinksScreen) { DrinksScreen().endsAboveAppTabBar() }
-            .sheet(isPresented: $showsDrawer, onDismiss: { afterDrawer(event: event) }) {
+            .sheet(isPresented: $showsDrawer, onDismiss: {
+                warn(drawerWarning)
+                drawerWarning = nil
+            }) {
                 DrinkPickerScreen(
                     eventId: event.id,
                     onPick: { drink, size in
-                        drawerPick = (drink, size)
+                        // One drink a visit: not a second tap as the drawer falls.
+                        guard showsDrawer else { return }
+                        drawerWarning = logOrWarning(drink, size: size, event: event)
                         showsDrawer = false
                     },
                     onManage: {
-                        wantsDrinksScreen = true
+                        showsDrinksScreen = true
                         showsDrawer = false
                     }
                 )
@@ -113,6 +120,7 @@ struct NightScreen: View {
             .sheet(isPresented: $showsFood) {
                 FoodSheet(onPick: { type in
                     actions.addFood(eventId, type)
+                    playHaptic(.light)
                     showsFood = false
                 }, onCancel: { showsFood = false })
             }
@@ -155,9 +163,11 @@ struct NightScreen: View {
         let counts = drinks.reduce(into: [String: Int]()) { $0[$1.drinkTypeId, default: 0] += $1.quantity }
         let drinkCount = NightStats.totalDrinks(drinks)
         let isOnScreen = router.selectedTab == .home
+        let isOverLimit = event.drivingMode && bac >= bacLimit
+        let reachedCeiling = event.targetBAC.flatMap { bac >= $0 ? $0 : nil }
 
         return List {
-            if event.drivingMode && bac >= bacLimit {
+            if isOverLimit {
                 DriveWarningBanner(bac: bac, hoursToDrive: nights.hoursToDrive(for: eventId, limit: bacLimit))
                     .nightRow()
             }
@@ -172,8 +182,8 @@ struct NightScreen: View {
             )
             .nightRow()
 
-            if let target = event.targetBAC, bac >= target {
-                TargetBACBanner(bac: bac, target: target)
+            if let reachedCeiling {
+                TargetBACBanner(bac: bac, target: reachedCeiling)
                     .nightRow()
             }
 
@@ -181,7 +191,7 @@ struct NightScreen: View {
                 NightDial(
                     drinks: liveNight.quickPicks(for: eventId, among: catalog.allDrinkTypes),
                     counts: counts,
-                    onPick: { drink, size in pick(drink, size: size, event: event) }
+                    onPick: { drink, size in warn(logOrWarning(drink, size: size, event: event)) }
                 )
                 // The hint until there is a drink to time, and whenever the guide points here.
                 if let latest = latestDrink(drinks.first), guideTarget != .drinks {
@@ -216,7 +226,10 @@ struct NightScreen: View {
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
         .environment(\.defaultMinListRowHeight, 0)
-        .animation(.spring(response: 0.35, dampingFraction: 0.85), value: items.map(\.id))
+        .animation(DSMotion.settle, value: items.map(\.id))
+        // What the clock brings or takes away: the banners, the time to sober, a level's words.
+        .animation(reduceMotion ? nil : DSMotion.settle, value: [isOverLimit, reachedCeiling != nil, bac > 0])
+        .animation(reduceMotion ? nil : DSMotion.settle, value: IntoxicationStage.stage(for: bac).name)
         // With the room under the tab bar, so the glass is one size whether it shows or not.
         .onGeometryChange(for: CGFloat.self, of: { $0.size.height + $0.safeAreaInsets.bottom }) { screenHeight = $0 }
     }
@@ -267,13 +280,14 @@ struct NightScreen: View {
                 Text("water \(balance)").foregroundStyle(color)
                 Image(systemName: "info.circle")
             }
+            .contentTransition(.numericText())
             .dsText(.footnote, weight: .medium, color: DSColor.textSecondary)
             .lineLimit(1)
             .minimumScaleFactor(0.8)
             .frame(minHeight: DSSize.touchTarget)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(DSPlainButtonStyle())
         .accessibilityHint("Explains the water number")
     }
 
@@ -309,7 +323,7 @@ struct NightScreen: View {
                     NightLogRow(item: item, drinkType: catalog.allDrinkTypes.first { $0.id == entry.drinkTypeId },
                                 isLatestDrink: entry.id == latestDrinkId)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(DSPlainButtonStyle())
                 .accessibilityHint("Edits this drink")
             } else {
                 NightLogRow(item: item, drinkType: nil, isLatestDrink: false)
@@ -329,46 +343,50 @@ struct NightScreen: View {
     }
 
     private var addedToast: some View {
-        VStack {
-            if let entry = nights.drinkUndo.entry, entry.eventId == eventId {
-                let type = catalog.allDrinkTypes.first { $0.id == entry.drinkTypeId }
-                NightAddedToast(symbol: type?.sfSymbol ?? "cup.and.saucer.fill", tint: DSColor.accent,
-                                title: type?.name ?? String(localized: "Drink"), message: String(localized: "added to your night"),
-                                onUndo: actions.undoDrink)
-                    .transition(.move(edge: .top).combined(with: .opacity))
-            } else if let entry = nights.waterUndo.entry, entry.eventId == eventId {
-                NightAddedToast(symbol: "drop.fill", tint: DSColor.water,
-                                title: String(localized: "Water · \(WaterAmount.text(entry.volumeMl))"), message: String(localized: "stay hydrated 💧"),
-                                onUndo: actions.undoWater)
-                    .transition(.move(edge: .top).combined(with: .opacity))
+        let log = nights.newestUndo(on: eventId)
+        return ZStack {
+            if let log {
+                toast(for: log)
+                    // A new id per log: the newest comes in as the one it replaces goes.
+                    .id(log.id)
+                    // In its place, not from the edge: the bar's buttons are up there.
+                    .transition(reduceMotion ? .opacity : AnyTransition.offset(y: -DSSpacing.s).combined(with: .opacity))
             }
         }
-        .animation(.spring(response: 0.45, dampingFraction: 0.72),
-                   value: nights.drinkUndo.entry?.id ?? nights.waterUndo.entry?.id)
+        .animation(reduceMotion ? DSMotion.fade : DSMotion.settle, value: log?.id)
+    }
+
+    @ViewBuilder
+    private func toast(for log: NightLogItem) -> some View {
+        switch log {
+        case .drink(let entry):
+            let type = catalog.allDrinkTypes.first { $0.id == entry.drinkTypeId }
+            NightAddedToast(symbol: type?.sfSymbol ?? "cup.and.saucer.fill", tint: DSColor.accent,
+                            title: log.name(among: catalog.allDrinkTypes), message: String(localized: "added to your night"),
+                            onUndo: actions.undoDrink)
+        case .water(let entry):
+            NightAddedToast(symbol: "drop.fill", tint: DSColor.water,
+                            title: String(localized: "Water · \(WaterAmount.text(entry.volumeMl))"), message: String(localized: "stay hydrated 💧"),
+                            onUndo: actions.undoWater)
+        case .food:
+            EmptyView()
+        }
     }
 
     // MARK: - Logging a drink
 
-    private func afterDrawer(event: NightEvent) {
-        if let pick = drawerPick {
-            drawerPick = nil
-            self.pick(pick.drink, size: pick.size, event: event)
-        }
-        if wantsDrinksScreen {
-            wantsDrinksScreen = false
-            showsDrinksScreen = true
-        }
+    /// Logs the drink, unless it would take the night past its ceiling or its driving limit:
+    /// then hands back the "Heads up" that asks first, with water, a snack or a wait instead.
+    private func logOrWarning(_ drink: DrinkType, size: ServingSizeOption?, event: NightEvent) -> PendingDrinkWarning? {
+        guard nights.activeEvent?.id == event.id else { return nil }
+        let size = size.flatMap { $0.volumeMl == drink.defaultVolumeMl ? nil : $0 }
+        let warning = nights.drinkWarning(for: drink, size: size, event: event)
+        if warning == nil { logDrink(drink, size: size) }
+        return warning
     }
 
-    /// Logs the drink, unless it would take the night past its ceiling or its driving limit:
-    /// then "Heads up" asks first, with water, a snack or a wait instead.
-    private func pick(_ drink: DrinkType, size: ServingSizeOption?, event: NightEvent) {
-        guard nights.activeEvent?.id == event.id else { return }
-        let size = size.flatMap { $0.volumeMl == drink.defaultVolumeMl ? nil : $0 }
-        guard let warning = nights.drinkWarning(for: drink, size: size, event: event) else {
-            logDrink(drink, size: size)
-            return
-        }
+    private func warn(_ warning: PendingDrinkWarning?) {
+        guard let warning else { return }
         pendingDrink = warning
         playHaptic(.warning)
     }

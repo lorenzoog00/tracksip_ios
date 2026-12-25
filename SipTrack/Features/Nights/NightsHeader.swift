@@ -3,13 +3,8 @@ import SwiftUI
 /// The top of the Nights screen: today's date over the greeting. The screen has no
 /// navigation bar, so this is its title.
 struct NightsHeader: View {
-    private let date: String
-    private let greeting: String
-
-    init(date: String, greeting: String) {
-        self.date = date
-        self.greeting = greeting
-    }
+    let date: String
+    let greeting: String
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {

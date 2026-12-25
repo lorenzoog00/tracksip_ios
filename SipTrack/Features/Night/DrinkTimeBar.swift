@@ -9,6 +9,10 @@ struct DrinkTimeBar: View {
     let isOnScreen: Bool
 
     private static let barHeight: CGFloat = 9
+    /// The turtle's walks: in to its place, back to the start for a new drink, and on with the clock.
+    private static let walkIn: Animation = .easeOut(duration: 0.7)
+    private static let walkBack: Animation = .easeInOut(duration: 1.2)
+    private static let walkOn: Animation = .linear(duration: 1)
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// The share on screen. 0 at first, so the turtle walks in to its place.
@@ -70,13 +74,13 @@ struct DrinkTimeBar: View {
             shown = now
         } else if now < shown - 0.02 {
             walksBack = true
-            withAnimation(.easeInOut(duration: 1.2)) { shown = now } completion: { walksBack = false }
+            withAnimation(Self.walkBack) { shown = now } completion: { walksBack = false }
         } else {
-            withAnimation(.easeOut(duration: 0.7)) { shown = now }
+            withAnimation(Self.walkIn) { shown = now }
         }
         guard now < 1 else { return }
         for await share in time.shares() {
-            withAnimation(reduceMotion ? nil : .linear(duration: 1)) { shown = share }
+            withAnimation(reduceMotion ? nil : Self.walkOn) { shown = share }
         }
     }
 }
@@ -88,6 +92,8 @@ private struct DrinkTurtle: View {
     let isMoving: Bool
 
     static let size = CGSize(width: 36, height: 30)
+    /// Into the shell and out of it.
+    private static let tuck: Animation = .spring(response: 0.5, dampingFraction: 0.7)
 
     var body: some View {
         TimelineView(.animation(minimumInterval: 1.0 / 20, paused: !isMoving)) { context in
@@ -113,8 +119,7 @@ private struct DrinkTurtle: View {
             }
             .frame(width: Self.size.width, height: Self.size.height)
         }
-        // Into the shell and out of it.
-        .animation(isMoving ? .spring(response: 0.5, dampingFraction: 0.7) : nil, value: isAsleep)
+        .animation(isMoving ? Self.tuck : nil, value: isAsleep)
         .dynamicTypeSize(.large)
         .accessibilityHidden(true)
     }

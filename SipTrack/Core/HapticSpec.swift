@@ -3,7 +3,7 @@ import Foundation
 // The named gestures SipTrack can play. Pure data: the CoreHaptics engine
 // (`Haptics`) maps each case onto actual events, so every decision that can be
 // made without hardware lives in `HapticSpec` below and stays unit-testable.
-enum HapticPattern {
+nonisolated enum HapticPattern: Equatable {
     case selection
     case light
     case success

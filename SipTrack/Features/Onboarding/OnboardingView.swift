@@ -46,11 +46,12 @@ struct OnboardingView: View {
                         .transition(.opacity)
                 }
             } else {
-                // The same screen as the cloud restore just before, so nothing flickers.
+                // The same screen as the cloud restore just before, then it fades into step one.
                 RestoringProfileView()
             }
         }
-        .animation(.easeInOut(duration: 0.25), value: index)
+        .animation(DSMotion.fade, value: plan)
+        .animation(DSMotion.fade, value: index)
         .task { await preparePlan() }
     }
 

@@ -144,9 +144,10 @@ nonisolated enum FeedCards {
 
 /// The "out tonight" strip's words: no BAC, only who is out and for how long.
 nonisolated enum OutTonightCopy {
-    /// "Out tonight · 4" while someone is out; "Out earlier" when every night shown has ended.
+    /// "Out tonight · 4" while someone is out; "Out earlier" when every night shown has ended:
+    /// they stay a day, so "tonight" would be wrong by the next afternoon.
     static func heading(liveCount: Int) -> String {
-        liveCount > 0 ? String(localized: "Out tonight · \(liveCount)") : LiveNowHeading.title(anyLive: false)
+        liveCount > 0 ? String(localized: "Out tonight · \(liveCount)") : String(localized: "Out earlier")
     }
 
     /// "out for 40 minutes", "out for 2 hours".

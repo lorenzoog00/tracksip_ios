@@ -48,7 +48,7 @@ struct PostCard: View {
     @State private var bump: ReactionBump?
     /// The night's photo the pager rests on.
     @State private var shownPage: Int?
-    /// A photo is pinched: the pager holds still and lets it grow past its edges.
+    /// A photo is pinched: the pager holds still.
     @State private var zooming = false
 
     init(item: PhotoFeedItem, now: Date, social: PostSocial, actions: PostActions, pager: PhotoPager? = nil) {
@@ -76,18 +76,22 @@ struct PostCard: View {
                     photoCard(item.post, live: live, pager: nil)
                 }
             }
-            // A pinched photo grows over the header and the reactions.
-            .zIndex(1)
             if let pager {
                 // The photo says "Photo 2 of 4" to VoiceOver itself.
                 DSPageDots(count: pager.count, index: pager.index)
                     .frame(maxWidth: .infinity)
                     .accessibilityHidden(true)
             }
-            footer
-            CommentPreviewLines(preview: social.preview, open: actions.readThread)
+            // Each photo's own: a swipe to another fades to its reactions and comments, and
+            // never counts from one photo's to the other's.
+            VStack(alignment: .leading, spacing: DSSpacing.s) {
+                footer
+                CommentPreviewLines(preview: social.preview, open: actions.readThread)
+            }
+            .id(item.threadKey)
+            .animation(DSMotion.fade, value: item.threadKey)
         }
-        .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: social.preview)
+        .animation(reduceMotion ? DSMotion.fade : DSMotion.settle, value: social.preview)
     }
 
     // MARK: - The photos
@@ -98,7 +102,6 @@ struct PostCard: View {
         VStack(spacing: .zero) {
             PostPhoto(post: post, accessibilityText: photoText(post, live: live), pop: bump?.id ?? 0,
                       onDoubleTap: doubleTap, onZoom: zoom, pager: pager)
-                .zIndex(1)
             PostStamp(row: PostStampRow(post, night: item.night))
         }
     }
@@ -118,7 +121,6 @@ struct PostCard: View {
         .scrollTargetBehavior(.viewAligned)
         .scrollIndicators(.hidden)
         .scrollPosition(id: $shownPage)
-        .scrollClipDisabled(zooming)
         .scrollDisabled(zooming)
         .onAppear { shownPage = pager.index }
         .onChange(of: shownPage) { _, page in
@@ -127,7 +129,7 @@ struct PostCard: View {
         // VoiceOver's Next photo and Previous photo.
         .onChange(of: pager.index) { _, page in
             guard shownPage != page else { return }
-            withAnimation(reduceMotion ? nil : .snappy(duration: 0.3)) { shownPage = page }
+            withAnimation(reduceMotion ? nil : DSMotion.scroll) { shownPage = page }
         }
     }
 

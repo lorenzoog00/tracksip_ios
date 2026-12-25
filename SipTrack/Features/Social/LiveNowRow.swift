@@ -56,19 +56,22 @@ struct LiveNowRow: View {
     let now: Date
     let onOpen: (FeedItem) -> Void
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ScaledMetric(relativeTo: .caption2) private var scaledColumnWidth: CGFloat = LiveNowLayout.baseColumnWidth
 
     var body: some View {
         let column = LiveNowLayout.columnWidth(scaled: scaledColumnWidth)
         VStack(alignment: .leading, spacing: DSSpacing.xs) {
             Text(OutTonightCopy.heading(liveCount: items.filter { $0.night.isLive(now: now) }.count))
-                .dsText(.caption)
-                .foregroundStyle(DSColor.textSecondary)
+                .dsText(.caption, color: DSColor.textSecondary)
                 .accessibilityAddTraits(.isHeader)
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(alignment: .top, spacing: LiveNowLayout.columnSpacing) {
                     ForEach(items) { friend($0, column: column) }
                 }
+                // A friend goes out, or their night ends and their bubble moves back and dims.
+                .animation(reduceMotion ? nil : DSMotion.settle,
+                           value: items.map { $0.night.isLive(now: now) ? $0.id : "ended \($0.id)" })
                 .padding(.horizontal, LiveNowLayout.sideInset(columnWidth: column))
             }
             .padding(.horizontal, -LiveNowLayout.margin)
@@ -153,11 +156,6 @@ nonisolated enum FriendNightPeek {
         return order.map { "\(counts[$0] ?? 0) × \($0)" }.joined(separator: " · ")
     }
 
-    /// "1 drink", "3 drinks".
-    static func total(_ count: Int) -> String {
-        count == 1 ? String(localized: "1 drink") : String(localized: "\(count) drinks")
-    }
-
     /// "Live · 1h 35m" or "Ended 2h ago"; with its length, "Ended 2h ago · 4h 30m".
     static func status(_ night: SharedNight, now: Date, withLength: Bool = false) -> String {
         if night.isLive(now: now) {
@@ -189,8 +187,7 @@ struct FriendNightPeekSheet: View {
                                  photoURL: item.profile.photoURL, size: .large)
                         VStack(alignment: .leading, spacing: 0) {
                             Text(verbatim: "@\(item.profile.username)")
-                                .dsText(.headline)
-                                .foregroundStyle(DSColor.textPrimary)
+                                .dsText(.headline, color: DSColor.textPrimary)
                                 .lineLimit(1)
                             Text(FriendNightPeek.status(item.night, now: now))
                                 .dsText(.footnote)
@@ -205,8 +202,7 @@ struct FriendNightPeekSheet: View {
                             .monospacedDigit()
                             .foregroundStyle(IntoxicationStage.stage(for: bac).color)
                         Text("BAC now")
-                            .dsText(.caption)
-                            .foregroundStyle(DSColor.textSecondary)
+                            .dsText(.caption, color: DSColor.textSecondary)
                     }
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel("BAC now, \(BACFormat.text(bac))")
@@ -214,12 +210,10 @@ struct FriendNightPeekSheet: View {
                     if !item.night.drinks.isEmpty {
                         NightBACChartCard(data: NightBACChartData(shared: item.night, now: now))
                         VStack(alignment: .leading, spacing: DSSpacing.xxs) {
-                            Text(FriendNightPeek.total(item.night.drinkCount))
-                                .dsText(.caption)
-                                .foregroundStyle(DSColor.textSecondary)
+                            Text(FriendNightFormat.drinkLabel(item.night.drinkCount))
+                                .dsText(.caption, color: DSColor.textSecondary)
                             Text(FriendNightPeek.drinkSummary(item.night.drinks.map(\.name)))
-                                .dsText(.body)
-                                .foregroundStyle(DSColor.textPrimary)
+                                .dsText(.body, color: DSColor.textPrimary)
                                 .fixedSize(horizontal: false, vertical: true)
                         }
                         .accessibilityElement(children: .combine)

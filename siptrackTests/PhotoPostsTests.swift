@@ -450,6 +450,43 @@ struct PhotoPostsTests {
         #expect(progress.phase == .done)
     }
 
+    /// The button plays the tap's haptic as it is touched. The photo written a moment later
+    /// adds none of its own, or one tap would be felt twice; one that failed still warns.
+    @Test func aPostOnItsWayAddsNoTickOfItsOwn() async {
+        let harness = PostHarness()
+        let app = TestApp()
+        app.state.nightStore.sources.uid = { "me" }
+        app.state.nightStore.events = [harness.event]
+        app.state.profileStore.edit { $0.photoPostsNoticeSeen = true }
+        var played: [String] = []
+        let store = NightCameraStore(
+            nights: app.state.nightStore, catalog: app.state.drinkCatalog, profile: app.state.profileStore,
+            liveNight: app.state.liveNight, posting: harness.center, monitoring: harness.monitor,
+            effects: .init(warmUpServer: {}, photoTaken: { _ in }, playHaptic: { played.append("\($0)") },
+                           showToast: { _, _ in }))
+        let shot = TakenShot(main: PostHarness.image(width: 60, height: 80), inset: nil,
+                             stamp: PhotoStamp(drinkName: "Beer", drinkIcon: "beer-outline", drinkNumber: 1, bac: 0.02))
+
+        let posted = await store.post(shot, on: harness.event)
+        guard case .queued = posted else {
+            Issue.record("Expected it queued, got \(posted)")
+            return
+        }
+        // No longer the running night: kept on the phone.
+        app.state.nightStore.events = []
+        let kept = await store.post(shot, on: harness.event)
+        guard case .savedPrivately = kept else {
+            Issue.record("Expected it kept on the phone, got \(kept)")
+            return
+        }
+        #expect(played.isEmpty)
+
+        harness.saveFails = true
+        await store.post(shot, on: harness.event)
+        #expect(played == ["warning"])
+        await harness.center.waitUntilIdle()
+    }
+
     @Test func postedWaitsForTheCameraToGo() {
         let camera = UUID()
         var shown = 0
@@ -1774,9 +1811,9 @@ struct PhotoPostsTests {
 
     // MARK: - Live now heading
 
-    @Test func theRowSaysLiveNowOnlyWhenSomeoneIsLive() {
-        #expect(LiveNowHeading.title(anyLive: true) == "Live now")
-        #expect(LiveNowHeading.title(anyLive: false) == "Out earlier")
+    @Test func theRowSaysOutTonightOnlyWhenSomeoneIsLive() {
+        #expect(OutTonightCopy.heading(liveCount: 1) == "Out tonight · 1")
+        #expect(OutTonightCopy.heading(liveCount: 0) == "Out earlier")
     }
 
     // MARK: - Stamp glyph and live label
@@ -1898,6 +1935,33 @@ struct PhotoPostsTests {
         let replaced = expires(&queue, at: 5)
         #expect(replaced)
         #expect(queue.current == nil)
+    }
+
+    @Test func aCoveredToastWaitsAndGetsItsFullTimeWhenSeen() {
+        var queue = ToastQueue()
+        let id = UUID()
+        queue.show(id, duration: 5, now: toastStart)
+        // A notice goes over it for a minute.
+        queue.setDrawn(false, now: toastStart.addingTimeInterval(4))
+        let whileCovered = expires(&queue, at: 60)
+        #expect(!whileCovered)
+        // VoiceOver leaving it starts nothing while it is covered.
+        queue.unfocus(id, now: toastStart.addingTimeInterval(30))
+        #expect(queue.current?.expiresAt == nil)
+        queue.setDrawn(true, now: toastStart.addingTimeInterval(60))
+        #expect(queue.current?.expiresAt == toastStart.addingTimeInterval(65))
+        // Drawn already: its time isn't started again.
+        queue.setDrawn(true, now: toastStart.addingTimeInterval(62))
+        #expect(queue.current?.expiresAt == toastStart.addingTimeInterval(65))
+    }
+
+    @Test func aToastRaisedUnderANoticeWaitsForItToGo() {
+        var queue = ToastQueue()
+        queue.setDrawn(false, now: toastStart)
+        queue.show(UUID(), duration: 5, now: toastStart)
+        #expect(queue.current?.expiresAt == nil)
+        queue.setDrawn(true, now: toastStart.addingTimeInterval(10))
+        #expect(queue.current?.expiresAt == toastStart.addingTimeInterval(15))
     }
 
     @Test func voiceOverGetsLongerToReachAToast() {
@@ -2413,25 +2477,57 @@ extension PhotoPostsTests {
         #expect(size.height <= 1080 && size.width < size.height)
     }
 
-    @Test func aPinchGrowsThePhotoButNeverShrinksIt() {
-        #expect(PhotoPinch.scale(for: 0.5) == 1)
-        #expect(PhotoPinch.scale(for: 1.8) == 1.8)
-        #expect(PhotoPinch.scale(for: 9) == PhotoPinch.maxScale)
-        // The feed behind it dims as it grows, never fully black.
-        #expect(PhotoPinch.dim(for: 1) == 0)
-        #expect(PhotoPinch.dim(for: 1.2) > 0)
-        #expect(PhotoPinch.dim(for: PhotoPinch.maxScale) == 0.75)
+    /// What is under the fingers stays under them, as in BeReal.
+    @Test func aPinchGrowsThePhotoAboutTheFingersAndCarriesItAlong() {
+        let frame = CGSize(width: 300, height: 400)
+        let start = CGPoint(x: 100, y: 100)
+        let grown = PhotoZoom().moved(by: 2, from: start, to: start, in: frame)
+        #expect(grown == PhotoZoom(spread: 2, offset: CGSize(width: -100, height: -100)))
+        // Moved without spreading, it goes along.
+        let moved = grown.moved(by: 1, from: start, to: CGPoint(x: 60, y: 150), in: frame)
+        #expect(moved == PhotoZoom(spread: 2, offset: CGSize(width: -140, height: -50)))
+        // Grown again from there, the point under the fingers (100, 100 of the photo) stays.
+        let more = moved.moved(by: 1.5, from: CGPoint(x: 60, y: 150), to: CGPoint(x: 60, y: 150), in: frame)
+        #expect(more == PhotoZoom(spread: 3, offset: CGSize(width: -240, height: -150)))
     }
 
-    @Test func onlyThePinchedPostIsRaised() {
-        let zoom = PhotoZoom()
-        zoom.set("a", zooming: true)
-        #expect(zoom.postId == "a")
-        // Another card letting go doesn't drop the one still pinched.
-        zoom.set("b", zooming: false)
-        #expect(zoom.postId == "a")
-        zoom.set("a", zooming: false)
-        #expect(zoom.postId == nil)
+    @Test func aPinchedPhotoAlwaysFillsItsFrame() {
+        let frame = CGSize(width: 300, height: 400)
+        let middle = CGPoint(x: 150, y: 200)
+        // Inward it never shrinks, and the fingers trembling there don't grow it.
+        let closed = PhotoZoom().moved(by: 0.5, from: middle, to: middle, in: frame)
+        #expect(closed.scale == 1 && closed.offset == .zero)
+        #expect(closed.moved(by: 1.05, from: middle, to: middle, in: frame).scale == 1)
+        // Past the most it stops growing, still about the fingers.
+        let most = PhotoZoom().moved(by: 9, from: middle, to: middle, in: frame)
+        #expect(most.scale == PhotoZoom.maxScale)
+        #expect(most.offset == CGSize(width: -450, height: -600))
+        // Pushed far past either edge, it stops at the edge.
+        let far = most.moved(by: 1, from: middle, to: CGPoint(x: 5000, y: -5000), in: frame)
+        #expect(far.offset == CGSize(width: 0, height: -1200))
+        // Closed again near a corner, it is back in its place.
+        let shut = far.moved(by: 0.1, from: middle, to: middle, in: frame)
+        #expect(shut.scale == 1 && shut.offset == .zero)
+    }
+
+    /// Pinched again on its way back, a photo is taken from where it is.
+    @Test func aPhotoLetGoOfGoesBackWithoutPassingItsPlace() {
+        let letGo = PhotoZoom(spread: 9, offset: CGSize(width: -300, height: 0))
+        #expect(letGo.back(after: 0) == PhotoZoom(spread: 4, offset: letGo.offset))
+        var last = letGo.scale
+        for step in 1...9 {
+            let now = letGo.back(after: PhotoZoom.backSeconds * Double(step) / 10)
+            #expect(now.scale < last && now.scale >= 1)
+            #expect(abs(now.offset.width + (now.scale - 1) * 100) < 0.001)
+            last = now.scale
+        }
+        #expect(letGo.back(after: 60) == PhotoZoom())
+    }
+
+    @Test func onlyTheCardThatHoldsTheFeedFreesIt() {
+        #expect(PhotoZoom.holder(nil, card: "a", pinched: true) == "a")
+        #expect(PhotoZoom.holder("a", card: "b", pinched: false) == "a")
+        #expect(PhotoZoom.holder("a", card: "a", pinched: false) == nil)
     }
 
     @Test func holdingTheBigPhotoHidesTheSmallOneOnlyWhenThereIsOne() {
