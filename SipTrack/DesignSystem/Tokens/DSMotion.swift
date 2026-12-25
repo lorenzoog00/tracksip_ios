@@ -10,9 +10,9 @@ nonisolated enum DSMotion {
     static func press(_ isPressed: Bool) -> Animation? { isPressed ? nil : .easeOut(duration: 0.15) }
     /// A small change in place: a selection moving to another item, a mark lifting.
     static var snap: Animation { .spring(response: 0.26, dampingFraction: 0.86) }
-    /// Something coming to rest: a mark landing, a bar or a banner arriving.
+    /// Something coming to rest: a mark landing, a bar, a banner or a small card arriving.
     static var settle: Animation { .spring(response: 0.32, dampingFraction: 0.9) }
-    /// A long way or a lot of the screen: a card opening, a list making room, a panel moving.
+    /// A long way or a lot of the screen: a card filling the screen, a list making room, a panel moving.
     static var travel: Animation { .spring(response: 0.42, dampingFraction: 0.9) }
     /// Something held under a moving finger.
     static var follow: Animation { .interactiveSpring(response: 0.15, dampingFraction: 0.86) }
