@@ -6,18 +6,11 @@ import UIKit
 /// request is answered right on its row. It shows only `ActivityStore.rows`, which leave out
 /// anyone blocked, either way.
 struct ActivityListContent: View {
-    /// Someone on a row, as my friends list has them.
-    struct Face: Equatable {
-        let name: String
-        let colorHex: String
-        let photoURL: URL?
-    }
-
     struct Row: Identifiable, Equatable {
         let source: ActivityRow
         let isNew: Bool
         /// The request's sender, up to the two newest reactors with a name, or whoever did it.
-        let faces: [Face]
+        let faces: [FriendProfile]
         let parts: [ActivityText.Part]
         /// "5m"; nil for a request whose date wasn't read.
         let time: String?
@@ -25,6 +18,9 @@ struct ActivityListContent: View {
         let spoken: String
         let photo: ActivityPhoto?
         var id: String { source.id }
+        /// Changes when the row comes, goes or is accepted: what the list moves for. Not for
+        /// its time, nor for its section, which it takes as the list opens.
+        var movesFor: String { if case .request(_, accepted: true) = source { "\(id) accepted" } else { id } }
     }
 
     struct Actions {
@@ -46,13 +42,16 @@ struct ActivityListContent: View {
     @State private var pulsingRow: String?
 
     var body: some View {
-        if rows.isEmpty {
-            DSEmptyState(systemImage: "bell", title: String(localized: "No activity yet"),
-                         message: String(localized: "Reactions, comments and friend requests show up here."))
-                .frame(maxHeight: .infinity)
-        } else {
-            list
+        ZStack {
+            if rows.isEmpty {
+                DSEmptyState(systemImage: "bell", title: String(localized: "No activity yet"),
+                             message: String(localized: "Reactions, comments and friend requests show up here."))
+                    .frame(maxHeight: .infinity)
+            } else {
+                list
+            }
         }
+        .animation(DSMotion.fade, value: rows.isEmpty)
     }
 
     // MARK: - Rows from the store
@@ -69,9 +68,7 @@ struct ActivityListContent: View {
         let words = ActivityText.plain(row)
         return Row(
             source: row, isNew: isNew,
-            faces: people(row, friends: friends).map {
-                Face(name: $0.username, colorHex: $0.avatarColor, photoURL: $0.photoURL)
-            },
+            faces: people(row, friends: friends),
             parts: ActivityText.parts(row),
             time: dated ? ActivityText.ago(now.timeIntervalSince(row.at)) : nil,
             spoken: dated ? String(localized: "\(words), \(ActivityText.spokenAgo(now.timeIntervalSince(row.at)))") : words,
@@ -112,11 +109,15 @@ struct ActivityListContent: View {
                 }
                 .padding(.bottom, DSSpacing.m)
                 // A declined request leaves, an accepted one says so, a new row comes in.
-                .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: rows)
+                .animation(listAnimation, value: rows.map(\.movesFor))
+                // "New" is simply there as the list opens, and eases out as it closes.
+                .animation(new.isEmpty ? listAnimation : nil, value: new.isEmpty)
             }
             .task(id: highlightRowId) { await highlight(proxy) }
         }
     }
+
+    private var listAnimation: Animation { reduceMotion ? DSMotion.fade : DSMotion.settle }
 
     @ViewBuilder
     private func section(_ title: String, _ rows: [Row]) -> some View {
@@ -129,12 +130,15 @@ struct ActivityListContent: View {
         }
     }
 
+    /// A row under a finger: see-through, so it reads as `DSColor.surface` on black and a New row stays gold.
+    private static let held = DSColor.textPrimary.opacity(0.11)
+
     /// The row is one button, with a request's answers under it rather than inside it: a
     /// button inside another's label isn't relied on.
     private func rowView(_ row: Row) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             Button { actions.open(row.source) } label: { line(row) }
-                .buttonStyle(DSListRowButtonStyle(resting: .clear, held: DSColor.surface))
+                .buttonStyle(DSListRowButtonStyle(resting: .clear, held: Self.held))
                 .accessibilityLabel(row.spoken)
                 .accessibilityHint(row.photo == nil ? "Opens their profile" : "Opens the photo")
             if case .request(let request, let accepted) = row.source {
@@ -190,7 +194,7 @@ struct ActivityListContent: View {
 
     /// One avatar, or the two newest reactors overlapping.
     @ViewBuilder
-    private func faces(_ faces: [Face]) -> some View {
+    private func faces(_ faces: [FriendProfile]) -> some View {
         if faces.count >= 2 {
             ZStack(alignment: .bottomTrailing) {
                 avatar(faces[0], size: .small)
@@ -207,8 +211,8 @@ struct ActivityListContent: View {
         }
     }
 
-    private func avatar(_ face: Face, size: DSAvatar.Size) -> some View {
-        DSAvatar(name: face.name, colorHex: face.colorHex, photoURL: face.photoURL, size: size)
+    private func avatar(_ person: FriendProfile, size: DSAvatar.Size) -> some View {
+        DSAvatar(name: person.username, colorHex: person.avatarColor, photoURL: person.photoURL, size: size)
     }
 
     /// Accept and Decline, the same width; "Friends ✓" once accepted here.
@@ -247,34 +251,30 @@ struct ActivityListContent: View {
 
     // MARK: - A request push
 
-    /// Brings the request to the middle once, then it pulses gold once. Under Reduce Motion
-    /// it's only brought into view, without moving there.
+    /// Puts the request in the middle once, without a scroll the push would carry sideways,
+    /// then it pulses gold once.
     private func highlight(_ proxy: ScrollViewProxy) async {
         guard let rowId = highlightRowId, !highlighted else { return }
         // Once the list has laid the row out.
         await Task.yield()
         guard !Task.isCancelled else { return }
         highlighted = true
-        withAnimation(reduceMotion ? nil : DSMotion.scroll) {
-            proxy.scrollTo(rowId, anchor: .center)
-        }
-        guard !reduceMotion else { return }
-        // After the scroll and the push have settled, so it's seen.
+        proxy.scrollTo(rowId, anchor: .center)
+        // After the push has settled, so it's seen.
         do { try await clock.sleep(for: .milliseconds(450)) } catch { return }
-        withAnimation(.easeInOut(duration: 0.3)) { pulsingRow = rowId }
+        withAnimation(DSMotion.fade) { pulsingRow = rowId }
         try? await clock.sleep(for: .milliseconds(350))
-        withAnimation(.easeInOut(duration: 0.3)) { pulsingRow = nil }
+        withAnimation(DSMotion.fade) { pulsingRow = nil }
     }
 }
 
 /// The photo a row is about, small and square: its preview blurred, then the photo fading
-/// in over it (simply there under Reduce Motion), loaded the way the feed loads its photos.
+/// in over it, loaded the way the feed loads its photos.
 private struct ActivityThumbnail: View {
     let photo: ActivityPhoto
 
     @Environment(\.socialServices) private var services
     @Environment(\.displayScale) private var displayScale
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// The photo as loaded here, and from where: one that lands for another never shows.
     @State private var loaded: (source: FeedPhotoSource, image: UIImage)?
 
@@ -324,8 +324,6 @@ private struct ActivityThumbnail: View {
         guard let source, loaded?.source != source, pixels.width >= 1,
               let image = try? await services.loadPhoto(source, pixels), !Task.isCancelled
         else { return }
-        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) {
-            loaded = (source, image)
-        }
+        withAnimation(DSMotion.fade) { loaded = (source, image) }
     }
 }

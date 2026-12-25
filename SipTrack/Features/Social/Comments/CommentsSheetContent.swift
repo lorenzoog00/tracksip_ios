@@ -57,12 +57,16 @@ struct CommentsSheetContent: View {
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @FocusState private var composerFocused: Bool
+    /// The list went to the marked comment, or someone scrolled it first: it never goes by itself again.
     @State private var scrolledToMark = false
     @State private var markPulse = 0
 
     private static var bottomID: String { "thread-bottom" }
 
     var body: some View {
+        let shown = mentionSuggestions
+        let pills = MentionSuggestions.stillMentioned(picked, in: draft)
+        let hasCounter = CommentDraft.length(draft) >= CommentDraft.counterFrom
         VStack(spacing: 0) {
             if unavailable {
                 DSEmptyState(systemImage: "moon.zzz", title: NightThreadCopy.unavailable)
@@ -81,8 +85,15 @@ struct CommentsSheetContent: View {
             }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            if !unavailable { composer }
+            if !unavailable { composer(suggesting: shown, mentioning: pills) }
         }
+        .animation(DSMotion.fade, value: unavailable)
+        // Out here, so the comments make room as the field's part of the sheet grows and shrinks.
+        // The suggested names narrow with no animation, so they keep up with the typing.
+        .animation(listAnimation, value: [shown.isEmpty, hasCounter])
+        .animation(listAnimation, value: pills)
+        // Sent, the field closes up; otherwise only colours change (the first letter, the limit).
+        .animation(draft.isEmpty ? listAnimation : DSMotion.fade, value: CommentDraft.canSend(draft))
         .background(DSColor.background.ignoresSafeArea())
         .onAppear { if typing && !unavailable { composerFocused = true } }
     }
@@ -109,11 +120,12 @@ struct CommentsSheetContent: View {
                 }
                 if more > 0 && !faces.isEmpty {
                     Text("and \(more) more")
-                        .dsText(.footnote)
-                        .foregroundStyle(DSColor.textSecondary)
+                        .dsText(.footnote, color: DSColor.textSecondary)
                         .lineLimit(1)
                 }
             }
+            .animation(DSMotion.fade, value: faces)
+            .animation(DSMotion.fade, value: more > 0)
             // Who reacted, by name, for VoiceOver; the faces are drawn only.
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(NightThreadCopy.reacted(reactors, includingMe: mine != nil))
@@ -130,22 +142,27 @@ struct CommentsSheetContent: View {
                     ForEach(rows) { row in
                         commentRow(row)
                             .id(row.id)
-                            .transition(DSMotion.slide(from: .bottom, reduceMotion: reduceMotion))
+                            // Mine rises from the field as it is sent; any other only fades, in or out.
+                            .transition(row.comment.isPending
+                                        ? DSMotion.slide(from: .bottom, reduceMotion: reduceMotion) : .opacity)
                     }
                     Color.clear.frame(height: DSSize.hairline).id(Self.bottomID)
                 }
                 .padding(.horizontal, DSSpacing.m)
                 .padding(.vertical, DSSpacing.xs)
+                // The innermost wins: the thread arriving fades in, even as it brings rows.
+                .animation(DSMotion.fade, value: load)
                 .animation(listAnimation, value: rows.map(\.id))
-                .animation(listAnimation, value: rows.map(\.comment.isPending))
+                .animation(DSMotion.fade, value: rows.map(\.comment.isPending))
             }
             // The newest comments first in view, by the field.
             .defaultScrollAnchor(.bottom)
             .scrollDismissesKeyboard(.interactively)
-            // My comment just went out: bring it into view.
+            .onScrollPhaseChange { _, phase in if phase == .interacting { scrolledToMark = true } }
+            // My comment just went out: bring it into view, at the row's own pace.
             .onChange(of: rows.last?.id) { _, _ in
                 guard rows.last?.comment.isPending == true else { return }
-                withAnimation(listAnimation) { proxy.scrollTo(Self.bottomID, anchor: .bottom) }
+                withAnimation(reduceMotion ? nil : listAnimation) { proxy.scrollTo(Self.bottomID, anchor: .bottom) }
             }
             // The marked comment, once the whole thread is here: to the middle once, then a pulse.
             .task(id: load == .loaded ? markedRowId : nil) {
@@ -153,7 +170,7 @@ struct CommentsSheetContent: View {
                 await Task.yield()
                 guard !Task.isCancelled else { return }
                 scrolledToMark = true
-                withAnimation(reduceMotion ? nil : listAnimation) { proxy.scrollTo(markedRowId, anchor: .center) }
+                proxy.scrollTo(markedRowId, anchor: .center)
                 if !reduceMotion { markPulse += 1 }
             }
         }
@@ -186,19 +203,16 @@ struct CommentsSheetContent: View {
             VStack(alignment: .leading, spacing: DSSpacing.xxs) {
                 HStack(spacing: DSSpacing.xs) {
                     Text(verbatim: "@\(row.name)")
-                        .dsText(.footnote, weight: .semibold)
-                        .foregroundStyle(DSColor.textPrimary)
+                        .dsText(.footnote, weight: .semibold, color: DSColor.textPrimary)
                         .lineLimit(1)
                     if row.isOwner {
                         Text("Owner")
-                            .dsText(.caption)
-                            .foregroundStyle(DSColor.textSecondary)
+                            .dsText(.caption, color: DSColor.textSecondary)
                             .padding(.horizontal, DSSpacing.xs)
                             .background(DSColor.surfaceRaised, in: Capsule())
                     }
                     Text(when)
-                        .dsText(.footnote)
-                        .foregroundStyle(DSColor.textTertiary)
+                        .dsText(.footnote, color: DSColor.textTertiary)
                         .lineLimit(1)
                         .fixedSize()
                         .contentTransition(.opacity)
@@ -222,7 +236,7 @@ struct CommentsSheetContent: View {
             content.scaleEffect(scale)
         } keyframes: { _ in
             KeyframeTrack {
-                // After the scroll (and the sheet coming up) has settled, so it's seen.
+                // After the sheet coming up has settled, so it's seen.
                 LinearKeyframe(1, duration: 0.45)
                 CubicKeyframe(1.03, duration: 0.3)
                 CubicKeyframe(1, duration: 0.3)
@@ -260,16 +274,13 @@ struct CommentsSheetContent: View {
         return suggestions(query)
     }
 
-    private var composer: some View {
+    private func composer(suggesting shown: [MentionCandidate], mentioning pills: [String]) -> some View {
         let length = CommentDraft.length(draft)
         let canSend = CommentDraft.canSend(draft)
         let over = length > CommentDraft.maxLength
-        let shown = mentionSuggestions
-        let pills = MentionSuggestions.stillMentioned(picked, in: draft)
         return VStack(spacing: DSSpacing.xs) {
             if !shown.isEmpty {
-                suggestionList(shown)
-                    .transition(DSMotion.slide(from: .bottom, reduceMotion: reduceMotion))
+                suggestionList(shown).transition(.opacity)
             }
             if !pills.isEmpty {
                 pillRow(pills).transition(.opacity)
@@ -279,8 +290,7 @@ struct CommentsSheetContent: View {
                           prompt: Text("Comment on the photo…").foregroundStyle(DSColor.textTertiary),
                           axis: .vertical)
                     .lineLimit(1...5)
-                    .dsText(.body)
-                    .foregroundStyle(DSColor.textPrimary)
+                    .dsText(.body, color: DSColor.textPrimary)
                     .tint(DSColor.textPrimary)
                     .focused($composerFocused)
                     .padding(.horizontal, DSSpacing.m)
@@ -293,8 +303,7 @@ struct CommentsSheetContent: View {
                     .accessibilityLabel("Comment")
                 Button(action: actions.send) {
                     Image(systemName: "arrow.up")
-                        .dsText(.body, weight: .bold)
-                        .foregroundStyle(canSend ? DSColor.onPrimary : DSColor.textTertiary)
+                        .dsText(.body, weight: .bold, color: canSend ? DSColor.onPrimary : DSColor.textTertiary)
                         .frame(width: DSSize.iconButton, height: DSSize.iconButton)
                         .background(canSend ? DSColor.primaryFill : DSColor.surfaceRaised, in: Circle())
                         .frame(width: DSSize.touchTarget, height: DSSize.touchTarget)
@@ -306,10 +315,8 @@ struct CommentsSheetContent: View {
             }
             if length >= CommentDraft.counterFrom {
                 Text("\(length)/\(CommentDraft.maxLength)")
-                    .dsText(.footnote, weight: .semibold)
+                    .dsText(.footnote, weight: .semibold, color: over ? DSColor.danger : DSColor.textSecondary)
                     .monospacedDigit()
-                    .foregroundStyle(over ? DSColor.danger : DSColor.textSecondary)
-                    .contentTransition(.numericText(value: Double(length)))
                     .frame(maxWidth: .infinity, alignment: .trailing)
                     .padding(.trailing, DSSize.touchTarget + DSSpacing.xs)
                     .accessibilityLabel(over ? "\(length - CommentDraft.maxLength) characters over the limit"
@@ -323,9 +330,6 @@ struct CommentsSheetContent: View {
                 .overlay(alignment: .top) { Rectangle().fill(DSColor.separator).frame(height: DSSize.hairline) }
                 .ignoresSafeArea()
         }
-        .animation(listAnimation, value: shown.map(\.id))
-        .animation(listAnimation, value: pills)
-        .animation(listAnimation, value: length >= CommentDraft.counterFrom)
     }
 
     private func suggestionList(_ list: [MentionCandidate]) -> some View {
@@ -336,13 +340,11 @@ struct CommentsSheetContent: View {
                         let person = profile(candidate.username)
                         DSAvatar(name: person.username, colorHex: person.avatarColor, photoURL: person.photoURL)
                         Text(verbatim: "@\(candidate.username)")
-                            .dsText(.body, weight: .semibold)
-                            .foregroundStyle(DSColor.textPrimary)
+                            .dsText(.body, weight: .semibold, color: DSColor.textPrimary)
                             .lineLimit(1)
                         Spacer(minLength: DSSpacing.xs)
                         Text(candidate.source.label)
-                            .dsText(.footnote)
-                            .foregroundStyle(DSColor.textTertiary)
+                            .dsText(.footnote, color: DSColor.textTertiary)
                             .lineLimit(1)
                     }
                     .padding(.horizontal, DSSpacing.s)
@@ -361,12 +363,10 @@ struct CommentsSheetContent: View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: DSSpacing.xs) {
                 Text("Mentioning")
-                    .dsText(.footnote)
-                    .foregroundStyle(DSColor.textTertiary)
+                    .dsText(.footnote, color: DSColor.textTertiary)
                 ForEach(pills, id: \.self) { name in
                     Text(verbatim: "@\(name)")
-                        .dsText(.footnote, weight: .semibold)
-                        .foregroundStyle(DSColor.textPrimary)
+                        .dsText(.footnote, weight: .semibold, color: DSColor.textPrimary)
                         .padding(.horizontal, DSSpacing.xs)
                         .padding(.vertical, DSSpacing.xxs)
                         .background(DSColor.surfaceRaised, in: Capsule())
@@ -379,6 +379,6 @@ struct CommentsSheetContent: View {
     }
 
     private var listAnimation: Animation {
-        reduceMotion ? .easeInOut(duration: 0.2) : .spring(response: 0.42, dampingFraction: 0.82)
+        reduceMotion ? DSMotion.fade : DSMotion.settle
     }
 }

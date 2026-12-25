@@ -21,11 +21,6 @@ nonisolated struct MentionCandidate: Equatable, Identifiable {
     let source: Source
 
     var id: String { username.lowercased() }
-
-    init(username: String, source: Source) {
-        self.username = username
-        self.source = source
-    }
 }
 
 nonisolated enum MentionSuggestions {

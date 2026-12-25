@@ -55,14 +55,31 @@ struct ActivityScreenshotTests {
         let rows = Self.rows
         #expect(rows.map(\.id) == ["r_1", "c_1", "q_uid-cy", "q_uid-benja", "a_ben"])
         #expect(rows.map(\.isNew) == [true, true, false, false, false])
-        #expect(rows[0].faces.map(\.name) == ["anapaula", "benja"])
+        #expect(rows[0].faces.map(\.username) == ["anapaula", "benja"])
         // A friend's own colour comes from my friends list; anyone else has none.
-        #expect(rows[0].faces[0].colorHex == "#C7B8FF")
-        #expect(rows[0].faces[1].colorHex == "")
+        #expect(rows[0].faces[0].avatarColor == "#C7B8FF")
+        #expect(rows[0].faces[1].avatarColor == "")
         #expect(rows[0].time == "5m")
         #expect(rows[1].spoken.hasSuffix(", 15 minutes ago"))
         #expect(rows[3].time == nil)
         #expect(rows[4].photo == nil)
         #expect(String(ActivityListContent.words(rows[1].parts).characters).hasPrefix("anapaula commented: "))
+    }
+
+    /// Opening the list turns rows "New", and every half minute their times change: neither
+    /// moves the list. A row that goes does, and so does one whose request is accepted.
+    @Test func theListMovesForARowOrItsAnswerButNotForItsTimeOrSection() {
+        let first = ActivityListContent.rows(Self.storeRows, newIds: [], friends: [Self.ana], now: Self.now)
+        let later = ActivityListContent.rows(Self.storeRows, newIds: ["r_1", "c_1"], friends: [Self.ana],
+                                             now: Self.now.addingTimeInterval(60))
+        #expect(later != first)
+        #expect(later.map(\.movesFor) == first.map(\.movesFor))
+
+        var accepted = Self.storeRows
+        accepted[2] = .request(PendingRequest(profile: Self.cy, createdAt: Self.now.addingTimeInterval(-7200)), accepted: true)
+        let answered = ActivityListContent.rows(accepted, newIds: [], friends: [Self.ana], now: Self.now)
+        #expect(answered.map(\.id) == first.map(\.id))
+        #expect(answered.map(\.movesFor) != first.map(\.movesFor))
+        #expect(first.dropLast().map(\.movesFor) != first.map(\.movesFor))
     }
 }

@@ -38,6 +38,8 @@ struct ActivityPhotoScreen: View {
     @State private var deletingId: String?
     /// On screen, and not under a night or profile pushed from here.
     @State private var onScreen = false
+    /// On screen for as long as a push takes: a sheet presented during it is dropped.
+    @State private var settled = false
 
     init(target: ActivityPhotoTarget, photoFeed: FeedStore) {
         self.target = target
@@ -47,6 +49,15 @@ struct ActivityPhotoScreen: View {
     /// What the screen shows.
     private enum Shown {
         case loading, gone, photo(PhotoFeedItem)
+
+        /// Which of the three it is: they fade into each other, a card that only changed doesn't.
+        var phase: Int {
+            switch self {
+            case .loading: 0
+            case .gone: 1
+            case .photo: 2
+            }
+        }
     }
 
     /// The photo's doc as read: no post when it's gone (deleted, not a post, or no longer
@@ -58,16 +69,22 @@ struct ActivityPhotoScreen: View {
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 30)) { context in
-            switch shown(now: context.date) {
-            case .loading:
-                ProgressView()
-                    .tint(DSColor.textSecondary)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-            case .gone:
-                unavailable
-            case .photo(let item):
-                card(item, now: context.date)
+            let state = shown(now: context.date)
+            ZStack {
+                switch state {
+                case .loading:
+                    ProgressView()
+                        .tint(DSColor.textSecondary)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                case .gone:
+                    // Deleted, its night over or no longer a friend's, reported from here, or its owner blocked.
+                    DSEmptyState(systemImage: "moon.zzz", title: NightThreadCopy.unavailable)
+                        .frame(maxHeight: .infinity)
+                case .photo(let item):
+                    card(item, now: context.date)
+                }
             }
+            .animation(DSMotion.fade, value: state.phase)
         }
         .background(DSColor.background.ignoresSafeArea())
         .navigationTitle(ActivityPhotoResolve.title(target: target, nights: shownNights, myUid: myUid))
@@ -95,11 +112,18 @@ struct ActivityPhotoScreen: View {
         }
         .friendActionDialogs(actions)
         // The photo's doc, whenever the feed hasn't got the photo.
-        .task(id: docWanted) { await syncRead() }
+        .task(id: inFeed ? nil : target.key) { await syncRead() }
+        .task {
+            do { try await clock.sleep(for: .milliseconds(650)) } catch { return }
+            settled = true
+        }
         // Once the photo is up, its comment sheet comes up by itself, once.
-        .task(id: showsPhoto) { await openSheetOnce() }
+        .task(id: showsPhoto && settled) { openSheetOnce() }
         .onAppear { onScreen = true }
-        .onDisappear { onScreen = false }
+        .onDisappear {
+            onScreen = false
+            settled = false
+        }
         .endsAboveAppTabBar()
     }
 
@@ -117,9 +141,6 @@ struct ActivityPhotoScreen: View {
     private var inFeed: Bool {
         photoFeed.items.contains { $0.threadKey == target.key }
     }
-
-    /// The photo whose doc is wanted: none while the feed has it.
-    private var docWanted: NightKey? { inFeed ? nil : target.key }
 
     /// The photo is on screen.
     private var showsPhoto: Bool {
@@ -172,21 +193,12 @@ struct ActivityPhotoScreen: View {
         .scrollDisabled(zoom.postId != nil)
     }
 
-    /// Deleted, its night over or no longer a friend's, reported from here, or its owner blocked.
-    private var unavailable: some View {
-        DSEmptyState(systemImage: "moon.zzz", title: NightThreadCopy.unavailable)
-            .frame(maxHeight: .infinity)
-    }
-
     // MARK: - Actions
 
     /// The comment sheet, on the comment the row was about, once the photo is up and the
-    /// push has settled (a sheet presented during it is dropped). Only ever once, and not
-    /// after the sheet was opened from the card.
-    private func openSheetOnce() async {
-        guard showsPhoto, sheetShownFor != target.id else { return }
-        do { try await clock.sleep(for: .milliseconds(650)) } catch { return }
-        guard showsPhoto, onScreen, thread == nil, sheetShownFor != target.id else { return }
+    /// push has settled. Only ever once, and not after the sheet was opened from the card.
+    private func openSheetOnce() {
+        guard showsPhoto, settled, onScreen, thread == nil, sheetShownFor != target.id else { return }
         sheetShownFor = target.id
         threadTyping = false
         thread = target
