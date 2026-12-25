@@ -118,11 +118,6 @@ nonisolated enum AppTabBarLayout {
         rowPadding + (CGFloat(slot) + 0.5) * slotWidth(barWidth: barWidth)
     }
 
-    /// Whether a finger `y` down from the bar's top is still close enough to pick.
-    static func reaches(y: CGFloat) -> Bool {
-        y > -reach
-    }
-
     /// The pill behind the open tab, as far from the bar's edges all round.
     static func pillSize(barWidth: CGFloat) -> CGSize {
         CGSize(width: slotWidth(barWidth: barWidth), height: height - 2 * rowPadding)

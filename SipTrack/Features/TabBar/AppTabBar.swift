@@ -56,12 +56,10 @@ struct AppTabBar: View {
         .contentShape(Rectangle())
         // The bar's only touch (`AppTabBarTouch`).
         .gesture(slide)
-        .onChange(of: touching) { _, down in
-            if !down { dropLens() }
-        }
+        .onChange(of: touching) { _, down in if !down { dropLens() } }
         .onChange(of: lensSlot) { old, new in
-            // Only under a finger: let go, the lens goes back to the open tab in silence.
-            guard old != nil, new != nil, touch != nil else { return }
+            // Only under a finger: let go or out of reach, the lens goes home in silence.
+            guard old != nil, new != nil, touch?.reaches == true else { return }
             playHaptic(.selection)
             touch?.ticked = new
         }
@@ -80,15 +78,15 @@ struct AppTabBar: View {
         DragGesture(minimumDistance: 0)
             .updating($touching) { _, state, _ in state = true }
             .onChanged { value in
-                // Too far above the bar to pick anything: nothing stays lifted, lit or pressed.
-                guard AppTabBarLayout.reaches(y: value.location.y) else { return dropLens(at: value.time) }
                 var finger = touch.flatMap { $0.startX == value.startLocation.x ? $0 : nil }
                     ?? AppTabBarTouch(x: value.startLocation.x, at: value.time)
-                finger.move(to: value.location.x)
-                finger.followed = lensUp && finger.slid
+                finger.move(to: value.location, at: value.time)
                 touch = finger
-                // The pill lifts into the lens, and stays up until the finger is gone.
+                // Out of reach the lens goes home; the touch lives on, for when it comes back.
+                if !finger.reaches { return dropLens(at: value.time, touchEnds: false) }
+                // The pill lifts into the lens, and stays up while the finger is in reach.
                 guard !lensUp, finger.liftsLens(barWidth: barWidth, reduceMotion: reduceMotion) else { return }
+                touch?.liftedAt = value.time
                 withAnimation(reduceMotion ? nil : DSMotion.snap) { lensUp = true }
             }
             .onEnded { value in letGo(value) }
@@ -96,34 +94,30 @@ struct AppTabBar: View {
 
     private func letGo(_ value: DragGesture.Value) {
         var finger = touch ?? AppTabBarTouch(x: value.startLocation.x, at: value.time)
-        finger.move(to: value.location.x)
-        if AppTabBarLayout.reaches(y: value.location.y) {
-            let speed = finger.speed(measured: value.velocity.width, at: value.time)
-            let slot = finger.slot(open: openSlot, speed: speed, barWidth: barWidth)
-            switch AppTabBarPick.pick(slot: slot, selected: selected,
-                                      isTap: finger.isTap(at: value.time)) {
-            case .tab(let tab): onTap(tab, finger.ticked == slot)
-            case .center: onCenter()
-            case .nothing: break
-            }
+        finger.move(to: value.location, at: value.time)
+        let speed = finger.speed(measured: value.velocity.width, at: value.time)
+        let slot = finger.slot(open: openSlot, speed: speed, barWidth: barWidth)
+        switch AppTabBarPick.pick(slot: slot, selected: selected, isTap: finger.isTap(at: value.time)) {
+        case .tab(let tab): onTap(tab, finger.ticked == slot)
+        case .center: onCenter()
+        case .nothing: break
         }
         dropLens(at: value.time)
     }
 
     /// The lens settles back into the pill on the open tab, once it has had the time to lift
-    /// (`AppTabBarLayout.settleDelay`), however the touch ends. `touch` goes first and
-    /// outside the animation: the mark moves to its tab on its own (`mark`), and inside it
-    /// that move would take the place of the lens's wait.
-    private func dropLens(at time: Date = .now) {
+    /// (`AppTabBarLayout.settleDelay`), however the touch ends. `touch` goes first, outside the
+    /// animation: the mark moves on its own (`mark`), and inside it would take the lens's wait.
+    private func dropLens(at time: Date = .now, touchEnds: Bool = true) {
         let wait = touch.map { AppTabBarLayout.settleDelay(held: time.timeIntervalSince($0.startedAt)) } ?? 0
-        touch = nil
+        if touchEnds { touch = nil }
         guard lensUp else { return }
         withAnimation(reduceMotion ? nil : DSMotion.settle.delay(wait)) { lensUp = false }
     }
 
     /// The middle of the mark along the bar: where the finger has it, or on the open tab.
     private var markX: CGFloat {
-        guard lensUp, let touch else { return AppTabBarLayout.slotCenter(openSlot, barWidth: barWidth) }
+        guard lensUp, let touch, touch.reaches else { return AppTabBarLayout.slotCenter(openSlot, barWidth: barWidth) }
         return touch.lensX(barWidth: barWidth)
     }
 
@@ -141,11 +135,10 @@ struct AppTabBar: View {
     }
 
     private func tabButton(_ tab: AppTab) -> some View {
-        let isSelected = tab == selected
         let litTab = AppTabBarLayout.litTab(lensSlot: lensSlot, selected: selected)
         let title = AppTabBarText.title(tab)
         return VStack(spacing: AppTabBarLayout.labelSpacing) {
-            tabIcon(tab, selected: tab == litTab)
+            tabIcon(tab, lit: tab == litTab)
                 .frame(height: AppTabBarLayout.iconSlot)
             if AppTabBarLayout.showsLabels(at: dynamicTypeSize) {
                 name(title)
@@ -162,7 +155,7 @@ struct AppTabBar: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(AppTabBarText.label(tab, unseenActivity: unseenActivity,
                                                 friendsOut: friendsOut, nightRunning: nightRunning))
-        .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
+        .accessibilityAddTraits(tab == selected ? [.isButton, .isSelected] : .isButton)
         .accessibilityAction { onTap(tab, false) }
         .accessibilityShowsLargeContentViewer {
             Label(title, systemImage: AppTabBarText.symbol(tab))
@@ -179,15 +172,14 @@ struct AppTabBar: View {
     }
 
     @ViewBuilder
-    private func tabIcon(_ tab: AppTab, selected isSelected: Bool) -> some View {
+    private func tabIcon(_ tab: AppTab, lit: Bool) -> some View {
         if tab == .settings, let profile {
             // The size of the other tabs' icons, so it sits in the bar like them.
             DSAvatar(name: profile.username, colorHex: profile.avatarColor, photoURL: profile.photoURL, size: .small)
                 .overlay {
-                    Circle().strokeBorder(DSColor.textPrimary.opacity(isSelected ? 1 : 0.15),
-                                          lineWidth: isSelected ? 2 : 1)
+                    Circle().strokeBorder(DSColor.textPrimary.opacity(lit ? 1 : 0.15), lineWidth: lit ? 2 : 1)
                 }
-                .opacity(isSelected ? 1 : 0.75)
+                .opacity(lit ? 1 : 0.75)
         } else {
             Image(systemName: AppTabBarText.symbol(tab))
                 .dsPictureFont(size: AppTabBarLayout.iconSize, weight: .semibold)
@@ -263,9 +255,7 @@ struct AppTabBar: View {
         }
     }
 
-    private var pressesCenter: Bool {
-        !lensUp && touch != nil && markSlot == AppTabBarLayout.centerSlot
-    }
+    private var pressesCenter: Bool { !lensUp && touch?.pressesCenter(barWidth: barWidth) == true }
 
     /// The camera in my night's stage colour (white where none is given); the moon amber.
     private func centerFill(_ center: AppTabBarCenter) -> Color {

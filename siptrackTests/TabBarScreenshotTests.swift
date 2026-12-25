@@ -138,7 +138,7 @@ struct TabBarScreenshotTests {
 
         for share in [0.1, 0.5, 0.9] {
             var finger = AppTabBarTouch(x: 0, at: .distantPast)
-            finger.move(to: barWidth * share)
+            finger.move(to: CGPoint(x: barWidth * share, y: 0), at: .distantPast)
             let fingerX = finger.lensX(barWidth: barWidth)
             let probe = FrameProbe()
             let view = ZStack(alignment: .topLeading) {

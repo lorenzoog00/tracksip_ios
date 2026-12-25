@@ -197,11 +197,92 @@ struct AppTabBarTests {
         #expect(!finger.isTap(at: start.addingTimeInterval(0.1)))
     }
 
+    /// Settings is 286 to 356 along a 362 pt bar.
     @Test func lettingGoFarAboveTheBarPicksNothing() {
-        #expect(AppTabBarLayout.reaches(y: 30))
-        #expect(AppTabBarLayout.reaches(y: -60))
-        #expect(AppTabBarLayout.reaches(y: 100))
-        #expect(!AppTabBarLayout.reaches(y: -200))
+        let width: CGFloat = 362
+        let start = Date(timeIntervalSince1970: 1_000)
+        var finger = AppTabBarTouch(x: 321, at: start)
+        for y: CGFloat in [30, 100, -60] {
+            finger.move(to: CGPoint(x: 322, y: y), at: start)
+            #expect(finger.reaches)
+            #expect(finger.slot(open: 4, barWidth: width) == 4)
+        }
+        finger.move(to: CGPoint(x: 322, y: -200), at: start)
+        #expect(!finger.reaches)
+        #expect(finger.slot(open: 4, barWidth: width) == nil)
+        #expect(finger.slot(open: 0, speed: 900, barWidth: width) == nil)
+        #expect(AppTabBarPick.pick(slot: nil, selected: .settings, isTap: true) == .nothing)
+        // Nothing stays lifted or pressed up there.
+        #expect(!finger.liftsLens(barWidth: width, reduceMotion: false))
+        var onCenter = AppTabBarTouch(x: 181, at: start)
+        onCenter.move(to: CGPoint(x: 181, y: -200), at: start)
+        #expect(!onCenter.pressesCenter(barWidth: width))
+        onCenter.move(to: CGPoint(x: 181, y: 30), at: start)
+        #expect(onCenter.pressesCenter(barWidth: width))
+    }
+
+    /// Out of reach and back is the same touch: it used to start a new one, whose age and
+    /// distance counted from where it came back.
+    @Test func aFingerThatComesBackIntoReachIsStillTheSameTouch() {
+        let width: CGFloat = 362
+        let start = Date(timeIntervalSince1970: 1_000)
+        // A second above the bar and back onto Settings, already open: a rest, no tap, so
+        // the screen pushed on Settings stays.
+        var rest = AppTabBarTouch(x: 321, at: start)
+        rest.move(to: CGPoint(x: 322, y: -200), at: start.addingTimeInterval(0.5))
+        rest.move(to: CGPoint(x: 325, y: 30), at: start.addingTimeInterval(1))
+        let restEnds = start.addingTimeInterval(1.2)
+        #expect(rest.reaches && !rest.slid)
+        #expect(!rest.isTap(at: restEnds))
+        #expect(AppTabBarPick.pick(slot: rest.slot(open: 4, barWidth: width), selected: .settings,
+                                   isTap: rest.isTap(at: restEnds)) == .nothing)
+        // A slide off Social, up and back, let go a moment after: how fast it goes is
+        // measured, not averaged over the moment since it came back, so it is no flick.
+        var slide = AppTabBarTouch(x: 41, at: start)
+        slide.move(to: CGPoint(x: 58, y: 30), at: start.addingTimeInterval(0.3))
+        slide.ticked = 0
+        slide.move(to: CGPoint(x: 58, y: -200), at: start.addingTimeInterval(0.6))
+        slide.move(to: CGPoint(x: 58, y: 30), at: start.addingTimeInterval(1))
+        let slideEnds = start.addingTimeInterval(1.07)
+        #expect(slide.slid)
+        #expect(slide.speed(measured: 0, at: slideEnds) == 0)
+        #expect(slide.slot(open: 0, speed: slide.speed(measured: 0, at: slideEnds), barWidth: width) == 0)
+        // What the lens ticked onto before it left still counts.
+        #expect(slide.ticked == 0)
+        // Let go fast, it is a flick to Nights; a tap that slips is not, however fast.
+        #expect(slide.slot(open: 0, speed: 600, barWidth: width) == 1)
+        var slip = AppTabBarTouch(x: 41, at: start)
+        slip.move(to: 50)
+        #expect(slip.slot(open: 0, speed: 600, barWidth: width) == 0)
+    }
+
+    /// The lens keeps close behind a slide only once it has had the time to come to the
+    /// finger: lifted on another tab than the open one, it used to change pace on its way.
+    @Test func theLensKeepsCloseBehindASlideOnceItHasCome() {
+        let start = Date(timeIntervalSince1970: 1_000)
+        var finger = AppTabBarTouch(x: 321, at: start)
+        finger.liftedAt = start
+        // A tap never has it following: it stays on its tab.
+        finger.move(to: CGPoint(x: 325, y: 30), at: start.addingTimeInterval(1))
+        #expect(!finger.followed)
+        var slide = AppTabBarTouch(x: 321, at: start)
+        slide.move(to: CGPoint(x: 300, y: 30), at: start.addingTimeInterval(0.05))
+        #expect(slide.slid && !slide.followed)
+        slide.liftedAt = start
+        slide.move(to: CGPoint(x: 290, y: 30), at: start.addingTimeInterval(0.1))
+        #expect(!slide.followed)
+        slide.move(to: CGPoint(x: 250, y: 30), at: start.addingTimeInterval(AppTabBarLayout.liftTime + 0.02))
+        #expect(slide.followed)
+        // Out of reach the lens goes home, and has its way to come again.
+        slide.move(to: CGPoint(x: 250, y: -200), at: start.addingTimeInterval(0.5))
+        #expect(!slide.followed && slide.liftedAt == nil)
+        slide.move(to: CGPoint(x: 250, y: 30), at: start.addingTimeInterval(0.8))
+        #expect(!slide.followed)
+        slide.liftedAt = start.addingTimeInterval(0.8)
+        slide.move(to: CGPoint(x: 240, y: 30), at: start.addingTimeInterval(0.85))
+        #expect(!slide.followed)
+        slide.move(to: CGPoint(x: 200, y: 30), at: start.addingTimeInterval(1))
+        #expect(slide.followed)
     }
 
     @Test func thePillSitsInsideTheBarBehindItsTab() {
@@ -244,25 +325,32 @@ struct AppTabBarTests {
     @Test func aPressOnTheCentreLiftsNothingUntilItLeavesTheCentre() {
         let width: CGFloat = 362
         var press = AppTabBarTouch(x: 170, at: .distantPast)
+        #expect(press.pressesCenter(barWidth: width))
         #expect(!press.liftsLens(barWidth: width, reduceMotion: false))
         // A thumb that rolls further than a slide takes, still on the centre: it used to
         // send the lens across the bar from the open tab.
         press.move(to: 190)
         #expect(press.slid)
+        #expect(press.pressesCenter(barWidth: width))
         #expect(!press.liftsLens(barWidth: width, reduceMotion: false))
         // Off the centre, the lens comes up under it.
         press.move(to: 230)
+        #expect(!press.pressesCenter(barWidth: width))
         #expect(press.liftsLens(barWidth: width, reduceMotion: false))
         // A slip over the centre's edge that is no slide is still the press it began as.
         var slip = AppTabBarTouch(x: 212, at: .distantPast)
         slip.move(to: 220)
         #expect(!slip.slid)
+        #expect(slip.pressesCenter(barWidth: width))
         #expect(!slip.liftsLens(barWidth: width, reduceMotion: false))
         #expect(slip.slot(open: 0, barWidth: width) == AppTabBarLayout.centerSlot)
-        // A slide that began on a tab takes its lens over the centre.
+        // A slide that began on a tab takes its lens over the centre and presses nothing,
+        // under Reduce Motion too, where the lens comes up only once it slides.
         var slide = AppTabBarTouch(x: 111, at: .distantPast)
         slide.move(to: 181)
+        #expect(!slide.pressesCenter(barWidth: width))
         #expect(slide.liftsLens(barWidth: width, reduceMotion: false))
+        #expect(slide.liftsLens(barWidth: width, reduceMotion: true))
     }
 
     /// The middle of the lens for a finger that came down at `start` and is now at `x`.
@@ -558,5 +646,12 @@ struct RingMetricTests {
         #expect(RingMetric.nights.unit(3) == "nights out")
         #expect(RingMetric.nights.detail(nights: 3, days: 7) == "in 7 days")
         #expect(RingMetric.drinks.detail(nights: 1, days: 7) == "1 night")
+    }
+}
+
+private extension AppTabBarTouch {
+    /// Along the bar, on it.
+    mutating func move(to x: CGFloat) {
+        move(to: CGPoint(x: x, y: 30), at: startedAt)
     }
 }
