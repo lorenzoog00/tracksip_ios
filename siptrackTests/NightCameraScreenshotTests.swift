@@ -27,15 +27,18 @@ struct NightCameraScreenshotTests {
             })
         }
         try await Self.shoot([
-            ("camera", camera(.init(stage: .camera, stamp: stamp))),
+            ("camera", camera(.init(stage: .camera, stamp: stamp, isCapturing: false))),
+            ("camera-capturing", camera(.init(stage: .camera, stamp: stamp, canShoot: false, isCapturing: true))),
             ("camera-incognito", camera(.init(stage: .camera, stamp: stamp, privateLine: PhotoPosting.incognitoLine,
-                                              isFlashOn: true))),
-            ("camera-paused", camera(.init(stage: .camera, stamp: stamp, canShoot: false, hasFront: false,
-                                           isFlashAvailable: false, isPaused: true))),
-            ("notice", camera(.init(stage: .camera, stamp: stamp, noticeOwed: true, canShoot: false))),
-            ("permission", camera(.init(stage: .permission(denied: false), stamp: stamp))),
-            ("permission-denied", camera(.init(stage: .permission(denied: true), stamp: stamp))),
-            ("no-camera", camera(.init(stage: .init(access: .noCamera, cameraStatus: .idle), stamp: stamp))),
+                                              isCapturing: false, isFlashOn: true))),
+            ("camera-paused", camera(.init(stage: .camera, stamp: stamp, canShoot: false, isCapturing: false,
+                                           hasFront: false, isFlashAvailable: false, isPaused: true))),
+            ("notice", camera(.init(stage: .camera, stamp: stamp, noticeOwed: true, canShoot: false,
+                                    isCapturing: false))),
+            ("permission", camera(.init(stage: .permission(denied: false), stamp: stamp, isCapturing: false))),
+            ("permission-denied", camera(.init(stage: .permission(denied: true), stamp: stamp, isCapturing: false))),
+            ("no-camera", camera(.init(stage: .init(access: .noCamera, cameraStatus: .idle), stamp: stamp,
+                                       isCapturing: false))),
         ], into: "camera/after")
     }
 
@@ -48,6 +51,17 @@ struct NightCameraScreenshotTests {
         #expect(Stage(access: .notDetermined, cameraStatus: .idle) == .permission(denied: false))
         #expect(Stage(access: .denied, cameraStatus: .idle) == .permission(denied: true))
         #expect(Stage(access: .noCamera, cameraStatus: .idle) == .unavailable(title: "No camera on this device", detail: nil))
+    }
+
+    /// The shutter dims while it can't be used, but not on every photo while its own shot is out.
+    @Test func dimsTheShutterOnlyWhenItIsNotTakingAPhoto() {
+        func opacity(canShoot: Bool, isCapturing: Bool) -> Double {
+            NightCameraContent.Model(stage: .camera, stamp: PhotoStamp(drinkName: "Beer", drinkIcon: "beer-outline", drinkNumber: 1, bac: 0.02),
+                                     canShoot: canShoot, isCapturing: isCapturing).shutterOpacity
+        }
+        #expect(opacity(canShoot: true, isCapturing: false) == 1)
+        #expect(opacity(canShoot: false, isCapturing: true) == 1)
+        #expect(opacity(canShoot: false, isCapturing: false) == DSOpacity.disabled)
     }
 
     @Test func rendersThePreview() async throws {

@@ -74,7 +74,6 @@ extension MorningRecapContent.Model {
     /// How close to the peak a photo must be to be the peak's.
     static let peakWindow: TimeInterval = 30 * 60
 
-
     /// "11:42 PM" as "11:42" and "PM"; a 24-hour clock has no second part.
     static func clock(_ date: Date) -> (time: String, period: String) {
         let parts = NightReview.time(date).split(whereSeparator: \.isWhitespace)

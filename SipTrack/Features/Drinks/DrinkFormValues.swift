@@ -7,7 +7,7 @@ struct DrinkFormValues: Equatable {
     var abv: String
     var calories: String
     var minutes: String
-    /// An SF Symbol from `icons`.
+    /// An SF Symbol from `iconNames`.
     var icon: String
     /// "#RRGGBB" from `swatches`, or nil for the icon's own colour.
     var colorHex: String?
@@ -82,8 +82,6 @@ struct DrinkFormValues: Equatable {
         ("fork.knife", "restaurant", String(localized: "Food")),
     ]
 
-    static var icons: [String] { iconNames.map(\.symbol) }
-
     /// The colours a drink can take: its own data, stored as "#RRGGBB".
     static let swatches: [(hex: String, name: String)] = [
         ("#F0A830", String(localized: "Amber")), ("#C0392B", String(localized: "Red")), ("#F1C40F", String(localized: "Yellow")),
@@ -92,7 +90,7 @@ struct DrinkFormValues: Equatable {
         ("#1ABC9C", String(localized: "Teal")), ("#E67E22", String(localized: "Copper")), ("#8E44AD", String(localized: "Purple")),
     ]
 
-    /// The name the drink stores for an icon of `icons`.
+    /// The name the drink stores for an icon of `iconNames`.
     static func internalIcon(from sfSymbol: String) -> String {
         iconNames.first { $0.symbol == sfSymbol }?.stored ?? "cup"
     }

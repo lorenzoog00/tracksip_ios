@@ -31,7 +31,7 @@ struct PostPreviewContent: View {
                 if model.phase == .ready {
                     CameraGlyphButton(systemName: "xmark", label: String(localized: "Discard photo"), action: actions.discard)
                 }
-            }
+            } trailing: { EmptyView() }
         } photo: { size in
             photo(size: size)
         } stamp: {
@@ -41,7 +41,7 @@ struct PostPreviewContent: View {
             controls
         }
         .background(DSColor.background.ignoresSafeArea())
-        .animation(.easeOut(duration: 0.2), value: model.phase)
+        .animation(DSMotion.fade, value: model.phase)
     }
 
     private var buttonTitle: String { model.keepsOnPhone ? String(localized: "Save") : String(localized: "Post") }
@@ -85,22 +85,8 @@ struct PostPreviewContent: View {
     @ViewBuilder
     private var controls: some View {
         switch model.phase {
-        case .ready:
-            Button(buttonTitle, action: actions.post)
-                .buttonStyle(.dsPrimary)
-                .accessibilityHint(model.keepsOnPhone ? "Saves it to your night" : "Posts it to your friends")
-        case .posting:
-            status {
-                ProgressView()
-                    .tint(DSColor.onPrimary)
-                Text("Posting…")
-            }
-            .opacity(DSOpacity.pressed)
-        case .posted, .saved:
-            status {
-                Image(systemName: "checkmark")
-                Text(model.phase == .posted ? "Posted" : "Saved")
-            }
+        case .ready, .posting, .posted, .saved:
+            pill
         case .slow:
             closing(String(localized: "Still posting. You can close; it will finish on its own."))
         case .rejected(let reason):
@@ -110,15 +96,40 @@ struct PostPreviewContent: View {
         }
     }
 
-    /// Where the button was, saying how the post is going.
-    private func status(@ViewBuilder _ label: () -> some View) -> some View {
-        HStack(spacing: DSSpacing.xs) {
-            label()
+    /// One button from "Post" to "Posted": the shape stays, and its colour and its words
+    /// change. Drawn like `.dsPrimary`, but white once sent; not disabled then, which dims.
+    private var pill: some View {
+        let isReady = model.phase == .ready
+        return Button(action: actions.post) {
+            ZStack {
+                switch model.phase {
+                case .posting:
+                    HStack(spacing: DSSpacing.xs) {
+                        ProgressView()
+                            .tint(DSColor.onPrimary)
+                        Text("Posting…")
+                    }
+                case .posted, .saved:
+                    HStack(spacing: DSSpacing.xs) {
+                        Image(systemName: "checkmark")
+                        Text(model.phase == .posted ? "Posted" : "Saved")
+                    }
+                default:
+                    Text(buttonTitle)
+                }
+            }
+            .dsText(.headline, color: DSColor.onPrimary)
+            .padding(.horizontal, DSSpacing.m)
+            .padding(.vertical, DSSpacing.s)
+            .frame(maxWidth: .infinity, minHeight: DSSize.button)
+            .background(isReady ? DSColor.brand : DSColor.primaryFill,
+                        in: RoundedRectangle(cornerRadius: DSRadius.control, style: .continuous))
         }
-        .dsText(.headline, color: DSColor.onPrimary)
-        .frame(maxWidth: .infinity, minHeight: DSSize.button)
-        .background(DSColor.primaryFill, in: RoundedRectangle(cornerRadius: DSRadius.control, style: .continuous))
-        .accessibilityElement(children: .combine)
+        .buttonStyle(DSPlainButtonStyle())
+        .opacity(model.phase == .posting ? DSOpacity.pressed : 1)
+        .allowsHitTesting(isReady)
+        .accessibilityHint(model.keepsOnPhone ? "Saves it to your night" : "Posts it to your friends", isEnabled: isReady)
+        .accessibilityRemoveTraits(isReady ? [] : .isButton)
     }
 
     /// The reason or the wait, and Close.

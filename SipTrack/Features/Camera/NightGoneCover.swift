@@ -9,7 +9,7 @@ struct NightGoneCover: View {
     var body: some View {
         CameraTopBar {
             CameraGlyphButton(systemName: "xmark", label: String(localized: "Close camera")) { dismiss() }
-        }
+        } trailing: { EmptyView() }
         .frame(maxHeight: .infinity, alignment: .top)
         .background(DSColor.background.ignoresSafeArea())
         .statusBarHidden(true)

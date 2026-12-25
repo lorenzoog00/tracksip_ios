@@ -9,6 +9,8 @@ struct PhotoNudgeRing: View {
     /// How far the soft ring grows before it is gone.
     let pulseScale: CGFloat
     @State private var pulsing = false
+    /// One breath of the soft ring, for as long as the ring is up.
+    private static let breath = Animation.easeOut(duration: 1.8).repeatForever(autoreverses: false)
 
     var body: some View {
         ZStack {
@@ -26,7 +28,7 @@ struct PhotoNudgeRing: View {
         .accessibilityHidden(true)
         .onAppear {
             guard pulses else { return }
-            withAnimation(.easeOut(duration: 1.8).repeatForever(autoreverses: false)) { pulsing = true }
+            withAnimation(Self.breath) { pulsing = true }
         }
     }
 }

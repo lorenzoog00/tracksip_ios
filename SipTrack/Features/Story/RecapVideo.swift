@@ -175,11 +175,16 @@ private struct RecapVideoSharing: ViewModifier {
     /// The file last made, deleted when its share is done or another is made.
     @State private var kept: URL?
     @State private var failure: String?
+    @Environment(\.playHaptic) private var playHaptic
 
     func body(content: Content) -> some View {
         content
             .overlay {
-                if request != nil { makingCover }
+                // The animation stays in here: on the screen, it would move what changes there too.
+                ZStack {
+                    if request != nil { makingCover.transition(.opacity) }
+                }
+                .animation(DSMotion.fade, value: request != nil)
             }
             .task(id: request?.id) {
                 guard let request else { return }
@@ -196,6 +201,7 @@ private struct RecapVideoSharing: ViewModifier {
                     }
                     kept = url
                     made = MadeVideo(url: url)
+                    playHaptic(.success)
                 } catch is CancellationError {
                 } catch {
                     failure = error.localizedDescription
@@ -235,6 +241,8 @@ private struct RecapVideoSharing: ViewModifier {
                 .dsText(.headline, color: DSColor.textPrimary)
             ProgressView(value: progress)
                 .tint(DSColor.accent)
+                // Glides from step to step; the next video's start at 0 is a jump.
+                .animation(progress == 0 ? nil : DSMotion.snap, value: progress)
             Button("Cancel") { request = nil }
                 .buttonStyle(.dsSecondary)
         }

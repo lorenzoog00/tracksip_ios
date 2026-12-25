@@ -30,8 +30,8 @@ private struct NightCameraHost: View {
     @Environment(\.playHaptic) private var playHaptic
     @StateObject private var session = NightCameraSession()
     @StateObject private var posting: PostProgress
-    /// The white flash over the screen as a photo is taken.
-    @State private var flashOpacity = 0.0
+    /// Goes up with each photo taken, and the screen flashes white.
+    @State private var flashes = 0
     /// This camera in `NightCameraPresence`.
     @State private var presenceID = UUID()
 
@@ -65,10 +65,16 @@ private struct NightCameraHost: View {
                 }
             }
         }
-        .animation(.easeOut(duration: 0.2), value: session.shot?.id)
+        .animation(DSMotion.fade, value: session.shot?.id)
         .overlay {
             DSColor.textPrimary
-                .opacity(flashOpacity)
+                .keyframeAnimator(initialValue: 0.0, trigger: flashes) { $0.opacity($1) } keyframes: { _ in
+                    KeyframeTrack {
+                        MoveKeyframe(1)
+                        LinearKeyframe(1, duration: 0.03)
+                        LinearKeyframe(0, duration: 0.3, timingCurve: .easeOut)
+                    }
+                }
                 .ignoresSafeArea()
                 .allowsHitTesting(false)
         }
@@ -116,6 +122,7 @@ private struct NightCameraHost: View {
             privateLine: store.privateLine(for: night),
             noticeOwed: store.noticeOwed(on: night),
             canShoot: store.shutterEnabled(on: night, cameraReady: session.isReady),
+            isCapturing: camera.isCapturing,
             hasFront: camera.hasFront,
             isFlashOn: camera.isFlashOn,
             isFlashAvailable: camera.isFlashAvailable,
@@ -161,19 +168,11 @@ private struct NightCameraHost: View {
     private func takePhoto() {
         guard store.shutterEnabled(on: night, cameraReady: session.isReady) else { return }
         playHaptic(.light)
-        if !reduceMotion {
-            flashOpacity = 1
-            Task {
-                await CameraPause.wait(CameraPause.flash)
-                withAnimation(.easeOut(duration: 0.3)) { flashOpacity = 0 }
-            }
-        }
+        if !reduceMotion { flashes += 1 }
+        let stamp = store.stamp(for: event.id)
         // The session itself, not the state object: the view may be gone when the shot
         // lands, and reading a state object then would make a fresh one.
-        let session = self.session
-        let stamp = store.stamp(for: event.id)
-        let playHaptic = self.playHaptic
-        Task {
+        Task { [session, playHaptic] in
             guard await session.shoot(stamp: stamp) == .failed else { return }
             playHaptic(.warning)
             UIAccessibility.post(notification: .announcement, argument: String(localized: "Couldn't take the photo. Try again."))
@@ -183,12 +182,11 @@ private struct NightCameraHost: View {
     /// Post (or Save): the shot goes through the store, and the button follows it.
     private func post(_ shot: TakenShot) {
         guard posting.phase == .ready else { return }
+        playHaptic(.light)
         let night = self.night
         posting.start(posts: !store.keepsOnPhone(night))
-        let progress = posting
-        let store = self.store
-        Task {
-            progress.finished(await store.post(shot, on: night))
+        Task { [posting, store] in
+            posting.finished(await store.post(shot, on: night))
         }
     }
 

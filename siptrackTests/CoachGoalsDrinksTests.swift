@@ -161,7 +161,7 @@ struct DrinkFormTests {
     /// All but "flask": the drink stores it as "flask", which today's catalog draws as
     /// "flask.fill", the same as the icon beside it.
     @Test func mapsEveryIconToOneTheDrinkStores() {
-        for icon in DrinkFormValues.icons where icon != "flask" {
+        for icon in DrinkFormValues.iconNames.map(\.symbol) where icon != "flask" {
             let stored = DrinkFormValues.internalIcon(from: icon)
             var drink = DrinkType.presets[0]
             drink.icon = stored
