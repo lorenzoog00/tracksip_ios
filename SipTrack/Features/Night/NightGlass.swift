@@ -24,6 +24,10 @@ struct NightGlass: View {
     /// the drawing.
     private static let numberShare: CGFloat = 0.17
     private static let limitLabel = CGSize(width: 34, height: 28)
+    /// Water finding its level: slow, and a little past it before it rests.
+    private static let liquid: Animation = .spring(response: 0.9, dampingFraction: 0.65)
+    /// The number's digits rolling to a new level.
+    private static let roll: Animation = .snappy
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var sloshedAt = Date.distantPast
@@ -123,7 +127,7 @@ struct NightGlass: View {
     }
 
     private var levelAnimation: Animation {
-        reduceMotion ? .easeInOut(duration: 0.3) : .spring(response: 0.9, dampingFraction: 0.65)
+        reduceMotion ? DSMotion.fade : Self.liquid
     }
 
     /// The level in the glass, the display style scaled to the glass's height.
@@ -140,7 +144,7 @@ struct NightGlass: View {
         .scaleEffect(height * Self.numberShare / DSTextStyle.display.size)
         .frame(width: width, height: height)
         .offset(y: height * 0.22)
-        .animation(.snappy, value: bac)
+        .animation(Self.roll, value: bac)
     }
 
     private func limitY(_ limit: Double) -> CGFloat {
@@ -183,7 +187,7 @@ struct NightGlass: View {
             }
         }
         .frame(width: DSSize.glassScale, height: height, alignment: .topLeading)
-        .animation(.spring(response: 0.4, dampingFraction: 0.8), value: stage.name)
+        .animation(DSMotion.settle, value: stage.name)
         .accessibilityHidden(true)
     }
 
@@ -194,7 +198,7 @@ struct NightGlass: View {
                 .frame(width: DSSize.touchTarget, height: DSSize.touchTarget)
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(DSPlainButtonStyle())
         .padding(.trailing, DSSpacing.xxs)
         .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
         .accessibilityLabel("What the levels mean")

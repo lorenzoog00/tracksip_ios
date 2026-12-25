@@ -17,6 +17,9 @@ struct DrinkPickerScreen: View {
     @State private var query = DrinkPickerQuery()
     @State private var showsNewDrink = false
     @State private var createsSearchedDrink = false
+    /// What it showed when a drink was picked. The drink is logged as the drawer falls: its tiles
+    /// stay put, and what the drink warns of shows on the screen under it.
+    @State private var closing: DrinkPickerContent.Model?
 
     private var model: DrinkPickerContent.Model {
         let drinks = catalog.allDrinkTypes
@@ -34,9 +37,9 @@ struct DrinkPickerScreen: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                DrinkPickerContent(model: model, query: $query, actions: DrinkPickerContent.Actions(
-                    pick: onPick,
-                    pickOther: { drink in actions.askCustomVolume(for: drink) { onPick(drink, $0) } },
+                DrinkPickerContent(model: closing ?? model, query: $query, actions: DrinkPickerContent.Actions(
+                    pick: pick,
+                    pickOther: { drink in actions.askCustomVolume(for: drink) { pick(drink, $0) } },
                     createDrink: { createsSearchedDrink = true },
                     manage: onManage
                 ))
@@ -65,7 +68,13 @@ struct DrinkPickerScreen: View {
         // Once for the whole grid: every tile buzzes through the one engine.
         .onAppear { hapticEngine.prepare() }
         // "How many milliliters?" is a notice: it has to show over this sheet.
-        .noticeHost()
+        .noticeHost(isActive: closing == nil)
+    }
+
+    private func pick(_ drink: DrinkType, _ size: ServingSizeOption?) {
+        guard closing == nil else { return }
+        closing = model
+        onPick(drink, size)
     }
 }
 
@@ -178,7 +187,9 @@ struct DrinkPickerContent: View {
             .buttonStyle(.dsSecondary)
             .padding(.top, DSSpacing.l)
         }
-        .animation(.default, value: query)
+        // The filter and the quick picks, not each letter typed: results keep up with typing.
+        .animation(DSMotion.travel, value: query.filter)
+        .animation(DSMotion.travel, value: showsQuickPicks)
         .dsScreenColumn()
     }
 
@@ -186,12 +197,8 @@ struct DrinkPickerContent: View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: DSSpacing.xs) {
                 ForEach(DrinkPickerQuery.Filter.allCases, id: \.self) { filter in
-                    Button(filter.label) {
-                        withAnimation(.spring(response: 0.25, dampingFraction: 0.8)) {
-                            query = DrinkPickerQuery(filter: filter)
-                        }
-                    }
-                    .buttonStyle(.dsPill(query.filter == filter ? .primary : .neutral))
+                    Button(filter.label) { query = DrinkPickerQuery(filter: filter) }
+                        .buttonStyle(.dsPill(query.filter == filter ? .primary : .neutral))
                 }
             }
         }
@@ -245,13 +252,8 @@ private struct DrinkTile: View {
                     .lineLimit(2)
                     .multilineTextAlignment(.center)
                     .minimumScaleFactor(0.8)
-                if let lastLogged {
-                    Text(NightReview.time(lastLogged))
-                        .dsText(.footnote, color: DSColor.textSecondary)
-                } else {
-                    Text(String(format: "%.1f%%", drink.defaultAbv))
-                        .dsText(.footnote, color: DSColor.textTertiary)
-                }
+                Text(lastLogged.map { NightReview.time($0) } ?? String(format: "%.1f%%", drink.defaultAbv))
+                    .dsText(.footnote, color: lastLogged == nil ? DSColor.textTertiary : DSColor.textSecondary)
             }
             .padding(DSSpacing.xs)
             .frame(maxWidth: .infinity, minHeight: DSSize.drinkTile, maxHeight: .infinity)

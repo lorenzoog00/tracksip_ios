@@ -13,7 +13,6 @@ nonisolated struct DriveCountdown: Equatable {
         minutes = Int((hoursRemaining - Double(h)) * 60)
     }
 
-
     /// "~1h 20m", or "~20m" under an hour.
     var compactText: String {
         hours > 0 ? "~\(hours)h \(minutes)m" : "~\(minutes)m"

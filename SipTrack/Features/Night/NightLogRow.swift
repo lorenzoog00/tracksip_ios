@@ -84,15 +84,9 @@ struct NightLogRow: View {
     }
 
     private var title: String {
-        switch item {
-        case .drink(let entry):
-            let name = drinkType?.name ?? String(localized: "Drink")
-            return entry.quantity > 1 ? "\(entry.quantity) × \(name)" : name
-        case .water:
-            return String(localized: "Water")
-        case .food(let entry):
-            return entry.type.displayName
-        }
+        let name = item.name(among: drinkType.map { [$0] } ?? [])
+        if case .drink(let entry) = item, entry.quantity > 1 { return "\(entry.quantity) × \(name)" }
+        return name
     }
 
     private var detail: String? {

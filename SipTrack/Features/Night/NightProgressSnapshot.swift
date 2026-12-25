@@ -98,29 +98,14 @@ extension NightProgressSnapshot {
         return [drive, sober, overLimit]
     }
 
-    /// A drink, a water or food, before it becomes a row.
-    private enum Logged {
-        case drink(DrinkEntry)
-        case water(WaterEntry)
-        case food(FoodEntry)
-
-        var time: Date {
-            switch self {
-            case .drink(let entry): entry.timestamp
-            case .water(let water): water.timestamp
-            case .food(let food): food.timestamp
-            }
-        }
-    }
-
     private static func timeline(review: NightReview, drinkTypes: [DrinkType], profile: UserProfile) -> [Row] {
         let contributions = NightStats.drinkContributions(review.log, drinkTypes: drinkTypes, profile: profile)
-        let logged = (review.entries.map(Logged.drink) + review.waters.map(Logged.water)
-                      + review.foods.map(Logged.food))
-            .sorted { $0.time < $1.time }
+        let logged = (review.entries.map(NightLogItem.drink) + review.waters.map(NightLogItem.water)
+                      + review.foods.map(NightLogItem.food))
+            .sorted { $0.timestamp < $1.timestamp }
         return logged.indices.map { index -> Row in
             let item = logged[index]
-            let minutes = index > 0 ? Int(item.time.timeIntervalSince(logged[index - 1].time) / 60) : 0
+            let minutes = index > 0 ? Int(item.timestamp.timeIntervalSince(logged[index - 1].timestamp) / 60) : 0
             let gap: String? = minutes > 0 ? String(localized: "\(minutes) min later") : nil
             switch item {
             case .drink(let entry):

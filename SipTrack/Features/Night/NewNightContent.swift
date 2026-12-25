@@ -33,6 +33,7 @@ struct NewNightContent: View {
     @Binding var draft: NewNightDraft
     let actions: Actions
     @FocusState private var nameFocused: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         VStack(spacing: 0) {
@@ -53,7 +54,6 @@ struct NewNightContent: View {
                         DSToggleRow(String(localized: "Incognito"), subtitle: String(localized: "Friends won't see this night"), icon: "eyeglasses",
                                     isOn: $draft.incognito)
                     }
-                    .animation(.easeInOut(duration: 0.2), value: draft.drivingMode)
                     if !draft.drivingMode {
                         NightCeilingMeter(targetBAC: $draft.targetBAC)
                             .dsCard()
@@ -66,6 +66,8 @@ struct NewNightContent: View {
                             .padding(.top, DSSpacing.m)
                     }
                 }
+                // Whatever adds or takes a row moves everything under it, so the whole column.
+                .animation(reduceMotion ? nil : DSMotion.settle, value: [draft.drivingMode, draft.useCountryLimit, draft.targetBAC == nil])
                 .dsScreenColumn()
             }
             .scrollDismissesKeyboard(.interactively)
@@ -140,7 +142,6 @@ struct NewNightContent: View {
                 .padding(.horizontal, DSSpacing.m)
                 .padding(.bottom, DSSpacing.s)
         }
-        .transition(.move(edge: .top).combined(with: .opacity))
     }
 
     private var drivingNote: String {
@@ -156,9 +157,7 @@ struct NewNightContent: View {
         DSListGroup {
             ForEach([StomachState.empty, .snack, .fullMeal], id: \.self) { state in
                 let isOn = draft.stomachState == state
-                Button {
-                    draft.stomachState = state
-                } label: {
+                Button { draft.stomachState = state } label: {
                     DSListRow(state.displayName, size: .compact, titleWeight: isOn ? .semibold : .medium,
                               accessory: isOn ? .symbol("checkmark") : .none, leading: {
                         Text(state.emoji)
