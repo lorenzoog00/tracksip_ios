@@ -4,37 +4,20 @@ import UIKit
 /// "From your contacts" on the Friends screen: one row that says what is missing (a number,
 /// a check, the permission), or the people found and the first contacts to invite.
 struct ContactsSection: View {
-    private let state: FindFriendsStore.ContactsState
-    private let matches: [FriendProfile]
-    private let invitable: [ContactEntry]
-    private let invitedIDs: Set<String>
-    private let canInvite: Bool
-    private let contactsReadFailed: Bool
-    private let handlers: FriendsRowHandlers
-    private let onAddPhone: () -> Void
-    private let onCheck: () -> Void
-    private let onSeeAll: () -> Void
+    let state: FindFriendsStore.ContactsState
+    /// The contacts on Tracksip that are not friends yet.
+    let matches: [FriendProfile]
+    /// The contacts that are not on Tracksip, by name.
+    let invitable: [ContactEntry]
+    let invitedIDs: Set<String>
+    /// False without a username: the invite text carries it.
+    let canInvite: Bool
+    let contactsReadFailed: Bool
+    let handlers: FriendsRowHandlers
+    let onAddPhone: () -> Void
+    let onCheck: () -> Void
+    let onSeeAll: () -> Void
     @Environment(\.openURL) private var openURL
-
-    /// - Parameters:
-    ///   - matches: The contacts on Tracksip that are not friends yet.
-    ///   - invitable: The contacts that are not on Tracksip, by name.
-    ///   - canInvite: False without a username: the invite text carries it.
-    init(state: FindFriendsStore.ContactsState, matches: [FriendProfile], invitable: [ContactEntry],
-         invitedIDs: Set<String>, canInvite: Bool, contactsReadFailed: Bool,
-         handlers: FriendsRowHandlers, onAddPhone: @escaping () -> Void,
-         onCheck: @escaping () -> Void, onSeeAll: @escaping () -> Void) {
-        self.state = state
-        self.matches = matches
-        self.invitable = invitable
-        self.invitedIDs = invitedIDs
-        self.canInvite = canInvite
-        self.contactsReadFailed = contactsReadFailed
-        self.handlers = handlers
-        self.onAddPhone = onAddPhone
-        self.onCheck = onCheck
-        self.onSeeAll = onSeeAll
-    }
 
     /// A check's answer is on screen, also while a new check is out.
     private var showsResult: Bool {
@@ -49,12 +32,11 @@ struct ContactsSection: View {
     }
 
     var body: some View {
-        if showsResult {
-            // The full list is also where "Check again" is.
-            DSSectionLabel(String(localized: "From your contacts"), actionTitle: String(localized: "See all"), action: onSeeAll)
-        } else {
-            DSSectionLabel(String(localized: "From your contacts"))
-        }
+        // The full list is also where "Check again" is. One label either way, so only
+        // "See all" fades in.
+        showsResult
+            ? DSSectionLabel(String(localized: "From your contacts"), actionTitle: String(localized: "See all"), action: onSeeAll)
+            : DSSectionLabel(String(localized: "From your contacts"))
         DSListGroup {
             if showsResult {
                 result
@@ -117,11 +99,11 @@ struct ContactsSection: View {
             DSListRow(String(localized: "None of your contacts are here yet"))
         }
         ForEach(people, id: \.uid) { person in
-            PersonRow(person, detail: PersonSuggestion.Reason.contact.subtitle, reason: .contact,
+            PersonRow(profile: person, detail: PersonSuggestion.Reason.contact.subtitle, reason: .contact,
                       handlers: handlers)
         }
         ForEach(invites) { entry in
-            ContactInviteRow(entry, isInvited: invitedIDs.contains(entry.id), canInvite: canInvite) {
+            ContactInviteRow(entry: entry, isInvited: invitedIDs.contains(entry.id), canInvite: canInvite) {
                 handlers.invite(entry)
             }
         }

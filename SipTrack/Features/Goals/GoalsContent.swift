@@ -10,6 +10,7 @@ struct GoalsContent: View {
     let onCreate: () -> Void
     let onPick: (GoalSuggestion) -> Void
     let onDelete: (String) -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         Group {
@@ -54,7 +55,8 @@ struct GoalsContent: View {
                         .listRowSeparatorTint(DSColor.separator)
                         .contextMenu {
                             Button(role: .destructive) {
-                                onDelete(row.id)
+                                // The swipe brings the list's own animation; this has none.
+                                withAnimation(reduceMotion ? DSMotion.fade : DSMotion.travel) { onDelete(row.id) }
                             } label: {
                                 Label("Delete Goal", systemImage: "trash")
                             }

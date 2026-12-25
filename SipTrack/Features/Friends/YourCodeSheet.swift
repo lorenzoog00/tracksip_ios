@@ -4,18 +4,14 @@ import UIKit
 /// "Your code": my profile's QR code on a white card, with the buttons that share the same
 /// link. Whoever points a camera at it opens the link that already adds a friend.
 struct YourCodeSheet: View {
-    private let profile: FriendProfile
-    private let copy: (String) -> Void
+    let profile: FriendProfile
+    /// Puts the link on the clipboard.
+    let copy: (String) -> Void
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.playHaptic) private var playHaptic
     @State private var code: UIImage?
     @State private var copied = false
     @State private var showShare = false
-
-    /// - Parameter copy: Puts the link on the clipboard.
-    init(profile: FriendProfile, copy: @escaping (String) -> Void) {
-        self.profile = profile
-        self.copy = copy
-    }
 
     var body: some View {
         ScrollView {
@@ -24,6 +20,7 @@ struct YourCodeSheet: View {
                 onClose: { dismiss() },
                 onShare: { showShare = true },
                 onCopy: {
+                    playHaptic(.light)
                     copy(YourCodeContent.link(for: profile))
                     // It says so until the sheet closes.
                     copied = true
@@ -49,22 +46,12 @@ struct YourCodeContent: View {
     /// How far the avatar stands out over the top of the card.
     private static let avatarOverlap = DSSize.avatarLarge / 2
 
-    private let profile: FriendProfile
-    private let code: UIImage?
-    private let copied: Bool
-    private let onClose: () -> Void
-    private let onShare: () -> Void
-    private let onCopy: () -> Void
-
-    init(profile: FriendProfile, code: UIImage?, copied: Bool, onClose: @escaping () -> Void,
-         onShare: @escaping () -> Void, onCopy: @escaping () -> Void) {
-        self.profile = profile
-        self.code = code
-        self.copied = copied
-        self.onClose = onClose
-        self.onShare = onShare
-        self.onCopy = onCopy
-    }
+    let profile: FriendProfile
+    let code: UIImage?
+    let copied: Bool
+    let onClose: () -> Void
+    let onShare: () -> Void
+    let onCopy: () -> Void
 
     /// The profile's link: what the code holds, and what "Copy link" copies.
     static func link(for profile: FriendProfile) -> String {
@@ -83,6 +70,8 @@ struct YourCodeContent: View {
                     .buttonStyle(.dsPrimary)
                 Button(copied ? "Link copied" : "Copy link", action: onCopy)
                     .buttonStyle(.dsSecondary)
+                    .contentTransition(.opacity)
+                    .animation(DSMotion.fade, value: copied)
             }
         }
         .padding(DSSpacing.m)

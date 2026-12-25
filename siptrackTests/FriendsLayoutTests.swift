@@ -195,6 +195,13 @@ struct FriendsLayoutTests {
         #expect(FriendRowAction.pending.failureTitle == "Couldn't cancel request")
     }
 
+    /// Accepting finishes something; asking and taking it back only take effect in place.
+    @Test func onlyAcceptingFeelsLikeSuccess() {
+        #expect(FriendRowAction.accept.haptic == .success)
+        #expect(FriendRowAction.add.haptic == .light)
+        #expect(FriendRowAction.pending.haptic == .light)
+    }
+
     @Test func performCallsTheStoreOnceWithThePerson() async throws {
         let add = FakeFriendActing()
         try await FriendRowAction.add.perform(on: "u1", with: add)

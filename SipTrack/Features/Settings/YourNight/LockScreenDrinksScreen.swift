@@ -20,6 +20,8 @@ enum LockScreenDrinks {
 struct LockScreenDrinksScreen: View {
     @Environment(ProfileStore.self) private var profileStore
     @Environment(DrinkCatalogStore.self) private var catalog
+    @Environment(\.playHaptic) private var playHaptic
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var chosenIds: [String] {
         Array(profileStore.userProfile.liveActivityDrinkIds.prefix(LockScreenDrinks.limit))
@@ -52,7 +54,10 @@ struct LockScreenDrinksScreen: View {
     private func drinkRow(_ drink: DrinkType, position: Int?) -> some View {
         let isFull = chosenIds.count >= LockScreenDrinks.limit
         return Button {
-            save(LockScreenDrinks.toggled(drink.id, in: chosenIds))
+            playHaptic(.light)
+            withAnimation(reduceMotion ? DSMotion.fade : DSMotion.travel) {
+                save(LockScreenDrinks.toggled(drink.id, in: chosenIds))
+            }
         } label: {
             DSListRow(drink.name, size: .compact, leading: {
                 DSIconTile(systemName: drink.sfSymbol)

@@ -9,14 +9,18 @@ struct WaterRemindersSection: View {
     @Environment(ProfileStore.self) private var profileStore
     @Environment(SettingsEnvironment.self) private var settings
     @Environment(\.openURL) private var openURL
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @State private var checkingPermission = false
     @State private var permissionDenied = false
 
+    private var remindersSaved: Bool { profileStore.userProfile.waterReminderIntervalMinutes != nil }
+
     /// On while the permission question is up, so the switch doesn't jump back mid-ask.
-    private var pushRemindersOn: Bool {
-        checkingPermission || profileStore.userProfile.waterReminderIntervalMinutes != nil
-    }
+    private var pushRemindersOn: Bool { checkingPermission || remindersSaved }
+
+    /// The rows under the switch coming or going, with the groups below making room.
+    private var makingRoom: Animation { reduceMotion ? DSMotion.fade : DSMotion.travel }
 
     var body: some View {
         SettingsSection(String(localized: "Water reminders")) {
@@ -36,7 +40,8 @@ struct WaterRemindersSection: View {
             if guideTarget == .water && permissionDenied {
                 permissionDeniedRow
             }
-            if pushRemindersOn {
+            // Only once they are allowed: a refusal would open the row and shut it again.
+            if remindersSaved {
                 intervalRow
                     .settingsGuideHighlight(guideTarget == .water)
             }
@@ -46,18 +51,21 @@ struct WaterRemindersSection: View {
     /// On asks for notification permission first and saves only once it's granted.
     private func setPushReminders(_ on: Bool) {
         guard on else {
-            profileStore.updateSetting { $0.waterReminderIntervalMinutes = nil }
+            withAnimation(makingRoom) { profileStore.updateSetting { $0.waterReminderIntervalMinutes = nil } }
             return
         }
-        checkingPermission = true
-        permissionDenied = false
+        withAnimation(makingRoom) {
+            checkingPermission = true
+            permissionDenied = false
+        }
         Task {
             let granted = await settings.requestNotifications()
-            checkingPermission = false
-            permissionDenied = !granted
-            if granted {
-                let minutes = numbers.waterInterval
-                profileStore.updateSetting { $0.waterReminderIntervalMinutes = minutes }
+            let minutes = numbers.waterInterval
+            // In one go: the switch must not read "off" between the answer and the save.
+            withAnimation(makingRoom) {
+                checkingPermission = false
+                permissionDenied = !granted
+                if granted { profileStore.updateSetting { $0.waterReminderIntervalMinutes = minutes } }
             }
         }
     }

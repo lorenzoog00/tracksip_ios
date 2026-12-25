@@ -18,6 +18,8 @@ struct FriendsScreen: View {
     @State private var showCode = false
     @State private var showShare = false
     @State private var showAddPhone = false
+    /// A number was just added: contacts are checked once the sheet has gone.
+    @State private var phoneAdded = false
     @State private var destination: FriendsDestination?
 
     var body: some View {
@@ -47,13 +49,10 @@ struct FriendsScreen: View {
                 }
             }
         }
-        .sheet(isPresented: $showAddPhone) {
+        .sheet(isPresented: $showAddPhone, onDismiss: checkContactsIfPhoneAdded) {
             AddPhoneView { added in
+                phoneAdded = added
                 showAddPhone = false
-                // The person has just asked for it: check now, asking for contacts first
-                // if that was never asked.
-                guard added else { return }
-                Task { await find.phoneAdded() }
             }
         }
         .navigationDestination(item: $destination) { destination in
@@ -85,6 +84,14 @@ struct FriendsScreen: View {
         .onChange(of: router.pendingOpenFriends) { _, _ in openFriendsListIfAsked() }
     }
 
+    /// The person has just asked for it: check now, asking for contacts first if that was
+    /// never asked.
+    private func checkContactsIfPhoneAdded() {
+        guard phoneAdded else { return }
+        phoneAdded = false
+        Task { await find.phoneAdded() }
+    }
+
     private func openFriendsListIfAsked() {
         guard router.takeOpenFriends() else { return }
         destination = .friends
@@ -95,30 +102,16 @@ struct FriendsScreen: View {
 /// find-friends store and what the rows do. It never touches `FriendsStore`, so the screen
 /// can be drawn for a picture from made-up people.
 struct FriendsContent: View {
-    private let snapshot: FriendsSnapshot
-    private let find: FindFriendsStore
-    @Binding private var query: String
-    private let handlers: FriendsRowHandlers
-    private let onShowCode: () -> Void
-    private let onShare: () -> Void
-    private let onAddPhone: () -> Void
-    private let onCheckContacts: () -> Void
-    private let onSeeAll: (FriendsDestination) -> Void
-
-    init(snapshot: FriendsSnapshot, find: FindFriendsStore, query: Binding<String>,
-         handlers: FriendsRowHandlers, onShowCode: @escaping () -> Void, onShare: @escaping () -> Void,
-         onAddPhone: @escaping () -> Void, onCheckContacts: @escaping () -> Void,
-         onSeeAll: @escaping (FriendsDestination) -> Void) {
-        self.snapshot = snapshot
-        self.find = find
-        _query = query
-        self.handlers = handlers
-        self.onShowCode = onShowCode
-        self.onShare = onShare
-        self.onAddPhone = onAddPhone
-        self.onCheckContacts = onCheckContacts
-        self.onSeeAll = onSeeAll
-    }
+    let snapshot: FriendsSnapshot
+    let find: FindFriendsStore
+    @Binding var query: String
+    let handlers: FriendsRowHandlers
+    let onShowCode: () -> Void
+    let onShare: () -> Void
+    let onAddPhone: () -> Void
+    let onCheckContacts: () -> Void
+    let onSeeAll: (FriendsDestination) -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// The contacts on Tracksip that are not friends yet.
     private var contactMatches: [FriendProfile] {
@@ -126,7 +119,18 @@ struct FriendsContent: View {
         return FriendsLayout.contactMatches(result, snapshot: snapshot)
     }
 
+    /// The rows that come and go without the snapshot or the contacts check changing: a
+    /// request leaves on the tap, and the suggestions and the contacts to invite load later.
+    private var lateRows: [[String]] {
+        let requests = FriendsLayout.requests(snapshot, rowState: handlers.rowState)
+        return [requests.incoming.map(\.profile.uid), requests.outgoing.map(\.uid), find.suggestions.map(\.id),
+                find.invitable().prefix(FriendsLayout.inviteRows).map(\.id)]
+    }
+
     var body: some View {
+        // On the page, not on a section: the sections under the one that changed slide too.
+        // Nothing here follows the typing, so a search's rows still swap at once.
+        let makingRoom = reduceMotion ? DSMotion.fade : DSMotion.travel
         VStack(alignment: .leading, spacing: 0) {
             Text("Friends")
                 .dsText(.largeTitle, color: DSColor.textPrimary)
@@ -156,6 +160,10 @@ struct FriendsContent: View {
                 }
             }
         }
+        .animation(makingRoom, value: snapshot)
+        .animation(makingRoom, value: find.contacts)
+        .animation(makingRoom, value: lateRows)
+        .animation(DSMotion.fade, value: find.isSearching)
         .padding(.horizontal, DSSpacing.m)
         .padding(.bottom, DSSpacing.l)
     }
@@ -186,10 +194,10 @@ struct FriendsContent: View {
             DSSectionLabel(String(localized: "Requests · \(requests.incoming.count + requests.outgoing.count)"))
             DSListGroup {
                 ForEach(requests.incoming, id: \.profile.uid) { request in
-                    PersonRow(request.profile, showsDecline: true, handlers: handlers)
+                    PersonRow(profile: request.profile, showsDecline: true, handlers: handlers)
                 }
                 ForEach(requests.outgoing, id: \.uid) { person in
-                    PersonRow(person, handlers: handlers)
+                    PersonRow(profile: person, handlers: handlers)
                 }
             }
         }
@@ -201,16 +209,13 @@ struct FriendsContent: View {
                                                   contactMatches: contactMatches)
         let page = FriendsLayout.page(suggested, limit: FriendsLayout.suggestionRows)
         if !suggested.isEmpty {
-            if page.hasMore {
-                DSSectionLabel(String(localized: "People you might know"), actionTitle: String(localized: "See all")) {
-                    onSeeAll(.suggestions)
-                }
-            } else {
-                DSSectionLabel(String(localized: "People you might know"))
-            }
+            page.hasMore
+                ? DSSectionLabel(String(localized: "People you might know"), actionTitle: String(localized: "See all"),
+                                 action: { onSeeAll(.suggestions) })
+                : DSSectionLabel(String(localized: "People you might know"))
             DSListGroup {
                 ForEach(page.shown) { suggestion in
-                    PersonRow(suggestion.profile, detail: suggestion.subtitle, reason: suggestion.reason,
+                    PersonRow(profile: suggestion.profile, detail: suggestion.subtitle, reason: suggestion.reason,
                               handlers: handlers)
                 }
             }
@@ -236,7 +241,7 @@ struct FriendsContent: View {
             if !page.shown.isEmpty {
                 DSListGroup {
                     ForEach(page.shown, id: \.uid) { friend in
-                        PersonRow(friend, isLive: snapshot.liveUids.contains(friend.uid), handlers: handlers)
+                        PersonRow(profile: friend, isLive: snapshot.liveUids.contains(friend.uid), handlers: handlers)
                     }
                 }
             }

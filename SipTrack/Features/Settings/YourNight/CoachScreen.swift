@@ -6,11 +6,7 @@ import SwiftUI
 /// "Enable AI reports" links and Getting Started's AI step land here.
 struct CoachScreen: View {
     @Environment(ProfileStore.self) private var profileStore
-    private let guideTarget: ProfileGuideTarget?
-
-    init(guideTarget: ProfileGuideTarget? = nil) {
-        self.guideTarget = guideTarget
-    }
+    var guideTarget: ProfileGuideTarget? = nil
 
     /// Saved at once: on generates the reports due, off cancels morning notifications.
     private var reportsBinding: Binding<Bool> {

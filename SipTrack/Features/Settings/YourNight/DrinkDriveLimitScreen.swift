@@ -7,6 +7,7 @@ import SwiftUI
 /// once.
 struct DrinkDriveLimitScreen: View {
     @Environment(ProfileStore.self) private var profileStore
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var profile: UserProfile { profileStore.userProfile }
 
@@ -36,6 +37,8 @@ struct DrinkDriveLimitScreen: View {
                                   isOn: detectCountryBinding)
             }
         }
+        // On the page: the limit's row changes height, and what is under it follows.
+        .animation(reduceMotion ? DSMotion.fade : DSMotion.travel, value: profile.countryCode)
     }
 
     private var countryRow: some View {

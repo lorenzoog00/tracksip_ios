@@ -63,6 +63,7 @@ struct PermissionsContent: View {
                 .buttonStyle(.dsSecondary)
                 .padding(.top, DSSpacing.l)
         }
+        .animation(DSMotion.fade, value: statuses)
     }
 
     private func row(_ permission: DevicePermission) -> some View {

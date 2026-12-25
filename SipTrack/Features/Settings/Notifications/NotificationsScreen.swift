@@ -9,17 +9,14 @@ struct NotificationsScreen: View {
     @Environment(ProfileStore.self) private var profileStore
     @EnvironmentObject private var firebase: FirebaseManager
     @Environment(SettingsEnvironment.self) private var settings
-    private let guideTarget: ProfileGuideTarget?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    var guideTarget: ProfileGuideTarget? = nil
 
     /// `notification_prefs/{uid}`; on until loaded, and the switches stay disabled until
     /// then so a stale "on" is never written over a saved "off".
     @State private var prefs = NotificationPrefs()
     @State private var prefsLoaded = false
     @State private var numbers = NotificationNumbers()
-
-    init(guideTarget: ProfileGuideTarget? = nil) {
-        self.guideTarget = guideTarget
-    }
 
     var body: some View {
         ScrollViewReader { scroll in
@@ -95,8 +92,10 @@ struct NotificationsScreen: View {
 
     private func loadPrefs() async {
         guard let loaded = try? await firebase.notificationPrefs() else { return }
-        prefs = loaded
-        prefsLoaded = true
+        withAnimation(DSMotion.fade) {
+            prefs = loaded
+            prefsLoaded = true
+        }
     }
 
     // MARK: During a night
@@ -108,7 +107,9 @@ struct NotificationsScreen: View {
             if guideTarget == .calories {
                 SettingsGuideHint(String(localized: "Turn on safety warnings and set your nightly calorie limit."))
             }
-            DSToggleRow(String(localized: "Safety warnings"), isOn: profileStore.binding(\.notifications.enabled))
+            // The write is what animates, so the groups under this one slide with its rows.
+            DSToggleRow(String(localized: "Safety warnings"), isOn: profileStore.binding(\.notifications.enabled)
+                .animation(reduceMotion ? DSMotion.fade : DSMotion.travel))
                 .settingsGuideHighlight(guideTarget == .calories && !warningsOn)
             if warningsOn {
                 stepperRow(String(localized: "Drinks per hour"), value: numbers.drinksPerHour, range: 1...10) {

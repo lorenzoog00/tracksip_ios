@@ -7,6 +7,7 @@ struct GoalsScreen: View {
     @Environment(NightStore.self) private var nights
     @Environment(DrinkCatalogStore.self) private var catalog
     @Environment(ProfileStore.self) private var profile
+    @Environment(\.playHaptic) private var playHaptic
     /// New Goal while it is up, on a popular goal's kind and target or on the default.
     @State private var newGoal: NewGoal?
 
@@ -40,6 +41,7 @@ struct GoalsScreen: View {
             NavigationStack {
                 CreateGoalContent(showsCalories: showsCalories, type: draft.type, target: draft.target,
                                   onCancel: { newGoal = nil }) { type, target in
+                    playHaptic(.success)
                     let now = Date()
                     goals.add(Challenge(
                         id: generateId(),

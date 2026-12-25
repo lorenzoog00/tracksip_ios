@@ -10,11 +10,15 @@ import SwiftUI
 struct AddPhoneView: View {
     @EnvironmentObject private var firebase: FirebaseManager
     @Environment(\.playHaptic) private var playHaptic
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private let onFinish: (_ added: Bool) -> Void
 
     init(onFinish: @escaping (_ added: Bool) -> Void) {
         self.onFinish = onFinish
     }
+
+    /// The check's pop, the one bounce on the screen: a number was verified.
+    private static let checkPop = Animation.spring(response: 0.35, dampingFraction: 0.6)
 
     private enum Step { case number, code, done }
     private enum Field { case number, code }
@@ -60,13 +64,18 @@ struct AddPhoneView: View {
 
     var body: some View {
         OnboardingScrollingLayout {
-            switch step {
-            case .number: numberStep
-            case .code: codeStep
-            case .done: doneStep
+            // Spaced as the layout spaces what it is given.
+            VStack(alignment: .leading, spacing: DSSpacing.l) {
+                switch step {
+                case .number: numberStep
+                case .code: codeStep
+                case .done: doneStep
+                }
             }
+            .animation(DSMotion.fade, value: step)
+            // A line under the field moves the buttons.
+            .animation(reduceMotion ? DSMotion.fade : DSMotion.settle, value: [errorMessage, notice])
         }
-        .animation(.easeInOut(duration: 0.2), value: step)
         .onAppear { restorePendingCode() }
         .sheet(isPresented: $showCountryPicker) {
             CountryPickerView(selected: region) { picked in
@@ -131,7 +140,9 @@ struct AddPhoneView: View {
         OnboardingHeading(title: String(localized: "Enter the code"),
                           message: String(localized: "We texted a 6-digit code to \(PhoneNumbers.formatted(sentTo ?? ""))."))
 
-        TextField("000000", text: $code)
+        // The field stays on while its code is checked, or the keyboard would drop and come
+        // back for a wrong one. What is typed meanwhile is not taken.
+        TextField("000000", text: Binding(get: { code }, set: { if !isConfirming { code = $0 } }))
             .keyboardType(.numberPad)
             .textContentType(.oneTimeCode)
             .focused($focus, equals: .code)
@@ -139,15 +150,17 @@ struct AddPhoneView: View {
             .dsText(.title)
             .monospacedDigit()
             .onboardingField()
-            .disabled(isWorking)
+            .overlay(alignment: .trailing) {
+                if isWorking {
+                    ProgressView()
+                        .tint(DSColor.textSecondary)
+                        .padding(.trailing, DSSpacing.m)
+                }
+            }
+            .animation(DSMotion.fade, value: isWorking)
+            .disabled(isWorking && !isConfirming)
             .accessibilityLabel("6-digit code")
             .onAppear { focus = .code }
-
-        if isWorking {
-            ProgressView()
-                .tint(DSColor.textSecondary)
-                .frame(maxWidth: .infinity)
-        }
 
         messages
 
@@ -171,7 +184,7 @@ struct AddPhoneView: View {
             Image(systemName: "checkmark.circle.fill")
                 .dsText(.display)
                 .foregroundStyle(DSColor.success)
-                .scaleEffect(checkShown ? 1 : 0.4)
+                .scaleEffect(checkShown || reduceMotion ? 1 : 0.4)
                 .opacity(checkShown ? 1 : 0)
             Text("Number verified")
                 .dsText(.title)
@@ -184,7 +197,7 @@ struct AddPhoneView: View {
         // Started once the step is on screen, so the check animates from small
         // and clear instead of arriving already in place.
         .onAppear {
-            withAnimation(.spring(response: 0.35, dampingFraction: 0.6)) {
+            withAnimation(reduceMotion ? DSMotion.fade : Self.checkPop) {
                 checkShown = true
             }
         }
@@ -291,6 +304,7 @@ struct AddPhoneView: View {
                 try await firebase.confirmPhoneCode(entered, verificationID: id)
                 confirmed = true
             } catch {
+                playHaptic(.warning)
                 errorMessage = FirebaseManager.phoneErrorText(error)
                 code = ""
                 confirmed = false

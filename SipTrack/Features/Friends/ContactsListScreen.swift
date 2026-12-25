@@ -24,20 +24,11 @@ struct ContactsListScreen: View {
 
 /// What the contacts list draws, from values.
 struct ContactsListContent: View {
-    private let snapshot: FriendsSnapshot
-    private let find: FindFriendsStore
-    @Binding private var query: String
-    private let handlers: FriendsRowHandlers
-    private let onCheckAgain: () -> Void
-
-    init(snapshot: FriendsSnapshot, find: FindFriendsStore, query: Binding<String>,
-         handlers: FriendsRowHandlers, onCheckAgain: @escaping () -> Void) {
-        self.snapshot = snapshot
-        self.find = find
-        _query = query
-        self.handlers = handlers
-        self.onCheckAgain = onCheckAgain
-    }
+    let snapshot: FriendsSnapshot
+    let find: FindFriendsStore
+    @Binding var query: String
+    let handlers: FriendsRowHandlers
+    let onCheckAgain: () -> Void
 
     private var isChecking: Bool {
         if case .checking = find.contacts { return true }
@@ -59,7 +50,7 @@ struct ContactsListContent: View {
                 DSSectionLabel(String(localized: "On Tracksip"))
                 DSListGroup {
                     ForEach(people, id: \.uid) { person in
-                        PersonRow(person, detail: PersonSuggestion.Reason.contact.subtitle, reason: .contact,
+                        PersonRow(profile: person, detail: PersonSuggestion.Reason.contact.subtitle, reason: .contact,
                                   handlers: handlers)
                     }
                 }
@@ -70,6 +61,8 @@ struct ContactsListContent: View {
             }
             checkAgain
         }
+        // A check begins or ends: its button, the line under it, and whoever it found.
+        .animation(DSMotion.fade, value: find.contacts)
         .dsScreenColumn()
     }
 
@@ -93,7 +86,7 @@ struct ContactsListContent: View {
                 if entry.id != invites.first?.id {
                     DSSeparator()
                 }
-                ContactInviteRow(entry, isInvited: find.invitedIDs.contains(entry.id),
+                ContactInviteRow(entry: entry, isInvited: find.invitedIDs.contains(entry.id),
                                  canInvite: snapshot.myUsername != nil) {
                     handlers.invite(entry)
                 }
@@ -107,6 +100,7 @@ struct ContactsListContent: View {
         VStack(spacing: DSSpacing.xs) {
             Button(isChecking ? "Checking…" : "Check again", action: onCheckAgain)
                 .buttonStyle(.dsSecondary)
+                .contentTransition(.opacity)
                 .disabled(isChecking)
             if find.checkAgainFailed {
                 Text("Couldn't check your contacts. Try again.")

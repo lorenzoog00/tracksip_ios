@@ -26,6 +26,7 @@ struct AccountContent: View {
     let profile: FriendProfile?
     let phoneNumber: String?
     let email: String?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         SettingsScrollPage(String(localized: "Account")) {
@@ -44,6 +45,8 @@ struct AccountContent: View {
                 }
             }
         }
+        // On the page: a number removed takes two rows, and the groups below close the gap.
+        .animation(reduceMotion ? DSMotion.fade : DSMotion.travel, value: phoneNumber)
         // The name field's keyboard goes as the page scrolls, as it did before.
         .scrollDismissesKeyboard(.interactively)
     }

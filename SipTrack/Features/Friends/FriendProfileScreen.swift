@@ -9,6 +9,7 @@ import SwiftUI
 struct FriendProfileScreen: View {
     @EnvironmentObject private var friends: FriendsStore
     @Environment(FriendProfileReads.self) private var reads
+    @Environment(\.playHaptic) private var playHaptic
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dismiss) private var dismiss
     @StateObject private var coordinator = FriendActionCoordinator()
@@ -105,24 +106,16 @@ struct FriendProfileScreen: View {
 
     // MARK: - Actions
 
-    // The store flips the button at once; a failure flips it back and the coordinator
-    // shows the error.
+    private func add() { run(.add, failure: String(localized: "Couldn't send request")) }
+    private func accept() { run(.accept, failure: String(localized: "Couldn't accept request")) }
+    private func cancel() { run(.pending, failure: String(localized: "Couldn't cancel request")) }
 
-    private func add() {
-        coordinator.run(profile, failure: String(localized: "Couldn't send request")) {
-            try await friends.sendRequest(to: profile.uid)
-        }
-    }
-
-    private func accept() {
-        coordinator.run(profile, failure: String(localized: "Couldn't accept request")) {
-            try await friends.respond(to: profile.uid, accept: true)
-        }
-    }
-
-    private func cancel() {
-        coordinator.run(profile, failure: String(localized: "Couldn't cancel request")) {
-            try await friends.cancelRequest(to: profile.uid)
+    /// The store flips the button at once; a failure flips it back and the coordinator
+    /// shows the error.
+    private func run(_ action: FriendRowAction, failure: String) {
+        playHaptic(action.haptic)
+        coordinator.run(profile, failure: failure) {
+            try await action.perform(on: profile.uid, with: friends)
         }
     }
 
@@ -138,7 +131,7 @@ struct FriendProfileScreen: View {
         async let freshProfile = Self.readCard(card, uid: uid)
         async let freshStats = Self.readStats(stats, uid: uid)
         let (newProfile, statsRead) = await (freshProfile, freshStats)
-        withAnimation(reduceMotion ? .easeOut(duration: 0.2) : .spring(response: 0.45, dampingFraction: 0.8)) {
+        withAnimation(reduceMotion ? DSMotion.fade : DSMotion.travel) {
             state.apply(profile: newProfile, statsRead: statsRead)
         }
     }
@@ -166,45 +159,29 @@ struct FriendProfileScreen: View {
 /// What a profile draws under the navigation bar, from values: the header, then a friend's
 /// stats and nights, or for anyone else the button that adds them.
 struct FriendProfileContent: View {
-    private let profile: FriendProfile
-    private let relation: FriendProfileRelation
-    private let stats: FriendProfileState.StatsDisplay
-    private let mutualLine: String?
-    private let nights: [FeedItem]
-    private let now: Date
-    private let isBusy: Bool
-    private let onAdd: () -> Void
-    private let onAccept: () -> Void
-    private let onCancel: () -> Void
-    private let onOpenNight: (FeedItem) -> Void
+    let profile: FriendProfile
+    let relation: FriendProfileRelation
+    let stats: FriendProfileState.StatsDisplay
+    /// Why they were suggested, under the header of someone not yet a friend.
+    let mutualLine: String?
+    /// Their nights on the feed, any age; the ones past their 24 hours are left out.
+    let nights: [FeedItem]
+    let now: Date
+    /// A request to or from them is out: the button waits.
+    let isBusy: Bool
+    let onAdd: () -> Void
+    let onAccept: () -> Void
+    /// "Requested" was touched: ask before taking it back.
+    let onCancel: () -> Void
+    let onOpenNight: (FeedItem) -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    /// - Parameters:
-    ///   - mutualLine: Why they were suggested, under the header of someone not yet a friend.
-    ///   - nights: Their nights on the feed, any age; the ones past their 24 hours are left out.
-    ///   - isBusy: A request to or from them is out: the button waits.
-    ///   - onCancel: "Requested" was touched: ask before taking it back.
-    init(profile: FriendProfile, relation: FriendProfileRelation,
-         stats: FriendProfileState.StatsDisplay, mutualLine: String?,
-         nights: [FeedItem], now: Date, isBusy: Bool,
-         onAdd: @escaping () -> Void, onAccept: @escaping () -> Void,
-         onCancel: @escaping () -> Void, onOpenNight: @escaping (FeedItem) -> Void) {
-        self.profile = profile
-        self.relation = relation
-        self.stats = stats
-        self.mutualLine = mutualLine
-        self.nights = nights
-        self.now = now
-        self.isBusy = isBusy
-        self.onAdd = onAdd
-        self.onAccept = onAccept
-        self.onCancel = onCancel
-        self.onOpenNight = onOpenNight
-    }
+    /// How a part of the page gives way to another, as the stats do when they are read.
+    private var change: Animation { reduceMotion ? DSMotion.fade : DSMotion.travel }
 
     var body: some View {
         VStack(spacing: DSSpacing.l) {
-            ProfileHeader(profile)
+            ProfileHeader(profile: profile)
             if relation == .friend {
                 VStack(spacing: 0) {
                     statsSection
@@ -214,6 +191,7 @@ struct FriendProfileContent: View {
                 relationshipSection
             }
         }
+        .animation(change, value: relation)
         .dsScreenColumn(top: DSSpacing.m)
         .frame(maxWidth: .infinity)
     }
@@ -298,6 +276,7 @@ struct FriendProfileContent: View {
                 cards(sections.recent)
             }
         }
+        .animation(change, value: [sections.live.map(\.id), sections.recent.map(\.id)])
     }
 
     /// No profile button on these cards: this is the profile.

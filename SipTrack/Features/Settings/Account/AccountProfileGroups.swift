@@ -14,11 +14,17 @@ struct AccountProfileGroups: View {
     @State private var avatarError: String?
     @State private var isUpdatingAvatar = false
     /// The Name field as typed. It follows the saved name while not being edited.
-    @State private var nameDraft = ""
+    @State private var nameDraft: String
     @State private var isSavingName = false
     /// The server's reason for refusing a name, shown under the field.
     @State private var nameError: String?
     @FocusState private var nameFocused: Bool
+
+    init(profile: FriendProfile) {
+        self.profile = profile
+        // From the first frame, or Save would show for a moment on a name nobody changed.
+        _nameDraft = State(initialValue: profile.name ?? "")
+    }
 
     private var savedName: String { friends.myProfile?.name ?? profile.name ?? "" }
 
@@ -101,6 +107,7 @@ struct AccountProfileGroups: View {
                                 ProgressView().tint(DSColor.textPrimary)
                             }
                         }
+                        .animation(DSMotion.fade, value: isUpdatingAvatar)
                 }, trailing: {
                     SettingsPill(String(localized: "Edit"))
                 })
@@ -139,6 +146,7 @@ struct AccountProfileGroups: View {
                         .buttonStyle(.dsPill(.primary))
                 }
             }
+            .animation(DSMotion.fade, value: [nameChanged, isSavingName])
             .padding(.horizontal, DSSpacing.m)
             .padding(.vertical, DSSpacing.xs)
             .frame(minHeight: DSSize.rowCompact)

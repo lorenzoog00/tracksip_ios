@@ -31,6 +31,7 @@ struct HelpScreen: View {
                     PhotoStorageScreen(survey: photoSurvey ?? NightPhotoSurvey.Result(),
                                        search: NightPhotoRecovery.lastSearch())
                 }
+                .contentTransition(.opacity)
             }
             SettingsSection(String(localized: "Legal")) {
                 SettingsWebRow(String(localized: "Privacy Policy"), url: SettingsLinks.privacyPolicy)
@@ -47,6 +48,7 @@ struct HelpScreen: View {
             }
             versionRow
         }
+        .animation(DSMotion.fade, value: photoSurvey == nil)
         .task(id: nights.photoRevision) {
             let known = nights.events.map {
                 NightPhotoRecovery.Night(id: $0.id, start: $0.startTime, end: $0.endTime)

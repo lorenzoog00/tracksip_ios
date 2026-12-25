@@ -8,6 +8,7 @@ struct CountryPickerView: View {
     let onPick: (PhoneCountry) -> Void
 
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.playHaptic) private var playHaptic
     @State private var query = ""
 
     private var results: [PhoneCountry] { PhoneNumbers.countries(matching: query) }
@@ -16,6 +17,7 @@ struct CountryPickerView: View {
         NavigationStack {
             List(results) { country in
                 Button {
+                    playHaptic(.selection)
                     onPick(country)
                     dismiss()
                 } label: {
@@ -35,7 +37,7 @@ struct CountryPickerView: View {
                     }
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(DSPlainButtonStyle())
                 .listRowBackground(DSColor.surface)
                 .accessibilityAddTraits(country.region == selected ? .isSelected : [])
             }

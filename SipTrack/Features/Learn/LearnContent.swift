@@ -34,6 +34,7 @@ struct LearnContent: View {
 
     let model: Model
     @State private var open: Set<String>
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// - Parameter open: The titles of the topics that start open.
     init(model: Model, open: Set<String> = []) {
@@ -90,7 +91,7 @@ struct LearnContent: View {
         let isOpen = open.contains(topic.id)
         return VStack(alignment: .leading, spacing: 0) {
             Button {
-                withAnimation(.snappy) { open.formSymmetricDifference([topic.id]) }
+                withAnimation(reduceMotion ? DSMotion.fade : DSMotion.travel) { open.formSymmetricDifference([topic.id]) }
             } label: {
                 DSListRow(topic.title, subtitle: Text(topic.summary),
                           accessory: .symbol(isOpen ? "chevron.up" : "chevron.down"),
