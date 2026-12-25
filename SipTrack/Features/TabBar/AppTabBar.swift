@@ -54,14 +54,10 @@ struct AppTabBar: View {
         .dsGlass()
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { barWidth = $0 }
         .contentShape(Rectangle())
-        // The bar's only touch (`AppTabBarTouch`).
         .gesture(slide)
         .onChange(of: touching) { _, down in if !down { dropLens() } }
         .onChange(of: lensSlot) { old, new in
-            // Only under a finger: let go or out of reach, the lens goes home in silence.
-            guard old != nil, new != nil, touch?.reaches == true else { return }
-            playHaptic(.selection)
-            touch?.ticked = new
+            if touch?.ticks(from: old, to: new) == true { playHaptic(.selection) }
         }
         .padding(.horizontal, AppTabBarLayout.sideInset)
     }
@@ -106,10 +102,10 @@ struct AppTabBar: View {
     }
 
     /// The lens settles back into the pill on the open tab, once it has had the time to lift
-    /// (`AppTabBarLayout.settleDelay`), however the touch ends. `touch` goes first, outside the
+    /// (`AppTabBarTouch.settleDelay`), however the touch ends. `touch` goes first, outside the
     /// animation: the mark moves on its own (`mark`), and inside it would take the lens's wait.
     private func dropLens(at time: Date = .now, touchEnds: Bool = true) {
-        let wait = touch.map { AppTabBarLayout.settleDelay(held: time.timeIntervalSince($0.startedAt)) } ?? 0
+        let wait = touch?.settleDelay(at: time) ?? 0
         if touchEnds { touch = nil }
         guard lensUp else { return }
         withAnimation(reduceMotion ? nil : DSMotion.settle.delay(wait)) { lensUp = false }
@@ -122,8 +118,7 @@ struct AppTabBar: View {
     }
 
     /// The pill behind the open tab, which lifts into the lens under a finger: one shape that
-    /// grows and moves, so the pill never goes for a lens to come up somewhere else. Until
-    /// 1.0.43 they were two, the lens over the tabs, where its glass bent their names.
+    /// grows and moves, so the pill never goes for a lens to come up somewhere else.
     @ViewBuilder
     private var mark: some View {
         if barWidth > 0 {

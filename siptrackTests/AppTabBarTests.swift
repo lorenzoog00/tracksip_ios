@@ -240,7 +240,7 @@ struct AppTabBarTests {
         // measured, not averaged over the moment since it came back, so it is no flick.
         var slide = AppTabBarTouch(x: 41, at: start)
         slide.move(to: CGPoint(x: 58, y: 30), at: start.addingTimeInterval(0.3))
-        slide.ticked = 0
+        #expect(slide.ticks(from: 1, to: 0))
         slide.move(to: CGPoint(x: 58, y: -200), at: start.addingTimeInterval(0.6))
         slide.move(to: CGPoint(x: 58, y: 30), at: start.addingTimeInterval(1))
         let slideEnds = start.addingTimeInterval(1.07)
@@ -275,9 +275,9 @@ struct AppTabBarTests {
         #expect(slide.followed)
         // Out of reach the lens goes home, and has its way to come again.
         slide.move(to: CGPoint(x: 250, y: -200), at: start.addingTimeInterval(0.5))
-        #expect(!slide.followed && slide.liftedAt == nil)
-        slide.move(to: CGPoint(x: 250, y: 30), at: start.addingTimeInterval(0.8))
         #expect(!slide.followed)
+        slide.move(to: CGPoint(x: 250, y: 30), at: start.addingTimeInterval(0.8))
+        #expect(!slide.followed && slide.liftedAt == nil)
         slide.liftedAt = start.addingTimeInterval(0.8)
         slide.move(to: CGPoint(x: 240, y: 30), at: start.addingTimeInterval(0.85))
         #expect(!slide.followed)
@@ -404,14 +404,39 @@ struct AppTabBarTests {
     }
 
     @Test func theSettleWaitsOutWhatIsLeftOfTheLift() {
+        let lift = AppTabBarLayout.liftTime
+        let start = Date(timeIntervalSince1970: 1_000)
+        var finger = AppTabBarTouch(x: 181, at: start)
         // Let go at once, the mark still gets its time up.
-        #expect(AppTabBarLayout.settleDelay(held: 0) == AppTabBarLayout.liftTime)
-        #expect(abs(AppTabBarLayout.settleDelay(held: 0.07) - (AppTabBarLayout.liftTime - 0.07)) < 0.001)
+        #expect(finger.settleDelay(at: start) == lift)
+        #expect(abs(finger.settleDelay(at: start.addingTimeInterval(0.07)) - (lift - 0.07)) < 0.001)
         // Held for longer than that, as any slide is, it settles on letting go.
-        #expect(AppTabBarLayout.settleDelay(held: AppTabBarLayout.liftTime) == 0)
-        #expect(AppTabBarLayout.settleDelay(held: 2) == 0)
+        #expect(finger.settleDelay(at: start.addingTimeInterval(2)) == 0)
         // A clock that went backwards never makes it wait longer.
-        #expect(AppTabBarLayout.settleDelay(held: -5) == AppTabBarLayout.liftTime)
+        #expect(finger.settleDelay(at: start.addingTimeInterval(-5)) == lift)
+        // A press on the centre lifts nothing until it slides off: the time counts from then.
+        finger.liftedAt = start.addingTimeInterval(2)
+        #expect(abs(finger.settleDelay(at: start.addingTimeInterval(2.03)) - (lift - 0.03)) < 0.001)
+        // As it goes out of reach too: the lens it lets down is the one that just lifted.
+        finger.move(to: CGPoint(x: 230, y: -200), at: start.addingTimeInterval(2.03))
+        #expect(abs(finger.settleDelay(at: start.addingTimeInterval(2.03)) - (lift - 0.03)) < 0.001)
+    }
+
+    /// One tick for one pick: the bar ticks as the lens comes onto a tab, and letting go
+    /// there (`ticked`) owes no second one.
+    @Test func theLensTicksOnlyUnderTheFinger() {
+        var finger = AppTabBarTouch(x: 41, at: Date(timeIntervalSince1970: 1_000))
+        // Lifting on the tab it came down on, and going down again, are silent.
+        #expect(!finger.ticks(from: nil, to: 0))
+        #expect(!finger.ticks(from: 0, to: nil))
+        #expect(finger.ticked == nil)
+        finger.move(to: 110)
+        #expect(finger.ticks(from: 0, to: 1))
+        #expect(finger.ticked == 1)
+        // Out of reach the lens goes home to the open tab in silence, and that is no pick.
+        finger.move(to: CGPoint(x: 110, y: -200), at: finger.startedAt)
+        #expect(!finger.ticks(from: 1, to: 0))
+        #expect(finger.ticked == 1)
     }
 
     @Test func theTabUnderTheLensReadsAsChosen() {

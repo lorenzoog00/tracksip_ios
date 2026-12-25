@@ -136,15 +136,9 @@ nonisolated enum AppTabBarLayout {
         return CGSize(width: lens.width / pill.width, height: lens.height / pill.height)
     }
 
-    /// How long letting go waits before the lens settles, having been down for `held`.
-    static func settleDelay(held: TimeInterval) -> TimeInterval {
-        min(liftTime, max(0, liftTime - held))
-    }
-
     /// The tab that reads as chosen: the open one, or while the lens is up the one under it,
-    /// as a system bar lights the tab its lens is over. None while the lens is over the
-    /// centre, which is no tab: the open one lighting up again at the far side of the bar,
-    /// between two others, read as a flicker.
+    /// as a system bar does. None while it is over the centre, which is no tab: the open one
+    /// lighting up again between two others read as a flicker.
     static func litTab(lensSlot: Int?, selected: AppTab) -> AppTab? {
         guard let lensSlot, tabs.indices.contains(lensSlot) else { return selected }
         return tabs[lensSlot]

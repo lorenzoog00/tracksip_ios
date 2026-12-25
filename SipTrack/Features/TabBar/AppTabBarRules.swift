@@ -31,7 +31,6 @@ nonisolated enum AppTabTap: Equatable {
 /// does: the tabs used to be buttons of their own under the slide, and after a quick slide to
 /// the next tab the first tab's button could still take the release, so nothing changed.
 nonisolated struct AppTabBarTouch: Equatable {
-    /// Where along the bar it came down, and when.
     let startX: CGFloat
     let startedAt: Date
     private(set) var x: CGFloat
@@ -40,12 +39,11 @@ nonisolated struct AppTabBarTouch: Equatable {
     /// Near enough to the bar to pick. Further above it than `AppTabBarLayout.reach` nothing
     /// is lifted, lit or pressed, and letting go picks nothing.
     private(set) var reaches = true
-    /// When the lens lifted for it, in reach since. Sliding, the lens keeps close behind it
-    /// once it has had `AppTabBarLayout.liftTime` to come to it; until then it is on its way.
+    /// When the lens last lifted for it: `liftTime` later it has come, and follows a slide.
     var liftedAt: Date?
     private(set) var followed = false
     /// The slot the lens last ticked onto under it: letting go there owes no second tick.
-    var ticked: Int?
+    private(set) var ticked: Int?
 
     init(x: CGFloat, at time: Date) {
         startX = x
@@ -56,10 +54,24 @@ nonisolated struct AppTabBarTouch: Equatable {
     /// `location` is from the bar's top leading corner.
     mutating func move(to location: CGPoint, at time: Date) {
         x = location.x
+        // Back in reach, the lens lifts for it again.
+        if !reaches { liftedAt = nil }
         reaches = location.y > -AppTabBarLayout.reach
         if abs(x - startX) > AppTabBarLayout.slideDistance { slid = true }
-        if !reaches { liftedAt = nil }
-        followed = slid && liftedAt.map { time.timeIntervalSince($0) >= AppTabBarLayout.liftTime } == true
+        followed = reaches && slid && liftedAt.map { time.timeIntervalSince($0) >= AppTabBarLayout.liftTime } == true
+    }
+
+    /// Whether the lens going onto slot `new` ticks: under the finger, not on its way home.
+    mutating func ticks(from old: Int?, to new: Int?) -> Bool {
+        guard reaches, old != nil, let new else { return false }
+        ticked = new
+        return true
+    }
+
+    /// How long a lens let down at `time` waits before it settles: what is left of its lift.
+    func settleDelay(at time: Date) -> TimeInterval {
+        let lift = AppTabBarLayout.liftTime
+        return min(lift, max(0, lift - time.timeIntervalSince(liftedAt ?? startedAt)))
     }
 
     /// It shows the centre button pressed: it came down on it, an action and no tab to rest
