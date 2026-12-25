@@ -100,8 +100,7 @@ struct DrinkFormContent: View {
 
     private func footnote(_ text: String) -> some View {
         Text(text)
-            .dsText(.footnote)
-            .foregroundStyle(DSColor.textSecondary)
+            .dsText(.footnote, color: DSColor.textSecondary)
             .fixedSize(horizontal: false, vertical: true)
             .padding(.horizontal, DSSpacing.xxs)
             .padding(.top, DSSpacing.xs)
@@ -175,8 +174,7 @@ struct DrinkFormContent: View {
                 Text("Name any drink — even one that isn't in the list. We'll estimate the \(showsCalories ? String(localized: "pour, ABV and calories") : String(localized: "pour and ABV")) for you to check. Looked up with AI. Only the name you type is sent.")
             }
         }
-        .dsText(.footnote)
-        .foregroundStyle(DSColor.textSecondary)
+        .dsText(.footnote, color: DSColor.textSecondary)
         .fixedSize(horizontal: false, vertical: true)
     }
 
@@ -275,8 +273,7 @@ struct DrinkFieldRow: View {
             : AnyLayout(HStackLayout(spacing: DSSpacing.s))
         layout {
             Text(label)
-                .dsText(.body, weight: .medium)
-                .foregroundStyle(DSColor.textPrimary)
+                .dsText(.body, weight: .medium, color: DSColor.textPrimary)
                 .fixedSize(horizontal: false, vertical: true)
             HStack(spacing: DSSpacing.xxs) {
                 TextField(placeholder, text: $text)
@@ -287,8 +284,7 @@ struct DrinkFieldRow: View {
                     .accessibilityLabel(label)
                 if let unit {
                     Text(unit)
-                        .dsText(.body)
-                        .foregroundStyle(DSColor.textSecondary)
+                        .dsText(.body, color: DSColor.textSecondary)
                         .fixedSize()
                 }
             }

@@ -76,8 +76,7 @@ struct EmailVerificationView: View {
             VStack(alignment: .leading, spacing: DSSpacing.s) {
                 AuthSentAddress(label: String(localized: "We sent a link to"), address: email)
                 Text("Tap the link in that email and come back. We'll take it from there.")
-                    .dsText(.body)
-                    .foregroundStyle(DSColor.textSecondary)
+                    .dsText(.body, color: DSColor.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
                 statusLine
                     .dsText(.body)

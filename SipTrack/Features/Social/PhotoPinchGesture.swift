@@ -15,9 +15,12 @@ struct PhotoPinchGesture: UIGestureRecognizerRepresentable {
         var fingers = 0
         var middle = CGPoint.zero
 
-        /// The photo's holds and taps, and the feed's scroll until it is locked, see the touches too.
+        /// The photo's holds and taps, and the feed's scroll until it is locked, see the touches
+        /// too. Not the swipe back to the last screen: moving the photo right isn't one.
         func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
-                               shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
+                               shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
+            !(other is UIPanGestureRecognizer) || other.view is UIScrollView
+        }
     }
 
     func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator { Coordinator() }

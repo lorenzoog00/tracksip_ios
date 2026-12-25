@@ -207,7 +207,7 @@ struct SocialFeedScreen: View {
     }
 
     /// `item`, the photo on show of the card `cardId`: comments and reactions are that photo's,
-    /// and a pinch holds the feed still. Another card letting go doesn't free it.
+    /// and a pinch holds the feed still.
     private func postCard(_ item: PhotoFeedItem, now: Date, pager: PhotoPager?, cardId: String) -> some View {
         PhotoPostCard(item: item, now: now, pager: pager, actions: PostActions(
             openThread: { open(item, typing: true) },
@@ -222,7 +222,7 @@ struct SocialFeedScreen: View {
                 actions.reportPost(item.post, by: item.profile, store: friends)
             },
             block: { actions.blockTarget = item.profile },
-            zoom: { on in if on { pinchedCard = cardId } else if pinchedCard == cardId { pinchedCard = nil } }
+            zoom: { pinchedCard = PhotoZoom.holder(pinchedCard, card: cardId, pinched: $0) }
         ))
     }
 

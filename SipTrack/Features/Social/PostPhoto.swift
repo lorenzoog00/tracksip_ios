@@ -33,16 +33,14 @@ struct PostPhoto: View {
     @State private var movedCorner: PostInsetCorner?
     private var corner: PostInsetCorner { movedCorner ?? initialCorner }
     @GestureState(reset: PostInsetDrag.reset) private var drag: PostInsetDrag? = nil
-    /// The lift that ends a drag of the inset isn't a tap.
+    /// The lift that ends a drag of the inset, or a pinch, isn't a tap.
     @State private var dragEndedAt: Date?
     /// A pinch ran during this drag of the inset: its finger isn't moving the photo.
     @State private var dragSawPinch = false
     @State private var pinchHides = false
     @State private var zoom = PhotoZoom()
     @State private var pinching = false
-    /// Pinched again while still on its way back: it is caught from where it is.
-    @State private var caught = false
-    @State private var letGoAt = Date.distantPast
+    @State private var letGo: (from: PhotoZoom, at: Date)?
     /// Reloads asked for per photo, and the photos that couldn't load.
     @State private var reloads: [URL: Int] = [:]
     @State private var failed: Set<URL> = []
@@ -75,8 +73,6 @@ struct PostPhoto: View {
             .onChange(of: focused) { _, focused in
                 if !focused, wholeForVoiceOver { wholeForVoiceOver = false }
             }
-            // A pinch inward never makes it bigger, and hides nothing.
-            .onChange(of: zoom.scale > 1) { _, grown in fade { pinchHides = grown } }
             // Notification Center, a call or the app leaving takes the touch.
             .onChange(of: scenePhase) { _, phase in
                 if phase != .active { holding = false }
@@ -84,8 +80,8 @@ struct PostPhoto: View {
             .onDisappear {
                 holding = false
                 wholeForVoiceOver = false
-                (pinching, zoom) = (false, PhotoZoom())
-                onZoom(false)
+                if pinching { onZoom(false) }
+                (pinching, pinchHides, zoom) = (false, false, PhotoZoom())
             }
     }
 
@@ -159,15 +155,19 @@ struct PostPhoto: View {
     /// Two fingers grow the photo under them and carry it along; it goes back when they leave.
     private func pinchGesture(in size: CGSize) -> PhotoPinchGesture {
         PhotoPinchGesture {
-            caught = Date().timeIntervalSince(letGoAt) < PhotoZoom.backSeconds
+            if let letGo { zoom = letGo.from.back(after: Date().timeIntervalSince(letGo.at)) }
             pinching = true
             onZoom(true)
         } onMoved: { factor, from, to in
-            withAnimation(caught ? DSMotion.follow : nil) { zoom = zoom.moved(by: factor, from: from, to: to, in: size) }
+            zoom = zoom.moved(by: factor, from: from, to: to, in: size)
+            // A pinch inward never makes it bigger, and hides nothing.
+            if zoom.scale > 1.01, !pinchHides { fade { pinchHides = true } }
         } onEnded: {
-            letGoAt = Date()
+            letGo = reduceMotion ? nil : (zoom, Date())
+            dragEndedAt = Date()
             pinching = false
-            withAnimation(PhotoZoom.back) { zoom = PhotoZoom() }
+            fade { pinchHides = false }
+            withAnimation(reduceMotion ? nil : PhotoZoom.back) { zoom = PhotoZoom() }
             onZoom(false)
         }
     }
@@ -191,7 +191,7 @@ struct PostPhoto: View {
         withAnimation(reduceMotion ? nil : DSMotion.travel) { swapped.toggle() }
     }
 
-    /// A tap on the inset swaps; the lift that ends a drag of it doesn't.
+    /// A tap on the inset swaps; the lift that ends a drag of it, or a pinch, doesn't.
     private func tapInset() {
         if let ended = dragEndedAt, Date().timeIntervalSince(ended) < 0.5 { return }
         swap()

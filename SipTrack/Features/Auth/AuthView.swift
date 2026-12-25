@@ -122,8 +122,7 @@ struct AuthView: View {
         HStack(spacing: DSSpacing.s) {
             DSSeparator()
             Text("or")
-                .dsText(.footnote)
-                .foregroundStyle(DSColor.textTertiary)
+                .dsText(.footnote, color: DSColor.textTertiary)
             DSSeparator()
         }
     }
