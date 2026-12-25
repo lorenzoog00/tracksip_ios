@@ -214,14 +214,73 @@ struct AppTabBarTests {
         #expect(abs(last - (width - AppTabBarLayout.rowPadding)) < 0.001)
     }
 
-    @Test func theLensSitsUnderTheFingerAndStopsAtTheEnds() {
+    @Test func theLensIsThePillGrownAndStaysInsideTheBar() {
         let width: CGFloat = 362
-        let lens = AppTabBarLayout.lensSize(barWidth: width).width
+        let pill = AppTabBarLayout.pillSize(barWidth: width)
+        let lens = AppTabBarLayout.lensSize(barWidth: width)
+        #expect(lens.width > pill.width)
+        #expect(lens.height > pill.height)
+        #expect(lens.height < AppTabBarLayout.height)
+        // The pill is scaled into it, and is itself until it lifts.
+        let scale = AppTabBarLayout.markScale(lifted: true, barWidth: width)
+        #expect(abs(pill.width * scale.width - lens.width) < 0.001)
+        #expect(abs(pill.height * scale.height - lens.height) < 0.001)
+        #expect(AppTabBarLayout.markScale(lifted: false, barWidth: width) == CGSize(width: 1, height: 1))
+        // Before the bar has a width there is no pill to scale.
+        #expect(AppTabBarLayout.markScale(lifted: true, barWidth: 0) == CGSize(width: 1, height: 1))
+    }
+
+    @Test func theMarkLiftsAsAFingerLandsOnATab() {
+        #expect(AppTabBarLayout.liftsOnTouch(overCenter: false, reduceMotion: false))
+        // The centre shows as pressed instead, until the finger slides off it.
+        #expect(!AppTabBarLayout.liftsOnTouch(overCenter: true, reduceMotion: false))
+        // Reduce Motion: a tap moves the pill and lifts nothing.
+        #expect(!AppTabBarLayout.liftsOnTouch(overCenter: false, reduceMotion: true))
+    }
+
+    @Test func theLensSitsUnderASlidingFingerAndStopsInsideTheEnds() {
+        let width: CGFloat = 362
+        let lens = AppTabBarLayout.lensSize(barWidth: width)
         // Centred on a finger over Search.
-        let x = AppTabBarLayout.lensX(at: 251, barWidth: width)
-        #expect(abs(x + lens / 2 - 251) < 0.001)
-        #expect(AppTabBarLayout.lensX(at: 0, barWidth: width) == -4)
-        #expect(AppTabBarLayout.lensX(at: 900, barWidth: width) + lens == width + 4)
+        #expect(AppTabBarLayout.liftedX(fingerX: 251, slid: true, barWidth: width) == 251)
+        // As far from either end of the bar as from its top.
+        let edge = (AppTabBarLayout.height - lens.height) / 2
+        let first = AppTabBarLayout.liftedX(fingerX: 0, slid: true, barWidth: width)
+        let last = AppTabBarLayout.liftedX(fingerX: 900, slid: true, barWidth: width)
+        #expect(abs(first - lens.width / 2 - edge) < 0.001)
+        #expect(abs(last + lens.width / 2 - (width - edge)) < 0.001)
+        // On the end tabs it has nowhere to move to: it lifts where the pill is.
+        #expect(abs(first - AppTabBarLayout.slotCenter(0, barWidth: width)) < 0.001)
+        #expect(abs(last - AppTabBarLayout.slotCenter(AppTabBarLayout.slots - 1, barWidth: width)) < 0.001)
+    }
+
+    /// Five 70 pt slots after 6 pt: Nights is 76 to 146, its middle 111.
+    @Test func aTapLiftsTheMarkOnItsTabAndASlideBringsItUnderTheFinger() {
+        let width: CGFloat = 362
+        #expect(abs(AppTabBarLayout.liftedX(fingerX: 84, slid: false, barWidth: width) - 111) < 0.001)
+        #expect(abs(AppTabBarLayout.liftedX(fingerX: 140, slid: false, barWidth: width) - 111) < 0.001)
+        #expect(AppTabBarLayout.liftedX(fingerX: 140, slid: true, barWidth: width) == 140)
+    }
+
+    @Test func aQuickTapShowsTheLiftBeforeItSettles() {
+        // Let go at once, the mark still gets its time up.
+        #expect(AppTabBarLayout.settleDelay(held: 0) == AppTabBarLayout.liftTime)
+        #expect(abs(AppTabBarLayout.settleDelay(held: 0.07) - (AppTabBarLayout.liftTime - 0.07)) < 0.001)
+        // Held for longer than that, as any slide is, it settles on letting go.
+        #expect(AppTabBarLayout.settleDelay(held: AppTabBarLayout.liftTime) == 0)
+        #expect(AppTabBarLayout.settleDelay(held: 2) == 0)
+        // A clock that went backwards never makes it wait longer.
+        #expect(AppTabBarLayout.settleDelay(held: -5) == AppTabBarLayout.liftTime)
+    }
+
+    @Test func theTabUnderTheLensReadsAsChosen() {
+        // No lens: the open tab.
+        #expect(AppTabBarLayout.litTab(lensSlot: nil, selected: .social) == .social)
+        // The lens over Search, with Social still open.
+        #expect(AppTabBarLayout.litTab(lensSlot: 3, selected: .social) == .search)
+        // Over the centre, which is no tab: none.
+        #expect(AppTabBarLayout.litTab(lensSlot: AppTabBarLayout.centerSlot, selected: .social) == nil)
+        #expect(AppTabBarLayout.litTab(lensSlot: 9, selected: .home) == .home)
     }
 
     @Test func aPageAsksForTheRoomItIsMissingOverTheBar() {

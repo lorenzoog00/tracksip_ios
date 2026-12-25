@@ -44,9 +44,6 @@ nonisolated enum AppTabBarLayout {
         !size.isAccessibilitySize
     }
 
-    /// How long a finger rests on the centre before the lens comes up there; on a tab it
-    /// comes up at once.
-    static let lensHold: TimeInterval = 0.25
     /// A touch let go within this, without sliding, is a tap.
     static let tapLimit: TimeInterval = 0.4
     /// How far along the bar a finger goes before it is sliding.
@@ -55,8 +52,13 @@ nonisolated enum AppTabBarLayout {
     static let flickSpeed: CGFloat = 200
     /// A slide over within this is fast enough to judge by its average speed.
     static let flickTime: TimeInterval = 0.25
-    /// How long the lens takes to land on the tab before it is the pill again.
-    static let lensLanding: TimeInterval = 0.16
+    /// How long the mark stays lifted from the moment a finger comes down, so a quick tap
+    /// still shows it rise before it settles.
+    static let liftTime: TimeInterval = 0.18
+    /// How much bigger a tab draws under the lens.
+    static let lensMagnification: CGFloat = 1.1
+    /// How far the lens reaches past the pill all round.
+    static let lensGrowth: CGFloat = 4
     /// Letting go further above the bar than this picks nothing.
     static let reach: CGFloat = 120
     /// The bar's own padding at each end of its slots.
@@ -126,16 +128,47 @@ nonisolated enum AppTabBarLayout {
         CGSize(width: slotWidth(barWidth: barWidth), height: height - 2 * rowPadding)
     }
 
-    /// The lens: a little wider than a slot and taller than the bar.
+    /// The lens: the pill grown by `lensGrowth` all round, just inside the bar.
     static func lensSize(barWidth: CGFloat) -> CGSize {
-        CGSize(width: slotWidth(barWidth: barWidth) + 14, height: height + 10)
+        let pill = pillSize(barWidth: barWidth)
+        return CGSize(width: pill.width + 2 * lensGrowth, height: pill.height + 2 * lensGrowth)
     }
 
-    /// The lens's left edge along the bar: centred on the finger, stopping just past either
-    /// end of the bar.
-    static func lensX(at fingerX: CGFloat, barWidth: CGFloat) -> CGFloat {
-        let width = lensSize(barWidth: barWidth).width
-        return min(max(fingerX - width / 2, -4), barWidth - width + 4)
+    /// How much the pill is scaled each way: into the lens once lifted.
+    static func markScale(lifted: Bool, barWidth: CGFloat) -> CGSize {
+        let pill = pillSize(barWidth: barWidth), lens = lensSize(barWidth: barWidth)
+        guard lifted, pill.width > 0 else { return CGSize(width: 1, height: 1) }
+        return CGSize(width: lens.width / pill.width, height: lens.height / pill.height)
+    }
+
+    /// Whether a finger landing lifts the mark at once. Not on the centre, an action and no
+    /// tab to rest on, where it shows as pressed; nor under Reduce Motion, where a tap would
+    /// only flash it. There the lens waits for a slide.
+    static func liftsOnTouch(overCenter: Bool, reduceMotion: Bool) -> Bool {
+        !overCenter && !reduceMotion
+    }
+
+    /// The middle of the lifted mark for a finger at `fingerX`: on the middle of the slot
+    /// under it until the finger slides, so a tap lifts the tab it lands on and has nowhere
+    /// to go when let go; under the finger once it slides, no further than the middle of
+    /// the first and last tabs, where the lens is as far from the bar's end as from its top.
+    static func liftedX(fingerX: CGFloat, slid: Bool, barWidth: CGFloat) -> CGFloat {
+        guard slid else { return slotCenter(slot(at: fingerX, barWidth: barWidth), barWidth: barWidth) }
+        return min(max(fingerX, slotCenter(0, barWidth: barWidth)), slotCenter(slots - 1, barWidth: barWidth))
+    }
+
+    /// How long letting go waits before the lens settles, having been down for `held`.
+    static func settleDelay(held: TimeInterval) -> TimeInterval {
+        min(liftTime, max(0, liftTime - held))
+    }
+
+    /// The tab that reads as chosen: the open one, or while the lens is up the one under it,
+    /// as a system bar lights the tab its lens is over. None while the lens is over the
+    /// centre, which is no tab: the open one lighting up again at the far side of the bar,
+    /// between two others, read as a flicker.
+    static func litTab(lensSlot: Int?, selected: AppTab) -> AppTab? {
+        guard let lensSlot, tabs.indices.contains(lensSlot) else { return selected }
+        return tabs[lensSlot]
     }
 
     /// The room a page still needs at its end to stop where the bar starts, given where its

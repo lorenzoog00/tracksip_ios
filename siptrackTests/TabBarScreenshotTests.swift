@@ -125,8 +125,9 @@ struct TabBarScreenshotTests {
         try ScreenshotRig.save(requestsImage, as: "bar-social-requests-default.png", in: directory)
     }
 
-    /// The lens is on screen where the finger is, all along the bar: in 1.0.22 it stayed on
-    /// Social wherever the finger went. Also draws it over Search, in its real glass.
+    /// The lens is on screen where a sliding finger is, all along the bar: in 1.0.22 it
+    /// stayed on Social wherever the finger went. Also draws it where Search is, in its real
+    /// glass inside the bar's.
     @Test func theLensFollowsTheFinger() async throws {
         let scene = try await ScreenshotRig.windowScene()
         let directory = try ScreenshotRig.outputDirectory("tabbar")
@@ -136,35 +137,37 @@ struct TabBarScreenshotTests {
         let barWidth = screen.width - 2 * inset
 
         for share in [0.1, 0.5, 0.9] {
-            let fingerX = barWidth * share
+            let fingerX = AppTabBarLayout.liftedX(fingerX: barWidth * share, slid: true, barWidth: barWidth)
             let probe = FrameProbe()
             let view = ZStack(alignment: .topLeading) {
                 Color.black
                 Color.clear
                     .frame(width: barWidth, height: AppTabBarLayout.height)
                     .overlay(alignment: .leading) {
-                        AppTabBarLensPlace(isUp: true, fingerX: fingerX, barWidth: barWidth) {
-                            Color.red.onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: {
-                                probe.frame = $0
-                            }
-                        }
+                        Color.red
+                            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { probe.frame = $0 }
+                            .appTabBarMark(isLifted: true, x: fingerX, barWidth: barWidth)
                     }
                     .padding(.leading, inset)
             }
             _ = try await Self.render(view, phone: phone, in: scene)
-            let expected = inset + AppTabBarLayout.lensX(at: fingerX, barWidth: barWidth)
-            #expect(abs(probe.frame.minX - expected) < 1, "The lens is at \(probe.frame) for a finger at \(fingerX)")
+            let lens = AppTabBarLayout.lensSize(barWidth: barWidth)
+            #expect(abs(probe.frame.midX - (inset + fingerX)) < 1, "The lens is at \(probe.frame) for a finger at \(fingerX)")
+            #expect(probe.frame.minX > inset && probe.frame.maxX < inset + barWidth, "The lens at \(probe.frame) leaves the bar")
+            #expect(abs(probe.frame.width - lens.width) < 1, "The lens is \(probe.frame.width) pt wide")
         }
 
         let strip = Self.bottomStrip(in: scene)
         let margin = AppTabBarLayout.bottomMargin(overHomeIndicator: strip.safeArea.bottom > 0)
-        let bar = Self.bar(selected: .home, nightRunning: false)
-            .overlay(alignment: .leading) {
-                AppTabBarLensPlace(isUp: true, fingerX: barWidth * 0.7, barWidth: barWidth) {
-                    Color.clear.modifier(AppTabBarLens())
-                }
-                .padding(.leading, inset)
+        // Composed as the bar composes it, between its glass and its tabs; the tabs are the
+        // bar's own and stay out of this picture.
+        let bar = Color.clear
+            .frame(height: AppTabBarLayout.height)
+            .background(alignment: .leading) {
+                AppTabBarLens(isUp: true).appTabBarMark(isLifted: true, x: barWidth * 0.7, barWidth: barWidth)
             }
+            .dsGlass()
+            .padding(.horizontal, inset)
         let image = try await Self.render(Self.overBackdrop(bar, margin: margin, text: .large), phone: strip, in: scene)
         try ScreenshotRig.save(image, as: "bar-lens-search.png", in: directory)
     }

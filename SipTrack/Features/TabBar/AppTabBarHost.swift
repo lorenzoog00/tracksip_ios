@@ -120,10 +120,7 @@ struct AppTabBarHost: ViewModifier {
     private func updateShown(_ wants: Bool) {
         guard wants != shown else { return }
         if wants {
-            let animation: Animation = reduceMotion
-                ? .easeOut(duration: 0.2)
-                : .spring(response: 0.35, dampingFraction: 0.85)
-            withAnimation(animation) { shown = true }
+            withAnimation(reduceMotion ? DSMotion.fade : DSMotion.settle) { shown = true }
         } else {
             var instant = Transaction()
             instant.disablesAnimations = true
@@ -209,7 +206,8 @@ private struct AppTabBarSlot: View {
                     onCenter: onCenter
                 )
                 .padding(.bottom, margin)
-                .transition(barTransition)
+                // Back with a short slide, or a fade under Reduce Motion (`updateShown`).
+                .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
             }
         }
         .frame(maxWidth: .infinity)
@@ -223,10 +221,6 @@ private struct AppTabBarSlot: View {
                     .transition(.opacity)
             }
         }
-    }
-
-    private var barTransition: AnyTransition {
-        reduceMotion ? AnyTransition.opacity : AnyTransition.move(edge: .bottom).combined(with: .opacity)
     }
 
     /// A gold ring round the camera for a while after a drink (`PhotoNudge`), where the photo
