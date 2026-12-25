@@ -12,6 +12,13 @@ import SwiftUI
 
 @MainActor
 struct SocialHubTests {
+    /// What the prompt was told, and whether a sign-in call is still out.
+    @MainActor
+    private final class Heard {
+        var answers: [Bool] = []
+        var isOut = true
+    }
+
     @Test func appOpensOnSocial() {
         #expect(AppTab.launch == .social)
     }
@@ -623,6 +630,52 @@ struct SocialHubTests {
         #expect(ConsentTiming.mayPrompt(screen: .tabs, updateRequired: false, covered: false))
     }
 
+    @Test func theTrackingPromptComesASecondAfterTheTabsUnlessTheyGoFirst() async {
+        let clock = ManualClock()
+        let prompt = Heard()
+        let shown = Task { await ConsentTiming.pass(true, on: clock) { prompt.answers.append($0) } }
+        #expect(await settle(until: { clock.sleeping == 1 }))
+        #expect(prompt.answers.isEmpty)
+        clock.advance(by: .seconds(1))
+        await shown.value
+        #expect(prompt.answers == [true])
+
+        // A sign-out inside that second: the late yes never follows its no.
+        let late = Task { await ConsentTiming.pass(true, on: clock) { prompt.answers.append($0) } }
+        #expect(await settle(until: { clock.sleeping == 1 }))
+        late.cancel()
+        await ConsentTiming.pass(false, on: clock) { prompt.answers.append($0) }
+        await late.value
+        #expect(prompt.answers == [true, false])
+    }
+
+    @Test func aTapOnCheckYourEmailWaitsForTheCallStillOut() async {
+        let clock = ManualClock()
+        let call = Heard()
+        let wait = Task { await EmailVerificationWait.untilLanded(on: clock) { call.isOut } }
+        #expect(await settle(until: { clock.sleeping == 1 }))
+        call.isOut = false
+        clock.advance(by: .milliseconds(200))
+        let landed = await wait.value
+        #expect(landed)
+    }
+
+    /// The screen then says the tap failed, rather than dropping it without a word.
+    @Test func aCallThatNeverLandsIsGivenUpAfterTenSeconds() async {
+        let clock = ManualClock()
+        let wait = Task { await EmailVerificationWait.untilLanded(on: clock) { true } }
+        for _ in 0..<50 {
+            #expect(await settle(until: { clock.sleeping == 1 }))
+            clock.advance(by: .milliseconds(200))
+        }
+        await settle()
+        #expect(clock.sleeping == 0)
+        // Ends the wait if it went on past ten seconds, so the test fails instead of hanging.
+        wait.cancel()
+        let landed = await wait.value
+        #expect(!landed)
+    }
+
     @Test func theTrackingPromptAsksOnlyWhenEverythingAllows() {
         func ask(notDetermined: Bool = true, active: Bool = true, allowed: Bool = true, asked: Bool = false) -> Bool {
             TrackingPermission.shouldAsk(notDetermined: notDetermined, appActive: active,
@@ -637,10 +690,10 @@ struct SocialHubTests {
 
     @Test func verificationResendCountsDownInWholeSeconds() {
         let now = Date(timeIntervalSince1970: 1_800_000_000)
-        #expect(EmailVerificationView.resendWait(until: now.addingTimeInterval(29.2), now: now) == 30)
-        #expect(EmailVerificationView.resendWait(until: now.addingTimeInterval(1), now: now) == 1)
-        #expect(EmailVerificationView.resendWait(until: now, now: now) == 0)
-        #expect(EmailVerificationView.resendWait(until: now.addingTimeInterval(-5), now: now) == 0)
+        #expect(ResendCountdown.seconds(until: now.addingTimeInterval(29.2), now: now) == 30)
+        #expect(ResendCountdown.seconds(until: now.addingTimeInterval(1), now: now) == 1)
+        #expect(ResendCountdown.seconds(until: now, now: now) == 0)
+        #expect(ResendCountdown.seconds(until: now.addingTimeInterval(-5), now: now) == 0)
     }
 
     @Test func theLaunchLogoWaitsForSignInToBeKnown() {
@@ -658,6 +711,20 @@ struct SocialHubTests {
         #expect(launch().isReady)
         // Nights reads what's on the phone.
         #expect(launch(socialShowing: false, profileLoaded: false, feedAnswered: false).isReady)
+    }
+
+    @Test func aTappedCheckInDoesNotWaitForTheFeedUnderIt() {
+        var tapped = launch(profileLoaded: false, feedAnswered: false)
+        #expect(!tapped.isReady)
+        tapped.checkInPending = true
+        #expect(tapped.isReady)
+        // Still not before it's known who is signed in and that they are set up.
+        var early = launch(sessionKnown: false, signedIn: false)
+        early.checkInPending = true
+        #expect(!early.isReady)
+        var restoring = launch(onboardingComplete: false, restoringProfile: true)
+        restoring.checkInPending = true
+        #expect(!restoring.isReady)
     }
 
     @Test func theLaunchLogoWaitsForAReturningUsersProfile() {

@@ -61,7 +61,7 @@ struct GettingStartedView: View {
                 VStack(alignment: .leading, spacing: DSSpacing.l) {
                     if showCelebration {
                         celebration
-                            .transition(reduceMotion ? .identity : .scale(scale: 0.88).combined(with: .opacity))
+                            .transition(reduceMotion ? .opacity : .scale(scale: 0.88).combined(with: .opacity))
                     } else {
                         checklist
                     }
@@ -71,7 +71,7 @@ struct GettingStartedView: View {
             }
             .onChange(of: expandedStep) { _, step in
                 guard let step else { return }
-                withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.25)) {
+                withAnimation(motion) {
                     scroll.scrollTo(step, anchor: .top)
                 }
             }
@@ -87,6 +87,9 @@ struct GettingStartedView: View {
         }
     }
 
+    /// The rows and the scroll to the one that opened, on one curve so they move as one. Under
+    /// Reduce Motion both jump: a fade would slide the rows while the page is already there.
+    private var motion: Animation? { reduceMotion ? nil : DSMotion.settle }
     private var steps: [SetupStep] { SetupStep.steps(showsCalories: profile.showsCalories) }
     private var remaining: [SetupStep] {
         SetupStep.remaining(in: progress, showsCalories: profile.showsCalories)
@@ -121,7 +124,7 @@ struct GettingStartedView: View {
         let isExpanded = expandedStep == step
         return VStack(alignment: .leading, spacing: 0) {
             Button {
-                withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) {
+                withAnimation(motion) {
                     expandedStep = isExpanded ? nil : step
                 }
             } label: {
@@ -137,8 +140,7 @@ struct GettingStartedView: View {
             if isExpanded {
                 VStack(alignment: .leading, spacing: DSSpacing.s) {
                     Text(step.explanation)
-                        .dsText(.body)
-                        .foregroundStyle(DSColor.textSecondary)
+                        .dsText(.body, color: DSColor.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)
                     links(for: step)
                     if !isComplete {
@@ -206,19 +208,16 @@ struct GettingStartedView: View {
     private var celebration: some View {
         VStack(spacing: DSSpacing.m) {
             Image(systemName: "checkmark.seal.fill")
-                .dsText(.display)
-                .foregroundStyle(DSColor.success)
+                .dsText(.display, color: DSColor.success)
                 .padding(DSSpacing.l)
                 .background(DSColor.surfaceRaised, in: Circle())
                 .accessibilityHidden(true)
             Text("You did it!")
-                .dsText(.largeTitle)
-                .foregroundStyle(DSColor.textPrimary)
+                .dsText(.largeTitle, color: DSColor.textPrimary)
                 .accessibilityAddTraits(.isHeader)
                 .accessibilityFocused($celebrationFocused)
             Text("Your setup is complete. Tracksip is ready for your next night out.")
-                .dsText(.body)
-                .foregroundStyle(DSColor.textSecondary)
+                .dsText(.body, color: DSColor.textSecondary)
             Button("Done") { dismiss() }
                 .buttonStyle(.dsPrimary)
         }
@@ -232,10 +231,13 @@ struct GettingStartedView: View {
 
     private func complete(_ step: SetupStep) {
         let result = SetupStep.checkingOff(step, in: progress, showsCalories: profile.showsCalories)
-        withAnimation(reduceMotion ? nil : .spring(duration: 0.42)) {
+        withAnimation(motion) {
             progress = result.progress
             expandedStep = result.next
-            if result.finishedList { showCelebration = true }
+        } completion: {
+            // Once the bar is full and the last check is on the list.
+            guard result.finishedList else { return }
+            withAnimation(reduceMotion ? DSMotion.fade : DSMotion.travel) { showCelebration = true }
         }
         playHaptic(result.finishedList ? .success : .selection)
     }

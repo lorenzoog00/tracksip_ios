@@ -9,10 +9,9 @@ import SwiftUI
 //   (https://mobbin.com/screens/527bfb10-f273-44f1-a94b-f7d19a4a7fcc).
 
 struct AuthView: View {
-    /// Handed to the forgot-password and email-check screens, which still read it.
-    @EnvironmentObject var firebase: FirebaseManager
     @Environment(SessionStore.self) private var session
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// Which field the keyboard is on, so Return walks the form instead of
     /// dropping the keyboard on the user and leaving them to aim by hand.
@@ -77,14 +76,13 @@ struct AuthView: View {
             }
             .disabled(!canSubmit)
         }
-        .animation(.easeInOut(duration: 0.2), value: isSignUp)
+        .animation(motion, value: isSignUp)
         // No title in the bar: the segmented control and the heading under it already
         // say which form this is.
         .navigationBarTitleDisplayMode(.inline)
         .onChange(of: isSignUp) { _, _ in errorMsg = nil }
         .sheet(isPresented: $showForgotPassword) {
             ForgotPasswordView()
-                .environmentObject(firebase)
         }
         .fullScreenCover(isPresented: $showVerification, onDismiss: {
             guard changingEmail else { return }
@@ -102,7 +100,7 @@ struct AuthView: View {
                     Task {
                         session.shouldShowAuth = false
                         showVerification = false
-                        dismiss()
+                        close()
                     }
                 },
                 onChangeEmail: {
@@ -110,9 +108,12 @@ struct AuthView: View {
                     showVerification = false
                 }
             )
-            .environmentObject(firebase)
         }
     }
+
+    /// How the form makes room for a field or a line, and closes up after it.
+    private var motion: Animation { reduceMotion ? DSMotion.fade : DSMotion.settle }
+    private var hint: String? { Self.passwordHint(password: password, isSignUp: isSignUp) }
 
     // MARK: - Pieces
 
@@ -153,7 +154,7 @@ struct AuthView: View {
                 .onSubmit { if canSubmit { Task { await submit() } } }
                 .onboardingField()
 
-            if let hint = Self.passwordHint(password: password, isSignUp: isSignUp) {
+            if let hint {
                 OnboardingFieldNote(hint)
             }
             if let errorMsg {
@@ -165,12 +166,16 @@ struct AuthView: View {
                 }
             }
         }
+        .animation(motion, value: [hint, errorMsg])
     }
 
     private var canSubmit: Bool {
         Self.canSubmit(email: email, password: password, name: name,
                        isSignUp: isSignUp, isLoading: isLoading)
     }
+
+    /// Signed in. From the welcome the next screen fades in over the form, which stays put.
+    private func close() { if showsProviders { dismiss() } }
 
     private func submit() async {
         focused = nil
@@ -187,15 +192,14 @@ struct AuthView: View {
             } else {
                 try await session.signIn(email: address, password: password)
                 session.shouldShowAuth = false
-                dismiss()
+                close()
             }
         } catch {
-            let msg = friendlyAuthError(error)
             if (error as NSError).domain == "FirebaseManager", (error as NSError).code == 17095 {
                 verificationJustSent = false
                 showVerification = true
             } else {
-                errorMsg = msg
+                errorMsg = friendlyAuthError(error)
             }
         }
         isLoading = false

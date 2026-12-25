@@ -1,10 +1,5 @@
-//
-//  PhoneNumbers.swift
-//  SipTrack
-//
-//  Phone numbers in, E.164 out. Friend finding matches on E.164 strings only, so
-//  every number from the address book or the phone field goes through here first.
-//
+// Phone numbers in, E.164 out. Friend finding matches on E.164 strings only, so
+// every number from the address book or the phone field goes through here first.
 
 import Foundation
 import PhoneNumberKit
@@ -173,16 +168,12 @@ enum PhoneNumbers {
     /// Drops invisible formatting characters (Unicode category Cf), such as the
     /// direction marks that wrap numbers copied from chat apps.
     private nonisolated static func withoutFormatCharacters(_ text: String) -> String {
-        var scalars = String.UnicodeScalarView()
-        scalars.append(contentsOf: text.unicodeScalars.filter { scalar in
-            scalar.properties.generalCategory != .format
-        })
-        return String(scalars)
+        String(String.UnicodeScalarView(text.unicodeScalars.filter { $0.properties.generalCategory != .format }))
     }
 
     /// The flag emoji for a two-letter region: each letter becomes its regional
     /// indicator symbol, and the pair renders as the flag.
-    private nonisolated static func flag(_ region: String) -> String {
+    nonisolated static func flag(_ region: String) -> String {
         var scalars = String.UnicodeScalarView()
         for letter in region.uppercased().unicodeScalars {
             guard let indicator = Unicode.Scalar(0x1F1E6 - 0x41 + letter.value) else { return "" }

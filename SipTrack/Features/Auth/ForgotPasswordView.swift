@@ -11,6 +11,7 @@ import SwiftUI
 struct ForgotPasswordView: View {
     @EnvironmentObject var firebase: FirebaseManager
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @State private var email      = ""
     @State private var isLoading  = false
@@ -21,6 +22,8 @@ struct ForgotPasswordView: View {
         OnboardingScrollingLayout {
             DSIconTile(systemName: sent ? "checkmark.circle.fill" : "lock.rotation",
                        tint: sent ? DSColor.success : nil)
+                // A tile of its own once sent, so the lock fades into the check.
+                .id(sent)
 
             if sent {
                 OnboardingHeading(title: String(localized: "Check your inbox"), message: nil)
@@ -55,13 +58,18 @@ struct ForgotPasswordView: View {
     }
 
     private func sendReset() async {
-        isLoading = true; errorMsg = nil
+        let motion = reduceMotion ? DSMotion.fade : DSMotion.settle
+        withAnimation(motion) { isLoading = true; errorMsg = nil }
+        var failure: String?
         do {
             try await firebase.resetPassword(email: email)
-            sent = true
         } catch {
-            errorMsg = friendlyAuthError(error)
+            failure = friendlyAuthError(error)
         }
-        isLoading = false
+        withAnimation(motion) {
+            sent = failure == nil
+            errorMsg = failure
+            isLoading = false
+        }
     }
 }
