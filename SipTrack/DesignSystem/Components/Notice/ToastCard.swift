@@ -10,10 +10,10 @@ struct ToastCard: View {
     let focusChanged: (Bool) -> Void
     let moved: (CGRect) -> Void
 
-    /// Which part of the toast VoiceOver is on.
+    /// Which part of which toast VoiceOver is on: the next toast's message is a new place.
     nonisolated private enum Focus: Hashable {
-        case message
-        case action
+        case message(UUID)
+        case action(UUID)
     }
 
     @AccessibilityFocusState private var focus: Focus?
@@ -81,7 +81,7 @@ struct ToastCard: View {
             .fixedSize(horizontal: false, vertical: true)
             // Room above and below a message that wraps; one line sits in the pill.
             .padding(.vertical, DSSpacing.s)
-            .accessibilityFocused($focus, equals: Focus.message)
+            .accessibilityFocused($focus, equals: Focus.message(toast.id))
             .modifier(ToastMagicTap(perform: magicTap))
     }
 
@@ -102,7 +102,7 @@ struct ToastCard: View {
             .buttonStyle(DSPlainButtonStyle())
             // First to get its room in the row; the message takes what is left.
             .layoutPriority(1)
-            .accessibilityFocused($focus, equals: Focus.action)
+            .accessibilityFocused($focus, equals: Focus.action(toast.id))
             .modifier(ToastMagicTap(perform: magicTap))
         }
     }

@@ -27,10 +27,10 @@ struct DSSearchField: View {
                 }
                 .buttonStyle(DSPlainButtonStyle())
                 .accessibilityLabel("Clear search")
-                .transition(.opacity)
+                // Its own fade: the field may be moving with the screen, and moves as one.
+                .transition(.opacity.animation(DSMotion.fade))
             }
         }
-        .animation(DSMotion.fade, value: text.isEmpty)
         .padding(.horizontal, DSSpacing.s)
         // Air for large text, which is taller than the field's own height.
         .padding(.vertical, DSSpacing.xs)
