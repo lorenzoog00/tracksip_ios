@@ -8,6 +8,7 @@ struct CalendarScreen: View {
     @State private var month: Date
     @State private var selectedDay: Date?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.playHaptic) private var playHaptic
 
     init(month: Date = Date(), selectedDay: Date? = nil) {
         _month = State(initialValue: month)
@@ -40,14 +41,14 @@ struct CalendarScreen: View {
     }
 
     private func stepMonth(_ step: Int) {
-        if let next = Calendar.current.date(byAdding: .month, value: step, to: month) {
-            month = next
-        }
+        guard let next = Calendar.current.date(byAdding: .month, value: step, to: month) else { return }
+        withAnimation(reduceMotion ? nil : DSMotion.travel) { month = next }
     }
 
     /// Opens the day, or closes it when it is already open.
     private func toggle(_ day: CalendarSnapshot.Day) {
-        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) {
+        playHaptic(.selection)
+        withAnimation(reduceMotion ? nil : DSMotion.settle) {
             selectedDay = day.isSelected ? nil : day.date
         }
     }

@@ -22,7 +22,7 @@ struct RecoveryPlanView: View {
         ScrollView {
             if let record = reports.morningPlans[eventId] {
                 RecoveryPlanContent(model: .make(record, ticked: ticked)) { key in
-                    ticked = RecoveryPlanTicks.toggle(key, in: ticked)
+                    withAnimation(DSMotion.snap) { ticked = RecoveryPlanTicks.toggle(key, in: ticked) }
                     playHaptic(.selection)
                 }
             } else {

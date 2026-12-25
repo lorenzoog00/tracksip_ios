@@ -29,7 +29,8 @@ struct NightTile: View {
             }
         }
         .buttonStyle(DSPlainButtonStyle())
-        .task(id: nights.photoRevision) {
+        // Listed as the card appears, so a night with photos never starts on its drinks.
+        .onChange(of: nights.photoRevision, initial: true) {
             photos = NightPhotoStore.assets(eventId: event.id)
         }
     }
@@ -63,7 +64,7 @@ struct NightTile: View {
 }
 
 /// A night's photos one after another, `NightPhotoReelWait.interval` each, back to the first
-/// after the last. Only the photo on show and the next one are in memory.
+/// after the last. Only the photo on show and the ones on either side of it are in memory.
 private struct NightPhotoReel: View {
     let photos: [StoryAsset]
     let size: CGSize
@@ -73,6 +74,12 @@ private struct NightPhotoReel: View {
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var image: UIImage?
+    /// The photo before it, whole underneath while `image` fades in over it: with both half
+    /// there, the card would darken at every turn.
+    @State private var previous: UIImage?
+
+    /// How long one photo takes to give way to the next.
+    private static let turn = Animation.easeInOut(duration: 0.6)
 
     private struct Reel: Equatable {
         let ids: [String]
@@ -81,12 +88,9 @@ private struct NightPhotoReel: View {
 
     var body: some View {
         ZStack {
+            if let previous { picture(previous) }
             if let image {
-                Image(uiImage: image)
-                    .resizable()
-                    .scaledToFill()
-                    .frame(width: size.width, height: size.height)
-                    .clipped()
+                picture(image)
                     .id(index)
                     .transition(.opacity)
             }
@@ -96,14 +100,26 @@ private struct NightPhotoReel: View {
         .accessibilityHidden(true)
     }
 
+    private func picture(_ image: UIImage) -> some View {
+        Image(uiImage: image)
+            .resizable()
+            .scaledToFill()
+            .frame(width: size.width, height: size.height)
+            .clipped()
+    }
+
     private func play() async {
         guard !photos.isEmpty else {
             image = nil
             return
         }
         if image == nil || index >= photos.count {
-            index = 0
-            image = await thumbnail(photos[0])
+            let first = await thumbnail(photos[0])
+            guard !Task.isCancelled else { return }
+            withAnimation(DSMotion.fade) {
+                index = 0
+                image = first
+            }
         }
         guard isPlaying, photos.count > 1 else { return }
         while !Task.isCancelled {
@@ -113,7 +129,8 @@ private struct NightPhotoReel: View {
             await NightPhotoReelWait.next()
             let nextImage = await next
             guard !Task.isCancelled else { return }
-            withAnimation(.easeInOut(duration: reduceMotion ? 0.2 : 0.6)) {
+            previous = image ?? previous
+            withAnimation(reduceMotion ? DSMotion.fade : Self.turn) {
                 index = nextIndex
                 image = nextImage
             }

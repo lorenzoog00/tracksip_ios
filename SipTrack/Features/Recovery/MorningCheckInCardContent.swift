@@ -70,8 +70,7 @@ struct MorningCheckInCardContent: View {
                 .padding(.top, DSSpacing.s)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(DSSpacing.m)
-        .background(DSColor.surface, in: RoundedRectangle(cornerRadius: DSRadius.card, style: .continuous))
+        .dsCard()
         .contentShape(RoundedRectangle(cornerRadius: DSRadius.card, style: .continuous))
     }
 }

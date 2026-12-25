@@ -277,12 +277,13 @@ struct SummaryContent: View {
 
     private func burnsToggle(calories: Int) -> some View {
         Button {
-            withAnimation(reduceMotion ? nil : .snappy) { showsBurns.toggle() }
+            withAnimation(reduceMotion ? nil : DSMotion.travel) { showsBurns.toggle() }
         } label: {
             DSListRow(String(localized: "To burn \(calories) kcal"), subtitle: Text("Running, cycling, swimming, walking"),
                       subtitleLineLimit: nil,
                       accessory: .symbol(showsBurns ? "chevron.up" : "chevron.down"),
                       leading: { DSIconTile(systemName: "flame") })
+                .contentTransition(.symbolEffect(.replace))
         }
         .buttonStyle(.dsListRow)
         .accessibilityValue(showsBurns ? "Shown" : "Hidden")
@@ -367,7 +368,7 @@ struct SummaryStoryThumbnail: View {
         .task(id: asset.id) {
             for await thumbnail in NightPhotoStore.thumbnail(for: asset.id, size: CGSize(width: 420, height: 740)) {
                 guard !Task.isCancelled else { return }
-                withAnimation(reduceMotion || image != nil ? nil : .easeOut(duration: 0.20)) {
+                withAnimation(reduceMotion || image != nil ? nil : DSMotion.fade) {
                     image = thumbnail
                 }
             }

@@ -44,6 +44,7 @@ struct NightsScreen: View {
                     card: { event, size in
                         NightTile(event: event, mode: cardMode.wrappedValue, size: size,
                                   isOnScreen: router.selectedTab == .home)
+                            .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: DSRadius.card, style: .continuous))
                             .contextMenu {
                                 Button(role: .destructive) {
                                     confirmDelete(event.id)
@@ -56,10 +57,14 @@ struct NightsScreen: View {
             }
             .scrollPosition($scrollPosition)
 
-            if session.syncFailed {
-                NightsSyncBanner(onRetry: nightActions.retrySync)
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            // In a stack of its own, so the animation moves the bar and nothing else.
+            ZStack {
+                if session.syncFailed {
+                    NightsSyncBanner(onRetry: nightActions.retrySync)
+                        .transition(DSMotion.slide(from: .bottom, reduceMotion: reduceMotion))
+                }
             }
+            .animation(DSMotion.settle, value: session.syncFailed)
         }
         // No navigation bar on this root: the date header is its title, and the tab bar
         // switches tabs.
@@ -83,7 +88,7 @@ struct NightsScreen: View {
         }
         if let update = availableUpdate, update.version != dismissedUpdateVersion {
             NightsUpdateBanner(version: update.version, storeURL: AppStoreUpdate.productURL) {
-                dismissedUpdateVersion = update.version
+                withAnimation(reduceMotion ? nil : DSMotion.travel) { dismissedUpdateVersion = update.version }
             }
         }
         if firebase.isSignedIn {
@@ -114,7 +119,7 @@ struct NightsScreen: View {
                 set: { next in
                     guard next.rawValue != cardModeRaw else { return }
                     playHaptic(.selection)
-                    withAnimation(reduceMotion ? nil : .spring(response: 0.35, dampingFraction: 0.8)) {
+                    withAnimation(reduceMotion ? nil : DSMotion.settle) {
                         cardModeRaw = next.rawValue
                     }
                 })
@@ -126,7 +131,7 @@ struct NightsScreen: View {
         do {
             let update = try await AppStoreUpdate.check()
             guard !Task.isCancelled else { return }
-            availableUpdate = update
+            withAnimation(reduceMotion ? nil : DSMotion.travel) { availableUpdate = update }
             nextUpdateCheck = Date.now.addingTimeInterval(60 * 60)
         } catch {
             guard !Task.isCancelled else { return }
@@ -135,16 +140,21 @@ struct NightsScreen: View {
     }
 
     private func confirmDelete(_ id: String) {
-        settings.showNotice(Notice(
-            icon: "trash.fill",
-            tone: .danger,
-            title: String(localized: "Delete this night?"),
+        settings.showNotice(.deleteNight {
+            withAnimation(reduceMotion ? nil : DSMotion.settle) { nightActions.delete(id) }
+        })
+    }
+}
+
+extension Notice {
+    /// Asks before a night goes, from its card or its Summary.
+    static func deleteNight(_ delete: @escaping () -> Void) -> Notice {
+        Notice(
+            icon: "trash.fill", tone: .danger, title: String(localized: "Delete this night?"),
             message: String(localized: "Every drink, water and snack logged that night goes with it. This can't be undone."),
-            actions: [
-                NoticeAction(String(localized: "Delete"), kind: .destructive) { nightActions.delete(id) },
-                NoticeAction(String(localized: "Cancel"), kind: .quiet)
-            ]
-        ))
+            actions: [NoticeAction(String(localized: "Delete"), kind: .destructive, handler: delete),
+                      NoticeAction(String(localized: "Cancel"), kind: .quiet)]
+        )
     }
 }
 

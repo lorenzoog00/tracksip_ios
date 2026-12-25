@@ -174,6 +174,7 @@ struct MonthlySection: View {
                         DSStatCell(value: StatsFormat.grams(stats.totalAlcoholG), label: String(localized: "Alcohol"))
                     }
                 }
+                .contentTransition(.numericText())
                 if let record = stats.recordNight {
                     DSSectionLabel(String(localized: "Record night"))
                     StatsNightRow(name: record.name, date: record.date, drinks: record.total)
@@ -186,6 +187,7 @@ struct MonthlySection: View {
                 }
             }
         }
+        .contentTransition(.opacity)
     }
 
     /// The six most drunk types, the bar against the first.

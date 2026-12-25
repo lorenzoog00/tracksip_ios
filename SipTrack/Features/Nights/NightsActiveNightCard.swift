@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// The night running now, as the Nights screen shows it.
-nonisolated struct NightsActiveNight {
+nonisolated struct NightsActiveNight: Equatable {
     var name: String
     var bac: Double
     /// The alcohol stage at that level and its colour, which is information.
@@ -17,16 +17,9 @@ nonisolated struct NightsActiveNight {
 /// The running night at the top of Nights: live in green, the alcohol level in its stage's
 /// colour, and the way into the night. It is a label; the screen wraps it in the link.
 struct NightsActiveNightCard: View {
-    private let night: NightsActiveNight
+    let night: NightsActiveNight
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-
-    init(night: NightsActiveNight) {
-        self.night = night
-    }
-
-    private var shape: RoundedRectangle {
-        RoundedRectangle(cornerRadius: DSRadius.card, style: .continuous)
-    }
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         VStack(alignment: .leading, spacing: DSSpacing.xs) {
@@ -44,7 +37,9 @@ struct NightsActiveNightCard: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .dsCard()
-        .contentShape(shape)
+        .contentTransition(.numericText())
+        .animation(reduceMotion ? nil : DSMotion.snap, value: night)
+        .contentShape(RoundedRectangle(cornerRadius: DSRadius.card, style: .continuous))
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Live night, \(night.name). \(night.stageName), \(BACFormat.spoken(night.bac, .glance)). \(night.drinksText), \(night.elapsed).")
         .accessibilityHint("Opens the night")
@@ -81,6 +76,8 @@ struct NightsActiveNightCard: View {
             .dsText(.headline)
             .foregroundStyle(night.stageColor)
             .lineLimit(1)
+            // A word, not a number: it fades rather than rolls.
+            .contentTransition(.opacity)
     }
 
     @ViewBuilder

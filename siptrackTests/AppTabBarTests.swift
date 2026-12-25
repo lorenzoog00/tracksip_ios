@@ -635,6 +635,17 @@ struct RingPeriodTests {
         #expect(RingPeriod.week.stepped(by: 1) == .twoWeeks)
         #expect(RingPeriod.custom.stepped(by: 1) == .custom)
     }
+
+    @MainActor
+    @Test func theRingGivesFromZeroAndOnlySideways() {
+        // Where the drag starts, nothing yet: no jump under the finger.
+        #expect(NightsPeriodHero.pull(for: CGSize(width: 20, height: 0)) == 0)
+        #expect(NightsPeriodHero.pull(for: CGSize(width: 60, height: 5)) == 10)
+        #expect(NightsPeriodHero.pull(for: CGSize(width: -60, height: 5)) == -10)
+        // A drag that turns into a scroll lets the ring back.
+        #expect(NightsPeriodHero.pull(for: CGSize(width: 60, height: 60)) == 0)
+        #expect(NightsPeriodHero.pull(for: CGSize(width: 60, height: 200)) == 0)
+    }
 }
 
 struct RingMetricTests {

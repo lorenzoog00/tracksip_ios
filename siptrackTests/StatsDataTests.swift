@@ -161,6 +161,22 @@ struct StatsDataTests {
         #expect(CalendarSnapshot.stats([], facts: facts, showsCalories: true).isEmpty)
     }
 
+    /// Another month never lists the nights of a day left open in this one; back here it does.
+    @Test func anOpenDayShowsOnlyInItsOwnMonth() {
+        let open = Self.date(2026, 12, 4)
+        let facts = CalendarNightFacts(drinks: { _ in 2 }, calories: { _ in 0 }, peakBAC: { _ in 0.05 },
+                                       hasMedia: { _ in false })
+        func snapshot(month: Date) -> CalendarSnapshot {
+            CalendarSnapshot.make(month: month, selectedDay: open, events: [Self.night("a", open)],
+                                  facts: facts, showsCalories: false, today: open, calendar: Self.calendar)
+        }
+        let november = snapshot(month: Self.date(2026, 11, 4))
+        #expect(november.selectedDay == nil)
+        #expect(november.selectedNights.isEmpty)
+        #expect(snapshot(month: Self.date(2026, 12, 20)).selectedDay == open)
+        #expect(snapshot(month: Self.date(2026, 12, 20)).selectedNights.map(\.id) == ["a"])
+    }
+
     /// Stats' and Goals' mean BAC count a night's food and stomach as its Summary does.
     @Test func theMeanBACIsTheSummarysWithTheNightsFood() {
         let start = Self.date(2026, 12, 5)

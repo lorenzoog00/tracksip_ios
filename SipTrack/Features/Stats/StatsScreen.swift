@@ -14,6 +14,7 @@ struct StatsScreen: View {
     @Environment(NightStore.self) private var nights
     @Environment(DrinkCatalogStore.self) private var catalog
     @Environment(ProfileStore.self) private var profile
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var tab: StatsTab
     @State private var monthOffset = 0
     @State private var periodA: ComparePeriod
@@ -42,7 +43,7 @@ struct StatsScreen: View {
                 case .monthly:
                     MonthlySection(title: monthTitle, stats: monthly, canGoForward: monthOffset < 0,
                                    showsCalories: profile.showsCalories) { step in
-                        monthOffset = min(monthOffset + step, 0)
+                        withAnimation(reduceMotion ? nil : DSMotion.travel) { monthOffset = min(monthOffset + step, 0) }
                     }
                 case .compare:
                     CompareSection(a: period(periodA), b: period(periodB),

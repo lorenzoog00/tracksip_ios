@@ -10,41 +10,22 @@ import SwiftUI
 /// started; each one a block of the column), `hero` (`NightsPeriodHero`) and `card`
 /// (`NightCard` inside its link, at the size given).
 struct NightsContent<Header: View, Notices: View, Hero: View, Card: View>: View {
-    private let isSignedIn: Bool
-    private let nights: [NightEvent]
-    private let hasActiveNight: Bool
-    @Binding private var cardMode: NightCardMode
-    private let coachHasNews: Bool
-    private let header: Header
-    private let notices: Notices
-    private let hero: Hero
-    private let card: (NightEvent, CGSize) -> Card
+    let isSignedIn: Bool
+    /// The finished nights, newest first.
+    let nights: [NightEvent]
+    /// A night is running; with no finished night either, "No nights tracked yet" stays away.
+    let hasActiveNight: Bool
+    /// What the night cards show.
+    @Binding var cardMode: NightCardMode
+    /// Coach has a report: the amber dot on its shortcut.
+    let coachHasNews: Bool
+    @ViewBuilder let header: Header
+    @ViewBuilder let notices: Notices
+    @ViewBuilder let hero: Hero
+    @ViewBuilder let card: (NightEvent, CGSize) -> Card
 
     @ScaledMetric(relativeTo: .subheadline) private var cardWidth: CGFloat = DSSize.carouselCardWidth
     @ScaledMetric(relativeTo: .subheadline) private var cardHeight: CGFloat = DSSize.carouselCardHeight
-
-    /// - Parameters:
-    ///   - nights: The finished nights, newest first.
-    ///   - hasActiveNight: A night is running; with no finished night either, "No nights
-    ///     tracked yet" stays away.
-    ///   - cardMode: What the night cards show.
-    ///   - coachHasNews: Coach has a report: the amber dot on its shortcut.
-    init(isSignedIn: Bool, nights: [NightEvent], hasActiveNight: Bool,
-         cardMode: Binding<NightCardMode>, coachHasNews: Bool,
-         @ViewBuilder header: () -> Header,
-         @ViewBuilder notices: () -> Notices,
-         @ViewBuilder hero: () -> Hero,
-         @ViewBuilder card: @escaping (NightEvent, CGSize) -> Card) {
-        self.isSignedIn = isSignedIn
-        self.nights = nights
-        self.hasActiveNight = hasActiveNight
-        _cardMode = cardMode
-        self.coachHasNews = coachHasNews
-        self.header = header()
-        self.notices = notices()
-        self.hero = hero()
-        self.card = card
-    }
 
     var body: some View {
         VStack(spacing: DSSpacing.m) {
