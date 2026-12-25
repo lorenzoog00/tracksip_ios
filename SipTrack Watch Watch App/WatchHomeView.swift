@@ -7,6 +7,12 @@ struct WatchHomeView: View {
     @ObservedObject var state = WatchState.shared
     @State private var showAddDrink = false
     @State private var showEndConfirm = false
+    /// The iPhone has just logged a glass: the water button shows a check for a moment.
+    @State private var waterAdded = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    /// How long the check stays on the water button.
+    private static let checkTime = Duration.seconds(1)
 
     var body: some View {
         // A stack, so the two cross-fade in the same place.
@@ -78,7 +84,7 @@ struct WatchHomeView: View {
             Text(BACFormat.percent(state.currentBAC))
                 .font(.system(size: 28, weight: .bold, design: .rounded).monospacedDigit())
                 .foregroundStyle(stage.color)
-                .contentTransition(.numericText(value: state.currentBAC))
+                .contentTransition(roll(to: state.currentBAC))
                 .minimumScaleFactor(0.6)
 
             Text(stage.name.uppercased())
@@ -94,7 +100,7 @@ struct WatchHomeView: View {
                     .font(.system(size: 11))
                 Text(Glance.drinks(state.drinkCount))
                     .font(.system(size: 12))
-                    .contentTransition(.numericText(value: Double(state.drinkCount)))
+                    .contentTransition(roll(to: Double(state.drinkCount)))
             }
             .foregroundStyle(Glance.textSecondary)
             .padding(.bottom, 8)
@@ -102,10 +108,19 @@ struct WatchHomeView: View {
             // Action buttons
             HStack(spacing: 6) {
                 actionButton("plus", tint: Glance.textPrimary, prominent: true) { showAddDrink = true }
-                actionButton("drop.fill", tint: Glance.water) { state.addWater() }
+                actionButton(waterAdded ? "checkmark" : "drop.fill", tint: Glance.water,
+                             waiting: state.sending == .addWater) {
+                    withAnimation(WatchState.change) { waterAdded = false }
+                    state.addWater { waterAdded = true }
+                }
                 actionButton("stop.fill", tint: Glance.danger, waiting: isEnding) { showEndConfirm = true }
             }
             .disabled(state.isSending)
+        }
+        .task(id: waterAdded) {
+            guard waterAdded else { return }
+            try? await Task.sleep(for: Self.checkTime)
+            if !Task.isCancelled { withAnimation(WatchState.change) { waterAdded = false } }
         }
         .sheet(isPresented: $showAddDrink) {
             WatchAddDrinkView(state: state, isPresented: $showAddDrink)
@@ -114,6 +129,11 @@ struct WatchHomeView: View {
             Button("End Night", role: .destructive) { state.endEvent() }
             Button("Cancel", role: .cancel) {}
         }
+    }
+
+    /// A number rolls to its new value; under Reduce Motion it fades.
+    private func roll(to value: Double) -> ContentTransition {
+        reduceMotion ? .opacity : .numericText(value: value)
     }
 
     /// End Night was confirmed and the iPhone has not answered yet.
@@ -130,6 +150,7 @@ struct WatchHomeView: View {
             Image(systemName: symbol)
                 .font(.system(size: 14, weight: .bold))
                 .foregroundStyle(prominent ? Glance.background : tint)
+                .contentTransition(.opacity)
                 .opacity(waiting ? 0 : 1)
                 .frame(maxWidth: .infinity)
                 .overlay {

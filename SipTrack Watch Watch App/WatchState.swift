@@ -22,9 +22,10 @@ final class WatchState: NSObject, ObservableObject {
     /// The tap the iPhone has not answered yet. One at a time.
     @Published private(set) var sending: WatchLink.Request?
 
-    /// How every change on the Watch comes in, Reduce Motion or not: the short fade the app
-    /// has as `DSMotion.fade`, which this target does not compile.
-    private static let change = Animation.easeOut(duration: 0.2)
+    /// How every change on the Watch comes in: the short fade the app has as `DSMotion.fade`,
+    /// which this target does not compile. A view that moves something with it drops the move
+    /// under Reduce Motion.
+    static let change = Animation.easeOut(duration: 0.2)
 
     private var tick: AnyCancellable?
 
@@ -56,8 +57,9 @@ final class WatchState: NSObject, ObservableObject {
         act(.addDrink(typeId: drinkTypeId), onCounted: onCounted)
     }
 
-    func addWater() {
-        act(.addWater)
+    /// `onCounted` runs once the iPhone has the glass.
+    func addWater(onCounted: @escaping @MainActor () -> Void) {
+        act(.addWater, onCounted: onCounted)
     }
 
     func endEvent() {
@@ -67,8 +69,8 @@ final class WatchState: NSObject, ObservableObject {
 
     // MARK: - Sending
 
-    /// Sends a tap and shows the iPhone's answer, with one buzz once it is known whether the
-    /// tap counted. With the iPhone out of reach, or no answer, that buzz is the failure one.
+    /// Sends a tap and shows the iPhone's answer, with at most one buzz, once it is known
+    /// whether the tap counted. With the iPhone out of reach, or no answer, it is the failure one.
     private func act(_ request: WatchLink.Request, onCounted: @escaping @MainActor () -> Void = {}) {
         // A second tap before the buttons redraw as disabled sends nothing.
         guard !isSending else { return }
@@ -87,7 +89,11 @@ final class WatchState: NSObject, ObservableObject {
                 if let answer { self.apply(answer) }
                 if counted { onCounted() }
             }
-            WKInterfaceDevice.current().play(counted ? Self.haptic(for: request) : .failure)
+            if !counted {
+                WKInterfaceDevice.current().play(.failure)
+            } else if let haptic = Self.haptic(for: request) {
+                WKInterfaceDevice.current().play(haptic)
+            }
         }
     }
 
@@ -117,15 +123,20 @@ final class WatchState: NSObject, ObservableObject {
         switch request {
         case .requestState: return true
         case .startNight, .addWater: return after != nil
-        case .addDrink: return (after?.drinkCount ?? 0) > (before?.drinkCount ?? 0)
+        case .addDrink:
+            // The iPhone may be on a newer night than the Watch showed: that one counts from zero.
+            let shown = after?.id == before?.id ? before?.drinkCount ?? 0 : 0
+            return (after?.drinkCount ?? 0) > shown
         case .endNight(let id): return after?.id != id
         }
     }
 
-    private static func haptic(for request: WatchLink.Request) -> WKHapticType {
+    /// The buzz for a tap that counted. None for the end of a night: a locked iPhone that has
+    /// not read its files yet also answers with no night, so the answer does not prove it ended.
+    private static func haptic(for request: WatchLink.Request) -> WKHapticType? {
         switch request {
         case .startNight: return .start
-        case .endNight: return .stop
+        case .endNight: return nil
         case .requestState, .addDrink, .addWater: return .success
         }
     }
