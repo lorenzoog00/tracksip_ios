@@ -24,12 +24,7 @@ struct DSButtonStyle: ButtonStyle {
         }
     }
 
-    private let kind: Kind
-    @Environment(\.isEnabled) private var isEnabled
-
-    init(_ kind: Kind) {
-        self.kind = kind
-    }
+    let kind: Kind
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
@@ -41,7 +36,7 @@ struct DSButtonStyle: ButtonStyle {
             .frame(maxWidth: .infinity, minHeight: DSSize.button)
             .background(kind.background, in: RoundedRectangle(cornerRadius: DSRadius.control, style: .continuous))
             .contentShape(RoundedRectangle(cornerRadius: DSRadius.control, style: .continuous))
-            .opacity(DSOpacity.control(isPressed: configuration.isPressed, isEnabled: isEnabled))
+            .modifier(DSControlPress(isPressed: configuration.isPressed))
     }
 }
 
@@ -71,12 +66,7 @@ struct DSPillButtonStyle: ButtonStyle {
         }
     }
 
-    private let kind: Kind
-    @Environment(\.isEnabled) private var isEnabled
-
-    init(_ kind: Kind) {
-        self.kind = kind
-    }
+    let kind: Kind
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
@@ -89,33 +79,42 @@ struct DSPillButtonStyle: ButtonStyle {
             .frame(minWidth: DSSize.touchTarget, minHeight: DSSize.pill)
             .background(kind.background, in: Capsule())
             .dsTouchTarget(height: DSSize.pill)
-            .opacity(DSOpacity.control(isPressed: configuration.isPressed, isEnabled: isEnabled))
+            .modifier(DSControlPress(isPressed: configuration.isPressed))
     }
 }
 
 /// No shape of its own: only how a control looks held down or disabled. For the design
 /// system's own controls that draw themselves.
 struct DSPlainButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.modifier(DSControlPress(isPressed: configuration.isPressed))
+    }
+}
+
+/// A control under a finger: dimmed in its first frame, easing back when let go, and fading
+/// as it is enabled or disabled. Only the opacity: a label that changes on the same tap does
+/// not ride along.
+private struct DSControlPress: ViewModifier {
+    let isPressed: Bool
     @Environment(\.isEnabled) private var isEnabled
 
-    init() {}
-
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .opacity(DSOpacity.control(isPressed: configuration.isPressed, isEnabled: isEnabled))
+    func body(content: Content) -> some View {
+        content.animation(DSMotion.press(isPressed)) {
+            $0.opacity(DSOpacity.control(isPressed: isPressed, isEnabled: isEnabled))
+        }
     }
 }
 
 extension ButtonStyle where Self == DSButtonStyle {
-    static var dsPrimary: DSButtonStyle { DSButtonStyle(.primary) }
-    static var dsSecondary: DSButtonStyle { DSButtonStyle(.secondary) }
-    static var dsDestructive: DSButtonStyle { DSButtonStyle(.destructive) }
+    static var dsPrimary: DSButtonStyle { DSButtonStyle(kind: .primary) }
+    static var dsSecondary: DSButtonStyle { DSButtonStyle(kind: .secondary) }
+    static var dsDestructive: DSButtonStyle { DSButtonStyle(kind: .destructive) }
 }
 
 extension ButtonStyle where Self == DSPillButtonStyle {
-    static var dsPill: DSPillButtonStyle { DSPillButtonStyle(.neutral) }
+    static var dsPill: DSPillButtonStyle { DSPillButtonStyle(kind: .neutral) }
 
     static func dsPill(_ kind: DSPillButtonStyle.Kind) -> DSPillButtonStyle {
-        DSPillButtonStyle(kind)
+        DSPillButtonStyle(kind: kind)
     }
 }

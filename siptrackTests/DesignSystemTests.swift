@@ -84,6 +84,13 @@ struct DesignSystemTests {
         #expect(DSOpacity.control(isPressed: true, isEnabled: false) == DSOpacity.disabled)
     }
 
+    @Test func aPressShowsInItsFirstFrameAndEasesBack() {
+        // Going down nothing animates, so the dim is whole in the frame the finger lands:
+        // an ease has done a fifth of its way after one frame, and a quick tap is over.
+        #expect(DSMotion.press(true) == nil)
+        #expect(DSMotion.press(false) != nil)
+    }
+
     @Test func aSmallControlTakesTouchesOutToTheMinimum() {
         // Every control that draws smaller than the target reaches it exactly.
         for side in [DSSize.pill, DSSize.iconButton, DSSize.iconButtonSmall, DSSize.searchField] {

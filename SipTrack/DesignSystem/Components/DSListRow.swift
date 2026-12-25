@@ -225,14 +225,18 @@ struct DSIconTile: View {
 }
 
 /// For a `Button` or `NavigationLink` whose label is a `DSListRow`: the whole row takes the
-/// touch and lightens while held.
+/// touch, lightens as the finger lands and eases back when let go. A row that sits on the
+/// page rather than in a group names its own two fills. Only the held fill's opacity eases:
+/// with a fill's frame on the press too, a row that grows on its tap would leave it behind.
 struct DSListRowButtonStyle: ButtonStyle {
-    init() {}
+    var resting = DSColor.surface
+    var held = DSColor.surfaceRaised
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .contentShape(Rectangle())
-            .background(configuration.isPressed ? DSColor.surfaceRaised : DSColor.surface)
+            .background(held.animation(DSMotion.press(configuration.isPressed)) { $0.opacity(configuration.isPressed ? 1 : 0) })
+            .background(resting)
     }
 }
 

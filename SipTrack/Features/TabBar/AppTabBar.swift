@@ -232,11 +232,8 @@ struct AppTabBar: View {
             }
         }
         .animation(DSMotion.fade, value: nudgesPhoto)
-        // As `HubCardPressStyle`, under a finger that hasn't lifted the lens: the disc and
-        // its ring as one, in the first frame going down and eased back when let go.
-        .opacity(pressesCenter ? 0.8 : 1)
-        .scaleEffect(pressesCenter && !reduceMotion ? 0.96 : 1)
-        .animation(pressesCenter ? nil : DSMotion.press, value: pressesCenter)
+        // Under a finger that hasn't lifted the lens: the disc and its ring as one.
+        .modifier(DSPressEffect(isPressed: pressesCenter))
         .frame(maxWidth: .infinity)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(center.label)

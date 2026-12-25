@@ -5,8 +5,9 @@ import SwiftUI
 /// change arrives, so a second tap never makes it jump; none of them bounces, the way the
 /// system's own bars and sheets do not.
 nonisolated enum DSMotion {
-    /// A control let go, easing back. Going down it answers in its first frame, with none.
-    static var press: Animation { .easeOut(duration: 0.15) }
+    /// A control under a finger: none going down, so it answers in its first frame, and an
+    /// ease back when let go.
+    static func press(_ isPressed: Bool) -> Animation? { isPressed ? nil : .easeOut(duration: 0.15) }
     /// A small change in place: a selection moving to another item, a mark lifting.
     static var snap: Animation { .spring(response: 0.26, dampingFraction: 0.86) }
     /// Something coming to rest: a mark landing, a bar or a banner arriving.
