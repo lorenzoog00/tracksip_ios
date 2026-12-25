@@ -9,10 +9,13 @@ struct WatchHomeView: View {
     @State private var showEndConfirm = false
 
     var body: some View {
-        if state.hasActiveEvent {
-            activeView
-        } else {
-            idleView
+        // A stack, so the two cross-fade in the same place.
+        ZStack {
+            if state.hasActiveEvent {
+                activeView.transition(.opacity)
+            } else {
+                idleView.transition(.opacity)
+            }
         }
     }
 
@@ -28,7 +31,7 @@ struct WatchHomeView: View {
                 .font(.system(size: 16, weight: .bold))
                 .foregroundStyle(Glance.textPrimary)
 
-            if !state.isPhoneReachable {
+            if state.isPhoneReachable == false {
                 Text("iPhone not connected")
                     .font(.system(size: 10))
                     .foregroundStyle(Glance.textSecondary)
@@ -37,7 +40,7 @@ struct WatchHomeView: View {
             Button {
                 state.startEvent()
             } label: {
-                if state.isSending {
+                if state.sending == .startNight {
                     ProgressView()
                         .tint(Glance.background)
                         .frame(maxWidth: .infinity)
@@ -50,7 +53,7 @@ struct WatchHomeView: View {
             }
             .buttonStyle(.borderedProminent)
             .tint(Glance.textPrimary)
-            .disabled(state.isSending || !state.isPhoneReachable)
+            .disabled(state.isSending || state.isPhoneReachable != true)
         }
         .padding(.horizontal, 4)
     }
@@ -75,6 +78,7 @@ struct WatchHomeView: View {
             Text(BACFormat.percent(state.currentBAC))
                 .font(.system(size: 28, weight: .bold, design: .rounded).monospacedDigit())
                 .foregroundStyle(stage.color)
+                .contentTransition(.numericText(value: state.currentBAC))
                 .minimumScaleFactor(0.6)
 
             Text(stage.name.uppercased())
@@ -90,6 +94,7 @@ struct WatchHomeView: View {
                     .font(.system(size: 11))
                 Text(Glance.drinks(state.drinkCount))
                     .font(.system(size: 12))
+                    .contentTransition(.numericText(value: Double(state.drinkCount)))
             }
             .foregroundStyle(Glance.textSecondary)
             .padding(.bottom, 8)
@@ -98,8 +103,9 @@ struct WatchHomeView: View {
             HStack(spacing: 6) {
                 actionButton("plus", tint: Glance.textPrimary, prominent: true) { showAddDrink = true }
                 actionButton("drop.fill", tint: Glance.water) { state.addWater() }
-                actionButton("stop.fill", tint: Glance.danger) { showEndConfirm = true }
+                actionButton("stop.fill", tint: Glance.danger, waiting: isEnding) { showEndConfirm = true }
             }
+            .disabled(state.isSending)
         }
         .sheet(isPresented: $showAddDrink) {
             WatchAddDrinkView(state: state, isPresented: $showAddDrink)
@@ -110,14 +116,25 @@ struct WatchHomeView: View {
         }
     }
 
+    /// End Night was confirmed and the iPhone has not answered yet.
+    private var isEnding: Bool {
+        if case .endNight? = state.sending { return true }
+        return false
+    }
+
+    /// `waiting` puts a spinner in the symbol's place, over it so the button keeps its size.
     @ViewBuilder
-    private func actionButton(_ symbol: String, tint: Color, prominent: Bool = false,
+    private func actionButton(_ symbol: String, tint: Color, prominent: Bool = false, waiting: Bool = false,
                               action: @escaping () -> Void) -> some View {
         let button = Button(action: action) {
             Image(systemName: symbol)
                 .font(.system(size: 14, weight: .bold))
                 .foregroundStyle(prominent ? Glance.background : tint)
+                .opacity(waiting ? 0 : 1)
                 .frame(maxWidth: .infinity)
+                .overlay {
+                    if waiting { ProgressView().controlSize(.mini) }
+                }
         }
         .tint(tint)
         if prominent {

@@ -18,6 +18,7 @@ struct SipTrackLiveActivity: Widget {
                     VStack(alignment: .leading, spacing: 1) {
                         Text(BACFormat.percent(context.state.bac))
                             .font(.liveNumber(28))
+                            .contentTransition(.numericText(value: context.state.bac))
                             .foregroundStyle(context.state.stageColor)
                         Text(context.state.stageName.uppercased())
                             .font(.system(size: 9, weight: .bold))
@@ -31,6 +32,7 @@ struct SipTrackLiveActivity: Widget {
                     VStack(alignment: .trailing, spacing: 1) {
                         Text("\(context.state.drinkCount)")
                             .font(.liveNumber(24))
+                            .contentTransition(.numericText(value: Double(context.state.drinkCount)))
                             .foregroundStyle(.white)
                         Text(context.state.drinkCount == 1 ? "drink" : "drinks")
                             .font(.system(size: 9, weight: .medium))
@@ -60,6 +62,7 @@ struct SipTrackLiveActivity: Widget {
                         .frame(width: 5, height: 5)
                     Text(BACFormat.text(context.state.bac))
                         .font(.liveNumber(12))
+                        .contentTransition(.numericText(value: context.state.bac))
                         .foregroundStyle(context.state.stageColor)
                 }
             } compactTrailing: {
@@ -68,6 +71,7 @@ struct SipTrackLiveActivity: Widget {
                         .font(.system(size: 9))
                     Text("\(context.state.drinkCount)")
                         .font(.liveNumber(12))
+                        .contentTransition(.numericText(value: Double(context.state.drinkCount)))
                 }
                 .foregroundStyle(context.state.stageColor)
             } minimal: {
