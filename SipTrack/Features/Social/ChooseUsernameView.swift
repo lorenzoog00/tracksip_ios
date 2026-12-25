@@ -103,8 +103,7 @@ struct ChooseUsernameView: View {
                             .scaledToFill()
                     } else {
                         Image(systemName: "camera.fill")
-                            .dsText(.title)
-                            .foregroundStyle(DSColor.textSecondary)
+                            .dsText(.title, color: DSColor.textSecondary)
                     }
                 }
                 .frame(width: 96, height: 96)

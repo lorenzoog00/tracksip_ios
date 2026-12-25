@@ -17,8 +17,8 @@ struct ActivityPhotoScreen: View {
     @Environment(\.dismiss) private var dismiss
     /// Report and block, with the existing thanks and offer to block.
     @StateObject private var actions = FriendActionCoordinator()
-    /// The post whose photo is being pinched, if any (`PhotoZoom`).
-    @StateObject private var zoom = PhotoZoom()
+    /// The photo is under two fingers: they move it, not the screen.
+    @State private var pinched = false
 
     /// The photo's doc, read while the feed hasn't got the photo.
     @State private var read: PostRead?
@@ -183,14 +183,12 @@ struct ActivityPhotoScreen: View {
                 delete: { confirmDelete(item.post) },
                 report: { report(item) },
                 block: { actions.blockTarget = item.profile },
-                zoom: { zoom.set(item.id, zooming: $0) }
+                zoom: { pinched = $0 }
             ))
             .padding(.horizontal, DSSpacing.m)
             .padding(.vertical, DSSpacing.s)
         }
-        // While the photo is pinched: it may grow past the screen's edges, which hold still.
-        .scrollClipDisabled(zoom.postId != nil)
-        .scrollDisabled(zoom.postId != nil)
+        .scrollDisabled(pinched)
     }
 
     // MARK: - Actions

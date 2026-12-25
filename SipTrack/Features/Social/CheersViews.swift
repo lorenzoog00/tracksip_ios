@@ -24,8 +24,7 @@ struct CheersPairRow: View {
                         .dsText(.body, weight: .semibold)
                         .foregroundStyle(DSColor.textPrimary)
                     Text("Posted at the same time")
-                        .dsText(.footnote)
-                        .foregroundStyle(DSColor.textSecondary)
+                        .dsText(.footnote, color: DSColor.textSecondary)
                 }
                 .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 0)
@@ -67,18 +66,15 @@ struct CheersScreen: View {
         ScrollView {
             VStack(spacing: DSSpacing.l) {
                 Text("¡Salud!")
-                    .dsText(.caption)
-                    .foregroundStyle(DSColor.textSecondary)
+                    .dsText(.caption, color: DSColor.textSecondary)
                     .accessibilityHidden(true)
                 photos
                 VStack(spacing: DSSpacing.xs) {
                     Text(Cheers.title(friend: friend))
-                        .dsText(.largeTitle)
-                        .foregroundStyle(DSColor.textPrimary)
+                        .dsText(.largeTitle, color: DSColor.textPrimary)
                         .accessibilityAddTraits(.isHeader)
                     Text(Cheers.apartLine(pair.apart))
-                        .dsText(.body)
-                        .foregroundStyle(DSColor.textSecondary)
+                        .dsText(.body, color: DSColor.textSecondary)
                 }
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)

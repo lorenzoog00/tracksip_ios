@@ -3,7 +3,7 @@ import UIKit
 
 /// A post's photos, like BeReal: the big one with the small one inset in a corner (tap the
 /// inset to swap the two, drag it anywhere and it settles in the nearest corner), held to see
-/// the big one whole, pinched to grow it over the feed (the inset steps aside meanwhile),
+/// the big one whole, pinched to grow and move it in its frame (the inset steps aside meanwhile),
 /// double tapped to react. Its stamp is a row under it (`PostStamp`). Swaps, moves and
 /// holds are this viewer's own and never saved. One element for VoiceOver, with an
 /// action for each of those.
@@ -14,7 +14,7 @@ struct PostPhoto: View {
     /// Changes with each double tap: the 🍻 pops on the photo.
     let pop: Int
     let onDoubleTap: () -> Void
-    /// The photo grew over the feed (true), or is back in its place (false).
+    /// Two fingers are on the photo (true), or left it (false).
     let onZoom: (Bool) -> Void
     /// Where this photo is among its night's, in the card's pager; nil when it is the only one.
     var pager: PhotoPager? = nil
@@ -38,12 +38,11 @@ struct PostPhoto: View {
     /// A pinch ran during this drag of the inset: its finger isn't moving the photo.
     @State private var dragSawPinch = false
     @State private var pinchHides = false
-    @GestureState(resetTransaction: Transaction(animation: DSMotion.settle))
-    private var pinch: PhotoPinch? = nil
-    /// A pinch has made the photo bigger: one inward never does.
-    private var grown: Bool { (pinch?.scale ?? 1) > 1 }
-    /// Casting its shadow, from `grown` until it has sprung back.
-    @State private var lifted = false
+    @State private var zoom = PhotoZoom()
+    @State private var pinching = false
+    /// Pinched again while still on its way back: it is caught from where it is.
+    @State private var caught = false
+    @State private var letGoAt = Date.distantPast
     /// Reloads asked for per photo, and the photos that couldn't load.
     @State private var reloads: [URL: Int] = [:]
     @State private var failed: Set<URL> = []
@@ -55,30 +54,18 @@ struct PostPhoto: View {
 
     var body: some View {
         let shape = PostStamp.photoShape
-        let lift = PhotoPinch.lift(for: pinch?.scale ?? 1)
         Color.clear
             .aspectRatio(3 / 4, contentMode: .fit)
             .frame(maxWidth: .infinity)
-            .overlay { GeometryReader { layers(in: $0.size) } }
+            .overlay {
+                GeometryReader { proxy in layers(in: proxy.size).gesture(pinchGesture(in: proxy.size)) }
+            }
             .overlay { ReactionPop(trigger: pop, reduceMotion: reduceMotion) }
             .clipShape(shape)
             .contentShape(shape)
             // The hold is each photo's own, under this: a tap lifts before the hold shows,
             // so a double tap reacts and never hides the small photo.
             .onTapGesture(count: 2, perform: onDoubleTap)
-            .simultaneousGesture(pinchGesture)
-            .scaleEffect(pinch?.scale ?? 1, anchor: pinch?.anchor ?? .center)
-            .shadow(color: .black.opacity(lifted ? 0.45 : 0), radius: DSSpacing.l * lift, y: DSSpacing.xs * lift)
-            // The rest of the feed dims behind a pinched photo, deeper as it grows.
-            .background {
-                if let pinch {
-                    Color.black
-                        .opacity(PhotoPinch.dim(for: pinch.scale))
-                        .frame(width: 6000, height: 6000)
-                        .allowsHitTesting(false)
-                        .accessibilityHidden(true)
-                }
-            }
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(failed.isEmpty ? accessibilityText : String(localized: "\(accessibilityText), photo didn't load"))
             .accessibilityValue(pager.map { String(localized: "Photo \($0.index + 1) of \($0.count)") } ?? "")
@@ -88,19 +75,8 @@ struct PostPhoto: View {
             .onChange(of: focused) { _, focused in
                 if !focused, wholeForVoiceOver { wholeForVoiceOver = false }
             }
-            // Let go of, it stays over the feed until it has sprung back: any sooner and the
-            // next post would draw over it while it is still big.
-            .onChange(of: grown) { _, up in
-                fade { pinchHides = up }
-                if up {
-                    lifted = true
-                    onZoom(true)
-                } else {
-                    withAnimation(DSMotion.settle) { lifted = false } completion: {
-                        if !grown { onZoom(false) }
-                    }
-                }
-            }
+            // A pinch inward never makes it bigger, and hides nothing.
+            .onChange(of: zoom.scale > 1) { _, grown in fade { pinchHides = grown } }
             // Notification Center, a call or the app leaving takes the touch.
             .onChange(of: scenePhase) { _, phase in
                 if phase != .active { holding = false }
@@ -108,6 +84,7 @@ struct PostPhoto: View {
             .onDisappear {
                 holding = false
                 wholeForVoiceOver = false
+                (pinching, zoom) = (false, PhotoZoom())
                 onZoom(false)
             }
     }
@@ -169,18 +146,30 @@ struct PostPhoto: View {
                 if !small || !pressing { press(pressing) }
             })
             .opacity(small && insetHidden ? 0 : 1)
+            // On its own: fingers down start a hold first, whose fade waits.
+            .opacity(small && pinchHides ? 0 : 1)
+            .scaleEffect(small ? 1 : zoom.scale, anchor: .topLeading)
             .offset(x: rect.minX, y: rect.minY)
+            .offset(small ? .zero : zoom.offset)
             .zIndex(small ? 1 : 0)
     }
 
     // MARK: - Gestures
 
-    /// Two fingers grow the photo about where they first came down.
-    private var pinchGesture: some Gesture {
-        MagnifyGesture(minimumScaleDelta: 0.01)
-            .updating($pinch) { value, pinch, _ in
-                pinch = PhotoPinch(scale: PhotoPinch.scale(for: value.magnification), anchor: value.startAnchor)
-            }
+    /// Two fingers grow the photo under them and carry it along; it goes back when they leave.
+    private func pinchGesture(in size: CGSize) -> PhotoPinchGesture {
+        PhotoPinchGesture {
+            caught = Date().timeIntervalSince(letGoAt) < PhotoZoom.backSeconds
+            pinching = true
+            onZoom(true)
+        } onMoved: { factor, from, to in
+            withAnimation(caught ? DSMotion.follow : nil) { zoom = zoom.moved(by: factor, from: from, to: to, in: size) }
+        } onEnded: {
+            letGoAt = Date()
+            pinching = false
+            withAnimation(PhotoZoom.back) { zoom = PhotoZoom() }
+            onZoom(false)
+        }
     }
 
     /// The finger down on the big photo: the small one fades out once the press has lasted
@@ -215,16 +204,16 @@ struct PostPhoto: View {
             .updating($drag) { value, drag, _ in
                 if drag == nil { drag = PostInsetDrag(reduceMotion: reduceMotion) }
                 // A pinch that began with a finger on the inset grows the photo; the inset stays.
-                guard pinch == nil else { return }
+                guard !pinching else { return }
                 drag?.offset = corner.dragOffset(value.translation, from: topLeft, in: size)
             }
             .onChanged { _ in
-                if pinch != nil, !dragSawPinch { dragSawPinch = true }
+                if pinching, !dragSawPinch { dragSawPinch = true }
             }
             .onEnded { value in
                 dragEndedAt = Date()
                 defer { dragSawPinch = false }
-                guard !dragSawPinch, pinch == nil else { return }
+                guard !dragSawPinch, !pinching else { return }
                 settle(in: corner.settled(projected: value.predictedEndTranslation, from: topLeft, in: size))
             }
     }

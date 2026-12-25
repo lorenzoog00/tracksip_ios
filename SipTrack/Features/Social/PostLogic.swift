@@ -100,41 +100,28 @@ extension Reaction {
     }
 }
 
-/// Pinching a post's photo: it grows under the fingers above the rest of the feed, which
-/// dims, and springs back on release. No double-tap zoom: a double tap reacts.
-nonisolated struct PhotoPinch: Equatable {
-    var scale: CGFloat
-    var anchor: UnitPoint
+/// A post's photo as two fingers grow and move it, inside its frame like BeReal's: what is under
+/// the fingers stays under them, and the photo always fills the frame. Let go of, it goes back
+/// (`PhotoZoom()`). No double-tap zoom: a double tap reacts.
+nonisolated struct PhotoZoom: Equatable {
+    var scale: CGFloat = 1
+    /// The photo's top-left corner, from the frame's.
+    var offset = CGSize.zero
 
     static let maxScale: CGFloat = 4
+    /// Back to its place without going past it: smaller than its frame it would show an edge.
+    static let back = Animation.spring(response: backSeconds, dampingFraction: 1)
+    static let backSeconds = 0.35
 
-    /// Never smaller than the photo, never past `maxScale`.
-    static func scale(for magnification: CGFloat) -> CGFloat {
-        min(max(magnification, 1), maxScale)
-    }
-
-    /// How dark the feed around it goes: deeper as the photo grows, at most 0.75.
-    static func dim(for scale: CGFloat) -> Double {
-        min(0.75, max(0, Double(scale - 1) * 1.5))
-    }
-
-    /// How much of its shadow the photo has, 0 to 1: all of it once it is 15% bigger.
-    static func lift(for scale: CGFloat) -> CGFloat {
-        min(1, max(0, (scale - 1) / 0.15))
-    }
-}
-
-/// Which post's photo is being pinched, for the feed around it: that post draws above the
-/// others and the feed stops scrolling. Owned by the screen that lists the posts.
-final class PhotoZoom: ObservableObject {
-    @Published private(set) var postId: String?
-
-    func set(_ id: String, zooming: Bool) {
-        if zooming {
-            if postId != id { postId = id }
-        } else if postId == id {
-            postId = nil
+    /// The fingers' middle went from `start` to `now`, and they are `factor` times further apart.
+    func moved(by factor: CGFloat, from start: CGPoint, to now: CGPoint, in size: CGSize) -> PhotoZoom {
+        let scale = min(max(self.scale * factor, 1), Self.maxScale)
+        let growth = scale / self.scale
+        func corner(_ start: CGFloat, _ now: CGFloat, _ offset: CGFloat, _ side: CGFloat) -> CGFloat {
+            min(0, max(side * (1 - scale), now - (start - offset) * growth))
         }
+        return PhotoZoom(scale: scale, offset: CGSize(width: corner(start.x, now.x, offset.width, size.width),
+                                                      height: corner(start.y, now.y, offset.height, size.height)))
     }
 }
 

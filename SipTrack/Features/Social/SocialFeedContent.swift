@@ -82,8 +82,8 @@ struct SocialFeedContent<Card: View>: View {
     /// shows above the card its newer photo is on.
     var cheersRow: [String: String] = [:]
     let footer: SocialFeedFooter
-    /// The post whose photo is pinched: it draws over its neighbours and the feed holds still.
-    var zoomedPostId: String?
+    /// A photo is under two fingers: they move it, not the feed.
+    var holdsStill = false
     /// Bumped when Social is tapped again in the bar: back to the top.
     var scrollToTopTrigger = 0
     var actions = SocialFeedActions()
@@ -110,8 +110,7 @@ struct SocialFeedContent<Card: View>: View {
                     .padding(.vertical, DSSpacing.s)
             }
             .scrollPosition($position)
-            .scrollClipDisabled(zoomedPostId != nil)
-            .scrollDisabled(zoomedPostId != nil)
+            .scrollDisabled(holdsStill)
             // Back at the top, or touched on the way: the top edge is let go of.
             .onScrollPhaseChange { _, phase in
                 if phase == .idle || phase == .interacting, position.edge != nil { position = ScrollPosition(idType: String.self) }
@@ -152,7 +151,6 @@ struct SocialFeedContent<Card: View>: View {
                 CheersPairRow(pair: pair) { actions.openCheers(pair) }
             }
             card(item)
-                .zIndex(zoomedPostId == item.id ? 1 : 0)
                 .onAppear { actions.postAppeared(item) }
         }
         footerView
