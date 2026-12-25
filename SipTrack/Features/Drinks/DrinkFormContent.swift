@@ -96,7 +96,7 @@ struct DrinkFormContent: View {
         }
     }
 
-    private var roomChange: Animation { reduceMotion ? DSMotion.fade : DSMotion.settle }
+    private var roomChange: Animation? { reduceMotion ? nil : DSMotion.settle }
 
     private func footnote(_ text: String) -> some View {
         Text(text)
@@ -140,6 +140,7 @@ struct DrinkFormContent: View {
                     .frame(width: DSSize.touchTarget, height: DSSize.touchTarget)
                     .background(canAutofill || lookup == .loading ? DSColor.primaryFill : DSColor.surfaceRaised,
                                 in: Self.tile)
+                    .animation(DSMotion.fade, value: lookup)
                 }
                 .buttonStyle(DSPlainButtonStyle())
                 .disabled(!canAutofill)
@@ -167,17 +168,15 @@ struct DrinkFormContent: View {
     private var lookupLine: some View {
         Group {
             if case .failed(let message) = lookup {
-                Text(message)
-                    .foregroundStyle(DSColor.danger)
+                Text(message).foregroundStyle(DSColor.danger)
             } else if let note {
                 Text(note)
-                    .foregroundStyle(DSColor.textSecondary)
             } else {
                 Text("Name any drink — even one that isn't in the list. We'll estimate the \(showsCalories ? String(localized: "pour, ABV and calories") : String(localized: "pour and ABV")) for you to check. Looked up with AI. Only the name you type is sent.")
-                    .foregroundStyle(DSColor.textSecondary)
             }
         }
         .dsText(.footnote)
+        .foregroundStyle(DSColor.textSecondary)
         .fixedSize(horizontal: false, vertical: true)
     }
 
@@ -185,10 +184,9 @@ struct DrinkFormContent: View {
 
     private var icons: some View {
         choiceGrid(DrinkFormValues.iconNames, id: \.symbol) { icon in
-            let symbol = icon.symbol
-            let isOn = values.icon == symbol
-            choice(icon.name, isOn: isOn, action: { pick(symbol, for: \.icon) }) {
-                Image(systemName: symbol)
+            let isOn = values.icon == icon.symbol
+            choice(icon.name, isOn: isOn, action: { pick(icon.symbol, for: \.icon) }) {
+                Image(systemName: icon.symbol)
                     .dsText(.title, weight: .regular)
                     .dynamicTypeSize(.large)
                     .foregroundStyle(isOn ? DSColor.onPrimary : DSColor.textSecondary)

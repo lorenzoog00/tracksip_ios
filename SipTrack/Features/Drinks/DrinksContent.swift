@@ -117,6 +117,7 @@ struct DrinksContent: View {
             }
         }
         .buttonStyle(.dsListRow)
+        .accessibilityValue(row.isFavorite ? DrinkFilter.favorites.title : "")
         // The heart, for VoiceOver: a button's label reads as one element.
         .accessibilityActions { Button(favoriteLabel) { actions.favorite(row.id) } }
         .contextMenu {
@@ -136,6 +137,7 @@ struct DrinksContent: View {
             .dynamicTypeSize(.large)
             .contentTransition(.symbolEffect(.replace))
             .foregroundStyle(color)
+            .animation(DSMotion.fade, value: systemName)
             .frame(width: DSSize.iconTile, height: DSSize.iconTile)
             .dsTouchTarget(width: DSSize.iconTile, height: DSSize.iconTile)
     }

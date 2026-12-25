@@ -22,8 +22,9 @@ struct NightCameraContent: View {
         /// The one-time "photos now post" notice, over everything but Close.
         var noticeOwed = false
         var canShoot = true
-        /// A shot is out: the shutter waits for it at full strength, not dimmed as if broken.
-        var isCapturing = false
+        var isCapturing: Bool
+        /// While a shot is out the shutter waits for it at full strength, not dimmed as if broken.
+        var shutterOpacity: Double { canShoot || isCapturing ? 1 : DSOpacity.disabled }
         var hasFront = true
         var isFlashOn = false
         var isFlashAvailable = true
@@ -158,7 +159,7 @@ struct NightCameraContent: View {
             }
             .buttonStyle(HubCardPressStyle())
             .disabled(!model.canShoot)
-            .opacity(model.canShoot || model.isCapturing ? 1 : DSOpacity.disabled)
+            .opacity(model.shutterOpacity)
             .animation(DSMotion.fade, value: model.canShoot)
             .accessibilityLabel("Take photo")
             if model.hasFront {

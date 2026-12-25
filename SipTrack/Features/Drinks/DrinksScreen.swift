@@ -41,8 +41,8 @@ struct DrinksScreen: View {
         }
     }
 
-    /// A row leaving the list, and the heart turning.
-    private var rowChange: Animation { reduceMotion ? DSMotion.fade : DSMotion.settle }
+    /// A row leaving the list; at once under Reduce Motion. The heart fades by itself.
+    private var rowChange: Animation? { reduceMotion ? nil : DSMotion.settle }
 
     private func drink(_ id: String) -> DrinkType? {
         catalog.allDrinkTypes.first { $0.id == id }
