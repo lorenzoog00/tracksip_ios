@@ -18,9 +18,6 @@ struct ActivityListContent: View {
         let spoken: String
         let photo: ActivityPhoto?
         var id: String { source.id }
-        /// Changes when the row comes, goes or is accepted: what the list moves for. Not for
-        /// its time, nor for its section, which it takes as the list opens.
-        var movesFor: String { if case .request(_, accepted: true) = source { "\(id) accepted" } else { id } }
     }
 
     struct Actions {
@@ -61,6 +58,15 @@ struct ActivityListContent: View {
         let sections = ActivityFeed.split(rows, newIds: newIds)
         return sections.new.map { row(of: $0, isNew: true, friends: friends, now: now) }
             + sections.earlier.map { row(of: $0, isNew: false, friends: friends, now: now) }
+    }
+
+    /// What the list moves for: a row that comes, goes, is accepted, or changes its place or words.
+    /// Newest first, as in the store: not for its section, taken as the list opens, nor its time.
+    static func moves(_ rows: [Row]) -> [String] {
+        rows.sorted { ($1.source.at, $0.id) < ($0.source.at, $1.id) }.map { row in
+            let accepted = if case .request(_, accepted: true) = row.source { true } else { false }
+            return "\(row.id) \(accepted) \(ActivityText.plain(row.source))"
+        }
     }
 
     private static func row(of row: ActivityRow, isNew: Bool, friends: [FriendProfile], now: Date) -> Row {
@@ -109,7 +115,7 @@ struct ActivityListContent: View {
                 }
                 .padding(.bottom, DSSpacing.m)
                 // A declined request leaves, an accepted one says so, a new row comes in.
-                .animation(listAnimation, value: rows.map(\.movesFor))
+                .animation(listAnimation, value: Self.moves(rows))
                 // "New" is simply there as the list opens, and eases out as it closes.
                 .animation(new.isEmpty ? listAnimation : nil, value: new.isEmpty)
             }

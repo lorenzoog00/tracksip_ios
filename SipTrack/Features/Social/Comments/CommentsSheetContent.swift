@@ -164,13 +164,13 @@ struct CommentsSheetContent: View {
                 guard rows.last?.comment.isPending == true else { return }
                 withAnimation(reduceMotion ? nil : listAnimation) { proxy.scrollTo(Self.bottomID, anchor: .bottom) }
             }
-            // The marked comment, once the whole thread is here: to the middle once, then a pulse.
+            // The marked comment, once the whole thread is here: to the middle, if nobody scrolled, then a pulse.
             .task(id: load == .loaded ? markedRowId : nil) {
-                guard load == .loaded, let markedRowId, !scrolledToMark else { return }
+                guard load == .loaded, let markedRowId, markPulse == 0 else { return }
                 await Task.yield()
                 guard !Task.isCancelled else { return }
+                if !scrolledToMark { proxy.scrollTo(markedRowId, anchor: .center) }
                 scrolledToMark = true
-                proxy.scrollTo(markedRowId, anchor: .center)
                 if !reduceMotion { markPulse += 1 }
             }
         }
@@ -279,12 +279,8 @@ struct CommentsSheetContent: View {
         let canSend = CommentDraft.canSend(draft)
         let over = length > CommentDraft.maxLength
         return VStack(spacing: DSSpacing.xs) {
-            if !shown.isEmpty {
-                suggestionList(shown).transition(.opacity)
-            }
-            if !pills.isEmpty {
-                pillRow(pills).transition(.opacity)
-            }
+            if !shown.isEmpty { suggestionList(shown).transition(.opacity) }
+            if !pills.isEmpty { pillRow(pills).transition(.opacity) }
             HStack(alignment: .bottom, spacing: DSSpacing.xs) {
                 TextField("Comment on the photo", text: $draft,
                           prompt: Text("Comment on the photo…").foregroundStyle(DSColor.textTertiary),
@@ -378,7 +374,5 @@ struct CommentsSheetContent: View {
         .accessibilityElement(children: .combine)
     }
 
-    private var listAnimation: Animation {
-        reduceMotion ? DSMotion.fade : DSMotion.settle
-    }
+    private var listAnimation: Animation { reduceMotion ? DSMotion.fade : DSMotion.settle }
 }
