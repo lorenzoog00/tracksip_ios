@@ -91,7 +91,7 @@ struct LearnContent: View {
         let isOpen = open.contains(topic.id)
         return VStack(alignment: .leading, spacing: 0) {
             Button {
-                withAnimation(reduceMotion ? DSMotion.fade : DSMotion.travel) { open.formSymmetricDifference([topic.id]) }
+                withAnimation(reduceMotion ? nil : DSMotion.travel) { open.formSymmetricDifference([topic.id]) }
             } label: {
                 DSListRow(topic.title, subtitle: Text(topic.summary),
                           accessory: .symbol(isOpen ? "chevron.up" : "chevron.down"),

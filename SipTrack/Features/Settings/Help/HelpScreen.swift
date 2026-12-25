@@ -34,8 +34,8 @@ struct HelpScreen: View {
                 .contentTransition(.opacity)
             }
             SettingsSection(String(localized: "Legal")) {
-                SettingsWebRow(String(localized: "Privacy Policy"), url: SettingsLinks.privacyPolicy)
-                SettingsWebRow(String(localized: "Terms of Use"), url: SettingsLinks.termsOfUse)
+                SettingsWebRow(title: String(localized: "Privacy Policy"), url: SettingsLinks.privacyPolicy)
+                SettingsWebRow(title: String(localized: "Terms of Use"), url: SettingsLinks.termsOfUse)
             }
             // Hidden admin tools, shown only to `AdminAccess.uids`. The server checks its own
             // admin list on every call, so this only hides the row.

@@ -17,7 +17,7 @@ struct CoachScreen: View {
         SettingsScrollPage(String(localized: "Coach & reports")) {
             SettingsSection {
                 if guideTarget == .analysis {
-                    SettingsGuideHint(String(localized: "Read what data is shared, then turn on AI reports if you want them."))
+                    SettingsGuideHint(title: String(localized: "Read what data is shared, then turn on AI reports if you want them."))
                 }
                 DSToggleRow(String(localized: "AI reports"),
                                   subtitle: String(localized: "A short read after each night, a coach every week and month, and a plan for the morning after."),

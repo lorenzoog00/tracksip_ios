@@ -1,5 +1,16 @@
 import SwiftUI
 
+/// What the push reminders show while they are off, being asked for, or saved.
+nonisolated struct PushReminderRows {
+    let isSaved: Bool
+    let isAsking: Bool
+
+    /// On while the permission question is up, so the switch doesn't jump back mid-ask.
+    var switchIsOn: Bool { isAsking || isSaved }
+    /// Only once they are allowed: a refusal would open the row and shut it again.
+    var showsInterval: Bool { isSaved }
+}
+
 /// The water reminders, a group of Notifications of their own: the nudges in the app, the
 /// push reminders during a night, and how often they come. Getting Started's water step
 /// lands here.
@@ -14,13 +25,13 @@ struct WaterRemindersSection: View {
     @State private var checkingPermission = false
     @State private var permissionDenied = false
 
-    private var remindersSaved: Bool { profileStore.userProfile.waterReminderIntervalMinutes != nil }
-
-    /// On while the permission question is up, so the switch doesn't jump back mid-ask.
-    private var pushRemindersOn: Bool { checkingPermission || remindersSaved }
+    private var push: PushReminderRows {
+        PushReminderRows(isSaved: profileStore.userProfile.waterReminderIntervalMinutes != nil,
+                         isAsking: checkingPermission)
+    }
 
     /// The rows under the switch coming or going, with the groups below making room.
-    private var makingRoom: Animation { reduceMotion ? DSMotion.fade : DSMotion.travel }
+    private var makingRoom: Animation? { reduceMotion ? nil : DSMotion.travel }
 
     var body: some View {
         SettingsSection(String(localized: "Water reminders")) {
@@ -29,19 +40,18 @@ struct WaterRemindersSection: View {
                               icon: "drop.fill",
                               isOn: profileStore.binding(\.waterSuggestions))
             if guideTarget == .water {
-                SettingsGuideHint(String(localized: "Turn on push reminders and choose the interval."))
+                SettingsGuideHint(title: String(localized: "Turn on push reminders and choose the interval."))
             }
             DSToggleRow(String(localized: "Push reminders"),
                               subtitle: String(localized: "Notify you if you haven't logged water during a night"),
                               icon: "bell.badge.fill",
-                              isOn: Binding(get: { pushRemindersOn }, set: { setPushReminders($0) }))
-                .settingsGuideHighlight(guideTarget == .water && !pushRemindersOn)
+                              isOn: Binding(get: { push.switchIsOn }, set: { setPushReminders($0) }))
+                .settingsGuideHighlight(guideTarget == .water && !push.switchIsOn)
                 .disabled(checkingPermission)
             if guideTarget == .water && permissionDenied {
                 permissionDeniedRow
             }
-            // Only once they are allowed: a refusal would open the row and shut it again.
-            if remindersSaved {
+            if push.showsInterval {
                 intervalRow
                     .settingsGuideHighlight(guideTarget == .water)
             }

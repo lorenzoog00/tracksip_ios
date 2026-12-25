@@ -71,7 +71,9 @@ struct CreateGoalContent: View {
     private func choose(_ newType: ChallengeType, target newTarget: Double) {
         guard newType != type || newTarget != target else { return }
         playHaptic(.selection)
-        withAnimation(reduceMotion ? DSMotion.fade : newType == type ? DSMotion.snap : DSMotion.travel) {
+        let number = reduceMotion ? DSMotion.fade : DSMotion.snap
+        let card = reduceMotion ? nil : DSMotion.travel
+        withAnimation(newType == type ? number : card) {
             type = newType
             target = newTarget
         }

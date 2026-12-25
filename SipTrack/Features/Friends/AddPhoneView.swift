@@ -74,7 +74,7 @@ struct AddPhoneView: View {
             }
             .animation(DSMotion.fade, value: step)
             // A line under the field moves the buttons.
-            .animation(reduceMotion ? DSMotion.fade : DSMotion.settle, value: [errorMessage, notice])
+            .animation(reduceMotion ? nil : DSMotion.settle, value: [errorMessage, notice])
         }
         .onAppear { restorePendingCode() }
         .sheet(isPresented: $showCountryPicker) {

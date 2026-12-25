@@ -46,7 +46,7 @@ struct AccountContent: View {
             }
         }
         // On the page: a number removed takes two rows, and the groups below close the gap.
-        .animation(reduceMotion ? DSMotion.fade : DSMotion.travel, value: phoneNumber)
+        .animation(reduceMotion ? nil : DSMotion.travel, value: phoneNumber)
         // The name field's keyboard goes as the page scrolls, as it did before.
         .scrollDismissesKeyboard(.interactively)
     }
@@ -78,9 +78,9 @@ private struct AccountPhoneGroup: View {
                     }
                 })
                 .accessibilityElement(children: .combine)
-                SettingsActionRow(String(localized: "Change number"), isBusy: false) { askForNumber() }
+                SettingsActionRow(title: String(localized: "Change number"), isBusy: false) { askForNumber() }
                     .disabled(isRemovingPhone)
-                SettingsActionRow(String(localized: "Remove number"), isDestructive: true, isBusy: isRemovingPhone) {
+                SettingsActionRow(title: String(localized: "Remove number"), isDestructive: true, isBusy: isRemovingPhone) {
                     phoneError = nil
                     confirmRemovePhone = true
                 }
@@ -91,7 +91,7 @@ private struct AccountPhoneGroup: View {
                 .buttonStyle(.dsListRow)
             }
         } footer: {
-            SettingsFooterText(String(localized: "Friends who have your number saved can find you. Nobody sees it."), error: phoneError)
+            SettingsFooterText(text: String(localized: "Friends who have your number saved can find you. Nobody sees it."), error: phoneError)
         }
         .confirmationDialog("Remove your number?", isPresented: $confirmRemovePhone, titleVisibility: .visible) {
             Button("Remove", role: .destructive) { removePhone() }
@@ -178,12 +178,12 @@ private struct AccountActionsGroup: View {
 
     var body: some View {
         SettingsSection {
-            SettingsActionRow(isSigningOut ? String(localized: "Signing out…") : String(localized: "Sign out"), isBusy: isSigningOut) {
+            SettingsActionRow(title: isSigningOut ? String(localized: "Signing out…") : String(localized: "Sign out"), isBusy: isSigningOut) {
                 signOut()
             }
         }
         SettingsSection {
-            SettingsActionRow(deletingAccount ? String(localized: "Deleting…") : String(localized: "Delete account"), isDestructive: true,
+            SettingsActionRow(title: deletingAccount ? String(localized: "Deleting…") : String(localized: "Delete account"), isDestructive: true,
                               isBusy: deletingAccount) {
                 confirmDelete()
             }

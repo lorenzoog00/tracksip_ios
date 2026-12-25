@@ -176,8 +176,8 @@ struct FriendProfileContent: View {
     let onOpenNight: (FeedItem) -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    /// How a part of the page gives way to another, as the stats do when they are read.
-    private var change: Animation { reduceMotion ? DSMotion.fade : DSMotion.travel }
+    /// How a part of the page gives way to another. Under Reduce Motion at once: what is below moves.
+    private var change: Animation? { reduceMotion ? nil : DSMotion.travel }
 
     var body: some View {
         VStack(spacing: DSSpacing.l) {

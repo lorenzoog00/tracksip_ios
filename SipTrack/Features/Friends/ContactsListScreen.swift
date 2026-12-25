@@ -29,10 +29,10 @@ struct ContactsListContent: View {
     @Binding var query: String
     let handlers: FriendsRowHandlers
     let onCheckAgain: () -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var isChecking: Bool {
-        if case .checking = find.contacts { return true }
-        return false
+        if case .checking = find.contacts { true } else { false }
     }
 
     var body: some View {
@@ -62,7 +62,7 @@ struct ContactsListContent: View {
             checkAgain
         }
         // A check begins or ends: its button, the line under it, and whoever it found.
-        .animation(DSMotion.fade, value: find.contacts)
+        .animation(reduceMotion ? nil : DSMotion.travel, value: find.contacts)
         .dsScreenColumn()
     }
 

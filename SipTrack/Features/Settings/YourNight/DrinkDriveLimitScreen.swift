@@ -38,7 +38,7 @@ struct DrinkDriveLimitScreen: View {
             }
         }
         // On the page: the limit's row changes height, and what is under it follows.
-        .animation(reduceMotion ? DSMotion.fade : DSMotion.travel, value: profile.countryCode)
+        .animation(reduceMotion ? nil : DSMotion.travel, value: profile.countryCode)
     }
 
     private var countryRow: some View {

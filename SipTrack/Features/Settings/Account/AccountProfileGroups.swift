@@ -109,7 +109,7 @@ struct AccountProfileGroups: View {
                         }
                         .animation(DSMotion.fade, value: isUpdatingAvatar)
                 }, trailing: {
-                    SettingsPill(String(localized: "Edit"))
+                    SettingsPill(title: String(localized: "Edit"))
                 })
             }
             .buttonStyle(.dsListRow)
@@ -151,7 +151,7 @@ struct AccountProfileGroups: View {
             .padding(.vertical, DSSpacing.xs)
             .frame(minHeight: DSSize.rowCompact)
         } footer: {
-            SettingsFooterText(String(localized: "Shown above your @username. Leave it empty to show just your @username."),
+            SettingsFooterText(text: String(localized: "Shown above your @username. Leave it empty to show just your @username."),
                                error: nameError)
         }
     }

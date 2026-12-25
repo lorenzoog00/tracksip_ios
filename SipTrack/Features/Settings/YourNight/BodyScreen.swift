@@ -29,7 +29,7 @@ struct BodyScreen: View {
                 numberRow(String(localized: "Height"), unit: "cm", placeholder: "175", field: .height, optional: true)
                 numberRow(String(localized: "Birth year"), unit: nil, placeholder: "1995", field: .birthYear, optional: true)
             } footer: {
-                SettingsFooterText(String(localized: "Tracksip works out your blood alcohol from these."), error: fieldError)
+                SettingsFooterText(text: String(localized: "Tracksip works out your blood alcohol from these."), error: fieldError)
             }
         }
         .scrollDismissesKeyboard(.interactively)

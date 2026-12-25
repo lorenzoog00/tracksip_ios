@@ -42,7 +42,7 @@ struct CoachContent: View {
                 }
             }
             // A report is written, fails or goes. The tab is not part of it: its list swaps at once.
-            .animation(reduceMotion ? DSMotion.fade : DSMotion.travel, value: snapshot)
+            .animation(reduceMotion ? nil : DSMotion.travel, value: snapshot)
             .padding(.horizontal, DSSpacing.m)
             .padding(.bottom, DSSpacing.xl)
         }

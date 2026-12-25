@@ -77,7 +77,7 @@ struct PermissionsContent: View {
                 DSIconTile(systemName: copy.icon)
             }, trailing: {
                 if status == .notAsked {
-                    SettingsPill(String(localized: "Allow"), kind: .primary)
+                    SettingsPill(title: String(localized: "Allow"), kind: .primary)
                 } else {
                     DSListValue(status.map(PermissionCopy.status) ?? "…")
                 }

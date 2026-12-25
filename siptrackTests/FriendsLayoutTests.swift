@@ -197,9 +197,38 @@ struct FriendsLayoutTests {
 
     /// Accepting finishes something; asking and taking it back only take effect in place.
     @Test func onlyAcceptingFeelsLikeSuccess() {
-        #expect(FriendRowAction.accept.haptic == .success)
-        #expect(FriendRowAction.add.haptic == .light)
-        #expect(FriendRowAction.pending.haptic == .light)
+        guard case .success = FriendRowAction.accept.haptic else {
+            Issue.record("Accepting should feel like success")
+            return
+        }
+        for action in [FriendRowAction.add, .pending] {
+            guard case .light = action.haptic else {
+                Issue.record("\(action) should be a light tap")
+                continue
+            }
+        }
+    }
+
+    // MARK: - The sheet that adds a number
+
+    @Test func aNumberAddedIsCheckedOnceItsSheetHasGone() {
+        var sheet = AddPhoneSheet(isUp: true)
+        sheet.owesCheck = true
+        let whileUp = sheet.takeCheck()
+        sheet.isUp = false
+        let onceGone = sheet.takeCheck()
+        let again = sheet.takeCheck()
+        #expect([whileUp, onceGone, again] == [false, true, false])
+    }
+
+    /// Swiped away while the code was being confirmed: the sheet goes first, then the number comes.
+    @Test func aNumberConfirmedAfterItsSheetWentIsCheckedAtOnce() {
+        var sheet = AddPhoneSheet(isUp: true)
+        sheet.isUp = false
+        let onDismiss = sheet.takeCheck()
+        sheet.owesCheck = true
+        let whenConfirmed = sheet.takeCheck()
+        #expect([onDismiss, whenConfirmed] == [false, true])
     }
 
     @Test func performCallsTheStoreOnceWithThePerson() async throws {

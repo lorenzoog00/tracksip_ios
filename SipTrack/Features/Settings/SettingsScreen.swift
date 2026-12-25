@@ -33,7 +33,7 @@ struct SettingsView: View {
             }
         }
         // The profile card settles into its loaded shape, and the page under it follows.
-        .animation(reduceMotion ? DSMotion.fade : DSMotion.travel,
+        .animation(reduceMotion ? nil : DSMotion.travel,
                    value: [friends.profileLoaded, friends.myProfile == nil, firebase.phoneNumber == nil])
         .modifier(RouteDestinations(isEnabled: registersRoutes))
         // The profile card says whether a phone is added: a number added or removed on
@@ -161,7 +161,7 @@ struct SettingsHeaderCard: View {
             }
         }, trailing: {
             if let pill {
-                SettingsPill(pill)
+                SettingsPill(title: pill)
             }
         })
         .padding(.vertical, DSSpacing.xxs)

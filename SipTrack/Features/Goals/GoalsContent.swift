@@ -56,7 +56,7 @@ struct GoalsContent: View {
                         .contextMenu {
                             Button(role: .destructive) {
                                 // The swipe brings the list's own animation; this has none.
-                                withAnimation(reduceMotion ? DSMotion.fade : DSMotion.travel) { onDelete(row.id) }
+                                withAnimation(reduceMotion ? nil : DSMotion.travel) { onDelete(row.id) }
                             } label: {
                                 Label("Delete Goal", systemImage: "trash")
                             }

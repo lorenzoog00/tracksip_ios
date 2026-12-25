@@ -55,7 +55,7 @@ struct LockScreenDrinksScreen: View {
         let isFull = chosenIds.count >= LockScreenDrinks.limit
         return Button {
             playHaptic(.light)
-            withAnimation(reduceMotion ? DSMotion.fade : DSMotion.travel) {
+            withAnimation(reduceMotion ? nil : DSMotion.travel) {
                 save(LockScreenDrinks.toggled(drink.id, in: chosenIds))
             }
         } label: {

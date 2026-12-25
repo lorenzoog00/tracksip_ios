@@ -141,7 +141,7 @@ struct AddFriendContent: View {
 
     var body: some View {
         // The person takes the spinner's place, and the button gives way to what it did.
-        let change = reduceMotion ? DSMotion.fade : DSMotion.travel
+        let change = reduceMotion ? nil : DSMotion.travel
         VStack(spacing: DSSpacing.l) {
             bar
             content

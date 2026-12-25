@@ -35,6 +35,8 @@ struct PersonRow: View {
             // On the whole row: the chevron comes in as the last button goes.
             .animation(DSMotion.fade, value: action)
             .animation(DSMotion.fade, value: handlers.isBusy(profile))
+            // Its place in the list moves with the list, never with the fades above.
+            .geometryGroup()
         }
         .buttonStyle(.dsListRow)
         .accessibilityHint("Opens their profile")

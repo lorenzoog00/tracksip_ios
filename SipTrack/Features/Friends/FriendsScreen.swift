@@ -7,6 +7,20 @@ nonisolated enum FriendsDestination: Hashable {
     case friends
 }
 
+/// The sheet that adds a number, and the contacts check a new number is owed.
+nonisolated struct AddPhoneSheet {
+    var isUp = false
+    var owesCheck = false
+
+    /// True once for each number added, and only with the sheet gone. One swiped away while
+    /// its code was being confirmed is already gone when the number comes.
+    mutating func takeCheck() -> Bool {
+        guard owesCheck, !isUp else { return false }
+        owesCheck = false
+        return true
+    }
+}
+
 /// Friends, the root of the Search tab: search, invite, requests, contacts, people you
 /// might know and your friends on one screen. It only connects `FriendsContent` to the
 /// stores and presents what the screen opens.
@@ -17,9 +31,7 @@ struct FriendsScreen: View {
     @State private var query = ""
     @State private var showCode = false
     @State private var showShare = false
-    @State private var showAddPhone = false
-    /// A number was just added: contacts are checked once the sheet has gone.
-    @State private var phoneAdded = false
+    @State private var phoneSheet = AddPhoneSheet()
     @State private var destination: FriendsDestination?
 
     var body: some View {
@@ -29,7 +41,7 @@ struct FriendsScreen: View {
                     snapshot: snapshot, find: find, query: $query, handlers: handlers,
                     onShowCode: { showCode = true },
                     onShare: { showShare = true },
-                    onAddPhone: { showAddPhone = true },
+                    onAddPhone: { phoneSheet.isUp = true },
                     onCheckContacts: { Task { await find.checkContacts() } },
                     onSeeAll: { destination = $0 }
                 )
@@ -49,10 +61,11 @@ struct FriendsScreen: View {
                 }
             }
         }
-        .sheet(isPresented: $showAddPhone, onDismiss: checkContactsIfPhoneAdded) {
+        .sheet(isPresented: $phoneSheet.isUp, onDismiss: checkContactsIfOwed) {
             AddPhoneView { added in
-                phoneAdded = added
-                showAddPhone = false
+                phoneSheet.owesCheck = added
+                checkContactsIfOwed()
+                phoneSheet.isUp = false
             }
         }
         .navigationDestination(item: $destination) { destination in
@@ -86,9 +99,8 @@ struct FriendsScreen: View {
 
     /// The person has just asked for it: check now, asking for contacts first if that was
     /// never asked.
-    private func checkContactsIfPhoneAdded() {
-        guard phoneAdded else { return }
-        phoneAdded = false
+    private func checkContactsIfOwed() {
+        guard phoneSheet.takeCheck() else { return }
         Task { await find.phoneAdded() }
     }
 
@@ -130,7 +142,7 @@ struct FriendsContent: View {
     var body: some View {
         // On the page, not on a section: the sections under the one that changed slide too.
         // Nothing here follows the typing, so a search's rows still swap at once.
-        let makingRoom = reduceMotion ? DSMotion.fade : DSMotion.travel
+        let makingRoom = reduceMotion ? nil : DSMotion.travel
         VStack(alignment: .leading, spacing: 0) {
             Text("Friends")
                 .dsText(.largeTitle, color: DSColor.textPrimary)

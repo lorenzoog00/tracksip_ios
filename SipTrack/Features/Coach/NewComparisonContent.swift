@@ -78,7 +78,7 @@ struct NewComparisonContent: View {
                             Button {
                                 playHaptic(.selection)
                                 // The slot grows a line, and the list under it moves with it.
-                                withAnimation(reduceMotion ? DSMotion.fade : DSMotion.settle) { pick.tap(night.id) }
+                                withAnimation(reduceMotion ? nil : DSMotion.settle) { pick.tap(night.id) }
                             } label: {
                                 DSListRow(night.title, subtitle: Text(night.subtitle), trailing: {
                                     badge(pick.letter(for: night.id))

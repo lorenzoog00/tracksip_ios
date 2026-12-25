@@ -105,11 +105,11 @@ struct NotificationsScreen: View {
     private var nightSection: some View {
         SettingsSection(String(localized: "During a night")) {
             if guideTarget == .calories {
-                SettingsGuideHint(String(localized: "Turn on safety warnings and set your nightly calorie limit."))
+                SettingsGuideHint(title: String(localized: "Turn on safety warnings and set your nightly calorie limit."))
             }
             // The write is what animates, so the groups under this one slide with its rows.
             DSToggleRow(String(localized: "Safety warnings"), isOn: profileStore.binding(\.notifications.enabled)
-                .animation(reduceMotion ? DSMotion.fade : DSMotion.travel))
+                .animation(reduceMotion ? nil : DSMotion.travel))
                 .settingsGuideHighlight(guideTarget == .calories && !warningsOn)
             if warningsOn {
                 stepperRow(String(localized: "Drinks per hour"), value: numbers.drinksPerHour, range: 1...10) {
