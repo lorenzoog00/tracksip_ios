@@ -19,7 +19,6 @@ struct CheersCover: View {
                      onCheers: cheers, onContinue: { dismiss() })
             .preferredColorScheme(.dark)
             .holdsThread(store)
-            .onAppear { services.haptic(.success) }
     }
 
     private func cheers() {

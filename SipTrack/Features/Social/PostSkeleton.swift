@@ -5,6 +5,8 @@ import SwiftUI
 struct LiveDot: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var pulsing = false
+    /// One breath in, or out.
+    private static let breath: TimeInterval = 1.1
 
     var body: some View {
         ZStack {
@@ -21,7 +23,7 @@ struct LiveDot: View {
         .frame(width: DSSize.dot, height: DSSize.dot)
         .onAppear {
             guard !reduceMotion else { return }
-            withAnimation(.easeInOut(duration: 1.1).repeatForever(autoreverses: true)) {
+            withAnimation(.easeInOut(duration: Self.breath).repeatForever(autoreverses: true)) {
                 pulsing = true
             }
         }

@@ -269,6 +269,69 @@ struct FeedStoreTests {
         #expect(feed.items.isEmpty)
     }
 
+    // MARK: - Pull to refresh
+
+    @Test func aRefreshWithEveryNightListeningStillSpinsLongEnoughToBeSeen() async {
+        let clock = ManualClock()
+        let feed = FeedStore(service: service, posting: nil, clock: clock)
+        feed.show(uid: "me", nights: [item("ana", start: Date())], mine: [], blocked: [], nightsKnown: true)
+        var done = false
+        let refreshing = Task {
+            await feed.refresh()
+            done = true
+        }
+        #expect(await settle(until: { clock.sleeping == 1 }))
+        clock.advance(by: .milliseconds(500))
+        #expect(await settle(until: { done }) == false)
+        clock.advance(by: .milliseconds(100))
+        #expect(await settle(until: { done }))
+        await refreshing.value
+    }
+
+    @Test func aRefreshWaitsForTheNightsItListensToAgainButNotForever() async {
+        let clock = ManualClock()
+        let feed = FeedStore(service: service, posting: nil, clock: clock)
+        let ana = item("ana", start: Date())
+        feed.show(uid: "me", nights: [ana], mine: [], blocked: [], nightsKnown: true)
+        service.end(ana)
+        #expect(await settle(until: { service.watchers[ana.id] == nil }))
+
+        // Its listener starts again, and the spinner stays until it answers.
+        var done = false
+        let answered = Task {
+            await feed.refresh()
+            done = true
+        }
+        #expect(await settle(until: { clock.sleeping == 1 }))
+        #expect(service.started == [ana.id, ana.id])
+        clock.advance(by: .milliseconds(600))
+        #expect(await settle(until: { clock.sleeping == 1 }))
+        #expect(!done)
+        service.deliver([photo("a1", on: ana)], to: ana)
+        #expect(await settle(until: { feed.items.count == 1 }))
+        clock.advance(by: .milliseconds(100))
+        #expect(await settle(until: { done }))
+        await answered.value
+
+        // One that never answers holds it for 2 s in all.
+        service.end(ana)
+        #expect(await settle(until: { service.watchers[ana.id] == nil }))
+        done = false
+        let unanswered = Task {
+            await feed.refresh()
+            done = true
+        }
+        #expect(await settle(until: { clock.sleeping == 1 }))
+        clock.advance(by: .milliseconds(600))
+        for _ in 0..<14 {
+            #expect(await settle(until: { clock.sleeping == 1 }))
+            #expect(!done)
+            clock.advance(by: .milliseconds(100))
+        }
+        #expect(await settle(until: { done }))
+        await unanswered.value
+    }
+
     @Test func aReportedPhotoStaysHiddenForThatAccount() async {
         let harness = PostHarness()
         let uid = "hide-\(UUID().uuidString)"

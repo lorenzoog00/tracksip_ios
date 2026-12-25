@@ -54,7 +54,13 @@ struct CheersScreen: View {
     let onContinue: () -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.clock) private var clock
+    @Environment(\.socialServices) private var services
     @State private var shown = false
+    /// How long the cover takes to come up: the photos meet once it is in place.
+    private static let arrival: Duration = .milliseconds(350)
+    /// The two photos meeting, with a bounce.
+    private static let meet = Animation.spring(response: 0.5, dampingFraction: 0.7)
 
     var body: some View {
         let friend = pair.friend.profile.username
@@ -85,8 +91,10 @@ struct CheersScreen: View {
                     .background(DSColor.surface, in: Capsule())
                 VStack(spacing: DSSpacing.s) {
                     Button(cheered ? String(localized: "Cheered") : Cheers.cheersButton(friend: friend), action: onCheers)
+                        .contentTransition(.opacity)
                         .buttonStyle(.dsPrimary)
                         .disabled(cheered)
+                        .animation(DSMotion.fade, value: cheered)
                     Button("Continue", action: onContinue)
                         .buttonStyle(.dsSecondary)
                 }
@@ -96,23 +104,28 @@ struct CheersScreen: View {
         }
         .scrollBounceBehavior(.basedOnSize)
         .background(DSColor.background.ignoresSafeArea())
-        .onAppear {
-            withAnimation(reduceMotion ? nil : .spring(response: 0.5, dampingFraction: 0.7)) { shown = true }
+        .task {
+            try? await clock.sleep(for: Self.arrival)
+            guard !Task.isCancelled else { return }
+            services.haptic(.success)
+            withAnimation(Self.meet) { shown = true }
         }
     }
 
-    /// The two photos meet in the middle, tilted towards each other, with a 🍻 between them.
+    /// The two photos meet in the middle, tilted towards each other, with a 🍻 between them;
+    /// under Reduce Motion they are there from the start.
     private var photos: some View {
-        ZStack {
+        let met = shown || reduceMotion
+        return ZStack {
             PostThumb(post: pair.mine.post, width: DSSize.carouselCardWidth)
-                .rotationEffect(.degrees(shown ? -8 : -20))
-                .offset(x: shown ? -DSSpacing.xl * 1.5 : -DSSpacing.xl * 3)
+                .rotationEffect(.degrees(met ? -8 : -20))
+                .offset(x: met ? -DSSpacing.xl * 1.5 : -DSSpacing.xl * 3)
             PostThumb(post: pair.friend.post, width: DSSize.carouselCardWidth)
-                .rotationEffect(.degrees(shown ? 8 : 20))
-                .offset(x: shown ? DSSpacing.xl * 1.5 : DSSpacing.xl * 3, y: DSSpacing.l)
+                .rotationEffect(.degrees(met ? 8 : 20))
+                .offset(x: met ? DSSpacing.xl * 1.5 : DSSpacing.xl * 3, y: DSSpacing.l)
             Text(PhotoDoubleTap.reaction.emoji)
                 .dsText(.display)
-                .scaleEffect(shown ? 1.4 : 0.4)
+                .scaleEffect(met ? 1.4 : 0.4)
                 .offset(y: DSSpacing.xl * 2)
         }
         .frame(height: DSSize.carouselCardWidth * 4 / 3 + DSSpacing.xl * 2)

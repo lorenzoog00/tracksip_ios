@@ -84,10 +84,16 @@ struct PostCard: View {
                     .frame(maxWidth: .infinity)
                     .accessibilityHidden(true)
             }
-            footer
-            CommentPreviewLines(preview: social.preview, open: actions.readThread)
+            // Each photo's own: a swipe to another fades to its reactions and comments, and
+            // never counts from one photo's to the other's.
+            VStack(alignment: .leading, spacing: DSSpacing.s) {
+                footer
+                CommentPreviewLines(preview: social.preview, open: actions.readThread)
+            }
+            .id(item.threadKey)
+            .animation(DSMotion.fade, value: item.threadKey)
         }
-        .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: social.preview)
+        .animation(reduceMotion ? DSMotion.fade : DSMotion.settle, value: social.preview)
     }
 
     // MARK: - The photos
@@ -127,7 +133,7 @@ struct PostCard: View {
         // VoiceOver's Next photo and Previous photo.
         .onChange(of: pager.index) { _, page in
             guard shownPage != page else { return }
-            withAnimation(reduceMotion ? nil : .snappy(duration: 0.3)) { shownPage = page }
+            withAnimation(reduceMotion ? nil : DSMotion.scroll) { shownPage = page }
         }
     }
 

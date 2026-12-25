@@ -37,6 +37,9 @@ struct PhotoPostCard: View {
         )
         // The store listens while its card or its sheet is on screen.
         .holdsThread(store)
+        .background {
+            ForEach(pager?.nearby ?? []) { Color.clear.holdsThread(ThreadStore.store(for: $0)) }
+        }
         .onAppear(perform: syncUsername)
         .onChange(of: store.key) { _, _ in syncUsername() }
         .onDisappear { actions.zoom(false) }

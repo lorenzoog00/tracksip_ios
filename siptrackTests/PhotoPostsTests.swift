@@ -1774,9 +1774,9 @@ struct PhotoPostsTests {
 
     // MARK: - Live now heading
 
-    @Test func theRowSaysLiveNowOnlyWhenSomeoneIsLive() {
-        #expect(LiveNowHeading.title(anyLive: true) == "Live now")
-        #expect(LiveNowHeading.title(anyLive: false) == "Out earlier")
+    @Test func theRowSaysOutTonightOnlyWhenSomeoneIsLive() {
+        #expect(OutTonightCopy.heading(liveCount: 1) == "Out tonight · 1")
+        #expect(OutTonightCopy.heading(liveCount: 0) == "Out earlier")
     }
 
     // MARK: - Stamp glyph and live label
@@ -2448,6 +2448,10 @@ extension PhotoPostsTests {
         #expect(PhotoPinch.dim(for: 1) == 0)
         #expect(PhotoPinch.dim(for: 1.2) > 0)
         #expect(PhotoPinch.dim(for: PhotoPinch.maxScale) == 0.75)
+        // Its shadow comes in with the growth: none on a pinch inward, whole a little way up.
+        #expect(PhotoPinch.lift(for: PhotoPinch.scale(for: 0.5)) == 0)
+        #expect(PhotoPinch.lift(for: 1.05) > 0 && PhotoPinch.lift(for: 1.05) < 1)
+        #expect(PhotoPinch.lift(for: 2) == 1)
     }
 
     @Test func onlyThePinchedPostIsRaised() {

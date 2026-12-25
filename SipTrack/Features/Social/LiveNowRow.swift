@@ -56,6 +56,7 @@ struct LiveNowRow: View {
     let now: Date
     let onOpen: (FeedItem) -> Void
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ScaledMetric(relativeTo: .caption2) private var scaledColumnWidth: CGFloat = LiveNowLayout.baseColumnWidth
 
     var body: some View {
@@ -69,6 +70,9 @@ struct LiveNowRow: View {
                 HStack(alignment: .top, spacing: LiveNowLayout.columnSpacing) {
                     ForEach(items) { friend($0, column: column) }
                 }
+                // A friend goes out, or their night ends and their bubble moves back and dims.
+                .animation(reduceMotion ? nil : DSMotion.settle,
+                           value: items.map { $0.night.isLive(now: now) ? $0.id : "ended \($0.id)" })
                 .padding(.horizontal, LiveNowLayout.sideInset(columnWidth: column))
             }
             .padding(.horizontal, -LiveNowLayout.margin)
@@ -153,11 +157,6 @@ nonisolated enum FriendNightPeek {
         return order.map { "\(counts[$0] ?? 0) × \($0)" }.joined(separator: " · ")
     }
 
-    /// "1 drink", "3 drinks".
-    static func total(_ count: Int) -> String {
-        count == 1 ? String(localized: "1 drink") : String(localized: "\(count) drinks")
-    }
-
     /// "Live · 1h 35m" or "Ended 2h ago"; with its length, "Ended 2h ago · 4h 30m".
     static func status(_ night: SharedNight, now: Date, withLength: Bool = false) -> String {
         if night.isLive(now: now) {
@@ -214,7 +213,7 @@ struct FriendNightPeekSheet: View {
                     if !item.night.drinks.isEmpty {
                         NightBACChartCard(data: NightBACChartData(shared: item.night, now: now))
                         VStack(alignment: .leading, spacing: DSSpacing.xxs) {
-                            Text(FriendNightPeek.total(item.night.drinkCount))
+                            Text(FriendNightFormat.drinkLabel(item.night.drinkCount))
                                 .dsText(.caption)
                                 .foregroundStyle(DSColor.textSecondary)
                             Text(FriendNightPeek.drinkSummary(item.night.drinks.map(\.name)))

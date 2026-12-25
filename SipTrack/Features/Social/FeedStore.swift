@@ -146,23 +146,6 @@ nonisolated enum FailedPostsCopy {
     }
 }
 
-/// The heading over the row of friends' nights.
-nonisolated enum LiveNowHeading {
-    /// "Live now" while at least one night in the row is live; "Out earlier" when every
-    /// night shown has ended. Ended nights stay in the row for a day, so "tonight" would
-    /// be wrong by the next afternoon.
-    static func title(anyLive: Bool) -> String {
-        anyLive ? String(localized: "Live now") : String(localized: "Out earlier")
-    }
-}
-
-/// One night whose photos are listened to.
-private nonisolated struct PhotoNightTarget: Equatable {
-    let owner: String
-    /// The shared night's `started_at` in ms.
-    let startedAt: Int64
-}
-
 /// The photos of every night FriendsStore shows, friends' and mine, newest first, with my
 /// own posts on their way. One listener per night (the newest 50, through `PhotoService`);
 /// the rules allow it only while that night is visible, so the nights come from
@@ -204,9 +187,12 @@ final class FeedStore {
     /// FriendsStore soon after) or my own night not on the server yet (a quick retry
     /// fixes it); back off after that.
     private static let retryDelays: [UInt64] = [10, 120, 300, 900]
+    /// A pull to refresh spins at least this long, or it is over before it is seen.
+    private static let refreshFloor: Duration = .milliseconds(600)
 
     private let service: any PhotoService
     private let posting: PhotoPostCenter?
+    private let clock: any Clock<Duration>
 
     @ObservationIgnored private weak var friends: FriendsStore?
     @ObservationIgnored private var cancellables: Set<AnyCancellable> = []
@@ -234,9 +220,11 @@ final class FeedStore {
     @ObservationIgnored private var nightsKnown = false
     /// Nights whose photo listener has answered at least once (posts or a failure).
     @ObservationIgnored private var answered: Set<String> = []
+    /// Nights whose dead listener was attached again and has not answered yet.
+    @ObservationIgnored private var reattached: Set<String> = []
 
     /// The nights listened to now, by night key.
-    @ObservationIgnored private var watched: [String: PhotoNightTarget] = [:]
+    @ObservationIgnored private var watched: [String: NightKey] = [:]
     /// The photo listeners by night key.
     private let listeners = ListenerBag<String>()
     /// Which attach of each night's listener is current.
@@ -248,9 +236,10 @@ final class FeedStore {
     @ObservationIgnored private var failures: [String: Int] = [:]
 
     /// Starts nothing: a view may make one on every update and keep the first.
-    init(service: any PhotoService, posting: PhotoPostCenter?) {
+    init(service: any PhotoService, posting: PhotoPostCenter?, clock: any Clock<Duration> = ContinuousClock()) {
         self.service = service
         self.posting = posting
+        self.clock = clock
     }
 
     /// The app's feed, on the service and queue `AppContainer` set. The statics are read
@@ -301,15 +290,11 @@ final class FeedStore {
                 self.rebuild()
             }
             .store(in: &postingFollowed)
-        posting.$isOffline
-            .sink { [weak self] offline in
-                if self?.isOffline != offline { self?.isOffline = offline }
-            }
+        posting.$isOffline.removeDuplicates()
+            .sink { [weak self] in self?.isOffline = $0 }
             .store(in: &postingFollowed)
-        posting.$lastRejection
-            .sink { [weak self] rejection in
-                if self?.lastRejection != rejection { self?.lastRejection = rejection }
-            }
+        posting.$lastRejection.removeDuplicates()
+            .sink { [weak self] in self?.lastRejection = $0 }
             .store(in: &postingFollowed)
     }
 
@@ -327,11 +312,17 @@ final class FeedStore {
     }
 
     /// Pull to refresh: every dead photo listener is attached again now instead of waiting
-    /// out its back-off, and my waiting posts go now. Async for `.refreshable`, whose
-    /// action is a nonisolated async closure that has to await the main actor.
+    /// out its back-off, and my waiting posts go now. Returns, which stops the spinner, once
+    /// those listeners have answered: never before `refreshFloor`, 2 s at most.
     func refresh() async {
         reattachDeadListeners()
         posting?.makeDueNow()
+        try? await clock.sleep(for: Self.refreshFloor)
+        var waits = 0
+        while !reattached.isEmpty, waits < 14, !Task.isCancelled {
+            try? await clock.sleep(for: .milliseconds(100))
+            waits += 1
+        }
     }
 
     /// Hides a reported post at once, and on this phone for this account from now on.
@@ -380,11 +371,6 @@ final class FeedStore {
     }
 
     // MARK: - My posts
-
-    /// Sends a failed post again.
-    func retry(_ localAssetId: String) {
-        posting?.retry(localAssetId)
-    }
 
     /// Sends these failed posts again.
     func retry(localAssetIds: [String]) {
@@ -483,11 +469,11 @@ final class FeedStore {
     /// One listener per unexpired night of mine or of a friend I haven't blocked. Nights
     /// that left FriendsStore lose their listener, retry and posts.
     private func syncListeners() {
-        var wanted: [String: PhotoNightTarget] = [:]
+        var wanted: [String: NightKey] = [:]
         if uid != nil {
             let now = Date()
             for item in mine + nights where item.night.expiresAt > now && !blocked.contains(item.profile.uid) {
-                wanted[item.id] = PhotoNightTarget(owner: item.profile.uid, startedAt: item.night.startedAtMs)
+                wanted[item.id] = NightKey(owner: item.profile.uid, startedAt: item.night.startedAtMs)
             }
         }
         for key in listeners.keys where wanted[key] == nil {
@@ -508,7 +494,7 @@ final class FeedStore {
         }
     }
 
-    private func attach(_ key: String, target: PhotoNightTarget, session s: Int) {
+    private func attach(_ key: String, target: NightKey, session s: Int) {
         // A callback already queued by the listener this replaces must not touch the new one.
         let token = UUID()
         tokens[key] = token
@@ -528,8 +514,9 @@ final class FeedStore {
     }
 
     private func apply(_ delivered: [PhotoPost], failed: Bool, key: String,
-                       target: PhotoNightTarget, session s: Int) {
+                       target: NightKey, session s: Int) {
         answered.insert(key)
+        reattached.remove(key)
         if failed {
             // Unreadable means the night isn't visible (just expired, or hidden): nothing
             // to show, like FriendsStore's night listener. The dead listener is tried
@@ -564,13 +551,16 @@ final class FeedStore {
         }
     }
 
-    /// Back to the foreground: try every dead listener now instead of waiting out its back-off.
+    /// Back to the foreground, or a pull to refresh: try every dead listener now instead of
+    /// waiting out its back-off.
     private func reattachDeadListeners() {
         guard uid != nil else { return }
         retries.values.forEach { $0.cancel() }
         retries = [:]
+        reattached = []
         let s = session
         for (key, target) in watched where !listeners.contains(key) {
+            reattached.insert(key)
             attach(key, target: target, session: s)
         }
     }
