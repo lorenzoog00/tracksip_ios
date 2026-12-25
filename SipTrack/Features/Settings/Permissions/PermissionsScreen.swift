@@ -63,6 +63,7 @@ struct PermissionsContent: View {
                 .buttonStyle(.dsSecondary)
                 .padding(.top, DSSpacing.l)
         }
+        .animation(DSMotion.fade, value: statuses)
     }
 
     private func row(_ permission: DevicePermission) -> some View {
@@ -76,7 +77,7 @@ struct PermissionsContent: View {
                 DSIconTile(systemName: copy.icon)
             }, trailing: {
                 if status == .notAsked {
-                    SettingsPill(String(localized: "Allow"), kind: .primary)
+                    SettingsPill(title: String(localized: "Allow"), kind: .primary)
                 } else {
                     DSListValue(status.map(PermissionCopy.status) ?? "…")
                 }

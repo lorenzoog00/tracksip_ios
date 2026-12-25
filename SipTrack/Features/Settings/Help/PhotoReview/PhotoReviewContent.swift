@@ -10,11 +10,9 @@ struct PhotoReviewContent: View {
         let rows: [PhotoReviewRow]
     }
 
-    /// How an item leaves the list, and a photo fades in.
-    fileprivate static let change = Animation.easeOut(duration: 0.2)
-
     let model: Model
     var review: (_ id: String, _ action: PhotoReviewAction) -> Void = { _, _ in }
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         VStack(spacing: DSSpacing.xl) {
@@ -34,7 +32,7 @@ struct PhotoReviewContent: View {
                 PhotoReviewItem(row: row) { action in review(row.id, action) }
             }
         }
-        .animation(Self.change, value: model.rows.map(\.id))
+        .animation(reduceMotion ? DSMotion.fade : DSMotion.travel, value: model.rows.map(\.id))
         .dsScreenColumn(top: DSSpacing.s)
     }
 }
@@ -112,7 +110,7 @@ private struct PhotoReviewTile: View {
             }
             .overlay {
                 if let url = row.item.photoUrl {
-                    AsyncImage(url: url, transaction: Transaction(animation: PhotoReviewContent.change)) { phase in
+                    AsyncImage(url: url, transaction: Transaction(animation: DSMotion.fade)) { phase in
                         if let image = phase.image {
                             image.resizable().scaledToFill()
                         } else if phase.error == nil {

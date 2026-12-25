@@ -31,10 +31,11 @@ struct HelpScreen: View {
                     PhotoStorageScreen(survey: photoSurvey ?? NightPhotoSurvey.Result(),
                                        search: NightPhotoRecovery.lastSearch())
                 }
+                .contentTransition(.opacity)
             }
             SettingsSection(String(localized: "Legal")) {
-                SettingsWebRow(String(localized: "Privacy Policy"), url: SettingsLinks.privacyPolicy)
-                SettingsWebRow(String(localized: "Terms of Use"), url: SettingsLinks.termsOfUse)
+                SettingsWebRow(title: String(localized: "Privacy Policy"), url: SettingsLinks.privacyPolicy)
+                SettingsWebRow(title: String(localized: "Terms of Use"), url: SettingsLinks.termsOfUse)
             }
             // Hidden admin tools, shown only to `AdminAccess.uids`. The server checks its own
             // admin list on every call, so this only hides the row.
@@ -47,6 +48,7 @@ struct HelpScreen: View {
             }
             versionRow
         }
+        .animation(DSMotion.fade, value: photoSurvey == nil)
         .task(id: nights.photoRevision) {
             let known = nights.events.map {
                 NightPhotoRecovery.Night(id: $0.id, start: $0.startTime, end: $0.endTime)

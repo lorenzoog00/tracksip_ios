@@ -2,15 +2,22 @@ import SwiftUI
 
 /// What takes the place of the sections while the search field holds a query.
 struct FriendsSearchResults: View {
-    private let state: FindFriendsStore.SearchState
-    private let handlers: FriendsRowHandlers
+    let state: FindFriendsStore.SearchState
+    let handlers: FriendsRowHandlers
 
-    init(state: FindFriendsStore.SearchState, handlers: FriendsRowHandlers) {
-        self.state = state
-        self.handlers = handlers
+    private var listsPeople: Bool {
+        if case .results = state { true } else { false }
     }
 
     var body: some View {
+        VStack(spacing: 0) { answer }
+            // Between the spinner, the people and the rest: the next letter's people keep
+            // the same answer, so they swap at once.
+            .animation(DSMotion.fade, value: [state == .searching, listsPeople])
+    }
+
+    @ViewBuilder
+    private var answer: some View {
         switch state {
         case .idle:
             EmptyView()
@@ -23,7 +30,7 @@ struct FriendsSearchResults: View {
         case .results(let people):
             DSListGroup {
                 ForEach(people, id: \.uid) { person in
-                    PersonRow(person, handlers: handlers)
+                    PersonRow(profile: person, handlers: handlers)
                 }
             }
             .padding(.top, DSSpacing.s)

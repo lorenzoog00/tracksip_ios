@@ -16,7 +16,7 @@ struct PhotoStorageScreen: View {
             SettingsSection(String(localized: "On this phone"), content: {
                 lines(PhotoStorageCopy.overview(survey))
             }, footer: {
-                SettingsFooterText(PhotoStorageCopy.footer, error: nil)
+                SettingsFooterText(text: PhotoStorageCopy.footer, error: nil)
             })
             if !survey.folders.isEmpty {
                 SettingsSection(String(localized: "Folders")) {
@@ -30,7 +30,7 @@ struct PhotoStorageScreen: View {
                 lines(PhotoStorageCopy.searchLines(search))
             }
             SettingsSection {
-                SettingsActionRow(String(localized: "Copy report")) {
+                SettingsActionRow(title: String(localized: "Copy report")) {
                     settings.copy(PhotoStorageCopy.report(survey: survey, search: search, version: AppVersion.current))
                 }
             }

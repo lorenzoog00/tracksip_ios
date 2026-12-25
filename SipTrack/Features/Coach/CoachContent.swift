@@ -19,6 +19,7 @@ struct CoachContent: View {
     let snapshot: CoachSnapshot
     @Binding var tab: CoachTab
     let actions: CoachActions
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         ScrollView {
@@ -32,6 +33,7 @@ struct CoachContent: View {
                 if let latest = reports.first {
                     CoachReportBody(item: latest, actions: actions)
                         .coachReportMenu(latest, actions: actions)
+                        .id(latest.id)
                     if reports.count > 1 {
                         earlier(Array(reports.dropFirst()))
                     }
@@ -39,6 +41,8 @@ struct CoachContent: View {
                     emptyState
                 }
             }
+            // A report is written, fails or goes. The tab is not part of it: its list swaps at once.
+            .animation(reduceMotion ? nil : DSMotion.travel, value: snapshot)
             .padding(.horizontal, DSSpacing.m)
             .padding(.bottom, DSSpacing.xl)
         }

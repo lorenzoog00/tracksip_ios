@@ -38,6 +38,7 @@ struct FriendsHost<Content: View>: View {
     @EnvironmentObject private var friends: FriendsStore
     @Environment(FindFriendsStore.self) private var find
     @Environment(InviteEnvironment.self) private var invites
+    @Environment(\.playHaptic) private var playHaptic
     @StateObject private var coordinator = FriendActionCoordinator()
     @State private var opened: OpenedProfile?
     @State private var cancelTarget: FriendProfile?
@@ -106,6 +107,7 @@ struct FriendsHost<Content: View>: View {
             isBusy: { profile in coordinator.isBusy(profile) || friends.pending.isPending(profile.uid) },
             act: { action, profile in act(action, on: profile) },
             decline: { profile in
+                playHaptic(.light)
                 coordinator.run(profile, failure: String(localized: "Couldn't decline request")) {
                     try await friends.respond(to: profile.uid, accept: false)
                 }
@@ -138,6 +140,7 @@ struct FriendsHost<Content: View>: View {
     /// The row flips at once (`FriendsStore.pending`); a failure flips it back and the
     /// coordinator shows the error.
     private func run(_ action: FriendRowAction, on profile: FriendProfile) {
+        playHaptic(action.haptic)
         coordinator.run(profile, failure: action.failureTitle) {
             try await action.perform(on: profile.uid, with: friends)
         }

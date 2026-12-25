@@ -8,6 +8,8 @@ struct CreateGoalContent: View {
     let onStart: (ChallengeType, Double) -> Void
     @State private var type: ChallengeType
     @State private var target: Double
+    @Environment(\.playHaptic) private var playHaptic
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     init(showsCalories: Bool, type: ChallengeType = .maxDrinksPerWeek, target: Double? = nil,
          onCancel: @escaping () -> Void, onStart: @escaping (ChallengeType, Double) -> Void) {
@@ -25,8 +27,7 @@ struct CreateGoalContent: View {
                 DSListGroup {
                     ForEach(ChallengeType.choices(showsCalories: showsCalories), id: \.self) { choice in
                         Button {
-                            type = choice
-                            target = choice.defaultTarget
+                            choose(choice, target: choice.defaultTarget)
                         } label: {
                             DSListRow(choice.label, titleWeight: choice == type ? .semibold : .medium,
                                       leading: { DSIconTile(systemName: GoalFormat.icon(choice)) },
@@ -65,6 +66,19 @@ struct CreateGoalContent: View {
         }
     }
 
+    /// The kind and the target change together, with one tick. Another kind can open or close
+    /// the whole target card.
+    private func choose(_ newType: ChallengeType, target newTarget: Double) {
+        guard newType != type || newTarget != target else { return }
+        playHaptic(.selection)
+        let number = reduceMotion ? DSMotion.fade : DSMotion.snap
+        let card = reduceMotion ? nil : DSMotion.travel
+        withAnimation(newType == type ? number : card) {
+            type = newType
+            target = newTarget
+        }
+    }
+
     @ViewBuilder
     private func checkmark(_ isOn: Bool) -> some View {
         if isOn {
@@ -86,6 +100,7 @@ struct CreateGoalContent: View {
                 Text(GoalFormat.value(target, for: type))
                     .dsText(.largeTitle)
                     .monospacedDigit()
+                    .contentTransition(reduceMotion ? .opacity : .numericText(value: target))
                     .foregroundStyle(DSColor.textPrimary)
                     .frame(maxWidth: .infinity)
                     .accessibilityLabel("Target \(GoalFormat.value(target, for: type))")
@@ -99,7 +114,7 @@ struct CreateGoalContent: View {
     private func stepButton(_ direction: Double, systemName: String, label: String) -> some View {
         let next = GoalFormat.stepped(target, by: direction, for: type)
         return DSIconButton(systemName: systemName, label: label, fill: .raised) {
-            if let next { target = next }
+            if let next { choose(type, target: next) }
         }
         .disabled(next == nil)
     }
@@ -108,7 +123,7 @@ struct CreateGoalContent: View {
         ForEach(GoalFormat.presets(type), id: \.label) { preset in
             let isOn = abs(target - preset.value) < GoalFormat.step(type) / 1000
             Button("\(preset.label) · \(GoalFormat.value(preset.value, for: type))") {
-                target = preset.value
+                choose(type, target: preset.value)
             }
             .buttonStyle(.dsPill(isOn ? .primary : .neutral))
             .accessibilityAddTraits(isOn ? .isSelected : [])

@@ -8,14 +8,12 @@ import SwiftUI
 /// opens its own page, and every switch saves as it flips: there is no Save button.
 struct SettingsView: View {
     @EnvironmentObject private var firebase: FirebaseManager
+    @EnvironmentObject private var friends: FriendsStore
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// The Settings tab's stack has no `Route` table of its own, so Settings brings one as
     /// its root: Getting Started and its "Show me" links are `Route`s. The night routes in
     /// it open on Nights (`RouteHost`).
-    private let registersRoutes: Bool
-
-    init(registersRoutes: Bool = false) {
-        self.registersRoutes = registersRoutes
-    }
+    var registersRoutes = false
 
     var body: some View {
         SettingsScrollPage(String(localized: "Settings"), largeTitle: true) {
@@ -34,6 +32,9 @@ struct SettingsView: View {
                 }
             }
         }
+        // The profile card settles into its loaded shape, and the page under it follows.
+        .animation(reduceMotion ? nil : DSMotion.travel,
+                   value: [friends.profileLoaded, friends.myProfile == nil, firebase.phoneNumber == nil])
         .modifier(RouteDestinations(isEnabled: registersRoutes))
         // The profile card says whether a phone is added: a number added or removed on
         // another phone shows here too, not only once Account is opened.
@@ -160,7 +161,7 @@ struct SettingsHeaderCard: View {
             }
         }, trailing: {
             if let pill {
-                SettingsPill(pill)
+                SettingsPill(title: pill)
             }
         })
         .padding(.vertical, DSSpacing.xxs)

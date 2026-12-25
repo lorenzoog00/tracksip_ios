@@ -18,15 +18,9 @@ struct SuggestionsListScreen: View {
 
 /// What the suggestions list draws, from values.
 struct SuggestionsListContent: View {
-    private let snapshot: FriendsSnapshot
-    private let find: FindFriendsStore
-    private let handlers: FriendsRowHandlers
-
-    init(snapshot: FriendsSnapshot, find: FindFriendsStore, handlers: FriendsRowHandlers) {
-        self.snapshot = snapshot
-        self.find = find
-        self.handlers = handlers
-    }
+    let snapshot: FriendsSnapshot
+    let find: FindFriendsStore
+    let handlers: FriendsRowHandlers
 
     var body: some View {
         let matches = find.contactResult.map { FriendsLayout.contactMatches($0, snapshot: snapshot) } ?? []
@@ -38,7 +32,7 @@ struct SuggestionsListContent: View {
             } else {
                 DSListGroup {
                     ForEach(suggested) { suggestion in
-                        PersonRow(suggestion.profile, detail: suggestion.subtitle, reason: suggestion.reason,
+                        PersonRow(profile: suggestion.profile, detail: suggestion.subtitle, reason: suggestion.reason,
                                   handlers: handlers)
                     }
                 }

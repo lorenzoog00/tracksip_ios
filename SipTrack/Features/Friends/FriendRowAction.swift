@@ -54,6 +54,11 @@ protocol FriendActing: AnyObject {
 extension FriendsStore: FriendActing {}
 
 extension FriendRowAction {
+    /// Felt on the tap, as the button flips. Accepting is the one that finishes something:
+    /// we are friends.
+    @MainActor
+    var haptic: HapticPattern { self == .accept ? .success : .light }
+
     /// `.add` sends a request, `.accept` accepts, `.pending` cancels (the caller confirms
     /// first), `.open` does nothing.
     @MainActor

@@ -52,6 +52,8 @@ struct NewComparisonContent: View {
     @Binding var pick: ComparisonPick
     let onCancel: () -> Void
     let onCompare: () -> Void
+    @Environment(\.playHaptic) private var playHaptic
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         ScrollView {
@@ -74,7 +76,9 @@ struct NewComparisonContent: View {
                     DSListGroup {
                         ForEach(nights) { night in
                             Button {
-                                pick.tap(night.id)
+                                playHaptic(.selection)
+                                // The slot grows a line, and the list under it moves with it.
+                                withAnimation(reduceMotion ? nil : DSMotion.settle) { pick.tap(night.id) }
                             } label: {
                                 DSListRow(night.title, subtitle: Text(night.subtitle), trailing: {
                                     badge(pick.letter(for: night.id))
@@ -116,6 +120,7 @@ struct NewComparisonContent: View {
             Text(night?.title ?? String(localized: "Not picked"))
                 .dsText(.headline)
                 .foregroundStyle(night == nil ? DSColor.textTertiary : DSColor.textPrimary)
+                .contentTransition(.opacity)
             if let night {
                 Text(night.subtitle)
                     .dsText(.footnote)
