@@ -5,9 +5,7 @@ enum ChallengeStatus { case active, completed, failed, expired }
 struct ChallengeProgress {
     let challenge: Challenge
     let current: Double
-    let target: Double
     let percentage: Double
-    let isOver: Bool
     let daysLeft: Int
     let status: ChallengeStatus
     let label: String
@@ -53,9 +51,7 @@ struct ChallengeUtils {
         return ChallengeProgress(
             challenge: challenge,
             current: current,
-            target: challenge.target,
             percentage: pct,
-            isOver: isOver,
             daysLeft: daysLeft,
             status: status,
             label: label
@@ -72,13 +68,16 @@ struct ChallengeUtils {
     ) -> Double {
         let start = challenge.startDate
         let end = challenge.endDate
+        // What was drunk in the week the challenge started.
+        var week: [DrinkEntry] {
+            let (ws, we) = weekBounds(for: start)
+            let ids = Set(events.filter { $0.startTime >= ws && $0.startTime <= we }.map(\.id))
+            return entries.filter { ids.contains($0.eventId) }
+        }
 
         switch challenge.type {
         case .maxDrinksPerWeek, .dryWeek:
-            let (ws, we) = weekBounds(for: start)
-            let relevant = events.filter { $0.startTime >= ws && $0.startTime <= we }
-            let ids = Set(relevant.map(\.id))
-            return Double(entries.filter { ids.contains($0.eventId) }.reduce(0) { $0 + $1.quantity })
+            return Double(week.reduce(0) { $0 + $1.quantity })
 
         case .maxNightsPerMonth:
             let relevant = events.filter { $0.startTime >= start && $0.startTime <= end && $0.endTime != nil }
@@ -92,10 +91,7 @@ struct ChallengeUtils {
             }.max() ?? 0)
 
         case .maxCaloriesPerWeek:
-            let (ws, we) = weekBounds(for: start)
-            let relevant = events.filter { $0.startTime >= ws && $0.startTime <= we }
-            let ids = Set(relevant.map(\.id))
-            return NightStats.totalCalories(entries.filter { ids.contains($0.eventId) }, drinkTypes: drinkTypes)
+            return NightStats.totalCalories(week, drinkTypes: drinkTypes)
 
         case .maxMonthlyAvgBAC:
             let relevant = events.filter { $0.startTime >= start && $0.startTime <= end && $0.endTime != nil }

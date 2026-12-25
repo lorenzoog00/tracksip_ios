@@ -33,6 +33,7 @@ struct DSCheckRow<Trailing: View>: View {
                             .dsText(.body, weight: .medium)
                             .foregroundStyle(isOn ? DSColor.textSecondary : DSColor.textPrimary)
                             .strikethrough(isOn, color: DSColor.textSecondary)
+                            .animation(DSMotion.fade, value: isOn)
                         if let detail {
                             Text(detail)
                                 .dsText(.footnote)
@@ -62,6 +63,7 @@ struct DSCheckRow<Trailing: View>: View {
             .frame(width: DSSize.tick, height: DSSize.tick)
             .background(isOn ? DSColor.primaryFill : Color.clear, in: Circle())
             .overlay(Circle().strokeBorder(isOn ? Color.clear : DSColor.textTertiary, lineWidth: DSSize.progressLine))
+            .animation(DSMotion.fade, value: isOn)
             .accessibilityHidden(true)
     }
 

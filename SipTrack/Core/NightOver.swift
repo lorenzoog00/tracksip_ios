@@ -18,6 +18,10 @@ nonisolated struct NightEnding: Codable, Equatable, Sendable {
         case quiet
         /// On another phone.
         case elsewhere
+
+        /// The buzz as it ends: only when the person ended it. The others arrive with a pull
+        /// from the account, maybe under the launch logo, before "Night over" can show.
+        var haptic: HapticPattern? { self == .you ? .success : nil }
     }
 
     let eventId: String

@@ -32,20 +32,11 @@ struct DSIconButton: View {
         }
     }
 
-    private let systemName: String
-    private let label: String
-    private let size: Size
-    private let fill: Fill
-    private let action: () -> Void
-
-    init(systemName: String, label: String, size: Size = .regular, fill: Fill = .surface,
-         action: @escaping () -> Void) {
-        self.systemName = systemName
-        self.label = label
-        self.size = size
-        self.fill = fill
-        self.action = action
-    }
+    let systemName: String
+    let label: String
+    var size = Size.regular
+    var fill = Fill.surface
+    let action: () -> Void
 
     var body: some View {
         Button(action: action) {

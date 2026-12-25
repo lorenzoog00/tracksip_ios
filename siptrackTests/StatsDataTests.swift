@@ -189,4 +189,15 @@ struct StatsDataTests {
                                                drinkTypes: DrinkType.presets, profile: profile)
         #expect(progress.current == summary)
     }
+
+    // MARK: - Weeks in a row
+
+    @Test func weeksInARowRunAcrossTheNewYear() {
+        // Fridays: 19 and 26 December 2025, 2 January 2026, and one two weeks earlier.
+        let run = [Self.night("a", Self.date(2025, 12, 19)), Self.night("b", Self.date(2025, 12, 26)),
+                   Self.night("c", Self.date(2026, 1, 2)), Self.night("d", Self.date(2026, 1, 3))]
+        #expect(AnalyticsEngine.weeklyStreak(events: run) == 3)
+        #expect(AnalyticsEngine.weeklyStreak(events: run + [Self.night("e", Self.date(2025, 12, 5))]) == 3)
+        #expect(AnalyticsEngine.weeklyStreak(events: []) == 0)
+    }
 }

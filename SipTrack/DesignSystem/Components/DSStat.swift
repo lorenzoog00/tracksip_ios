@@ -21,17 +21,10 @@ nonisolated enum DSStatTone: Equatable {
 
 /// The one number a screen is about, with what it is above and a detail below.
 struct DSStatHero: View {
-    private let label: String
-    private let value: String
-    private let detail: Text?
-    private let tone: DSStatTone
-
-    init(label: String, value: String, detail: Text? = nil, tone: DSStatTone = .alcohol) {
-        self.label = label
-        self.value = value
-        self.detail = detail
-        self.tone = tone
-    }
+    let label: String
+    let value: String
+    var detail: Text? = nil
+    var tone = DSStatTone.alcohol
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -57,17 +50,10 @@ struct DSStatHero: View {
 /// One number of a `DSStatGrid`, with what it is under it, and an optional line that puts
 /// it in context ("Usual 1.1").
 struct DSStatCell: View {
-    private let value: String
-    private let label: String
-    private let detail: String?
-    private let tone: DSStatTone
-
-    init(value: String, label: String, detail: String? = nil, tone: DSStatTone = .neutral) {
-        self.value = value
-        self.label = label
-        self.detail = detail
-        self.tone = tone
-    }
+    let value: String
+    let label: String
+    var detail: String? = nil
+    var tone = DSStatTone.neutral
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {

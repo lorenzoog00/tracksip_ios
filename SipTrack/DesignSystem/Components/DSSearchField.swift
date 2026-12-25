@@ -3,14 +3,9 @@ import SwiftUI
 /// A search field. It only draws the field: what the keyboard does (capitals, correction,
 /// the return key) is set on it by the screen, with the usual modifiers.
 struct DSSearchField: View {
-    @Binding private var text: String
-    private let prompt: String
+    @Binding var text: String
+    let prompt: String
     @FocusState private var isFocused: Bool
-
-    init(text: Binding<String>, prompt: String) {
-        _text = text
-        self.prompt = prompt
-    }
 
     var body: some View {
         HStack(spacing: DSSpacing.xs) {
@@ -32,8 +27,10 @@ struct DSSearchField: View {
                 }
                 .buttonStyle(DSPlainButtonStyle())
                 .accessibilityLabel("Clear search")
+                .transition(.opacity)
             }
         }
+        .animation(DSMotion.fade, value: text.isEmpty)
         .padding(.horizontal, DSSpacing.s)
         // Air for large text, which is taller than the field's own height.
         .padding(.vertical, DSSpacing.xs)

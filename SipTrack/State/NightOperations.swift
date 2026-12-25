@@ -75,7 +75,7 @@ final class NightOperations {
     func endEvent(_ id: String, at end: Date = Date(), how: NightEnding.How = .you) {
         updateEvent(id: id) { $0.endTime = end }
         setNightEnding(NightEnding(eventId: id, how: how))
-        Haptics.shared.play(.success)
+        if let haptic = how.haptic { Haptics.shared.play(haptic) }
         liveNight.nightEnded()
         WatchBridge.shared.pushState()
         // No night report or recovery brief any more: the morning check-in
@@ -183,12 +183,13 @@ final class NightOperations {
     @discardableResult
     func addDrink(eventId: String, drinkTypeId: String, quantity: Int = 1, comment: String? = nil,
                   volumeOverride: Double? = nil, abvOverride: Double? = nil, servingSizeLabel: String? = nil) -> String {
+        // First, so the tap is felt with the finger and not after the save.
+        Haptics.shared.play(.pourEnd)
         let entry = nightStore.addDrink(
             eventId: eventId, drinkTypeId: drinkTypeId, quantity: quantity, comment: comment,
             volumeOverride: volumeOverride, abvOverride: abvOverride, servingSizeLabel: servingSizeLabel
         )
         monitoring.event(.drinkLogged)
-        Haptics.shared.play(.pourEnd)
         nightStore.drinkUndo.offer(entry)
         liveNight.checkWarnings(afterDrinkOn: eventId)
         // Before the lock screen updates, so its camera button says "Add photo" with it.
@@ -247,15 +248,15 @@ final class NightOperations {
 
     func undoLastEntry() {
         guard let entry = nightStore.drinkUndo.take() else { return }
-        deleteEntry(entry.id)
         Haptics.shared.play(.light)
+        deleteEntry(entry.id)
     }
 
     /// A glass of water; nil is the person's usual glass (`NightStore.usualWaterMl`), as a
     /// quick add from the lock screen, the Watch or a notice logs it.
     func addWater(eventId: String, volumeMl: Double? = nil) {
-        let entry = nightStore.addWater(eventId: eventId, volumeMl: volumeMl ?? nightStore.usualWaterMl)
         Haptics.shared.play(.light)
+        let entry = nightStore.addWater(eventId: eventId, volumeMl: volumeMl ?? nightStore.usualWaterMl)
         nightStore.waterUndo.offer(entry)
         logsChanged(on: eventId)
         if activeEvent?.id == eventId {
@@ -267,8 +268,8 @@ final class NightOperations {
 
     func undoLastWaterEntry() {
         guard let entry = nightStore.waterUndo.take() else { return }
-        deleteWaterEntry(entry.id)
         Haptics.shared.play(.light)
+        deleteWaterEntry(entry.id)
     }
 
     func deleteWaterEntry(_ id: String) {
@@ -290,6 +291,7 @@ final class NightOperations {
     // MARK: - Food
 
     func addFoodEntry(eventId: String, type: StomachState) {
+        Haptics.shared.play(.light)
         nightStore.addFood(eventId: eventId, type: type)
         logsChanged(on: eventId)
         sharedNight.sync()

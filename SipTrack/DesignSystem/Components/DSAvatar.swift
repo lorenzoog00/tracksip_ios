@@ -84,6 +84,11 @@ struct DSAvatar: View {
     private let fill: DSAvatarFill?
     private let photoURL: URL?
     private let size: Size
+    @Environment(\.avatarPhotos) private var photos
+    @Environment(\.displayScale) private var displayScale
+    /// The photo on show, and the URL it came from. Held here, so memory running short never
+    /// takes a face off the screen.
+    @State private var loaded: (url: URL, image: UIImage)?
 
     /// - Parameters:
     ///   - name: The display name, or the username when there is none.
@@ -98,17 +103,39 @@ struct DSAvatar: View {
     var body: some View {
         initial
             .overlay {
-                if let photoURL {
-                    AsyncImage(url: photoURL) { image in
-                        image.resizable().scaledToFill()
-                    } placeholder: {
-                        Color.clear
-                    }
+                if let photo {
+                    Image(uiImage: photo).resizable().scaledToFill()
+                        .transition(.opacity)
                 }
             }
             .frame(width: size.side, height: size.side)
             .clipShape(Circle())
             .accessibilityHidden(true)
+            .task(id: photoURL) { await load() }
+    }
+
+    /// As loaded here, else from memory: a face already seen, in a row scrolled back to, never
+    /// shows its letter first.
+    private var photo: UIImage? {
+        guard let photoURL else { return nil }
+        if let loaded, loaded.url == photoURL { return loaded.image }
+        return photos.cached(photoURL, pixels)
+    }
+
+    /// What the photo is decoded to fill: the circle at the screen's scale.
+    private var pixels: CGSize {
+        CGSize(width: size.side * displayScale, height: size.side * displayScale)
+    }
+
+    /// Fades the photo in over the initial, unless memory has it. One that can't be had leaves
+    /// the initial.
+    private func load() async {
+        guard let photoURL, loaded?.url != photoURL else { return }
+        if let image = photos.cached(photoURL, pixels) {
+            loaded = (url: photoURL, image: image)
+        } else if let image = await photos.load(photoURL, pixels), !Task.isCancelled {
+            withAnimation(DSMotion.fade) { loaded = (url: photoURL, image: image) }
+        }
     }
 
     /// Under the photo while it loads, and in its place when there is none.
