@@ -12,6 +12,13 @@ import SwiftUI
 
 @MainActor
 struct SocialHubTests {
+    /// What the prompt was told, and whether a sign-in call is still out.
+    @MainActor
+    private final class Heard {
+        var answers: [Bool] = []
+        var isOut = true
+    }
+
     @Test func appOpensOnSocial() {
         #expect(AppTab.launch == .social)
     }
@@ -621,6 +628,52 @@ struct SocialHubTests {
         #expect(!ConsentTiming.mayPrompt(screen: .tabs, updateRequired: false, covered: true))
         #expect(!ConsentTiming.mayPrompt(screen: .tabs, updateRequired: true, covered: false))
         #expect(ConsentTiming.mayPrompt(screen: .tabs, updateRequired: false, covered: false))
+    }
+
+    @Test func theTrackingPromptComesASecondAfterTheTabsUnlessTheyGoFirst() async {
+        let clock = ManualClock()
+        let prompt = Heard()
+        let shown = Task { await ConsentTiming.pass(true, on: clock) { prompt.answers.append($0) } }
+        #expect(await settle(until: { clock.sleeping == 1 }))
+        #expect(prompt.answers.isEmpty)
+        clock.advance(by: .seconds(1))
+        await shown.value
+        #expect(prompt.answers == [true])
+
+        // A sign-out inside that second: the late yes never follows its no.
+        let late = Task { await ConsentTiming.pass(true, on: clock) { prompt.answers.append($0) } }
+        #expect(await settle(until: { clock.sleeping == 1 }))
+        late.cancel()
+        await ConsentTiming.pass(false, on: clock) { prompt.answers.append($0) }
+        await late.value
+        #expect(prompt.answers == [true, false])
+    }
+
+    @Test func aTapOnCheckYourEmailWaitsForTheCallStillOut() async {
+        let clock = ManualClock()
+        let call = Heard()
+        let wait = Task { await EmailVerificationWait.untilLanded(on: clock) { call.isOut } }
+        #expect(await settle(until: { clock.sleeping == 1 }))
+        call.isOut = false
+        clock.advance(by: .milliseconds(200))
+        let landed = await wait.value
+        #expect(landed)
+    }
+
+    /// The screen then says the tap failed, rather than dropping it without a word.
+    @Test func aCallThatNeverLandsIsGivenUpAfterTenSeconds() async {
+        let clock = ManualClock()
+        let wait = Task { await EmailVerificationWait.untilLanded(on: clock) { true } }
+        for _ in 0..<50 {
+            #expect(await settle(until: { clock.sleeping == 1 }))
+            clock.advance(by: .milliseconds(200))
+        }
+        await settle()
+        #expect(clock.sleeping == 0)
+        // Ends the wait if it went on past ten seconds, so the test fails instead of hanging.
+        wait.cancel()
+        let landed = await wait.value
+        #expect(!landed)
     }
 
     @Test func theTrackingPromptAsksOnlyWhenEverythingAllows() {

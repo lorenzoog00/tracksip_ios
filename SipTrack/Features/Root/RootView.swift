@@ -25,6 +25,8 @@ struct RootView: View {
     @State private var updateRequired = false
     /// The launch logo or the update wall covers the app (`LaunchCoverHost`).
     @State private var isCovered = true
+    /// The last screen that wasn't onboarding was the cloud restore.
+    @State private var followsRestore = false
     /// A lock-screen camera tap waiting for the app to finish coming to the front.
     @State private var pendingCamera: CameraRequest?
 
@@ -301,7 +303,11 @@ struct RootView: View {
             case .welcome:
                 WelcomeView().transition(fade)
             case .onboarding:
-                OnboardingView().transition(fade)
+                // On top and whole from its first frame after a restore: the same spinner page
+                // fading over itself would blink. Its own fade into step one is the only one.
+                OnboardingView()
+                    .transition(.asymmetric(insertion: followsRestore ? .identity : fade, removal: fade))
+                    .zIndex(1)
             case .tabs:
                 // The four tabs over the bottom bar, each alive with its own stack so
                 // switching keeps each one's place (`AppTabsView`).
@@ -326,6 +332,9 @@ struct RootView: View {
                 // which a fade would show.
                 .transition(.asymmetric(insertion: fade, removal: .identity))
             }
+        }
+        .onChange(of: screen, initial: true) { _, now in
+            if now != .onboarding { followsRestore = now == .restoringProfile }
         }
         .preferredColorScheme(.dark)
         // "Night over", over the tabs and their bars. Under the notices: a warning covers it.

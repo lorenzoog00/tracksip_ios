@@ -1,10 +1,5 @@
-//
-//  Invite.swift
-//  SipTrack
-//
-//  Inviting a contact who isn't on TrackSip: the message with the user's friend
-//  link, the WhatsApp link that carries it, and the local "Invited" mark.
-//
+// Inviting a contact who isn't on TrackSip: the message with the user's friend
+// link, the WhatsApp link that carries it, and the local "Invited" mark.
 
 import Foundation
 

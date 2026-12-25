@@ -1,12 +1,7 @@
-//
-//  ContactMatchCache.swift
-//  SipTrack
-//
-//  The last contacts check, kept on this phone per account for 24 hours, so
-//  reopening the app or the screen shows it again instead of spending one of
-//  the server's two checks a day. Only the answer is kept: the matched Social
-//  profiles and the matched numbers, never the address book.
-//
+// The last contacts check, kept on this phone per account for 24 hours, so
+// reopening the app or the screen shows it again instead of spending one of
+// the server's two checks a day. Only the answer is kept: the matched Social
+// profiles and the matched numbers, never the address book.
 
 import Foundation
 

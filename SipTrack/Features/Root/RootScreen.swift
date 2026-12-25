@@ -35,6 +35,14 @@ nonisolated enum ConsentTiming {
     static func mayPrompt(screen: RootScreen, updateRequired: Bool, covered: Bool) -> Bool {
         screen == .tabs && !updateRequired && !covered
     }
+
+    /// Passes `may` on, a yes only once the first screen has been seen for a second. Cancelled
+    /// by then, it says nothing: whatever replaced it has the answer.
+    @MainActor
+    static func pass(_ may: Bool, on clock: any Clock<Duration>, to allowPrompt: (Bool) async -> Void) async {
+        if may { try? await clock.sleep(for: .seconds(1)) }
+        if !Task.isCancelled { await allowPrompt(may) }
+    }
 }
 
 /// What the root sets off beyond its stores: the app's notices, toasts and prompts, and
@@ -88,9 +96,8 @@ struct UpdateRequiredView: View {
 }
 
 /// Opens `TrackingPermission`'s prompt when `ConsentTiming` allows, and closes it again
-/// when the tabs go (a sign-out). The first screen is seen for a second before the system's
-/// alert comes over it. A modifier of its own so RootView isn't rebuilt whenever the launch
-/// feed state changes.
+/// when the tabs go (a sign-out). A modifier of its own so RootView isn't rebuilt whenever
+/// the launch feed state changes.
 struct ConsentPromptHost: ViewModifier {
     let screen: RootScreen
     let updateRequired: Bool
@@ -101,10 +108,7 @@ struct ConsentPromptHost: ViewModifier {
 
     func body(content: Content) -> some View {
         let may = ConsentTiming.mayPrompt(screen: screen, updateRequired: updateRequired, covered: launch.isCovered)
-        content.task(id: may) {
-            if may { try? await clock.sleep(for: .seconds(1)) }
-            if !Task.isCancelled { await allowPrompt(may) }
-        }
+        content.task(id: may) { await ConsentTiming.pass(may, on: clock, to: allowPrompt) }
     }
 }
 

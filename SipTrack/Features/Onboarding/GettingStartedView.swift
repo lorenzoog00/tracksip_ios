@@ -71,8 +71,7 @@ struct GettingStartedView: View {
             }
             .onChange(of: expandedStep) { _, step in
                 guard let step else { return }
-                // On the rows' own curve, so the page and what opens in it move as one.
-                withAnimation(reduceMotion ? nil : DSMotion.settle) {
+                withAnimation(motion) {
                     scroll.scrollTo(step, anchor: .top)
                 }
             }
@@ -88,7 +87,9 @@ struct GettingStartedView: View {
         }
     }
 
-    private var motion: Animation { reduceMotion ? DSMotion.fade : DSMotion.settle }
+    /// The rows and the scroll to the one that opened, on one curve so they move as one. Under
+    /// Reduce Motion both jump: a fade would slide the rows while the page is already there.
+    private var motion: Animation? { reduceMotion ? nil : DSMotion.settle }
     private var steps: [SetupStep] { SetupStep.steps(showsCalories: profile.showsCalories) }
     private var remaining: [SetupStep] {
         SetupStep.remaining(in: progress, showsCalories: profile.showsCalories)

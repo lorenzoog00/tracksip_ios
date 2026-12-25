@@ -18,6 +18,7 @@ struct EmailVerificationView: View {
     @EnvironmentObject var firebase: FirebaseManager
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.openURL) private var openURL
+    @Environment(\.clock) private var clock
 
     let email: String
     let password: String
@@ -46,6 +47,8 @@ struct EmailVerificationView: View {
         case resent
         case noMailApp
         case failed(String)
+        /// The call before this one never came back, so what was tapped was not sent.
+        static let noAnswer = Status.failed(String(localized: "Connection error. Check your internet and try again."))
     }
 
     /// Checks made while the screen stays in front, one every `pollInterval`.
@@ -160,7 +163,7 @@ struct EmailVerificationView: View {
             await checkNow()
         }
         for _ in 0..<Self.pollCount {
-            await EmailVerificationWait.pause(Self.pollInterval)
+            try? await clock.sleep(for: Self.pollInterval)
             if Task.isCancelled || verified || leaving { return }
             await check(shown: false)
         }
@@ -170,8 +173,9 @@ struct EmailVerificationView: View {
     /// at once, and lets a quiet check still out land first.
     private func checkNow() async {
         isChecking = true
-        await EmailVerificationWait.untilLanded { busy }
-        if !Task.isCancelled { await check(shown: true) }
+        let landed = await EmailVerificationWait.untilLanded(on: clock) { busy }
+        if landed, !Task.isCancelled { await check(shown: true) }
+        if !landed, !Task.isCancelled { status = .noAnswer }
         isChecking = false
     }
 
@@ -201,8 +205,9 @@ struct EmailVerificationView: View {
         isResending = true
         defer { isResending = false }
         // A quiet check still out signs in and out too: let it land first.
-        await EmailVerificationWait.untilLanded { busy }
-        guard !busy, !verified, !leaving else { return }
+        let landed = await EmailVerificationWait.untilLanded(on: clock) { busy }
+        guard !verified, !leaving else { return }
+        guard landed else { status = .noAnswer; return }
         busy = true
         defer { busy = false }
         do {
@@ -220,7 +225,7 @@ struct EmailVerificationView: View {
         guard !leaving, !verified else { return }
         leaving = true
         // A check or Resend still out signs in and out too: let it land first.
-        await EmailVerificationWait.untilLanded { busy }
+        await EmailVerificationWait.untilLanded(on: clock) { busy }
         // That check found the link tapped: the app is opening instead.
         if verified { return }
         busy = true

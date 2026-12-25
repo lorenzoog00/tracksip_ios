@@ -168,11 +168,7 @@ enum PhoneNumbers {
     /// Drops invisible formatting characters (Unicode category Cf), such as the
     /// direction marks that wrap numbers copied from chat apps.
     private nonisolated static func withoutFormatCharacters(_ text: String) -> String {
-        var scalars = String.UnicodeScalarView()
-        scalars.append(contentsOf: text.unicodeScalars.filter { scalar in
-            scalar.properties.generalCategory != .format
-        })
-        return String(scalars)
+        String(String.UnicodeScalarView(text.unicodeScalars.filter { $0.properties.generalCategory != .format }))
     }
 
     /// The flag emoji for a two-letter region: each letter becomes its regional
