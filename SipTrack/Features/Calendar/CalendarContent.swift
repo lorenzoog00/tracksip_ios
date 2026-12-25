@@ -18,6 +18,7 @@ struct CalendarContent: View {
                         DSStatCell(value: stat.value, label: stat.label, tone: stat.isAlcohol ? .alcohol : .neutral)
                     }
                 }
+                .contentTransition(.numericText())
                 .padding(.bottom, DSSpacing.m)
             }
             CalendarGrid(cells: snapshot.cells, onSelect: onSelectDay)
@@ -28,6 +29,7 @@ struct CalendarContent: View {
             DSSectionLabel(String(localized: "BAC scale"))
             CalendarLegend()
         }
+        .contentTransition(.opacity)
     }
 }
 
@@ -48,6 +50,19 @@ struct CalendarGrid: View {
                 }
             }
             .accessibilityHidden(true)
+            weeks
+                // Another month is another set of days: one fades into the other.
+                .id(cells.compactMap { $0?.date }.first)
+        }
+        .padding(.vertical, DSSpacing.s)
+        .padding(.horizontal, DSSpacing.xs)
+        .background(DSColor.surface)
+        // A sixth week on its way out stays inside the card as it shortens.
+        .clipShape(RoundedRectangle(cornerRadius: DSRadius.card, style: .continuous))
+    }
+
+    private var weeks: some View {
+        VStack(spacing: DSSpacing.xs) {
             ForEach(Array(stride(from: 0, to: cells.count, by: 7)), id: \.self) { start in
                 HStack(spacing: 0) {
                     ForEach(start..<min(start + 7, cells.count), id: \.self) { index in
@@ -63,9 +78,6 @@ struct CalendarGrid: View {
                 }
             }
         }
-        .padding(.vertical, DSSpacing.s)
-        .padding(.horizontal, DSSpacing.xs)
-        .background(DSColor.surface, in: RoundedRectangle(cornerRadius: DSRadius.card, style: .continuous))
     }
 }
 

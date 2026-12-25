@@ -43,6 +43,7 @@ struct MorningCheckInScreen: View {
     let preselected: Symptom?
     @Environment(ReportsStore.self) private var reports
     @Environment(Router.self) private var router
+    @Environment(\.playHaptic) private var playHaptic
 
     var body: some View {
         ScrollView {
@@ -63,6 +64,9 @@ struct MorningCheckInScreen: View {
         // Pushed when the plan arrives. The plan view hides its back button.
         .navigationDestination(isPresented: .constant(reports.morningPlans[eventId] != nil)) {
             RecoveryPlanView(eventId: eventId, onDone: close)
+        }
+        .onChange(of: reports.morningPlans[eventId] != nil) { _, arrived in
+            if arrived { playHaptic(.success) }
         }
     }
 

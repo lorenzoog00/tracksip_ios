@@ -35,6 +35,15 @@ nonisolated enum RingPeriod: String, CaseIterable {
         let index = (all.firstIndex(of: self) ?? 0) + offset
         return all[min(all.count - 1, max(0, index))]
     }
+
+    /// The nights the ring counts over `range`: each that started on one of its days. The
+    /// caller passes the running night with the ended ones, so a night in progress counts.
+    static func nights(_ nights: [NightEvent], in range: (from: Date, to: Date), calendar: Calendar) -> [NightEvent] {
+        nights.filter {
+            let day = calendar.startOfDay(for: $0.startTime)
+            return day >= range.from && day <= range.to
+        }
+    }
 }
 
 /// One night's numbers, for the ring.
@@ -128,17 +137,6 @@ nonisolated enum NightCardMode: String, CaseIterable {
         switch self {
         case .photos: String(localized: "Photos")
         case .stats: String(localized: "Stats")
-        }
-    }
-}
-
-extension RingPeriod {
-    /// The nights the ring counts over `range`: each that started on one of its days. The
-    /// caller passes the running night with the ended ones, so a night in progress counts.
-    static func nights(_ nights: [NightEvent], in range: (from: Date, to: Date), calendar: Calendar) -> [NightEvent] {
-        nights.filter {
-            let day = calendar.startOfDay(for: $0.startTime)
-            return day >= range.from && day <= range.to
         }
     }
 }

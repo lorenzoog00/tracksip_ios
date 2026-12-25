@@ -42,7 +42,7 @@ struct CalendarSnapshot {
     let cells: [Day?]
     /// Nothing when the month has no nights.
     let stats: [Stat]
-    /// The open day, or nil when none is.
+    /// The open day, or nil when none of this month's is.
     let selectedDay: Date?
     let selectedNights: [Night]
 }
@@ -63,7 +63,9 @@ extension CalendarSnapshot {
     static func make(month: Date, selectedDay: Date?, events: [NightEvent], facts: CalendarNightFacts,
                      showsCalories: Bool, today: Date = Date(),
                      calendar cal: Calendar = .current) -> CalendarSnapshot {
-        let monthEvents = events.filter { cal.isDate($0.startTime, equalTo: month, toGranularity: .month) }
+        func inMonth(_ date: Date) -> Bool { cal.isDate(date, equalTo: month, toGranularity: .month) }
+        let monthEvents = events.filter { inMonth($0.startTime) }
+        let selectedDay = selectedDay.flatMap { inMonth($0) ? $0 : nil }
         let cells = grid(month: month, calendar: cal).enumerated().map { index, date -> Day? in
             guard let date else { return nil }
             let dayEvents = monthEvents.filter { cal.isDate($0.startTime, inSameDayAs: date) }

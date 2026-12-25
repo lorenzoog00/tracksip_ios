@@ -97,8 +97,7 @@ struct RecoveryPlanContent: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(DSSpacing.m)
-        .background(DSColor.surface, in: RoundedRectangle(cornerRadius: DSRadius.card, style: .continuous))
+        .dsCard()
     }
 }
 
@@ -118,10 +117,12 @@ private struct PlanThumbnail: View {
             }
             .overlay {
                 if let url {
-                    AsyncImage(url: url) { image in
-                        image.resizable().scaledToFill()
-                    } placeholder: {
-                        Color.clear
+                    AsyncImage(url: url, transaction: Transaction(animation: DSMotion.fade)) { phase in
+                        if let image = phase.image {
+                            image.resizable().scaledToFill()
+                        } else {
+                            Color.clear
+                        }
                     }
                 }
             }

@@ -33,6 +33,7 @@ struct NightsPeriodRing: View {
             onChooseMetric: { chooseMetric($0) },
             onPickRange: { picking = true }
         )
+        .animation(move, value: [customFrom, customTo])
         .sheet(isPresented: $picking) {
             NightsRangePicker(from: $customFrom, to: $customTo)
         }
@@ -62,20 +63,19 @@ struct NightsPeriodRing: View {
             metricChoices: RingMetric.choices(showsCalories: profile.showsCalories))
     }
 
-    private var spring: Animation? {
-        reduceMotion ? nil : .spring(response: 0.5, dampingFraction: 0.8)
-    }
+    /// Whatever changes what the ring shows moves it the same way.
+    private var move: Animation? { reduceMotion ? nil : DSMotion.travel }
 
     private func chooseMetric(_ next: RingMetric) {
         guard next != metric else { return }
         playHaptic(.selection)
-        withAnimation(spring) { storedMetric = next.rawValue }
+        withAnimation(move) { storedMetric = next.rawValue }
     }
 
     private func choose(_ next: RingPeriod) {
         guard next != period else { return }
         playHaptic(.selection)
-        withAnimation(spring) { stored = next.rawValue }
+        withAnimation(move) { stored = next.rawValue }
     }
 }
 

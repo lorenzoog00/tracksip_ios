@@ -3,15 +3,9 @@ import SwiftUI
 /// A newer version is on the App Store: what it is, the way to it, and a way to stop
 /// hearing about this one.
 struct NightsUpdateBanner: View {
-    private let version: String
-    private let storeURL: URL
-    private let onDismiss: () -> Void
-
-    init(version: String, storeURL: URL, onDismiss: @escaping () -> Void) {
-        self.version = version
-        self.storeURL = storeURL
-        self.onDismiss = onDismiss
-    }
+    let version: String
+    let storeURL: URL
+    let onDismiss: () -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: DSSpacing.s) {
@@ -37,11 +31,7 @@ struct NightsUpdateBanner: View {
 
 /// The bar at the foot of Nights when the last sync failed, with the way to try again.
 struct NightsSyncBanner: View {
-    private let onRetry: () -> Void
-
-    init(onRetry: @escaping () -> Void) {
-        self.onRetry = onRetry
-    }
+    let onRetry: () -> Void
 
     var body: some View {
         HStack(spacing: DSSpacing.s) {

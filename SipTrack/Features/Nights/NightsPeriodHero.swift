@@ -19,31 +19,25 @@ nonisolated struct NightsRingValues: Equatable {
 /// The period picker over the ring, with the chosen number in the middle. Tap the number to
 /// choose what it counts; swipe the ring or use the picker to change the period.
 struct NightsPeriodHero: View {
-    private let values: NightsRingValues
-    private let onChoosePeriod: (RingPeriod) -> Void
-    private let onSwipeToPeriod: (RingPeriod) -> Void
-    private let onChooseMetric: (RingMetric) -> Void
-    private let onPickRange: () -> Void
+    let values: NightsRingValues
+    /// A segment of the picker was tapped, the selected one included.
+    let onChoosePeriod: (RingPeriod) -> Void
+    /// The ring was swiped to the next or the previous period.
+    let onSwipeToPeriod: (RingPeriod) -> Void
+    let onChooseMetric: (RingMetric) -> Void
+    /// The custom range under the ring was tapped.
+    let onPickRange: () -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var drawn = false
-    @State private var pull: CGFloat = 0
+    /// How far the ring is off its place under a drag. SwiftUI clears it when the drag ends or
+    /// is taken over.
+    @GestureState private var pull: CGFloat = 0
 
-    /// - Parameters:
-    ///   - onChoosePeriod: A segment of the picker was tapped, the selected one included.
-    ///   - onSwipeToPeriod: The ring was swiped to the next or the previous period.
-    ///   - onPickRange: The custom range under the ring was tapped.
-    init(values: NightsRingValues,
-         onChoosePeriod: @escaping (RingPeriod) -> Void,
-         onSwipeToPeriod: @escaping (RingPeriod) -> Void,
-         onChooseMetric: @escaping (RingMetric) -> Void,
-         onPickRange: @escaping () -> Void) {
-        self.values = values
-        self.onChoosePeriod = onChoosePeriod
-        self.onSwipeToPeriod = onSwipeToPeriod
-        self.onChooseMetric = onChooseMetric
-        self.onPickRange = onPickRange
-    }
+    /// How the ring fills as Nights first comes up, a beat after the screen.
+    private static let fillIn = Animation.spring(response: 0.9, dampingFraction: 0.85).delay(0.15)
+    /// How far a finger moves before it is a drag and not a tap.
+    private static let dragStart: CGFloat = 20
 
     var body: some View {
         VStack(spacing: DSSpacing.m) {
@@ -58,19 +52,20 @@ struct NightsPeriodHero: View {
                 }
                 .buttonStyle(.dsPill)
                 .accessibilityHint("Changes the custom range")
-                .transition(.opacity.combined(with: .move(edge: .top)))
+                .transition(DSMotion.slide(from: .top, reduceMotion: reduceMotion))
             }
         }
         .frame(maxWidth: .infinity)
         .onAppear {
-            withAnimation(reduceMotion ? nil : .spring(response: 0.9, dampingFraction: 0.85).delay(0.15)) {
-                drawn = true
-            }
+            withAnimation(reduceMotion ? nil : Self.fillIn) { drawn = true }
         }
     }
 
-    private var settle: Animation? {
-        reduceMotion ? nil : .spring(response: 0.5, dampingFraction: 0.8)
+    /// A quarter of the drag sideways, less what it took to start it or how far it went up or
+    /// down, whichever is more: the ring moves off from zero, and is back once it is a scroll.
+    static func pull(for drag: CGSize) -> CGFloat {
+        let past = max(0, abs(drag.width) - max(dragStart, abs(drag.height)))
+        return (drag.width < 0 ? -past : past) / 4
     }
 
     private var ring: some View {
@@ -78,15 +73,13 @@ struct NightsPeriodHero: View {
             metricMenu
         }
         .offset(x: pull)
+        // On the finger while it leads, then back with the move the ring's own change takes.
+        .animation(pull == 0 && !reduceMotion ? DSMotion.travel : nil, value: pull)
         // Sideways only, so a scroll that starts on the ring still scrolls.
         .simultaneousGesture(
-            DragGesture(minimumDistance: 20)
-                .onChanged { value in
-                    guard abs(value.translation.width) > abs(value.translation.height) else { return }
-                    pull = value.translation.width / 4
-                }
+            DragGesture(minimumDistance: Self.dragStart)
+                .updating($pull) { value, pull, _ in pull = Self.pull(for: value.translation) }
                 .onEnded { value in
-                    withAnimation(settle) { pull = 0 }
                     let width = value.translation.width
                     guard abs(width) > 40, abs(width) > abs(value.translation.height) else { return }
                     onSwipeToPeriod(values.period.stepped(by: width < 0 ? 1 : -1))
