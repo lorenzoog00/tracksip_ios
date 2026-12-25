@@ -15,6 +15,7 @@ struct NightProgressActions {
 struct NightProgressContent: View {
     let snapshot: NightProgressSnapshot
     let actions: NightProgressActions
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -37,7 +38,7 @@ struct NightProgressContent: View {
                 .padding(.horizontal, DSSpacing.xxs)
                 .padding(.top, DSSpacing.m)
         }
-        .animation(DSMotion.settle, value: [snapshot.bac] + snapshot.timeline.map(\.id))
+        .animation(reduceMotion ? nil : DSMotion.settle, value: [snapshot.bac] + snapshot.timeline.map(\.id))
         .padding(.horizontal, DSSpacing.m)
         .padding(.bottom, DSSpacing.xl)
     }

@@ -6,6 +6,7 @@ import SwiftUI
 struct NightCeilingMeter: View {
     @Binding var targetBAC: Double?
     @Environment(\.playHaptic) private var playHaptic
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @GestureState private var isDragging = false
 
     private static let stages = Array(IntoxicationStage.all.prefix(5))
@@ -92,7 +93,7 @@ struct NightCeilingMeter: View {
         }
         .frame(width: DSSize.sliderThumb, height: DSSize.sliderThumb)
         .offset(x: max(-radius, min(width - radius, x - radius)))
-        .animation(isDragging ? DSMotion.follow : DSMotion.settle, value: targetBAC)
+        .animation(isDragging ? DSMotion.follow : (reduceMotion ? nil : DSMotion.settle), value: targetBAC)
     }
 
     private var labels: some View {

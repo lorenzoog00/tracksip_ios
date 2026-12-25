@@ -72,6 +72,7 @@ struct DrinkPickerScreen: View {
     }
 
     private func pick(_ drink: DrinkType, _ size: ServingSizeOption?) {
+        guard closing == nil else { return }
         closing = model
         onPick(drink, size)
     }
@@ -196,10 +197,8 @@ struct DrinkPickerContent: View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: DSSpacing.xs) {
                 ForEach(DrinkPickerQuery.Filter.allCases, id: \.self) { filter in
-                    Button(filter.label) {
-                        query = DrinkPickerQuery(filter: filter)
-                    }
-                    .buttonStyle(.dsPill(query.filter == filter ? .primary : .neutral))
+                    Button(filter.label) { query = DrinkPickerQuery(filter: filter) }
+                        .buttonStyle(.dsPill(query.filter == filter ? .primary : .neutral))
                 }
             }
         }

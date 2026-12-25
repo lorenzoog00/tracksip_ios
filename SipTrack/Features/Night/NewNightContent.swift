@@ -33,6 +33,7 @@ struct NewNightContent: View {
     @Binding var draft: NewNightDraft
     let actions: Actions
     @FocusState private var nameFocused: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         VStack(spacing: 0) {
@@ -66,7 +67,7 @@ struct NewNightContent: View {
                     }
                 }
                 // Whatever adds or takes a row moves everything under it, so the whole column.
-                .animation(DSMotion.settle, value: [draft.drivingMode, draft.useCountryLimit, draft.targetBAC == nil])
+                .animation(reduceMotion ? nil : DSMotion.settle, value: [draft.drivingMode, draft.useCountryLimit, draft.targetBAC == nil])
                 .dsScreenColumn()
             }
             .scrollDismissesKeyboard(.interactively)
@@ -156,9 +157,7 @@ struct NewNightContent: View {
         DSListGroup {
             ForEach([StomachState.empty, .snack, .fullMeal], id: \.self) { state in
                 let isOn = draft.stomachState == state
-                Button {
-                    draft.stomachState = state
-                } label: {
+                Button { draft.stomachState = state } label: {
                     DSListRow(state.displayName, size: .compact, titleWeight: isOn ? .semibold : .medium,
                               accessory: isOn ? .symbol("checkmark") : .none, leading: {
                         Text(state.emoji)

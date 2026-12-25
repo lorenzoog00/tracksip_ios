@@ -228,8 +228,8 @@ struct NightScreen: View {
         .environment(\.defaultMinListRowHeight, 0)
         .animation(DSMotion.settle, value: items.map(\.id))
         // What the clock brings or takes away: the banners, the time to sober, a level's words.
-        .animation(DSMotion.settle, value: [isOverLimit, reachedCeiling != nil, bac > 0])
-        .animation(DSMotion.settle, value: IntoxicationStage.stage(for: bac).name)
+        .animation(reduceMotion ? nil : DSMotion.settle, value: [isOverLimit, reachedCeiling != nil, bac > 0])
+        .animation(reduceMotion ? nil : DSMotion.settle, value: IntoxicationStage.stage(for: bac).name)
         // With the room under the tab bar, so the glass is one size whether it shows or not.
         .onGeometryChange(for: CGFloat.self, of: { $0.size.height + $0.safeAreaInsets.bottom }) { screenHeight = $0 }
     }
