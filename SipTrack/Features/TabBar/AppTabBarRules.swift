@@ -39,6 +39,8 @@ nonisolated struct AppTabBarTouch: Equatable {
     private(set) var slid = false
     /// The slot the lens last ticked onto under it: letting go there owes no second tick.
     var ticked: Int?
+    /// The lens was under it as it last moved, and keeps close; until then it is on its way.
+    var followed = false
 
     init(x: CGFloat, at time: Date) {
         startX = x
@@ -54,17 +56,30 @@ nonisolated struct AppTabBarTouch: Equatable {
     /// Whether it lifts the mark into the lens: on a tab as it lands, a tap included, and
     /// anywhere once it slides. Under Reduce Motion only a slide does, where a tap would
     /// just flash it. A press on the centre, an action and no tab to rest on, shows as
-    /// pressed instead, for as long as it stays on the centre.
+    /// pressed instead, until it slides off the centre.
     func liftsLens(barWidth: CGFloat, reduceMotion: Bool) -> Bool {
-        let overCenter = AppTabBarLayout.slot(at: x, barWidth: barWidth) == AppTabBarLayout.centerSlot
-        if overCenter, AppTabBarLayout.slot(at: startX, barWidth: barWidth) == AppTabBarLayout.centerSlot { return false }
-        return slid || !(overCenter || reduceMotion)
+        let center = AppTabBarLayout.centerSlot
+        let startedOnCenter = AppTabBarLayout.slot(at: startX, barWidth: barWidth) == center
+        guard slid else { return !startedOnCenter && !reduceMotion }
+        return !(startedOnCenter && AppTabBarLayout.slot(at: x, barWidth: barWidth) == center)
     }
 
     /// The slot letting go now picks, with the tab in slot `open` on screen and the finger
-    /// moving at `speed` points a second along the bar.
+    /// moving at `speed` points a second along the bar. Until it slides that is where it
+    /// came down, as on a button: a tap that slips over its tab's edge is still that tab.
     func slot(open: Int, speed: CGFloat = 0, barWidth: CGFloat) -> Int {
-        AppTabBarLayout.slot(from: startX, to: x, speed: speed, open: open, barWidth: barWidth)
+        guard slid else { return AppTabBarLayout.slot(at: startX, barWidth: barWidth) }
+        return AppTabBarLayout.slot(from: startX, to: x, speed: speed, open: open, barWidth: barWidth)
+    }
+
+    /// The middle of the lens over it: the middle of the tab it came down on until it
+    /// slides, so a tap lifts that tab and has nowhere to go when let go; then under the
+    /// finger, no further than the middle of the first and last tabs, where the lens is as
+    /// far from the bar's end as from its top.
+    func lensX(barWidth: CGFloat) -> CGFloat {
+        func middle(_ slot: Int) -> CGFloat { AppTabBarLayout.slotCenter(slot, barWidth: barWidth) }
+        guard slid else { return middle(AppTabBarLayout.slot(at: startX, barWidth: barWidth)) }
+        return min(max(x, middle(0)), middle(AppTabBarLayout.slots - 1))
     }
 
     /// How fast it leaves the bar: as `measured`, or for a touch that comes and goes in a

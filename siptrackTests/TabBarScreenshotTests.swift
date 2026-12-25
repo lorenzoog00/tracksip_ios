@@ -137,7 +137,9 @@ struct TabBarScreenshotTests {
         let barWidth = screen.width - 2 * inset
 
         for share in [0.1, 0.5, 0.9] {
-            let fingerX = AppTabBarLayout.liftedX(fingerX: barWidth * share, slid: true, barWidth: barWidth)
+            var finger = AppTabBarTouch(x: 0, at: .distantPast)
+            finger.move(to: barWidth * share)
+            let fingerX = finger.lensX(barWidth: barWidth)
             let probe = FrameProbe()
             let view = ZStack(alignment: .topLeading) {
                 Color.black

@@ -141,15 +141,6 @@ nonisolated enum AppTabBarLayout {
         return CGSize(width: lens.width / pill.width, height: lens.height / pill.height)
     }
 
-    /// The middle of the lifted mark for a finger at `fingerX`: on the middle of the slot
-    /// under it until the finger slides, so a tap lifts the tab it lands on and has nowhere
-    /// to go when let go; under the finger once it slides, no further than the middle of
-    /// the first and last tabs, where the lens is as far from the bar's end as from its top.
-    static func liftedX(fingerX: CGFloat, slid: Bool, barWidth: CGFloat) -> CGFloat {
-        guard slid else { return slotCenter(slot(at: fingerX, barWidth: barWidth), barWidth: barWidth) }
-        return min(max(fingerX, slotCenter(0, barWidth: barWidth)), slotCenter(slots - 1, barWidth: barWidth))
-    }
-
     /// How long letting go waits before the lens settles, having been down for `held`.
     static func settleDelay(held: TimeInterval) -> TimeInterval {
         min(liftTime, max(0, liftTime - held))

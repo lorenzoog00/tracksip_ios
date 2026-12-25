@@ -85,6 +85,7 @@ struct AppTabBar: View {
                 var finger = touch.flatMap { $0.startX == value.startLocation.x ? $0 : nil }
                     ?? AppTabBarTouch(x: value.startLocation.x, at: value.time)
                 finger.move(to: value.location.x)
+                finger.followed = lensUp && finger.slid
                 touch = finger
                 // The pill lifts into the lens, and stays up until the finger is gone.
                 guard !lensUp, finger.liftsLens(barWidth: barWidth, reduceMotion: reduceMotion) else { return }
@@ -110,8 +111,9 @@ struct AppTabBar: View {
     }
 
     /// The lens settles back into the pill on the open tab, once it has had the time to lift
-    /// (`AppTabBarLayout.settleDelay`): whichever comes first of the finger letting go and
-    /// the touch being reported over, and when it is cut off too.
+    /// (`AppTabBarLayout.settleDelay`), however the touch ends. `touch` goes first and
+    /// outside the animation: the mark moves to its tab on its own (`mark`), and inside it
+    /// that move would take the place of the lens's wait.
     private func dropLens(at time: Date = .now) {
         let wait = touch.map { AppTabBarLayout.settleDelay(held: time.timeIntervalSince($0.startedAt)) } ?? 0
         touch = nil
@@ -122,7 +124,7 @@ struct AppTabBar: View {
     /// The middle of the mark along the bar: where the finger has it, or on the open tab.
     private var markX: CGFloat {
         guard lensUp, let touch else { return AppTabBarLayout.slotCenter(openSlot, barWidth: barWidth) }
-        return AppTabBarLayout.liftedX(fingerX: touch.x, slid: touch.slid, barWidth: barWidth)
+        return touch.lensX(barWidth: barWidth)
     }
 
     /// The pill behind the open tab, which lifts into the lens under a finger: one shape that
@@ -133,8 +135,8 @@ struct AppTabBar: View {
         if barWidth > 0 {
             AppTabBarLens(isUp: lensUp)
                 .appTabBarMark(isLifted: lensUp, x: markX, barWidth: barWidth)
-                // Close behind a sliding finger; otherwise the one move every selection makes.
-                .animation(reduceMotion ? nil : touch?.slid == true ? DSMotion.follow : DSMotion.snap, value: markX)
+                // Close behind a finger it is under; otherwise the one move every selection makes.
+                .animation(reduceMotion ? nil : touch?.followed == true ? DSMotion.follow : DSMotion.snap, value: markX)
         }
     }
 
@@ -262,8 +264,7 @@ struct AppTabBar: View {
     }
 
     private var pressesCenter: Bool {
-        guard !lensUp, let touch else { return false }
-        return AppTabBarLayout.slot(at: touch.x, barWidth: barWidth) == AppTabBarLayout.centerSlot
+        !lensUp && touch != nil && markSlot == AppTabBarLayout.centerSlot
     }
 
     /// The camera in my night's stage colour (white where none is given); the moon amber.

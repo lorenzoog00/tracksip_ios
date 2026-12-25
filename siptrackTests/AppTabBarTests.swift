@@ -250,29 +250,37 @@ struct AppTabBarTests {
         press.move(to: 190)
         #expect(press.slid)
         #expect(!press.liftsLens(barWidth: width, reduceMotion: false))
-        // Off the centre, the lens comes up where letting go would pick: a slip onto Search
-        // without sliding, or a slide there.
+        // Off the centre, the lens comes up under it.
+        press.move(to: 230)
+        #expect(press.liftsLens(barWidth: width, reduceMotion: false))
+        // A slip over the centre's edge that is no slide is still the press it began as.
         var slip = AppTabBarTouch(x: 212, at: .distantPast)
         slip.move(to: 220)
         #expect(!slip.slid)
-        #expect(slip.liftsLens(barWidth: width, reduceMotion: false))
-        press.move(to: 230)
-        #expect(press.liftsLens(barWidth: width, reduceMotion: false))
+        #expect(!slip.liftsLens(barWidth: width, reduceMotion: false))
+        #expect(slip.slot(open: 0, barWidth: width) == AppTabBarLayout.centerSlot)
         // A slide that began on a tab takes its lens over the centre.
         var slide = AppTabBarTouch(x: 111, at: .distantPast)
         slide.move(to: 181)
         #expect(slide.liftsLens(barWidth: width, reduceMotion: false))
     }
 
+    /// The middle of the lens for a finger that came down at `start` and is now at `x`.
+    private func lensX(from start: CGFloat, to x: CGFloat, barWidth: CGFloat) -> CGFloat {
+        var finger = AppTabBarTouch(x: start, at: .distantPast)
+        finger.move(to: x)
+        return finger.lensX(barWidth: barWidth)
+    }
+
     @Test func theLensSitsUnderASlidingFingerAndStopsInsideTheEnds() {
         let width: CGFloat = 362
         let lens = AppTabBarLayout.lensSize(barWidth: width)
         // Centred on a finger over Search.
-        #expect(AppTabBarLayout.liftedX(fingerX: 251, slid: true, barWidth: width) == 251)
+        #expect(lensX(from: 41, to: 251, barWidth: width) == 251)
         // As far from either end of the bar as from its top.
         let edge = (AppTabBarLayout.height - lens.height) / 2
-        let first = AppTabBarLayout.liftedX(fingerX: 0, slid: true, barWidth: width)
-        let last = AppTabBarLayout.liftedX(fingerX: 900, slid: true, barWidth: width)
+        let first = lensX(from: 41, to: 0, barWidth: width)
+        let last = lensX(from: 41, to: 900, barWidth: width)
         #expect(abs(first - lens.width / 2 - edge) < 0.001)
         #expect(abs(last + lens.width / 2 - (width - edge)) < 0.001)
         // On the end tabs it has nowhere to move to: it lifts where the pill is.
@@ -283,9 +291,28 @@ struct AppTabBarTests {
     /// Five 70 pt slots after 6 pt: Nights is 76 to 146, its middle 111.
     @Test func aTapLiftsTheMarkOnItsTabAndASlideBringsItUnderTheFinger() {
         let width: CGFloat = 362
-        #expect(abs(AppTabBarLayout.liftedX(fingerX: 84, slid: false, barWidth: width) - 111) < 0.001)
-        #expect(abs(AppTabBarLayout.liftedX(fingerX: 140, slid: false, barWidth: width) - 111) < 0.001)
-        #expect(AppTabBarLayout.liftedX(fingerX: 140, slid: true, barWidth: width) == 140)
+        #expect(abs(lensX(from: 84, to: 84, barWidth: width) - 111) < 0.001)
+        #expect(abs(lensX(from: 140, to: 140, barWidth: width) - 111) < 0.001)
+        #expect(lensX(from: 111, to: 140, barWidth: width) == 140)
+    }
+
+    /// Social ends and Nights begins at 76.
+    @Test func aTouchStaysOnTheTabItCameDownOnUntilItSlides() {
+        let width: CGFloat = 362
+        for open in [0, 3] {
+            var slip = AppTabBarTouch(x: 70, at: .distantPast)
+            slip.move(to: 79)
+            // Over the edge onto Nights, but no slide: still Social, and the lens stays on it
+            // instead of going to Nights and back.
+            #expect(!slip.slid)
+            #expect(slip.slot(open: open, barWidth: width) == 0)
+            #expect(abs(slip.lensX(barWidth: width) - AppTabBarLayout.slotCenter(0, barWidth: width)) < 0.001)
+            // Sliding, it is on the tab under it, and the lens comes under the finger.
+            slip.move(to: 83)
+            #expect(slip.slid)
+            #expect(slip.slot(open: open, barWidth: width) == 1)
+            #expect(slip.lensX(barWidth: width) == 83)
+        }
     }
 
     @Test func theSettleWaitsOutWhatIsLeftOfTheLift() {
