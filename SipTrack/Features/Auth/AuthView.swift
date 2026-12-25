@@ -100,7 +100,7 @@ struct AuthView: View {
                     Task {
                         session.shouldShowAuth = false
                         showVerification = false
-                        dismiss()
+                        close()
                     }
                 },
                 onChangeEmail: {
@@ -174,6 +174,9 @@ struct AuthView: View {
                        isSignUp: isSignUp, isLoading: isLoading)
     }
 
+    /// Signed in. From the welcome the next screen fades in over the form, which stays put.
+    private func close() { if showsProviders { dismiss() } }
+
     private func submit() async {
         focused = nil
         isLoading = true; errorMsg = nil
@@ -189,7 +192,7 @@ struct AuthView: View {
             } else {
                 try await session.signIn(email: address, password: password)
                 session.shouldShowAuth = false
-                dismiss()
+                close()
             }
         } catch {
             if (error as NSError).domain == "FirebaseManager", (error as NSError).code == 17095 {

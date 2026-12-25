@@ -303,6 +303,7 @@ struct RootView: View {
             // moment it is taken out, so its own fade out would be a cut to black.
             if screen == .welcome || keepsWelcome {
                 WelcomeView().transition(.asymmetric(insertion: fade, removal: .identity))
+                    .accessibilityHidden(screen != .welcome)
             }
             switch screen {
             case .loadingLocalData, .restoringProfile:
@@ -342,7 +343,7 @@ struct RootView: View {
         .onChange(of: screen, initial: true) { _, now in
             if now != .onboarding { followsRestore = now == .restoringProfile }
         }
-        .task(id: screen) {
+        .task(id: screen == .welcome) {
             if screen != .welcome { try? await clock.sleep(for: .milliseconds(300)) }
             if !Task.isCancelled { keepsWelcome = screen == .welcome }
         }
