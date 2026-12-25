@@ -141,13 +141,6 @@ nonisolated enum AppTabBarLayout {
         return CGSize(width: lens.width / pill.width, height: lens.height / pill.height)
     }
 
-    /// Whether a finger landing lifts the mark at once. Not on the centre, an action and no
-    /// tab to rest on, where it shows as pressed; nor under Reduce Motion, where a tap would
-    /// only flash it. There the lens waits for a slide.
-    static func liftsOnTouch(overCenter: Bool, reduceMotion: Bool) -> Bool {
-        !overCenter && !reduceMotion
-    }
-
     /// The middle of the lifted mark for a finger at `fingerX`: on the middle of the slot
     /// under it until the finger slides, so a tap lifts the tab it lands on and has nowhere
     /// to go when let go; under the finger once it slides, no further than the middle of

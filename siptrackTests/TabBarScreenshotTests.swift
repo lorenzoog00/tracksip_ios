@@ -267,7 +267,7 @@ struct TabBarScreenshotTests {
             friendsOut: true,
             nudgesPhoto: nudgesPhoto,
             centerHint: "",
-            onTap: { _ in },
+            onTap: { _, _ in },
             onCenter: {}
         )
     }

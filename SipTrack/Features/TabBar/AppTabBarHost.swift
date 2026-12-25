@@ -139,10 +139,10 @@ struct AppTabBarHost: ViewModifier {
             .accessibilityHidden(true)
     }
 
-    private func tap(_ tab: AppTab) {
+    private func tap(_ tab: AppTab, ticked: Bool) {
         switch AppTabTap.action(tapped: tab, selected: router.selectedTab) {
         case .select:
-            playHaptic(.selection)
+            if !ticked { playHaptic(.selection) }
             router.selectedTab = tab
         case .reselect:
             playHaptic(.light)
@@ -187,7 +187,7 @@ private struct AppTabBarSlot: View {
     let shown: Bool
     let margin: CGFloat
     let reduceMotion: Bool
-    let onTap: (AppTab) -> Void
+    let onTap: (AppTab, Bool) -> Void
     let onCenter: () -> Void
 
     var body: some View {

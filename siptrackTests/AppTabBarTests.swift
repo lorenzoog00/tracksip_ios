@@ -230,12 +230,38 @@ struct AppTabBarTests {
         #expect(AppTabBarLayout.markScale(lifted: true, barWidth: 0) == CGSize(width: 1, height: 1))
     }
 
+    /// Five 70 pt slots after 6 pt: Nights is 76 to 146, the centre 146 to 216.
     @Test func theMarkLiftsAsAFingerLandsOnATab() {
-        #expect(AppTabBarLayout.liftsOnTouch(overCenter: false, reduceMotion: false))
-        // The centre shows as pressed instead, until the finger slides off it.
-        #expect(!AppTabBarLayout.liftsOnTouch(overCenter: true, reduceMotion: false))
-        // Reduce Motion: a tap moves the pill and lifts nothing.
-        #expect(!AppTabBarLayout.liftsOnTouch(overCenter: false, reduceMotion: true))
+        let width: CGFloat = 362
+        var onNights = AppTabBarTouch(x: 111, at: .distantPast)
+        #expect(onNights.liftsLens(barWidth: width, reduceMotion: false))
+        // Reduce Motion: a tap moves the pill and lifts nothing. A slide still brings the lens.
+        #expect(!onNights.liftsLens(barWidth: width, reduceMotion: true))
+        onNights.move(to: 130)
+        #expect(onNights.liftsLens(barWidth: width, reduceMotion: true))
+    }
+
+    @Test func aPressOnTheCentreLiftsNothingUntilItLeavesTheCentre() {
+        let width: CGFloat = 362
+        var press = AppTabBarTouch(x: 170, at: .distantPast)
+        #expect(!press.liftsLens(barWidth: width, reduceMotion: false))
+        // A thumb that rolls further than a slide takes, still on the centre: it used to
+        // send the lens across the bar from the open tab.
+        press.move(to: 190)
+        #expect(press.slid)
+        #expect(!press.liftsLens(barWidth: width, reduceMotion: false))
+        // Off the centre, the lens comes up where letting go would pick: a slip onto Search
+        // without sliding, or a slide there.
+        var slip = AppTabBarTouch(x: 212, at: .distantPast)
+        slip.move(to: 220)
+        #expect(!slip.slid)
+        #expect(slip.liftsLens(barWidth: width, reduceMotion: false))
+        press.move(to: 230)
+        #expect(press.liftsLens(barWidth: width, reduceMotion: false))
+        // A slide that began on a tab takes its lens over the centre.
+        var slide = AppTabBarTouch(x: 111, at: .distantPast)
+        slide.move(to: 181)
+        #expect(slide.liftsLens(barWidth: width, reduceMotion: false))
     }
 
     @Test func theLensSitsUnderASlidingFingerAndStopsInsideTheEnds() {
@@ -262,7 +288,7 @@ struct AppTabBarTests {
         #expect(AppTabBarLayout.liftedX(fingerX: 140, slid: true, barWidth: width) == 140)
     }
 
-    @Test func aQuickTapShowsTheLiftBeforeItSettles() {
+    @Test func theSettleWaitsOutWhatIsLeftOfTheLift() {
         // Let go at once, the mark still gets its time up.
         #expect(AppTabBarLayout.settleDelay(held: 0) == AppTabBarLayout.liftTime)
         #expect(abs(AppTabBarLayout.settleDelay(held: 0.07) - (AppTabBarLayout.liftTime - 0.07)) < 0.001)

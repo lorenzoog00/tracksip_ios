@@ -37,6 +37,8 @@ nonisolated struct AppTabBarTouch: Equatable {
     private(set) var x: CGFloat
     /// It has moved along the bar, so it is no tap.
     private(set) var slid = false
+    /// The slot the lens last ticked onto under it: letting go there owes no second tick.
+    var ticked: Int?
 
     init(x: CGFloat, at time: Date) {
         startX = x
@@ -47,6 +49,16 @@ nonisolated struct AppTabBarTouch: Equatable {
     mutating func move(to newX: CGFloat) {
         x = newX
         if abs(newX - startX) > AppTabBarLayout.slideDistance { slid = true }
+    }
+
+    /// Whether it lifts the mark into the lens: on a tab as it lands, a tap included, and
+    /// anywhere once it slides. Under Reduce Motion only a slide does, where a tap would
+    /// just flash it. A press on the centre, an action and no tab to rest on, shows as
+    /// pressed instead, for as long as it stays on the centre.
+    func liftsLens(barWidth: CGFloat, reduceMotion: Bool) -> Bool {
+        let overCenter = AppTabBarLayout.slot(at: x, barWidth: barWidth) == AppTabBarLayout.centerSlot
+        if overCenter, AppTabBarLayout.slot(at: startX, barWidth: barWidth) == AppTabBarLayout.centerSlot { return false }
+        return slid || !(overCenter || reduceMotion)
     }
 
     /// The slot letting go now picks, with the tab in slot `open` on screen and the finger
