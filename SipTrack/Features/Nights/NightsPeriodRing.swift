@@ -1,8 +1,7 @@
 import SwiftUI
 
-/// The chosen number over the chosen period, read from the nights for `NightsPeriodHero`,
-/// the running night included. It keeps the choices and the custom range, and presents the
-/// range's sheet.
+/// The chosen number over the chosen period, from the nights and the running one, for
+/// `NightsPeriodHero`. It keeps the choices and the custom range, and presents its sheet.
 struct NightsPeriodRing: View {
     @Environment(NightStore.self) private var nights
     @Environment(ProfileStore.self) private var profile
@@ -33,7 +32,8 @@ struct NightsPeriodRing: View {
             onChooseMetric: { chooseMetric($0) },
             onPickRange: { picking = true }
         )
-        .animation(move, value: [customFrom, customTo])
+        // By day: a range never chosen has the time of each redraw in it, and would always move.
+        .animation(move, value: period == .custom ? [range.from, range.to] : [])
         .sheet(isPresented: $picking) {
             NightsRangePicker(from: $customFrom, to: $customTo)
         }
