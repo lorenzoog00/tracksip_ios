@@ -1,15 +1,22 @@
 import SwiftUI
 
-/// A light press: dims and shrinks a touch in its first frame and eases back when let go
-/// (`DSMotion.press`), without the shrink under Reduce Motion. The live night pill, the
-/// activity bell and the night camera; the tab bar's centre button copies it.
-struct HubCardPressStyle: ButtonStyle {
+/// A card or pill under a finger: dimmer and a touch smaller in its first frame, eased back
+/// when let go (`DSMotion.press`). It does not shrink under Reduce Motion.
+struct DSPressEffect: ViewModifier {
+    let isPressed: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    func body(content: Content) -> some View {
+        // Only these two: what the tap changes inside the control does not ride along.
+        content.animation(DSMotion.press(isPressed)) {
+            $0.opacity(isPressed ? 0.8 : 1).scaleEffect(isPressed && !reduceMotion ? 0.96 : 1)
+        }
+    }
+}
+
+/// `DSPressEffect` for a button: the live night pill, the activity bell, the night camera.
+struct HubCardPressStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .opacity(configuration.isPressed ? 0.8 : 1)
-            .scaleEffect(configuration.isPressed && !reduceMotion ? 0.96 : 1)
-            .animation(configuration.isPressed ? nil : DSMotion.press, value: configuration.isPressed)
+        configuration.label.modifier(DSPressEffect(isPressed: configuration.isPressed))
     }
 }
