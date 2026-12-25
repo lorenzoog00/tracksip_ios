@@ -88,7 +88,7 @@ struct DesignSystemTests {
         // Going down nothing animates, so the dim is whole in the frame the finger lands:
         // an ease has done a fifth of its way after one frame, and a quick tap is over.
         #expect(DSMotion.press(true) == nil)
-        #expect(DSMotion.press(false) != nil)
+        #expect(DSMotion.press(false) == .easeOut(duration: 0.15))
     }
 
     @Test func aSmallControlTakesTouchesOutToTheMinimum() {
