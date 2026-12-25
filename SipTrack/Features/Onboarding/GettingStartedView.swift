@@ -140,8 +140,7 @@ struct GettingStartedView: View {
             if isExpanded {
                 VStack(alignment: .leading, spacing: DSSpacing.s) {
                     Text(step.explanation)
-                        .dsText(.body)
-                        .foregroundStyle(DSColor.textSecondary)
+                        .dsText(.body, color: DSColor.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)
                     links(for: step)
                     if !isComplete {
@@ -209,19 +208,16 @@ struct GettingStartedView: View {
     private var celebration: some View {
         VStack(spacing: DSSpacing.m) {
             Image(systemName: "checkmark.seal.fill")
-                .dsText(.display)
-                .foregroundStyle(DSColor.success)
+                .dsText(.display, color: DSColor.success)
                 .padding(DSSpacing.l)
                 .background(DSColor.surfaceRaised, in: Circle())
                 .accessibilityHidden(true)
             Text("You did it!")
-                .dsText(.largeTitle)
-                .foregroundStyle(DSColor.textPrimary)
+                .dsText(.largeTitle, color: DSColor.textPrimary)
                 .accessibilityAddTraits(.isHeader)
                 .accessibilityFocused($celebrationFocused)
             Text("Your setup is complete. Tracksip is ready for your next night out.")
-                .dsText(.body)
-                .foregroundStyle(DSColor.textSecondary)
+                .dsText(.body, color: DSColor.textSecondary)
             Button("Done") { dismiss() }
                 .buttonStyle(.dsPrimary)
         }

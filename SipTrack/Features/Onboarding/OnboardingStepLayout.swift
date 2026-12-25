@@ -83,13 +83,11 @@ struct OnboardingHeading: View {
     var body: some View {
         VStack(alignment: .leading, spacing: DSSpacing.xs) {
             Text(title)
-                .dsText(.largeTitle)
-                .foregroundStyle(DSColor.textPrimary)
+                .dsText(.largeTitle, color: DSColor.textPrimary)
                 .accessibilityAddTraits(.isHeader)
             if let message {
                 Text(message)
-                    .dsText(.body)
-                    .foregroundStyle(DSColor.textSecondary)
+                    .dsText(.body, color: DSColor.textSecondary)
             }
         }
         .fixedSize(horizontal: false, vertical: true)
@@ -252,8 +250,7 @@ struct OnboardingFieldError: View {
 
     var body: some View {
         Label(text, systemImage: "exclamationmark.circle.fill")
-            .dsText(.footnote)
-            .foregroundStyle(DSColor.danger)
+            .dsText(.footnote, color: DSColor.danger)
             .fixedSize(horizontal: false, vertical: true)
     }
 }

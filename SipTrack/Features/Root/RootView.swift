@@ -27,6 +27,8 @@ struct RootView: View {
     @State private var isCovered = true
     /// The last screen that wasn't onboarding was the cloud restore.
     @State private var followsRestore = false
+    /// The welcome is up, or under the screen fading in over it.
+    @State private var keepsWelcome = false
     /// A lock-screen camera tap waiting for the app to finish coming to the front.
     @State private var pendingCamera: CameraRequest?
 
@@ -297,11 +299,15 @@ struct RootView: View {
         // inside a new screen glides into its place.
         let fade: AnyTransition = isCovered ? .identity : .opacity.animation(DSMotion.fade)
         ZStack {
+            // Whole until the next screen covers it: a navigation stack draws nothing from the
+            // moment it is taken out, so its own fade out would be a cut to black.
+            if screen == .welcome || keepsWelcome {
+                WelcomeView().transition(.asymmetric(insertion: fade, removal: .identity))
+            }
             switch screen {
             case .loadingLocalData, .restoringProfile:
                 RestoringProfileView().transition(fade)
-            case .welcome:
-                WelcomeView().transition(fade)
+            case .welcome: EmptyView()
             case .onboarding:
                 // On top and whole from its first frame after a restore: the same spinner page
                 // fading over itself would blink. Its own fade into step one is the only one.
@@ -335,6 +341,10 @@ struct RootView: View {
         }
         .onChange(of: screen, initial: true) { _, now in
             if now != .onboarding { followsRestore = now == .restoringProfile }
+        }
+        .task(id: screen) {
+            if screen != .welcome { try? await clock.sleep(for: .milliseconds(300)) }
+            if !Task.isCancelled { keepsWelcome = screen == .welcome }
         }
         .preferredColorScheme(.dark)
         // "Night over", over the tabs and their bars. Under the notices: a warning covers it.

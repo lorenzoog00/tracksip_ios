@@ -54,12 +54,10 @@ struct WelcomeView: View {
                 Image("LaunchLogo")
                     .accessibilityHidden(true)
                 Text("Tracksip")
-                    .dsText(.largeTitle)
-                    .foregroundStyle(DSColor.textPrimary)
+                    .dsText(.largeTitle, color: DSColor.textPrimary)
                     .accessibilityAddTraits(.isHeader)
                 Text("Track your nights, pace yourself and share the good moments with friends.")
-                    .dsText(.body)
-                    .foregroundStyle(DSColor.textSecondary)
+                    .dsText(.body, color: DSColor.textSecondary)
                     .multilineTextAlignment(.center)
             }
             VStack(alignment: .leading, spacing: DSSpacing.s) {
@@ -68,8 +66,7 @@ struct WelcomeView: View {
                     HStack(spacing: DSSpacing.s) {
                         DSIconTile(systemName: feature.icon)
                         Text(feature.text)
-                            .dsText(.body)
-                            .foregroundStyle(DSColor.textPrimary)
+                            .dsText(.body, color: DSColor.textPrimary)
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
                 }
@@ -107,8 +104,7 @@ struct WelcomeView: View {
             .disabled(isLoading)
 
             Text(legal)
-                .dsText(.footnote)
-                .foregroundStyle(DSColor.textTertiary)
+                .dsText(.footnote, color: DSColor.textTertiary)
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
         }
