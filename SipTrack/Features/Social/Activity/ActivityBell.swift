@@ -37,20 +37,14 @@ private struct ActivityBellFace: View {
     let rings: Int
     let reduceMotion: Bool
 
-    /// The bell's tilt in degrees, and the count's scale.
-    private nonisolated struct Ring {
-        var angle: Double = 0
-        var scale: CGFloat = 1
-    }
-
     var body: some View {
         Image(systemName: "bell.fill")
             .dsText(.body, weight: .semibold)
             .dynamicTypeSize(.large)
-            .keyframeAnimator(initialValue: Ring(), trigger: rings) { bell, ring in
-                bell.rotationEffect(.degrees(ring.angle), anchor: .top)
+            .keyframeAnimator(initialValue: 0.0, trigger: rings) { bell, angle in
+                bell.rotationEffect(.degrees(angle), anchor: .top)
             } keyframes: { _ in
-                KeyframeTrack(\.angle) {
+                KeyframeTrack {
                     LinearKeyframe(reduceMotion ? 0 : 14, duration: 0.1, timingCurve: .easeOut)
                     LinearKeyframe(reduceMotion ? 0 : -14, duration: 0.15, timingCurve: .easeInOut)
                     LinearKeyframe(reduceMotion ? 0 : 7, duration: 0.13, timingCurve: .easeInOut)
@@ -64,16 +58,17 @@ private struct ActivityBellFace: View {
                 // On the overlay, which is always there, so the count that arrives with the
                 // ring pops too.
                 badge
-                    .keyframeAnimator(initialValue: Ring(), trigger: rings) { content, ring in
-                        content.scaleEffect(ring.scale)
+                    .keyframeAnimator(initialValue: 1.0, trigger: rings) { content, scale in
+                        content.scaleEffect(scale)
                     } keyframes: { _ in
-                        KeyframeTrack(\.scale) {
+                        KeyframeTrack {
                             LinearKeyframe(reduceMotion ? 1 : 1.25, duration: 0.15, timingCurve: .easeOut)
                             LinearKeyframe(1, duration: 0.25, timingCurve: .easeInOut)
                         }
                     }
                     .offset(x: 6, y: -4)
             }
+            .animation(DSMotion.fade, value: count > 0)
             .frame(width: ActivityBellButton.touchSize, height: ActivityBellButton.touchSize)
             .contentShape(Rectangle())
     }
@@ -81,7 +76,7 @@ private struct ActivityBellFace: View {
     @ViewBuilder
     private var badge: some View {
         if count > 0 {
-            ActivityBadge(count: count)
+            ActivityBadge(count: count).transition(.opacity)
         }
     }
 }
