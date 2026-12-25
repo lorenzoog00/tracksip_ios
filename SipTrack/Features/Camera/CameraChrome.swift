@@ -72,12 +72,6 @@ struct CameraTopBar<Leading: View, Trailing: View>: View {
     }
 }
 
-extension CameraTopBar where Trailing == EmptyView {
-    init(title: String? = nil, @ViewBuilder leading: () -> Leading) {
-        self.init(title: title, leading: leading, trailing: { EmptyView() })
-    }
-}
-
 /// An icon on the camera's black, without a fill: close, discard, flash. It keeps one size,
 /// like a navigation bar's.
 struct CameraGlyphButton: View {
@@ -91,6 +85,8 @@ struct CameraGlyphButton: View {
             Image(systemName: systemName)
                 .dsText(.title, weight: .semibold, color: tint)
                 .dynamicTypeSize(.large)
+                .contentTransition(.symbolEffect(.replace))
+                .animation(DSMotion.fade, value: systemName)
                 .frame(width: DSSize.touchTarget, height: DSSize.touchTarget)
                 .contentShape(Rectangle())
         }
@@ -168,17 +164,11 @@ struct PhotoStampLabel: View {
 
     /// The stamp's text in white, its BAC part in the stage colour.
     static func text(_ stamp: PhotoStamp) -> AttributedString {
-        let full = stamp.text
-        var plain = AttributedString(full)
-        plain.foregroundColor = DSColor.textPrimary
-        guard let bac = stamp.bac else { return plain }
-        let value = BACFormat.percent(bac)
-        guard full.hasSuffix(value) else { return plain }
-        var result = AttributedString(String(full.dropLast(value.count)))
-        result.foregroundColor = DSColor.textPrimary
-        var bacPart = AttributedString(value)
-        bacPart.foregroundColor = IntoxicationStage.stage(for: bac).color
-        result += bacPart
-        return result
+        var text = AttributedString(stamp.text)
+        text.foregroundColor = DSColor.textPrimary
+        if let bac = stamp.bac, let end = text.range(of: BACFormat.percent(bac), options: .backwards) {
+            text[end].foregroundColor = IntoxicationStage.stage(for: bac).color
+        }
+        return text
     }
 }

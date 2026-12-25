@@ -22,6 +22,8 @@ struct NightCameraContent: View {
         /// The one-time "photos now post" notice, over everything but Close.
         var noticeOwed = false
         var canShoot = true
+        /// A shot is out: the shutter waits for it at full strength, not dimmed as if broken.
+        var isCapturing = false
         var hasFront = true
         var isFlashOn = false
         var isFlashAvailable = true
@@ -56,7 +58,8 @@ struct NightCameraContent: View {
                     .transition(.opacity)
             }
         }
-        .animation(.easeOut(duration: 0.2), value: model.noticeOwed)
+        .animation(DSMotion.fade, value: model.noticeOwed)
+        .animation(DSMotion.fade, value: model.stage)
     }
 
     @ViewBuilder
@@ -132,8 +135,10 @@ struct NightCameraContent: View {
                     .padding(.vertical, DSSpacing.xs)
                     .background(DSColor.scrim, in: Capsule())
                     .frame(width: size.width, height: size.height)
+                    .transition(.opacity)
             }
         }
+        .animation(DSMotion.fade, value: model.isPaused)
         .frame(width: size.width, height: size.height)
     }
 
@@ -153,7 +158,8 @@ struct NightCameraContent: View {
             }
             .buttonStyle(HubCardPressStyle())
             .disabled(!model.canShoot)
-            .opacity(model.canShoot ? 1 : DSOpacity.disabled)
+            .opacity(model.canShoot || model.isCapturing ? 1 : DSOpacity.disabled)
+            .animation(DSMotion.fade, value: model.canShoot)
             .accessibilityLabel("Take photo")
             if model.hasFront {
                 Button(action: actions.swap) {
@@ -168,8 +174,10 @@ struct NightCameraContent: View {
                 .accessibilityLabel("Swap cameras")
                 .frame(maxWidth: .infinity, alignment: .trailing)
                 .padding(.trailing, DSSpacing.m)
+                .transition(.opacity)
             }
         }
+        .animation(DSMotion.fade, value: model.hasFront)
     }
 
     /// Under Close. At the largest text sizes on a small phone it scrolls, so its button can

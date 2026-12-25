@@ -18,6 +18,7 @@ struct DrinksContent: View {
     /// Arrived from Getting Started to set calories: the way into each form is outlined.
     let highlightsCalories: Bool
     let actions: DrinksActions
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         List {
@@ -35,11 +36,15 @@ struct DrinksContent: View {
         .contentMargins(.top, DSSpacing.xs, for: .scrollContent)
         .environment(\.defaultMinListRowHeight, DSSize.row)
         .overlay {
-            if rows.isEmpty {
-                DSEmptyState(systemImage: filter == .favorites ? "heart" : "wineglass",
-                             title: filter == .favorites ? String(localized: "No favorites yet") : String(localized: "No drinks here"),
-                             message: filter == .favorites ? String(localized: "Tap the heart on a drink to keep it here.") : nil)
+            ZStack {
+                if rows.isEmpty {
+                    DSEmptyState(systemImage: filter == .favorites ? "heart" : "wineglass",
+                                 title: filter == .favorites ? String(localized: "No favorites yet") : String(localized: "No drinks here"),
+                                 message: filter == .favorites ? String(localized: "Tap the heart on a drink to keep it here.") : nil)
+                        .transition(.opacity)
+                }
             }
+            .animation(DSMotion.fade, value: rows.isEmpty)
         }
         .safeAreaInset(edge: .top, spacing: 0) {
             VStack(alignment: .leading, spacing: DSSpacing.xs) {
@@ -67,81 +72,71 @@ struct DrinksContent: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
-                Button(action: actions.create) {
-                    Image(systemName: "plus")
-                }
-                .accessibilityLabel("New drink")
+                Button("New drink", systemImage: "plus", action: actions.create)
             }
         }
     }
 
     private var pills: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: DSSpacing.xs) {
-                ForEach(DrinkFilter.allCases, id: \.self) { option in
-                    Button(option.title) {
-                        filter = option
+        ScrollViewReader { scroll in
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: DSSpacing.xs) {
+                    ForEach(DrinkFilter.allCases, id: \.self) { option in
+                        Button(option.title) {
+                            filter = option
+                            withAnimation(reduceMotion ? nil : DSMotion.scroll) { scroll.scrollTo(option, anchor: .center) }
+                        }
+                        .buttonStyle(.dsPill(option == filter ? .primary : .neutral))
+                        .accessibilityAddTraits(option == filter ? .isSelected : [])
                     }
-                    .buttonStyle(.dsPill(option == filter ? .primary : .neutral))
-                    .accessibilityAddTraits(option == filter ? .isSelected : [])
                 }
+                // The pills alone: the list under them changes at once.
+                .animation(DSMotion.fade, value: filter)
+                .padding(.horizontal, DSSpacing.m)
             }
-            .padding(.horizontal, DSSpacing.m)
         }
     }
 
     private func rowView(_ row: DrinkRowItem) -> some View {
-        DSListRow(row.name, subtitle: Text(row.detail),
-                  leading: { DSIconTile(systemName: row.icon) },
-                  trailing: {
-                      HStack(spacing: DSSpacing.xs) {
-                          rowButton(row.isFavorite ? "heart.fill" : "heart", style: .body, weight: .medium,
-                                    color: row.isFavorite ? DSColor.textPrimary : DSColor.textTertiary,
-                                    label: row.isFavorite ? String(localized: "Remove \(row.name) from Favorites")
-                                                          : String(localized: "Add \(row.name) to Favorites")) {
-                              actions.favorite(row.id)
-                          }
-                          rowButton("chevron.right", style: .footnote, weight: .semibold, color: DSColor.textTertiary,
-                                    label: String(localized: "Edit \(row.name)")) {
-                              actions.edit(row.id)
-                          }
-                          .guideHighlight(highlightsCalories, radius: DSRadius.inner)
-                      }
-                  })
-            .contentShape(Rectangle())
-            .onTapGesture { actions.edit(row.id) }
-            .contextMenu {
-                Button {
-                    actions.edit(row.id)
-                } label: {
-                    Label("Edit", systemImage: "pencil")
+        let favoriteLabel = row.isFavorite ? String(localized: "Remove \(row.name) from Favorites")
+                                           : String(localized: "Add \(row.name) to Favorites")
+        return Button { actions.edit(row.id) } label: {
+            DSListRow(row.name, subtitle: Text(row.detail)) {
+                DSIconTile(systemName: row.icon)
+            } trailing: {
+                HStack(spacing: DSSpacing.xs) {
+                    Button { actions.favorite(row.id) } label: {
+                        glyph(row.isFavorite ? "heart.fill" : "heart", style: .body, weight: .medium,
+                              color: row.isFavorite ? DSColor.textPrimary : DSColor.textTertiary)
+                    }
+                    .buttonStyle(DSPlainButtonStyle())
+                    glyph("chevron.right", style: .footnote, weight: .semibold, color: DSColor.textTertiary)
+                        .guideHighlight(highlightsCalories, radius: DSRadius.inner)
                 }
-                Button {
-                    actions.favorite(row.id)
-                } label: {
-                    Label(row.isFavorite ? "Remove from Favorites" : "Add to Favorites",
-                          systemImage: row.isFavorite ? "heart.slash" : "heart")
-                }
-                Button(role: .destructive) {
-                    actions.delete(row.id)
-                } label: {
-                    Label(row.isPreset ? "Reset to Default" : "Delete", systemImage: "trash")
-                }
+                .accessibilityHidden(true)
             }
+        }
+        .buttonStyle(.dsListRow)
+        // The heart, for VoiceOver: a button's label reads as one element.
+        .accessibilityActions { Button(favoriteLabel) { actions.favorite(row.id) } }
+        .contextMenu {
+            Button("Edit", systemImage: "pencil") { actions.edit(row.id) }
+            Button(row.isFavorite ? "Remove from Favorites" : "Add to Favorites",
+                   systemImage: row.isFavorite ? "heart.slash" : "heart") { actions.favorite(row.id) }
+            Button(row.isPreset ? "Reset to Default" : "Delete", systemImage: "trash", role: .destructive) {
+                actions.delete(row.id)
+            }
+        }
     }
 
-    /// A glyph at the end of a row that does one thing; it keeps its size at every text size.
-    private func rowButton(_ systemName: String, style: DSTextStyle, weight: Font.Weight, color: Color,
-                           label: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Image(systemName: systemName)
-                .dsText(style, weight: weight)
-                .dynamicTypeSize(.large)
-                .foregroundStyle(color)
-                .frame(width: DSSize.iconTile, height: DSSize.iconTile)
-                .dsTouchTarget(width: DSSize.iconTile, height: DSSize.iconTile)
-        }
-        .buttonStyle(DSPlainButtonStyle())
-        .accessibilityLabel(label)
+    /// A glyph at the end of a row; it keeps its size at every text size.
+    private func glyph(_ systemName: String, style: DSTextStyle, weight: Font.Weight, color: Color) -> some View {
+        Image(systemName: systemName)
+            .dsText(style, weight: weight)
+            .dynamicTypeSize(.large)
+            .contentTransition(.symbolEffect(.replace))
+            .foregroundStyle(color)
+            .frame(width: DSSize.iconTile, height: DSSize.iconTile)
+            .dsTouchTarget(width: DSSize.iconTile, height: DSSize.iconTile)
     }
 }

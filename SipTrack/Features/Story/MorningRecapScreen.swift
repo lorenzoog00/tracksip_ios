@@ -25,6 +25,8 @@ struct MorningRecapScreen: View {
     @Environment(\.dismiss) private var dismiss
     @State private var model: MorningRecapContent.Model?
     @State private var loaded = false
+    /// On its way back: the tab bar comes in with the page under the recap, not after it.
+    @State private var closing = false
     @State private var sharing: RecapVideoRequest?
     /// What the video does with each photo's small one, as edited on the recap.
     @State private var edits: [String: RecapShotEdit] = [:]
@@ -51,7 +53,7 @@ struct MorningRecapScreen: View {
         .toolbar(.hidden, for: .navigationBar)
         .statusBarHidden()
         // Full screen, like the night screen: no tab bar over the recap.
-        .hidesAppTabBar(active: close == nil && router.selectedTab == .home)
+        .hidesAppTabBar(active: close == nil && !closing && router.selectedTab == .home)
         .task(id: eventId) {
             if let event = nights.events.first(where: { $0.id == eventId }) {
                 model = MorningRecapContent.Model(review: nights.nightReview(for: event),
@@ -63,6 +65,7 @@ struct MorningRecapScreen: View {
     }
 
     private func done() {
+        closing = true
         if let close { close() } else { dismiss() }
     }
 }

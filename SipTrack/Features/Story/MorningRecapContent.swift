@@ -85,7 +85,6 @@ struct MorningRecapContent: View {
     /// A small photo is held: the header and strip fade, leaving the photo and the trash.
     @State private var holding = false
     @State private var size = CGSize.zero
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.playHaptic) private var playHaptic
 
     /// - Parameters:
@@ -125,7 +124,7 @@ struct MorningRecapContent: View {
             .padding(.top, DSSpacing.xs)
             .padding(.bottom, DSSpacing.m)
             .opacity(holding ? 0 : 1)
-            .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: holding)
+            .animation(DSMotion.fade, value: holding)
             // Over the strip: the trash it is dropped on rises from the bottom.
             if let id = editable(pages[current]), let shot = parts[id] {
                 RecapShotInset(parts: shot, edit: edit(id), remove: { confirmsRemoval = true },
@@ -266,19 +265,18 @@ struct MorningRecapContent: View {
     private func tapZones(count: Int) -> some View {
         GeometryReader { geometry in
             HStack(spacing: 0) {
-                Button { move(by: -1) } label: {
-                    Color.clear.contentShape(Rectangle())
-                }
-                .frame(width: geometry.size.width * 0.35)
-                .accessibilityLabel("Previous")
-                Button { move(by: 1) } label: {
-                    Color.clear.contentShape(Rectangle())
-                }
-                .accessibilityLabel("Next")
+                tapZone("Previous", by: -1)
+                    .frame(width: geometry.size.width * 0.35)
+                tapZone("Next", by: 1)
             }
-            .buttonStyle(.plain)
         }
         .ignoresSafeArea()
+    }
+
+    private func tapZone(_ label: LocalizedStringKey, by step: Int) -> some View {
+        Button { move(by: step) } label: { Color.clear.contentShape(Rectangle()) }
+            .buttonStyle(.plain)
+            .accessibilityLabel(label)
     }
 
     /// From the page the recap is on now, not the one last drawn: a second tap before the
@@ -288,7 +286,7 @@ struct MorningRecapContent: View {
         let current = min(index, pages.count - 1)
         let target = current + step
         guard pages.indices.contains(target) else { return }
-        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.15)) { index = target }
+        withAnimation(DSMotion.fade) { index = target }
         playHaptic(.storyAdvance(bacDelta: abs(bac(of: pages[target]) - bac(of: pages[current]))))
     }
 
@@ -299,6 +297,7 @@ struct MorningRecapContent: View {
 
     /// The page's photo first, then the next two and the one before; the others are let go.
     /// Taps run ahead of the loading, so a neighbour is usually there before it is shown.
+    /// The first picture of a photo fades in; one that takes its place is swapped at once.
     private func loadPhotos(around current: Int, in pages: [Page]) async {
         guard size.width > 0, size.height > 0 else { return }
         let ids = [current, current + 1, current + 2, current - 1].filter(pages.indices.contains)
@@ -307,15 +306,16 @@ struct MorningRecapContent: View {
                 return nil
             }
         images = images.filter { ids.contains($0.key) }
-        for id in ids where parts[id] == nil {
-            guard let shot = await loadParts(id), !Task.isCancelled else { continue }
-            parts[id] = shot
-        }
-        for id in ids where images[id] == nil || images[id] === openingImage {
+        for id in ids {
+            if parts[id] == nil, let shot = await loadParts(id) {
+                guard !Task.isCancelled else { return }
+                withAnimation(images[id] == nil ? DSMotion.fade : nil) { parts[id] = shot }
+            }
+            guard images[id] == nil || images[id] === openingImage else { continue }
             // `loadPhoto` takes the screen in points and loads it at the phone's scale.
             for await image in loadPhoto(id, size) {
                 guard !Task.isCancelled else { return }
-                images[id] = image
+                withAnimation(images[id] == nil ? DSMotion.fade : nil) { images[id] = image }
             }
         }
     }

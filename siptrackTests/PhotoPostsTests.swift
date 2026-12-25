@@ -450,6 +450,43 @@ struct PhotoPostsTests {
         #expect(progress.phase == .done)
     }
 
+    /// The button plays the tap's haptic as it is touched. The photo written a moment later
+    /// adds none of its own, or one tap would be felt twice; one that failed still warns.
+    @Test func aPostOnItsWayAddsNoTickOfItsOwn() async {
+        let harness = PostHarness()
+        let app = TestApp()
+        app.state.nightStore.sources.uid = { "me" }
+        app.state.nightStore.events = [harness.event]
+        app.state.profileStore.edit { $0.photoPostsNoticeSeen = true }
+        var played: [String] = []
+        let store = NightCameraStore(
+            nights: app.state.nightStore, catalog: app.state.drinkCatalog, profile: app.state.profileStore,
+            liveNight: app.state.liveNight, posting: harness.center, monitoring: harness.monitor,
+            effects: .init(warmUpServer: {}, photoTaken: { _ in }, playHaptic: { played.append("\($0)") },
+                           showToast: { _, _ in }))
+        let shot = TakenShot(main: PostHarness.image(width: 60, height: 80), inset: nil,
+                             stamp: PhotoStamp(drinkName: "Beer", drinkIcon: "beer-outline", drinkNumber: 1, bac: 0.02))
+
+        let posted = await store.post(shot, on: harness.event)
+        guard case .queued = posted else {
+            Issue.record("Expected it queued, got \(posted)")
+            return
+        }
+        // No longer the running night: kept on the phone.
+        app.state.nightStore.events = []
+        let kept = await store.post(shot, on: harness.event)
+        guard case .savedPrivately = kept else {
+            Issue.record("Expected it kept on the phone, got \(kept)")
+            return
+        }
+        #expect(played.isEmpty)
+
+        harness.saveFails = true
+        await store.post(shot, on: harness.event)
+        #expect(played == ["warning"])
+        await harness.center.waitUntilIdle()
+    }
+
     @Test func postedWaitsForTheCameraToGo() {
         let camera = UUID()
         var shown = 0

@@ -148,9 +148,6 @@ nonisolated enum CameraPause {
     static let afterPosted: Duration = .milliseconds(600)
     /// "Saved ✓" stays this long.
     static let afterSaved: Duration = .milliseconds(500)
-    /// The white flash, before it fades: a separate update, or the fade would merge with the
-    /// jump to white.
-    static let flash: Duration = .milliseconds(30)
     /// Past a cover's own presentation, which drops a dismiss made during it.
     static let presentation: Duration = .milliseconds(600)
 
