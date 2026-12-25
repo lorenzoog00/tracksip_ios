@@ -255,7 +255,7 @@ struct ActivityListContent: View {
         await Task.yield()
         guard !Task.isCancelled else { return }
         highlighted = true
-        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.35)) {
+        withAnimation(reduceMotion ? nil : DSMotion.scroll) {
             proxy.scrollTo(rowId, anchor: .center)
         }
         guard !reduceMotion else { return }

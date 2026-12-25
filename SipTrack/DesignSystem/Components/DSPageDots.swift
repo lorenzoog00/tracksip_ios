@@ -7,8 +7,6 @@ struct DSPageDots: View {
     let index: Int
     var noun = String(localized: "Photo")
 
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
     var body: some View {
         HStack(spacing: DSSpacing.xxs) {
             ForEach(0..<max(count, 0), id: \.self) { page in
@@ -17,7 +15,8 @@ struct DSPageDots: View {
                     .frame(width: DSSize.pageDot, height: DSSize.pageDot)
             }
         }
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: index)
+        // A colour, not a movement: Reduce Motion keeps it.
+        .animation(DSMotion.fade, value: index)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(noun) \(index + 1) of \(count)")
     }

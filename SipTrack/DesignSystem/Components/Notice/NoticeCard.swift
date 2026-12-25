@@ -10,6 +10,7 @@ struct NoticeCard: View {
     @State private var fieldText = ""
     @State private var shown = false
     @FocusState private var fieldFocused: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var canSubmit: Bool { notice.field?.isValid(fieldText) ?? true }
 
@@ -26,13 +27,13 @@ struct NoticeCard: View {
                 .onTapGesture { if let escape { run(escape) } }
 
             card
-                .scaleEffect(shown ? 1 : 0.94)
+                .scaleEffect(shown || reduceMotion ? 1 : 0.94)
                 .opacity(shown ? 1 : 0)
                 .padding(.horizontal, DSSpacing.xl)
         }
         .accessibilityAddTraits(.isModal)
         .onAppear {
-            withAnimation(.spring(response: 0.32, dampingFraction: 0.82)) { shown = true }
+            withAnimation(reduceMotion ? DSMotion.fade : DSMotion.settle) { shown = true }
             if notice.field != nil { fieldFocused = true }
         }
     }
