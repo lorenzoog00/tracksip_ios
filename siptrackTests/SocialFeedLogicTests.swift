@@ -79,8 +79,11 @@ struct SocialFeedLogicTests {
         let post = PhotoPost(id: "p", owner: "o", startedAt: 1_800_000_000_000, takenAt: Date(),
                              mainURL: URL(string: "https://example.invalid/p.jpg")!, insetURL: nil,
                              drinkName: "Margarita", drinkIcon: "wine-outline", drinkNumber: 3, bac: 0.061)
-        let stamp = PhotoStamp(post)
-        #expect(stamp == PhotoStamp(drinkName: "Margarita", drinkIcon: "wine-outline", drinkNumber: 3, bac: 0.061))
+        let night = SharedNight(startedAt: post.takenAt, endedAt: nil, lastDrinkAt: post.takenAt,
+                                expiresAt: post.takenAt.addingTimeInterval(SharedNight.lifetime), samples: [0], drinks: [])
+        let stamp = PostStampRow(post, night: night)
+        #expect(stamp == PostStampRow(drinkName: "Margarita", drinkIcon: "wine-outline", drinkNumber: 3,
+                                      takenAt: post.takenAt, out: 0, bac: 0.061))
     }
 
     @Test func endedNightSaysHowLongAgo() {

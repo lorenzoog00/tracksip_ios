@@ -17,6 +17,7 @@ struct ChooseUsernameView: View {
     @EnvironmentObject var friends: FriendsStore
     @Environment(\.dismiss) private var dismiss
     @Environment(\.showNotice) private var showNotice
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @State private var username = ""
     @State private var errorMessage: String?
@@ -28,6 +29,8 @@ struct ChooseUsernameView: View {
     @FocusState private var focused: Bool
 
     private var isValid: Bool { FriendLink.isValid(username) }
+    /// The error's line comes or goes, and the button under it makes room.
+    private var errorChange: Animation { reduceMotion ? DSMotion.fade : DSMotion.settle }
 
     var body: some View {
         let hint = UsernameHint.line(for: username)
@@ -73,7 +76,7 @@ struct ChooseUsernameView: View {
             // Usernames are lowercase on the server; fold what the keyboard gives us.
             let folded = newValue.lowercased()
             if folded != newValue { username = folded }
-            errorMessage = nil
+            if errorMessage != nil { withAnimation(errorChange) { errorMessage = nil } }
         }
         .onChange(of: pickerItem) { _, item in
             guard let item else { return }
@@ -117,8 +120,10 @@ struct ChooseUsernameView: View {
     private func submit() {
         guard isValid, !isSubmitting else { return }
         focused = false
-        isSubmitting = true
-        errorMessage = nil
+        withAnimation(errorChange) {
+            isSubmitting = true
+            errorMessage = nil
+        }
         let name = username
         let image = pickedImage
         Task {
@@ -141,9 +146,11 @@ struct ChooseUsernameView: View {
                 // the guided sign-up moves on.
                 if mode == .create { onClaimed?() }
             } catch {
-                isSubmitting = false
-                claimFailed = true
-                errorMessage = error.localizedDescription
+                withAnimation(errorChange) {
+                    isSubmitting = false
+                    claimFailed = true
+                    errorMessage = error.localizedDescription
+                }
             }
         }
     }

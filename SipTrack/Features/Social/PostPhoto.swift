@@ -14,7 +14,7 @@ struct PostPhoto: View {
     /// Changes with each double tap: the 🍻 pops on the photo.
     let pop: Int
     let onDoubleTap: () -> Void
-    /// A pinch began (true) or ended (false).
+    /// The photo grew over the feed (true), or is back in its place (false).
     let onZoom: (Bool) -> Void
     /// Where this photo is among its night's, in the card's pager; nil when it is the only one.
     var pager: PhotoPager? = nil
@@ -38,8 +38,12 @@ struct PostPhoto: View {
     /// A pinch ran during this drag of the inset: its finger isn't moving the photo.
     @State private var dragSawPinch = false
     @State private var pinchHides = false
-    @GestureState(resetTransaction: Transaction(animation: .spring(response: 0.35, dampingFraction: 0.82)))
+    @GestureState(resetTransaction: Transaction(animation: DSMotion.settle))
     private var pinch: PhotoPinch? = nil
+    /// A pinch has made the photo bigger: one inward never does.
+    private var grown: Bool { (pinch?.scale ?? 1) > 1 }
+    /// Casting its shadow, from `grown` until it has sprung back.
+    @State private var lifted = false
     /// Reloads asked for per photo, and the photos that couldn't load.
     @State private var reloads: [URL: Int] = [:]
     @State private var failed: Set<URL> = []
@@ -51,6 +55,7 @@ struct PostPhoto: View {
 
     var body: some View {
         let shape = PostStamp.photoShape
+        let lift = PhotoPinch.lift(for: pinch?.scale ?? 1)
         Color.clear
             .aspectRatio(3 / 4, contentMode: .fit)
             .frame(maxWidth: .infinity)
@@ -63,8 +68,7 @@ struct PostPhoto: View {
             .onTapGesture(count: 2, perform: onDoubleTap)
             .simultaneousGesture(pinchGesture)
             .scaleEffect(pinch?.scale ?? 1, anchor: pinch?.anchor ?? .center)
-            .shadow(color: .black.opacity(pinch == nil ? 0 : 0.45), radius: pinch == nil ? 0 : DSSpacing.l,
-                    y: pinch == nil ? 0 : DSSpacing.xs)
+            .shadow(color: .black.opacity(lifted ? 0.45 : 0), radius: DSSpacing.l * lift, y: DSSpacing.xs * lift)
             // The rest of the feed dims behind a pinched photo, deeper as it grows.
             .background {
                 if let pinch {
@@ -84,9 +88,18 @@ struct PostPhoto: View {
             .onChange(of: focused) { _, focused in
                 if !focused, wholeForVoiceOver { wholeForVoiceOver = false }
             }
-            .onChange(of: pinch == nil) { _, ended in
-                onZoom(!ended)
-                fade { pinchHides = !ended }
+            // Let go of, it stays over the feed until it has sprung back: any sooner and the
+            // next post would draw over it while it is still big.
+            .onChange(of: grown) { _, up in
+                fade { pinchHides = up }
+                if up {
+                    lifted = true
+                    onZoom(true)
+                } else {
+                    withAnimation(DSMotion.settle) { lifted = false } completion: {
+                        if !grown { onZoom(false) }
+                    }
+                }
             }
             // Notification Center, a call or the app leaving takes the touch.
             .onChange(of: scenePhase) { _, phase in
@@ -178,7 +191,7 @@ struct PostPhoto: View {
             if holding { fade { holding = false } }
             return
         }
-        let wait = Animation.easeOut(duration: reduceMotion ? 0 : PostWholePhoto.fade)
+        let wait = Animation.easeOut(duration: PostWholePhoto.fade)
             .delay(PostWholePhoto.minimumPressSeconds)
         withAnimation(wait) { holding = true }
     }
@@ -186,11 +199,7 @@ struct PostPhoto: View {
     /// The big photo shrinks into the inset while the inset grows to fill the frame.
     private func swap() {
         services.haptic(.selection)
-        if reduceMotion {
-            swapped.toggle()
-        } else {
-            withAnimation(.spring(response: 0.4, dampingFraction: 0.8)) { swapped.toggle() }
-        }
+        withAnimation(reduceMotion ? nil : DSMotion.travel) { swapped.toggle() }
     }
 
     /// A tap on the inset swaps; the lift that ends a drag of it doesn't.
@@ -233,13 +242,9 @@ struct PostPhoto: View {
         UIAccessibility.post(notification: .announcement, argument: String(localized: "Small photo \(corner.spokenName)"))
     }
 
-    /// The small photo fades out or back in; at once under Reduce Motion.
+    /// The small photo fades out or back in.
     private func fade(_ change: () -> Void) {
-        if reduceMotion {
-            change()
-        } else {
-            withAnimation(.easeOut(duration: PostWholePhoto.fade), change)
-        }
+        withAnimation(.easeOut(duration: PostWholePhoto.fade), change)
     }
 
     /// React, swap, show it whole, move the small photo, and reload one that didn't load
@@ -291,9 +296,9 @@ struct NightPhotoCarousel<Card: View>: View {
     @State private var index = 0
 
     var body: some View {
-        if let first = pages.first {
+        if !pages.isEmpty {
             let shown = min(index, pages.count - 1)
-            card(pages.indices.contains(shown) ? pages[shown] : first,
+            card(pages[shown],
                  pages.count > 1 ? PhotoPager(posts: pages.map(\.post), index: shown, select: select) : nil)
         }
     }
@@ -303,24 +308,22 @@ struct NightPhotoCarousel<Card: View>: View {
     }
 }
 
-extension PhotoStamp {
-    /// What a post says about its drink.
-    nonisolated init(_ post: PhotoPost) {
-        self.init(drinkName: post.drinkName, drinkIcon: post.drinkIcon, drinkNumber: post.drinkNumber, bac: post.bac)
-    }
-}
-
-/// A post's big photo at a small size, loaded like the feed's.
-struct PostPhotoThumb: View {
+/// A post's big photo, small, loaded like the feed's: the two photos of a ¡Salud!.
+struct PostThumb: View {
     let post: PhotoPost
     let width: CGFloat
 
     @Environment(\.displayScale) private var displayScale
 
     var body: some View {
+        let shape = RoundedRectangle(cornerRadius: DSRadius.inner, style: .continuous)
         PostPhotoImage(source: post.feedMain, preview: post.preview,
                        pixels: FeedPhotoLoader.pixels(forWidth: width, scale: displayScale), small: true,
                        reload: 0, onRetry: {}, onFailedChange: { _ in })
+            .frame(width: width, height: width * 4 / 3)
+            .clipShape(shape)
+            .overlay { shape.strokeBorder(DSColor.textPrimary, lineWidth: DSSize.hairline) }
+            .accessibilityHidden(true)
     }
 }
 
@@ -342,17 +345,11 @@ private struct PostPhotoImage: View {
     /// True when the failure placeholder comes up, false when it goes.
     let onFailedChange: (Bool) -> Void
 
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.socialServices) private var services
     /// The photo as loaded here, and for which key: one that lands after the size changed
     /// never shows.
-    @State private var loaded: Loaded?
+    @State private var loaded: (key: String, image: UIImage)?
     @State private var failed = false
-
-    private struct Loaded {
-        let key: String
-        let image: UIImage
-    }
 
     private var key: String { FeedPhotoLoader.key(source.url, pixels: pixels) }
 
@@ -363,26 +360,26 @@ private struct PostPhotoImage: View {
 
     var body: some View {
         let photo = self.photo
-        let blurred = photo == nil ? preview.flatMap { services.preview($0, source.postedURL) } : nil
+        // Kept under a photo that loaded here: with both of them half faded, the dark behind
+        // would show through.
+        let blurred = photo == nil || loaded != nil ? preview.flatMap { services.preview($0, source.postedURL) } : nil
         ZStack {
+            if let blurred {
+                Image(uiImage: blurred)
+                    .resizable()
+                    .scaledToFill()
+            }
             if let photo {
                 Image(uiImage: photo)
                     .resizable()
                     .scaledToFill()
                     .transition(.opacity)
-            } else {
-                if let blurred {
-                    Image(uiImage: blurred)
-                        .resizable()
-                        .scaledToFill()
-                }
-                if failed {
-                    failure
-                        .onAppear { onFailedChange(true) }
-                        .onDisappear { onFailedChange(false) }
-                } else if blurred == nil {
-                    SkeletonSweepBand()
-                }
+            } else if failed {
+                failure
+                    .onAppear { onFailedChange(true) }
+                    .onDisappear { onFailedChange(false) }
+            } else if blurred == nil {
+                SkeletonSweepBand()
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -402,8 +399,8 @@ private struct PostPhotoImage: View {
         do {
             let image = try await services.loadPhoto(source, pixels)
             guard !Task.isCancelled else { return }
-            withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) {
-                loaded = Loaded(key: key, image: image)
+            withAnimation(DSMotion.fade) {
+                loaded = (key: key, image: image)
             }
         } catch {
             guard !Task.isCancelled else { return }
@@ -473,17 +470,22 @@ private struct ReactionPop: View {
     }
 
     private var pop: some View {
-        Text(PhotoDoubleTap.reaction.emoji)
+        // The 🍻's size before it pops in.
+        let small: CGFloat = reduceMotion ? 2 : 0.8
+        return Text(PhotoDoubleTap.reaction.emoji)
             .dsText(.display)
             .dynamicTypeSize(.large)
             .shadow(color: .black.opacity(0.35), radius: DSSpacing.s, y: DSSpacing.xxs)
-            .keyframeAnimator(initialValue: Frame(scale: reduceMotion ? 2 : 0.8, opacity: 0),
+            .keyframeAnimator(initialValue: Frame(scale: small, opacity: 0),
                               trigger: trigger) { content, frame in
                 content
                     .scaleEffect(frame.scale)
                     .opacity(frame.opacity)
-            } keyframes: { _ in
+            } keyframes: { current in
                 KeyframeTrack(\.scale) {
+                    // The last pop left it big: out of sight it starts small again, and one still
+                    // showing goes on from where it is.
+                    MoveKeyframe(current.opacity > 0 ? current.scale : small)
                     SpringKeyframe(reduceMotion ? 2 : 2.3, duration: 0.25, spring: .bouncy)
                     SpringKeyframe(2, duration: 0.2)
                     LinearKeyframe(2, duration: 0.35)
@@ -495,7 +497,5 @@ private struct ReactionPop: View {
                     LinearKeyframe(0, duration: 0.3)
                 }
             }
-            .allowsHitTesting(false)
-            .accessibilityHidden(true)
     }
 }

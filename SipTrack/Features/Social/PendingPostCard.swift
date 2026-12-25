@@ -48,12 +48,10 @@ struct PendingPostCard: View {
                                 .scaledToFill()
                                 // Opaque, so the blur never shows a pale rim at the corners.
                                 .blur(radius: PendingPostLook.photoBlur(stage), opaque: true)
-                        } else {
-                            DSColor.surface
                         }
                     }
+                    .background(DSColor.surface)
                     .opacity(PendingPostLook.photoOpacity(stage))
-                    .animation(.easeOut(duration: 0.25), value: stage)
                     .clipShape(PostStamp.photoShape)
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel("Your photo, \(spokenStage)")
@@ -62,9 +60,11 @@ struct PendingPostCard: View {
                     .opacity(PendingPostLook.photoOpacity(stage))
             }
         }
+        // The whole card: its photo, stamp, status and Retry change together.
+        .animation(DSMotion.fade, value: stage)
         .task(id: post.localAssetId) {
             for await image in NightPhotoStore.thumbnail(for: post.localAssetId, size: CGSize(width: 360, height: 480)) {
-                photo = image
+                withAnimation(photo == nil ? DSMotion.fade : nil) { photo = image }
             }
         }
     }
@@ -79,6 +79,8 @@ struct PendingPostCard: View {
                         .dsText(.body, weight: .semibold)
                         .foregroundStyle(DSColor.textPrimary)
                     status
+                        .dsText(.footnote)
+                        .foregroundStyle(DSColor.textSecondary)
                 }
                 .lineLimit(1)
                 Spacer(minLength: 0)
@@ -114,20 +116,14 @@ struct PendingPostCard: View {
                 .foregroundStyle(DSColor.danger)
         case .posted:
             Label("Posted", systemImage: "checkmark")
-                .dsText(.footnote)
-                .foregroundStyle(DSColor.textSecondary)
         case .waiting:
             Text(offline ? "Waiting for network" : "Waiting to post")
-                .dsText(.footnote)
-                .foregroundStyle(DSColor.textSecondary)
         case .posting:
             HStack(spacing: DSSpacing.xxs) {
                 ProgressView()
                     .controlSize(.mini)
                     .tint(DSColor.textSecondary)
                 Text("Posting…")
-                    .dsText(.footnote)
-                    .foregroundStyle(DSColor.textSecondary)
             }
             .accessibilityElement(children: .combine)
         }

@@ -60,16 +60,15 @@ nonisolated struct PostStampRow: Equatable {
     /// Only on posts whose owner has "Show BAC on my photos" on.
     var bac: Double?
 
-    init(drinkName: String?, drinkIcon: String?, drinkNumber: Int, takenAt: Date, out: TimeInterval?, bac: Double?) {
-        self.drinkName = drinkName
-        self.drinkIcon = drinkIcon
-        self.drinkNumber = drinkNumber
-        self.takenAt = takenAt
-        self.out = out
-        self.bac = bac
-    }
+    var hasDrink: Bool { drinkNumber > 0 }
 
-    init(_ post: PhotoPost, night: SharedNight) {
+    @MainActor var spokenText: String {
+        PostStampFormat.spoken(name: drinkName, number: drinkNumber, out: out, bac: bac)
+    }
+}
+
+extension PostStampRow {
+    nonisolated init(_ post: PhotoPost, night: SharedNight) {
         let latest = night.drinks.filter { $0.at <= post.takenAt }.max { $0.at < $1.at }
         self.init(drinkName: post.drinkName ?? (post.drinkNumber > 0 ? latest?.name : nil),
                   drinkIcon: post.drinkIcon ?? (post.drinkNumber > 0 ? latest?.icon : nil),
@@ -78,16 +77,10 @@ nonisolated struct PostStampRow: Equatable {
     }
 
     /// A photo of mine on its way.
-    init(_ post: QueuedPost) {
+    nonisolated init(_ post: QueuedPost) {
         let start = Date(timeIntervalSince1970: TimeInterval(post.startedAt) / 1000)
         self.init(drinkName: post.drinkName, drinkIcon: post.drinkIcon, drinkNumber: post.drinkNumber,
                   takenAt: post.takenAt, out: post.takenAt.timeIntervalSince(start), bac: post.bac)
-    }
-
-    var hasDrink: Bool { drinkNumber > 0 }
-
-    @MainActor var spokenText: String {
-        PostStampFormat.spoken(name: drinkName, number: drinkNumber, out: out, bac: bac)
     }
 }
 
@@ -101,16 +94,10 @@ struct PostStamp: View {
     let row: PostStampRow
 
     /// The photo above the stamp: rounded at the top, square where the stamp joins it.
-    static let photoShape = UnevenRoundedRectangle(
-        cornerRadii: RectangleCornerRadii(topLeading: DSRadius.card, bottomLeading: .zero,
-                                          bottomTrailing: .zero, topTrailing: DSRadius.card),
-        style: .continuous)
+    static let photoShape = UnevenRoundedRectangle(topLeadingRadius: DSRadius.card, topTrailingRadius: DSRadius.card)
 
     var body: some View {
-        let shape = UnevenRoundedRectangle(
-            cornerRadii: RectangleCornerRadii(topLeading: .zero, bottomLeading: DSRadius.card,
-                                              bottomTrailing: DSRadius.card, topTrailing: .zero),
-            style: .continuous)
+        let shape = UnevenRoundedRectangle(bottomLeadingRadius: DSRadius.card, bottomTrailingRadius: DSRadius.card)
         VStack(alignment: .leading, spacing: DSSpacing.s) {
             drink
             stats

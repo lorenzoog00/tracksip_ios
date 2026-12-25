@@ -391,8 +391,8 @@ struct SocialHubTests {
     @Test func theNightSheetGroupsDrinksInTheOrderTheyWereHad() {
         #expect(FriendNightPeek.drinkSummary(["Beer", "Tequila", "Beer"]) == "2 × Beer · 1 × Tequila")
         #expect(FriendNightPeek.drinkSummary([]) == "")
-        #expect(FriendNightPeek.total(1) == "1 drink")
-        #expect(FriendNightPeek.total(3) == "3 drinks")
+        #expect(FriendNightFormat.drinkLabel(1) == "1 drink")
+        #expect(FriendNightFormat.drinkLabel(3) == "3 drinks")
     }
 
     // MARK: - Which stack a route opens on

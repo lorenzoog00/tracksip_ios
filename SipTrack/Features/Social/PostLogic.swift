@@ -27,6 +27,7 @@ enum FriendNightFormat {
         return Int(min(interval / 60, 144_000).rounded(.down))
     }
 
+    /// "1 drink", "3 drinks".
     static func drinkLabel(_ count: Int) -> String {
         count == 1 ? String(localized: "1 drink") : String(localized: "\(count) drinks")
     }
@@ -116,6 +117,11 @@ nonisolated struct PhotoPinch: Equatable {
     static func dim(for scale: CGFloat) -> Double {
         min(0.75, max(0, Double(scale - 1) * 1.5))
     }
+
+    /// How much of its shadow the photo has, 0 to 1: all of it once it is 15% bigger.
+    static func lift(for scale: CGFloat) -> CGFloat {
+        min(1, max(0, (scale - 1) / 0.15))
+    }
 }
 
 /// Which post's photo is being pinched, for the feed around it: that post draws above the
@@ -137,14 +143,11 @@ final class PhotoZoom: ObservableObject {
 /// same until the photo loses focus. Each viewer's own.
 nonisolated enum PostWholePhoto {
     static let minimumPress: Duration = .milliseconds(250)
-    /// The small photo's fade out and back; none under Reduce Motion.
+    /// The small photo's fade out and back.
     static let fade: TimeInterval = 0.15
 
     /// `minimumPress` in seconds, for an animation's delay.
-    static var minimumPressSeconds: TimeInterval {
-        let parts = minimumPress.components
-        return TimeInterval(parts.seconds) + TimeInterval(parts.attoseconds) / 1e18
-    }
+    static var minimumPressSeconds: TimeInterval { minimumPress / Duration.seconds(1) }
 
     /// Whether the small photo is out of sight: the big one held or pinched, or VoiceOver
     /// showing it whole. Never on a post without a small photo.
