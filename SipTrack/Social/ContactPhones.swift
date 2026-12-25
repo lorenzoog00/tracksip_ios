@@ -1,10 +1,5 @@
-//
-//  ContactPhones.swift
-//  SipTrack
-//
-//  The address book reduced to what friend finding needs: who each contact is
-//  and their numbers as E.164.
-//
+// The address book reduced to what friend finding needs: who each contact is
+// and their numbers as E.164.
 
 import Contacts
 import Foundation

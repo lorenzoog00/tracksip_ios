@@ -23,6 +23,8 @@ struct RootView: View {
     @Environment(\.clock) private var clock
     @State private var path = NavigationPath()
     @State private var updateRequired = false
+    /// The launch logo or the update wall covers the app (`LaunchCoverHost`).
+    @State private var isCovered = true
     /// A lock-screen camera tap waiting for the app to finish coming to the front.
     @State private var pendingCamera: CameraRequest?
 
@@ -78,11 +80,11 @@ struct RootView: View {
         // an @Environment value in that copy never changes. A tap that arrived while
         // the app was in the background saw "background" for the whole wait, gave up,
         // and only a second tap (app already active) opened the camera.
-        for _ in 0..<150 {
+        for _ in 0..<600 {
             if Task.isCancelled { return }
             if effects.appIsActive(), showsTabs, firebase.isSignedIn,
                !session.isRestoringCloudProfile { break }
-            try? await clock.sleep(for: .milliseconds(200))
+            try? await clock.sleep(for: .milliseconds(50))
         }
         guard !Task.isCancelled, effects.appIsActive(), showsTabs else { return }
 
@@ -100,10 +102,16 @@ struct RootView: View {
         // and the screen under it stays where it is.
         if LockScreenCamera.isShowing { return }
 
-        // The night screen underneath, so closing the camera lands there.
-        router.selectedTab = .home
-        if path != NavigationPath(.event(night.id)) { path = NavigationPath(.event(night.id)) }
-        try? await clock.sleep(for: .milliseconds(450))
+        // The night screen underneath, so closing the camera lands there. Put in place at
+        // once, with a beat to lay out: the camera is what was asked for.
+        let underneath = NavigationPath(.event(night.id))
+        if router.selectedTab != .home || path != underneath {
+            withoutAnimation {
+                router.selectedTab = .home
+                path = underneath
+            }
+            try? await clock.sleep(for: .milliseconds(50))
+        }
 
         // Up to about 6 s of attempts.
         for _ in 0..<12 {
@@ -174,9 +182,10 @@ struct RootView: View {
     }
 
     /// What's new, once per update, and only over a quiet screen: anything the user
-    /// tapped to get here comes first, and it waits for the next launch instead.
+    /// tapped to get here comes first, and it waits for the next launch instead. Counted
+    /// from the launch logo's leaving, so it never lands on a screen just revealed.
     private func presentWhatsNew() async {
-        guard WhatsNew.isUnseen else { return }
+        guard WhatsNew.isUnseen, !isCovered else { return }
         try? await clock.sleep(for: .seconds(2))
         guard !Task.isCancelled, showsTabs, firebase.isSignedIn,
               !effects.noticeShowing(), nightStore.activeEvent == nil, nightOps.nightEnding == nil,
@@ -200,7 +209,7 @@ struct RootView: View {
     /// After What's new, and only over a quiet screen; up to a minute for the cloud
     /// profile and that screen, else at the next launch.
     private func presentCoachIntro() async {
-        guard firebase.isSignedIn else { return }
+        guard firebase.isSignedIn, !isCovered else { return }
         try? await clock.sleep(for: .seconds(4))
         for _ in 0..<60 {
             guard !Task.isCancelled, firebase.isSignedIn, let uid = session.currentUserId else { return }
@@ -281,14 +290,18 @@ struct RootView: View {
         // and the Router redraws a view only for what its `body` read. Read here, a
         // check-in that arrives redraws this view and the sheet opens.
         let _ = router.pendingCheckIn
-        Group {
+        // One screen fades into the next. Under the launch logo it only changes: the logo's
+        // own fade shows it. The fade rides on the transition, not on the stack, so nothing
+        // inside a new screen glides into its place.
+        let fade: AnyTransition = isCovered ? .identity : .opacity.animation(DSMotion.fade)
+        ZStack {
             switch screen {
             case .loadingLocalData, .restoringProfile:
-                RestoringProfileView()
+                RestoringProfileView().transition(fade)
             case .welcome:
-                WelcomeView()
+                WelcomeView().transition(fade)
             case .onboarding:
-                OnboardingView()
+                OnboardingView().transition(fade)
             case .tabs:
                 // The four tabs over the bottom bar, each alive with its own stack so
                 // switching keeps each one's place (`AppTabsView`).
@@ -298,10 +311,10 @@ struct RootView: View {
                 // every render rather than watched with onChange, so a cold
                 // launch from the notification, which sets `pendingCheckIn`
                 // before this view exists, still presents it once the stored
-                // session is restored. It never covers the update wall.
+                // session is restored. It never covers the launch logo or the update wall.
                 .sheet(item: Binding<PendingCheckIn?>(
                     get: {
-                        guard firebase.isSignedIn, !updateRequired else { return nil }
+                        guard firebase.isSignedIn, !updateRequired, !isCovered else { return nil }
                         return router.pendingCheckIn
                     },
                     set: { router.pendingCheckIn = $0 }
@@ -309,6 +322,9 @@ struct RootView: View {
                     MorningCheckInSheet(pending: pending,
                                         opensOnPlan: reports.morningPlans[pending.eventId] != nil)
                 }
+                // Gone at once: signing in or out redraws the tabs and pops their stacks,
+                // which a fade would show.
+                .transition(.asymmetric(insertion: fade, removal: .identity))
             }
         }
         .preferredColorScheme(.dark)
@@ -327,16 +343,19 @@ struct RootView: View {
         // on every return to the foreground, so raising the minimum in
         // Firestore reaches people who leave the app open in the background.
         .overlay {
-            if updateRequired { UpdateRequiredView() }
+            if updateRequired { UpdateRequiredView().transition(.opacity.animation(DSMotion.fade)) }
         }
         // Over everything, the wall included: the launch screen until there's content.
         // It also keeps toasts, which draw in a window over this one, off the wall.
-        .modifier(LaunchCoverHost(updateRequired: updateRequired, wallToasts: effects.wallToasts))
+        .modifier(LaunchCoverHost(updateRequired: updateRequired, wallToasts: { covered in
+            isCovered = covered
+            effects.wallToasts(covered)
+        }))
         // The tracking prompt waits for the tabs.
         .modifier(ConsentPromptHost(screen: screen, updateRequired: updateRequired,
                                        allowPrompt: effects.allowTrackingPrompt))
-        .task(id: firebase.isSignedIn) { await presentWhatsNew() }
-        .task(id: firebase.isSignedIn) { await presentCoachIntro() }
+        .task(id: [firebase.isSignedIn, isCovered]) { await presentWhatsNew() }
+        .task(id: [firebase.isSignedIn, isCovered]) { await presentCoachIntro() }
         .task(id: scenePhase) {
             guard scenePhase == .active else { return }
             let required = await RequiredUpdate.check()
@@ -410,18 +429,10 @@ struct RootView: View {
                 effects.dismissToasts()
             }
         }
-        // `path` is state on RootView, so it outlives the NavigationStack that
-        // reads it. The Group above tears that stack down whenever the gate
-        // changes branch and builds a fresh one on the way back, and SwiftUI
-        // then restores whatever route the old path still held.
-        //
-        // That is how signing up landed the user back on the login screen:
-        // "Create Account" on the signed-out home pushes `.auth`, signing in
-        // flips the branch to OnboardingView before that pushed view can pop
-        // itself, and the moment onboarding finished the rebuilt stack
-        // re-pushed AuthView — seconds after they had just signed in. Clearing
-        // the path on a branch change keeps a route from one state out of the
-        // next.
+        // `path` outlives the stack that reads it: the switch above drops the tabs' stack
+        // and builds a new one on the way back, which opens whatever `path` still holds.
+        // That is how signing up from the signed-out tabs once ended back on the sign-up
+        // form, the moment onboarding finished. Cleared here, no route crosses over.
         .onChange(of: profileStore.userProfile.onboardingComplete) { _, _ in
             path = NavigationPath()
         }
@@ -430,8 +441,8 @@ struct RootView: View {
                 // Detection runs every login, but the sheet only shows when
                 // the detected country differs from the stored one and is not
                 // the one the user explicitly dismissed last time.
-                // A sheet would present above the update overlay.
-                guard !updateRequired, let r = countryDetector.result else { return nil }
+                // A sheet would present above the launch logo and the update wall.
+                guard !updateRequired, !isCovered, let r = countryDetector.result else { return nil }
                 return profileStore.shouldPromptForDetectedCountry(r.countryCode) ? r : nil
             },
             set: { _ in countryDetector.dismissResult() }

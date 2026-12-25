@@ -88,20 +88,22 @@ struct UpdateRequiredView: View {
 }
 
 /// Opens `TrackingPermission`'s prompt when `ConsentTiming` allows, and closes it again
-/// when the tabs go (a sign-out). A modifier of its own so RootView isn't rebuilt
-/// whenever the launch feed state changes.
+/// when the tabs go (a sign-out). The first screen is seen for a second before the system's
+/// alert comes over it. A modifier of its own so RootView isn't rebuilt whenever the launch
+/// feed state changes.
 struct ConsentPromptHost: ViewModifier {
     let screen: RootScreen
     let updateRequired: Bool
     let allowPrompt: (Bool) async -> Void
 
     @EnvironmentObject private var launch: LaunchFeedState
+    @Environment(\.clock) private var clock
 
     func body(content: Content) -> some View {
-        content.onChange(of: ConsentTiming.mayPrompt(screen: screen, updateRequired: updateRequired,
-                                                     covered: launch.isCovered),
-                         initial: true) { _, may in
-            Task { await allowPrompt(may) }
+        let may = ConsentTiming.mayPrompt(screen: screen, updateRequired: updateRequired, covered: launch.isCovered)
+        content.task(id: may) {
+            if may { try? await clock.sleep(for: .seconds(1)) }
+            if !Task.isCancelled { await allowPrompt(may) }
         }
     }
 }

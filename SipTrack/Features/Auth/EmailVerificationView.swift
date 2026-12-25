@@ -66,10 +66,6 @@ struct EmailVerificationView: View {
                                                       : .distantPast)
     }
 
-    nonisolated static func resendWait(until readyAt: Date, now: Date) -> Int {
-        ResendCountdown.seconds(until: readyAt, now: now)
-    }
-
     var body: some View {
         OnboardingScrollingLayout {
             DSIconTile(systemName: "envelope.open.fill")
@@ -97,9 +93,10 @@ struct EmailVerificationView: View {
             }
             .buttonStyle(.dsPrimary)
 
-            Button("I've tapped the link") { Task { await check(shown: true) } }
+            // Off only for what the person started: a quiet check never dims a button.
+            Button("I've tapped the link") { Task { await checkNow() } }
                 .buttonStyle(.dsSecondary)
-                .disabled(busy || leaving)
+                .disabled(isChecking || isResending || leaving)
         }
         // Restarts with every change: a return to the front checks at once.
         .task(id: scenePhase) { await watch() }
@@ -139,12 +136,14 @@ struct EmailVerificationView: View {
     /// Locked, with the seconds left, for `ResendCountdown.delay` after each email.
     private var resendButton: some View {
         TimelineView(.periodic(from: .now, by: 1)) { context in
-            let wait = Self.resendWait(until: resendReadyAt, now: context.date)
+            let wait = ResendCountdown.seconds(until: resendReadyAt, now: context.date)
             OnboardingTextButton(wait > 0 ? String(localized: "Resend email in \(wait) s") : String(localized: "Resend email"),
                                  isLoading: isResending) {
                 Task { await resend() }
             }
-            .disabled(wait > 0 || busy || leaving)
+            // Digits of one width: the centred line holds still as they count down.
+            .monospacedDigit()
+            .disabled(wait > 0 || isChecking || isResending || leaving)
         }
     }
 
@@ -158,16 +157,22 @@ struct EmailVerificationView: View {
         guard scenePhase == .active else { return }
         if wentToBackground {
             wentToBackground = false
-            // A quiet check that left with the app may still be out: let it land first.
-            await EmailVerificationWait.untilLanded { busy }
-            if Task.isCancelled { return }
-            await check(shown: true)
+            await checkNow()
         }
         for _ in 0..<Self.pollCount {
             await EmailVerificationWait.pause(Self.pollInterval)
             if Task.isCancelled || verified || leaving { return }
             await check(shown: false)
         }
+    }
+
+    /// The check the person asked for, with a tap or by coming back from Mail: it says so
+    /// at once, and lets a quiet check still out land first.
+    private func checkNow() async {
+        isChecking = true
+        await EmailVerificationWait.untilLanded { busy }
+        if !Task.isCancelled { await check(shown: true) }
+        isChecking = false
     }
 
     /// Firebase only tells a signed-in user whether the address is verified, so this
@@ -178,10 +183,7 @@ struct EmailVerificationView: View {
         guard !busy, !verified, !leaving else { return }
         busy = true
         if shown { isChecking = true }
-        defer {
-            busy = false
-            isChecking = false
-        }
+        defer { busy = false }
         do {
             if try await firebase.checkEmailVerified(email: email, password: password) {
                 verified = true
@@ -195,13 +197,14 @@ struct EmailVerificationView: View {
     }
 
     private func resend() async {
-        guard !busy, !leaving else { return }
-        busy = true
+        guard !isResending else { return }
         isResending = true
-        defer {
-            busy = false
-            isResending = false
-        }
+        defer { isResending = false }
+        // A quiet check still out signs in and out too: let it land first.
+        await EmailVerificationWait.untilLanded { busy }
+        guard !busy, !verified, !leaving else { return }
+        busy = true
+        defer { busy = false }
         do {
             try await firebase.resendVerificationEmail(email: email, password: password)
             resendReadyAt = Date().addingTimeInterval(ResendCountdown.delay)

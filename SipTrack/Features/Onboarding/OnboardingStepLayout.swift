@@ -210,6 +210,7 @@ private struct LoadingTitle: View {
     let title: String
     let isLoading: Bool
     let spinner: Color
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         HStack(spacing: DSSpacing.xs) {
@@ -219,6 +220,7 @@ private struct LoadingTitle: View {
             }
             Text(title)
         }
+        .animation(reduceMotion ? DSMotion.fade : DSMotion.snap, value: isLoading)
     }
 }
 

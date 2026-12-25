@@ -1,12 +1,7 @@
-//
-//  PhonePrompt.swift
-//  SipTrack
-//
-//  When the Social tab asks for a phone number by itself: once per account on
-//  this phone, and only someone who has a username and no number yet. Asking
-//  on demand (the Social profile, the search screen) is not limited by this.
-//  Also the code that "Add your number" texted and hasn't used yet.
-//
+// When the Social tab asks for a phone number by itself: once per account on
+// this phone, and only someone who has a username and no number yet. Asking
+// on demand (the Social profile, the search screen) is not limited by this.
+// Also the code that "Add your number" texted and hasn't used yet.
 
 import Foundation
 

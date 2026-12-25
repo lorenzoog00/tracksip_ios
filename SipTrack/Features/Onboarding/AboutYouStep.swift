@@ -7,7 +7,9 @@ struct AboutYouStep: View {
     let onContinue: () -> Void
 
     @FocusState private var focus: AboutYouEntry.Field?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    private var motion: Animation { reduceMotion ? DSMotion.fade : DSMotion.settle }
     private var currentYear: Int { Calendar.current.component(.year, from: Date()) }
 
     var body: some View {
@@ -34,7 +36,9 @@ struct AboutYouStep: View {
                     }
                 }
             }
-            .animation(.easeInOut(duration: 0.2), value: entry.showsMore)
+            .animation(motion, value: entry.showsMore)
+            // Leaving a field is what shows its problem, and going back to it what hides it.
+            .animation(motion, value: focus)
         } footer: {
             Button("Continue") {
                 focus = nil

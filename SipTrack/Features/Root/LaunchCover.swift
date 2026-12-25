@@ -28,6 +28,8 @@ nonisolated struct LaunchReadiness: Equatable {
     var restoringProfile: Bool
     /// Social (the launch tab) is on screen, so its first answer is what shows.
     var socialShowing: Bool
+    /// A tapped morning check-in opens over the tabs: nobody waits for the feed under it.
+    var checkInPending: Bool = false
     /// My social profile's first snapshot has come in.
     var profileLoaded: Bool
     /// The profile listener failed, or no answer came in time: Social says "Couldn't
@@ -46,7 +48,7 @@ nonisolated struct LaunchReadiness: Equatable {
         // Onboarding, once it's known this isn't a returning user.
         guard onboardingComplete else { return !restoringProfile }
         // Nights reads what's on the phone.
-        guard socialShowing else { return true }
+        guard socialShowing, !checkInPending else { return true }
         guard profileLoaded else { return profileFailed }
         // Without a username, Social's first screen is the username form.
         return !hasUsername || feedAnswered
@@ -87,6 +89,8 @@ struct LaunchCoverHost: ViewModifier {
     @EnvironmentObject private var feed: LaunchFeedState
     @Environment(\.clock) private var clock
     @State private var shown = true
+    /// Until the logo has faded out, not only started to: what plays over the app waits.
+    @State private var covering = true
 
     private var readiness: LaunchReadiness {
         LaunchReadiness(
@@ -96,6 +100,7 @@ struct LaunchCoverHost: ViewModifier {
             onboardingComplete: profileStore.userProfile.onboardingComplete,
             restoringProfile: session.isRestoringCloudProfile,
             socialShowing: router.selectedTab == .social,
+            checkInPending: router.pendingCheckIn != nil,
             profileLoaded: friends.profileLoaded,
             profileFailed: friends.profileFailed,
             hasUsername: friends.myProfile != nil,
@@ -115,7 +120,7 @@ struct LaunchCoverHost: ViewModifier {
             .onChange(of: readiness.isReady, initial: true) { _, ready in
                 if ready { end() }
             }
-            .onChange(of: updateRequired || shown, initial: true) { _, walled in
+            .onChange(of: updateRequired || covering, initial: true) { _, walled in
                 wallToasts(walled)
                 feed.report(isCovered: walled)
             }
@@ -130,7 +135,7 @@ struct LaunchCoverHost: ViewModifier {
 
     private func end() {
         guard shown else { return }
-        withAnimation(.easeOut(duration: LaunchCover.fade)) { shown = false }
+        withAnimation(.easeOut(duration: LaunchCover.fade)) { shown = false } completion: { covering = false }
     }
 }
 

@@ -67,6 +67,7 @@ struct EditEntryContent: View {
     let model: Model
     @Binding var draft: Draft
     var actions = Actions()
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -98,6 +99,7 @@ struct EditEntryContent: View {
                         sizeRow(size)
                     }
                 }
+                .animation(reduceMotion ? DSMotion.fade : DSMotion.snap, value: draft.volume)
             }
 
             DSSectionLabel(String(localized: "Adjust"))
@@ -152,4 +154,3 @@ extension EditEntryContent.Model {
         defaultVolumeMl: 355, volumePrompt: "355", abvPrompt: "6.5",
         timeRange: Date.distantPast...Date.distantFuture, canDelete: true)
 }
-

@@ -637,10 +637,10 @@ struct SocialHubTests {
 
     @Test func verificationResendCountsDownInWholeSeconds() {
         let now = Date(timeIntervalSince1970: 1_800_000_000)
-        #expect(EmailVerificationView.resendWait(until: now.addingTimeInterval(29.2), now: now) == 30)
-        #expect(EmailVerificationView.resendWait(until: now.addingTimeInterval(1), now: now) == 1)
-        #expect(EmailVerificationView.resendWait(until: now, now: now) == 0)
-        #expect(EmailVerificationView.resendWait(until: now.addingTimeInterval(-5), now: now) == 0)
+        #expect(ResendCountdown.seconds(until: now.addingTimeInterval(29.2), now: now) == 30)
+        #expect(ResendCountdown.seconds(until: now.addingTimeInterval(1), now: now) == 1)
+        #expect(ResendCountdown.seconds(until: now, now: now) == 0)
+        #expect(ResendCountdown.seconds(until: now.addingTimeInterval(-5), now: now) == 0)
     }
 
     @Test func theLaunchLogoWaitsForSignInToBeKnown() {
@@ -658,6 +658,20 @@ struct SocialHubTests {
         #expect(launch().isReady)
         // Nights reads what's on the phone.
         #expect(launch(socialShowing: false, profileLoaded: false, feedAnswered: false).isReady)
+    }
+
+    @Test func aTappedCheckInDoesNotWaitForTheFeedUnderIt() {
+        var tapped = launch(profileLoaded: false, feedAnswered: false)
+        #expect(!tapped.isReady)
+        tapped.checkInPending = true
+        #expect(tapped.isReady)
+        // Still not before it's known who is signed in and that they are set up.
+        var early = launch(sessionKnown: false, signedIn: false)
+        early.checkInPending = true
+        #expect(!early.isReady)
+        var restoring = launch(onboardingComplete: false, restoringProfile: true)
+        restoring.checkInPending = true
+        #expect(!restoring.isReady)
     }
 
     @Test func theLaunchLogoWaitsForAReturningUsersProfile() {
