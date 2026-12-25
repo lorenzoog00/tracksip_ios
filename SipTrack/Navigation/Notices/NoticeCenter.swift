@@ -102,12 +102,19 @@ private struct NoticeHost: ViewModifier {
         content
             .overlay {
                 ZStack {
+                    // One scrim for as long as any notice is up, not one per card, so the
+                    // backdrop doesn't blink as a notice replaces another.
+                    if center.current != nil, draws {
+                        DSColor.scrim.ignoresSafeArea().transition(.opacity)
+                    }
                     if let notice = center.current, draws {
                         NoticeCard(notice: notice) { center.dismiss() }
                             // A new id per notice restarts the field and the
                             // entrance animation when one replaces another.
                             .id(notice.id)
                             .transition(.opacity)
+                            // Over the scrim on its way out too.
+                            .zIndex(1)
                     }
                 }
                 // A notice handed from a closing sheet's host to another fades in too. On the

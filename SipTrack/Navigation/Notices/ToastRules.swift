@@ -3,16 +3,19 @@ import Foundation
 
 /// Which toast is up, and until when. The newest wins: a new toast replaces the one up,
 /// and gets its own full time. VoiceOver focus on a toast holds it up until focus
-/// leaves, when it gets its full time again.
+/// leaves, when it gets its full time again. A notice or the update wall over it
+/// holds it the same way.
 nonisolated struct ToastQueue: Equatable {
     nonisolated struct Entry: Equatable {
         let id: UUID
         let duration: TimeInterval
-        /// When it goes; nil while VoiceOver focus holds it.
+        /// When it goes; nil while VoiceOver focus holds it, or while it isn't drawn.
         var expiresAt: Date?
     }
 
     private(set) var current: Entry?
+    /// False while a notice or the update wall is up (`ToastLayering`).
+    private(set) var isDrawn = true
 
     /// The least time a toast stays up while VoiceOver runs. A toast never takes focus,
     /// so reaching its button means swiping to the end of the screen.
@@ -26,7 +29,16 @@ nonisolated struct ToastQueue: Equatable {
 
     /// Puts toast `id` up for `duration`, in place of any toast already up.
     mutating func show(_ id: UUID, duration: TimeInterval, now: Date) {
-        current = Entry(id: id, duration: duration, expiresAt: now.addingTimeInterval(duration))
+        current = Entry(id: id, duration: duration, expiresAt: isDrawn ? now.addingTimeInterval(duration) : nil)
+    }
+
+    /// Toasts draw from now on, or none does. The one up waits while it can't be seen, so it
+    /// never comes back for an instant, or goes with its Undo never offered.
+    mutating func setDrawn(_ drawn: Bool, now: Date) {
+        guard drawn != isDrawn else { return }
+        isDrawn = drawn
+        guard let entry = current else { return }
+        current?.expiresAt = drawn ? now.addingTimeInterval(entry.duration) : nil
     }
 
     /// VoiceOver focus came onto toast `id`: it stays up until focus leaves.
@@ -37,7 +49,7 @@ nonisolated struct ToastQueue: Equatable {
 
     /// VoiceOver focus left toast `id`: its full time again, from `now`.
     mutating func unfocus(_ id: UUID, now: Date) {
-        guard let entry = current, entry.id == id, entry.expiresAt == nil else { return }
+        guard isDrawn, let entry = current, entry.id == id, entry.expiresAt == nil else { return }
         current?.expiresAt = now.addingTimeInterval(entry.duration)
     }
 
@@ -113,7 +125,7 @@ nonisolated struct ToastClaimRelease: Equatable {
 /// Whether the toast up draws. Toasts draw in a window over the app's own, and notices and
 /// the update wall draw in the app's window, under it, where a toast would sit on top of
 /// them. So no toast draws while a notice (a safety warning above all) or the update wall is
-/// up; one still up when it goes comes back.
+/// up; the one it covers waits, and comes back for its full time when it goes.
 nonisolated enum ToastLayering {
     static func draws(noticeUp: Bool, walled: Bool) -> Bool {
         !noticeUp && !walled

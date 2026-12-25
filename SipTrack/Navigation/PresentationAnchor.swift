@@ -1,35 +1,12 @@
 import UIKit
 
-/// Finding the controller to present something from.
-///
-/// This was written out by hand in six places, each slightly differently, and
-/// every variant was wrong in its own way:
-///
-/// - `connectedScenes.first as? UIWindowScene` — `connectedScenes` is a **Set**.
-///   Its first element is whatever the hash order gives, which may be a
-///   background scene, or not a window scene at all, in which case the whole
-///   lookup silently gives up.
-/// - `scene.windows.first` — the first window is not necessarily the visible
-///   one. An alert, a keyboard or a system overlay can own its own window.
-/// - Returning the **root** controller when something is already presented on
-///   top of it. UIKit refuses to present onto a controller that is already
-///   presenting, so the call quietly does nothing. That is how deleting an
-///   account failed, and the same shape sits in the consent form and the share
-///   sheet.
-///
-/// The right answer is not the same everywhere, which is why there are two of
-/// them: `topMost()` for something being presented **now**, and `root()` for a
-/// reference that has to stay valid **later**.
+/// Finding the controller to present something from. `connectedScenes` is a set, so its first
+/// element may be a background scene; the first window may be an alert's or the keyboard's; and
+/// UIKit quietly refuses to present on a controller that is already presenting. So: the key
+/// window of the scene in front, and `waitingForDismissal()` for something presented **now**,
+/// `root()` for a reference that has to stay valid **later**.
 @MainActor
 enum PresentationAnchor {
-
-    /// The controller a sheet can be presented from right now.
-    ///
-    /// Use for anything that presents immediately: share sheets, sign-in flows.
-    static func topMost() -> UIViewController? {
-        guard let root = rootOfKeyWindow() else { return nil }
-        return topMost(from: root)
-    }
 
     /// The stable bottom of the stack.
     ///
@@ -39,8 +16,8 @@ enum PresentationAnchor {
         rootOfKeyWindow()
     }
 
-    /// `topMost()`, but first waits out anything in the middle of being
-    /// dismissed — the case where a button inside a sheet or dialog opens
+    /// The controller on top, once anything in the middle of being dismissed
+    /// has gone: the case where a button inside a sheet or dialog opens
     /// another one, and the old one has not finished leaving yet.
     static func waitingForDismissal(
         timeout: Duration = .seconds(2)

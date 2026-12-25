@@ -7,15 +7,9 @@ import SwiftUI
 /// `fitsContent` makes it as wide as its titles, for a small switch beside a section's
 /// label ("Photos · Stats"); otherwise it fills the width and its segments share it.
 struct DSSegmentedControl<Value: Hashable>: View {
-    @Binding private var selection: Value
-    private let segments: [(value: Value, title: String)]
-    private let fitsContent: Bool
-
-    init(selection: Binding<Value>, segments: [(value: Value, title: String)], fitsContent: Bool = false) {
-        _selection = selection
-        self.segments = segments
-        self.fitsContent = fitsContent
-    }
+    @Binding var selection: Value
+    let segments: [(value: Value, title: String)]
+    var fitsContent = false
 
     var body: some View {
         HStack(spacing: 0) {
@@ -48,6 +42,8 @@ struct DSSegmentedControl<Value: Hashable>: View {
                 .frame(maxWidth: fitsContent ? nil : .infinity, minHeight: Self.segmentHeight)
                 .background(isSelected ? DSColor.surfaceRaised : DSColor.surface,
                             in: RoundedRectangle(cornerRadius: DSRadius.inner, style: .continuous))
+                // The old segment's fill fades as the new one's comes up.
+                .animation(DSMotion.fade, value: isSelected)
                 .dsTouchTarget(height: Self.segmentHeight)
         }
         .buttonStyle(DSPlainButtonStyle())

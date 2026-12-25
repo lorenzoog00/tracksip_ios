@@ -1900,6 +1900,33 @@ struct PhotoPostsTests {
         #expect(queue.current == nil)
     }
 
+    @Test func aCoveredToastWaitsAndGetsItsFullTimeWhenSeen() {
+        var queue = ToastQueue()
+        let id = UUID()
+        queue.show(id, duration: 5, now: toastStart)
+        // A notice goes over it for a minute.
+        queue.setDrawn(false, now: toastStart.addingTimeInterval(4))
+        let whileCovered = expires(&queue, at: 60)
+        #expect(!whileCovered)
+        // VoiceOver leaving it starts nothing while it is covered.
+        queue.unfocus(id, now: toastStart.addingTimeInterval(30))
+        #expect(queue.current?.expiresAt == nil)
+        queue.setDrawn(true, now: toastStart.addingTimeInterval(60))
+        #expect(queue.current?.expiresAt == toastStart.addingTimeInterval(65))
+        // Drawn already: its time isn't started again.
+        queue.setDrawn(true, now: toastStart.addingTimeInterval(62))
+        #expect(queue.current?.expiresAt == toastStart.addingTimeInterval(65))
+    }
+
+    @Test func aToastRaisedUnderANoticeWaitsForItToGo() {
+        var queue = ToastQueue()
+        queue.setDrawn(false, now: toastStart)
+        queue.show(UUID(), duration: 5, now: toastStart)
+        #expect(queue.current?.expiresAt == nil)
+        queue.setDrawn(true, now: toastStart.addingTimeInterval(10))
+        #expect(queue.current?.expiresAt == toastStart.addingTimeInterval(15))
+    }
+
     @Test func voiceOverGetsLongerToReachAToast() {
         #expect(ToastQueue.duration(5, voiceOverRunning: false) == 5)
         #expect(ToastQueue.duration(5, voiceOverRunning: true) == 20)

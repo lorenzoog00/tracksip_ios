@@ -36,19 +36,9 @@ struct NoticeAction: Identifiable {
 
 struct NoticeField {
     let placeholder: String
-    let isSecure: Bool
-    let keyboardType: UIKeyboardType
-    let isValid: (String) -> Bool
-
-    init(
-        placeholder: String, isSecure: Bool = true, keyboardType: UIKeyboardType = .default,
-        isValid: @escaping (String) -> Bool = { _ in true }
-    ) {
-        self.placeholder = placeholder
-        self.isSecure = isSecure
-        self.keyboardType = keyboardType
-        self.isValid = isValid
-    }
+    var isSecure = true
+    var keyboardType = UIKeyboardType.default
+    var isValid: (String) -> Bool = { _ in true }
 }
 
 struct Notice: Identifiable {
@@ -67,21 +57,11 @@ struct Notice: Identifiable {
 
     let id = UUID()
     let icon: String
-    let tone: Tone
+    var tone = Tone.accent
     let title: String
-    let message: String?
-    let field: NoticeField?
+    var message: String? = nil
+    var field: NoticeField? = nil
     let actions: [NoticeAction]
-
-    init(icon: String, tone: Tone = .accent, title: String, message: String? = nil,
-         field: NoticeField? = nil, actions: [NoticeAction]) {
-        self.icon = icon
-        self.tone = tone
-        self.title = title
-        self.message = message
-        self.field = field
-        self.actions = actions
-    }
 
     /// A failure that has no place on the screen: what failed, why, and OK.
     static func failure(_ title: String, message: String) -> Notice {
@@ -105,20 +85,11 @@ struct Toast: Identifiable {
     /// How long a toast stays up unless it is told otherwise.
     nonisolated static let defaultSeconds: TimeInterval = 5
 
-    let id: UUID
+    var id = UUID()
     let icon: String
-    let tone: Notice.Tone
+    var tone = Notice.Tone.accent
     let message: String
-    let action: ToastAction?
-
-    init(id: UUID = UUID(), icon: String, tone: Notice.Tone = .accent, message: String,
-         action: ToastAction? = nil) {
-        self.id = id
-        self.icon = icon
-        self.tone = tone
-        self.message = message
-        self.action = action
-    }
+    var action: ToastAction? = nil
 
     /// The same toast, same id, without its button: what draws over a sheet or a cover,
     /// where a tap meant for the screen under it must never land on Undo.

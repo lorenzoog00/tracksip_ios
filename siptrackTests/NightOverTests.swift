@@ -98,6 +98,30 @@ struct NightOverTests {
         #expect(NightOverTiming.sky(0) == 0)
     }
 
+    // MARK: - How it feels
+
+    @Test func onlyANightThePersonEndedBuzzes() {
+        #expect(NightEnding.How.you.haptic == .success)
+        #expect(NightEnding.How.quiet.haptic == nil)
+        #expect(NightEnding.How.elsewhere.haptic == nil)
+    }
+
+    // MARK: - The lock screen's "added"
+
+    @Test func aSecondLockScreenTapKeepsItsMessageWhenTheFirstIsDone() {
+        var message = LockScreenMessage()
+        message.show("Beer added")
+        message.show("Water added")
+        message.done()
+        #expect(message.text == "Water added")
+        message.done()
+        #expect(message.text == nil)
+        // One done with nothing up doesn't cut the next one short.
+        message.done()
+        message.show("Beer added")
+        #expect(message.text == "Beer added")
+    }
+
     // MARK: - Kept until seen
 
     @Test func anEndingIsKeptUntilItsScreenPlays() throws {

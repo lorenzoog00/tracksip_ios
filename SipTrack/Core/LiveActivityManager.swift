@@ -2,6 +2,24 @@ import ActivityKit
 import Foundation
 import SipTrackActivityKit
 
+/// The "Red Wine added" on the card. Each tap on a lock-screen button shows its own and, a few
+/// seconds later, is done with it; with two taps close together only the last one done takes
+/// it down, so the second's message gets its full time.
+nonisolated struct LockScreenMessage {
+    private(set) var text: String?
+    private var showing = 0
+
+    mutating func show(_ title: String) {
+        text = title
+        showing += 1
+    }
+
+    mutating func done() {
+        showing = max(0, showing - 1)
+        if showing == 0 { text = nil }
+    }
+}
+
 @MainActor
 final class LiveActivityManager {
 
@@ -40,12 +58,12 @@ final class LiveActivityManager {
     /// Title for an alert on the next update, set by a lock-screen button.
     private var pendingAlert: String?
 
-    /// Shown on the card while set; cleared by `clearAction()`.
-    private var actionText: String?
+    /// Shown on the card while it has a text; `clearAction()` takes it down.
+    private var action = LockScreenMessage()
 
     func alertOnNextUpdate(_ title: String) {
         pendingAlert = title
-        actionText = title
+        action.show(title)
     }
 
     func start(eventName: String, eventId: String, quickDrinks: [SipTrackActivityAttributes.QuickDrink]) {
@@ -120,7 +138,7 @@ final class LiveActivityManager {
             currentDrinkSymbol: night.currentDrink?.symbol,
             currentDrinkStartedAt: night.currentDrink?.startedAt,
             currentDrinkMinutes: night.currentDrink?.minutes,
-            actionText: actionText,
+            actionText: action.text,
             photoNudgeUntil: night.photoNudgeUntil
         )
         let content = ActivityContent(state: state, staleDate: Date().addingTimeInterval(600))
@@ -149,14 +167,15 @@ final class LiveActivityManager {
         }
     }
 
-    /// Takes the "added" message off the card, keeping everything else.
+    /// Takes the "added" message off the card, keeping everything else, unless a newer tap's
+    /// is up. The card is read once the update under way is on it, never as it was before.
     func clearAction() async {
-        actionText = nil
-        guard let activity = currentActivity() else { return }
+        action.done()
+        await pendingUpdate?.value
+        guard action.text == nil, let activity = currentActivity() else { return }
         var state = activity.content.state
         guard state.actionText != nil else { return }
         state.actionText = nil
-        await pendingUpdate?.value
         await activity.update(ActivityContent(state: state, staleDate: Date().addingTimeInterval(600)))
     }
 
