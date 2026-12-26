@@ -1,5 +1,5 @@
 const {createHash, timingSafeEqual} = require("node:crypto");
-const {maxSpendMxn} = require("./report-policy");
+const {maxSpendMxn, usageMonth} = require("./report-policy");
 
 const HOUR_MS = 60 * 60 * 1000;
 const DAY_MS = 24 * HOUR_MS;
@@ -80,21 +80,24 @@ async function countUsers({auth, now, period}) {
 }
 
 /**
- * AI calls this UTC month, the month the spend ledger counts in, and the most
- * they can have cost. Recovery photos are not part of it.
+ * Calls to Claude in the spend ledger's current month, and an estimate of their
+ * cost: each at the worst case the budget prices. Not a ceiling, since emoji
+ * cost more tokens than priced and a retried request is counted once.
  * @param {object} args
  * @param {object} args.db Firestore
  * @param {number} args.now milliseconds
- * @return {Promise<{month: string, calls: number, maxCostMxn: number}>}
+ * @return {Promise<{month: string, calls: number, estimatedCostMxn: number}>}
  */
 async function countAiCalls({db, now}) {
-  const month = new Date(now).toISOString().slice(0, 7);
+  const month = usageMonth(now);
   const ledgers = await db.collectionGroup("report_usage")
       .where("month", "==", month).select("total").get();
   const calls = ledgers.docs
       .reduce((sum, doc) => sum + (doc.data().total || 0), 0);
   return {
-    month, calls, maxCostMxn: Math.round(maxSpendMxn(calls) * 100) / 100,
+    month,
+    calls,
+    estimatedCostMxn: Math.round(maxSpendMxn(calls) * 100) / 100,
   };
 }
 

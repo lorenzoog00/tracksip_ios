@@ -2,6 +2,7 @@ const {test} = require("node:test");
 const assert = require("node:assert/strict");
 const {createHash} = require("node:crypto");
 const {isDigestToken, lastWholeDay, ownerDigest} = require("./owner-digest");
+const {reserveQuota} = require("./report-policy");
 
 const TOKEN = "a".repeat(64);
 const HASH = createHash("sha256").update(TOKEN).digest("hex");
@@ -99,7 +100,7 @@ test("counts accounts, AI calls, reports and photos", async () => {
       account("2026-10-01T12:00:00Z", "2026-12-26T13:00:00Z"), // old, active
       account("2026-10-01T12:00:00Z", "2026-11-01T12:00:00Z"), // old, gone
       account("2026-12-02T12:00:00Z", "2026-12-02T12:00:00Z"), // this month
-      account("2026-12-20T12:00:00Z"), // this week
+      account("2026-12-19T06:00:00Z"), // the week's first second
       account("2026-12-25T06:00:00Z"), // yesterday's first second
       account("2026-12-26T05:59:59Z"), // yesterday's last second
       account("2026-12-26T06:00:00Z"), // today: tomorrow's digest
@@ -123,9 +124,9 @@ test("counts accounts, AI calls, reports and photos", async () => {
     day: "2026-12-25",
     users: {
       total: 7, newYesterday: 2, newLast7Days: 3, newThisMonth: 4,
-      activeLast7Days: 5,
+      activeLast7Days: 4,
     },
-    ai: {month: "2026-12", calls: 1500, maxCostMxn: 16.5},
+    ai: {month: "2026-12", calls: 1500, estimatedCostMxn: 16.5},
     reports: {total: 3, yesterday: 1},
     photosPending: 1,
   });
@@ -136,33 +137,58 @@ test("an empty app is zeros, not an error", async () => {
     now: NOW, auth: fakeAuth([]), db: fakeDb({}),
   });
   assert.equal(digest.users.total, 0);
-  assert.deepEqual(digest.ai, {month: "2026-12", calls: 0, maxCostMxn: 0});
+  assert.deepEqual(digest.ai, {month: "2026-12", calls: 0, estimatedCostMxn: 0});
 });
 
-test("the endpoint refuses a caller without the token", async () => {
+test("the AI month is the ledger's, also on the last evening", async () => {
+  // 20:00 on 31 December in Mexico City; reserveQuota already files in January.
+  const now = Date.parse("2027-01-01T02:00:00Z");
+  const {ai} = await ownerDigest({
+    now,
+    auth: fakeAuth([]),
+    db: fakeDb({report_usage: [
+      reserveQuota({}, "night", true, now), {month: "2026-12", total: 9},
+    ]}),
+  });
+  assert.equal(ai.month, "2027-01");
+  assert.equal(ai.calls, 1);
+});
+
+// The timeout is for an endpoint that never answers, which would hang the run.
+test("the endpoint answers the right token and nobody else", {
+  timeout: 10000,
+}, async () => {
   process.env.GCLOUD_PROJECT = process.env.GCLOUD_PROJECT || "demo-digest";
   process.env.DIGEST_TOKEN_SHA256 = HASH;
+  // Before index.js loads, so that it takes these and not the real ones.
+  require("firebase-admin/firestore").getFirestore = () => fakeDb({});
+  require("firebase-admin/auth").getAuth = () =>
+    fakeAuth([account("2026-10-01T12:00:00Z")]);
   const {ownerDigest: endpoint} = require("./index.js");
-  for (const authorization of [undefined, "Bearer wrong", `Bearer ${HASH}`]) {
+  const ask = (authorization) => new Promise((resolve) => {
     const headers = {authorization};
-    const answer = await new Promise((resolve) => {
-      const response = {
-        statusCode: 200,
-        set() {},
-        on() {},
-        status(code) {
-          this.statusCode = code;
-          return this;
-        },
-        json(body) {
-          resolve({status: this.statusCode, body});
-        },
-      };
-      endpoint({
-        method: "GET", headers, on() {},
-        get: (name) => headers[name], header: (name) => headers[name],
-      }, response);
-    });
-    assert.deepEqual(answer, {status: 401, body: {error: "unauthorized"}});
+    const response = {
+      statusCode: 200,
+      set() {},
+      on() {},
+      status(code) {
+        this.statusCode = code;
+        return this;
+      },
+      json(body) {
+        resolve({status: this.statusCode, body});
+      },
+    };
+    endpoint({
+      method: "GET", headers, on() {},
+      get: (name) => headers[name], header: (name) => headers[name],
+    }, response);
+  });
+  for (const header of [undefined, "Bearer wrong", `Bearer ${HASH}`]) {
+    assert.deepEqual(
+        await ask(header), {status: 401, body: {error: "unauthorized"}});
   }
+  const answer = await ask(`Bearer ${TOKEN}`);
+  assert.equal(answer.status, 200);
+  assert.equal(answer.body.users.total, 1);
 });

@@ -1,16 +1,17 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const {callableNames, isDeployedResponse} = require("./smoke-test-functions.cjs");
+const {endpointNames, isDeployedResponse} = require("./smoke-test-functions.cjs");
 
-test("picks only callables out of the exports", () => {
-  const names = callableNames({
+test("picks the callables and HTTPS functions out of the exports", () => {
+  const names = endpointNames({
     b: {__endpoint: {callableTrigger: {}}},
     a: {__endpoint: {callableTrigger: {}}},
+    web: {__endpoint: {httpsTrigger: {}}},
     scheduled: {__endpoint: {scheduleTrigger: {}}},
     helper: () => {},
     nothing: null,
   });
-  assert.deepEqual(names, ["a", "b"]);
+  assert.deepEqual(names, ["a", "b", "web"]);
 });
 
 test("a JSON error envelope means deployed, whatever the status", () => {
