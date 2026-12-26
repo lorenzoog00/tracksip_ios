@@ -1,4 +1,8 @@
-const {onCall, HttpsError} = require("firebase-functions/v2/https");
+const {
+  onCall,
+  onRequest,
+  HttpsError,
+} = require("firebase-functions/v2/https");
 const {setGlobalOptions} = require("firebase-functions/v2");
 const {onSchedule} = require("firebase-functions/v2/scheduler");
 const {
@@ -56,6 +60,7 @@ const {setAvatar, verdictOf} = require("./avatar");
 const nightPhotos = require("./night-photos");
 const {clientConfig} = require("./client-config");
 const {makeSwitches, readSwitches} = require("./switches");
+const {isDigestToken, ownerDigest} = require("./owner-digest");
 const {
   requireAdmin,
   listPendingPhotos,
@@ -80,6 +85,9 @@ const allowSandbox = defineBoolean("APPLE_ALLOW_SANDBOX", {default: false});
 const proTesters = defineString("PRO_TESTER_UIDS", {default: ""});
 // Uids allowed to review recovery photos. Empty denies everyone.
 const adminUids = defineString("ADMIN_UIDS", {default: ""});
+// SHA-256 of the token the owner's server sends to ownerDigest. Empty denies
+// everyone.
+const digestTokenSha256 = defineString("DIGEST_TOKEN_SHA256", {default: ""});
 // APNs auth key (.p8) for lock-screen pushes. Separate from the App Store
 // Connect key above: Apple issues push keys under Certificates, IDs & Profiles.
 const apnsKey = defineSecret("APNS_AUTH_KEY");
@@ -763,5 +771,22 @@ exports.reviewPhoto = onCall(
         db: getFirestore(), itemId, action,
         regenerate: (id) => runLibraryPhoto(id, {versioned: true}),
       });
+    },
+);
+
+// The owner's own server asks for this once an hour (docs/owner-digest.md). It
+// is not the app, so there is no App Check: the token is the gate, checked
+// before anything is read. One instance is plenty and caps what a flood of
+// refused requests can cost.
+exports.ownerDigest = onRequest(
+    {timeoutSeconds: 120, maxInstances: 1},
+    async (request, response) => {
+      response.set("Cache-Control", "no-store");
+      if (!isDigestToken(
+          request.get("authorization"), digestTokenSha256.value())) {
+        response.status(401).json({error: "unauthorized"});
+        return;
+      }
+      response.json(await ownerDigest({db: getFirestore(), auth: getAuth()}));
     },
 );

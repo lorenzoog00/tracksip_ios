@@ -93,10 +93,16 @@ function worstCaseUsdPerReport() {
   );
 }
 
+/** Most this many AI calls can have cost, in MXN. */
+// eslint-disable-next-line require-jsdoc
+function maxSpendMxn(calls) {
+  return calls * worstCaseUsdPerReport() * MXN_PER_USD;
+}
+
 /** Most a single user can cost in a month, in MXN, if they hit every cap. */
 // eslint-disable-next-line require-jsdoc
 function maxMonthlySpendMxn() {
-  return MONTHLY_REPORT_CAP * worstCaseUsdPerReport() * MXN_PER_USD;
+  return maxSpendMxn(MONTHLY_REPORT_CAP);
 }
 
 /**
@@ -349,6 +355,7 @@ module.exports = {
   validateRequest,
   reserveQuota,
   remainingQuota,
+  maxSpendMxn,
   maxMonthlySpendMxn,
   MONTHLY_BUDGET_MXN,
   MAX_OUTPUT_TOKENS,
