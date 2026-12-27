@@ -111,6 +111,27 @@ async function count(query) {
 }
 
 /**
+ * Counts nights by when they started, up to the end of the owner's day. Uses
+ * the collection-group index on started_at that endIdleNights already has.
+ * @param {object} args
+ * @param {object} args.db Firestore
+ * @param {object} args.period what lastWholeDay returned
+ * @return {Promise<object>} counts only
+ */
+async function countNights({db, period}) {
+  const nights = db.collectionGroup("night_events")
+      .where("started_at", "<", period.to);
+  const since = (from) => count(nights.where("started_at", ">=", from));
+  const [total, yesterday, last7Days, thisMonth] = await Promise.all([
+    count(nights),
+    since(period.from),
+    since(period.to - 7 * DAY_MS),
+    since(period.monthFrom),
+  ]);
+  return {total, yesterday, last7Days, thisMonth};
+}
+
+/**
  * The owner's daily numbers. Totals only: the server that reads this is not
  * trusted with anything about a person, so no uid, name, date or text of
  * anyone's may be added here.
@@ -123,9 +144,10 @@ async function count(query) {
 async function ownerDigest({db, auth, now = Date.now()}) {
   const period = lastWholeDay(now);
   const reports = db.collection("reports");
-  const [users, ai, reportsTotal, reportsYesterday, photosPending] =
+  const [users, nights, ai, reportsTotal, reportsYesterday, photosPending] =
     await Promise.all([
       countUsers({auth, now, period}),
+      countNights({db, period}),
       countAiCalls({db, now}),
       count(reports),
       count(reports.where("created_at", ">=", period.from)
@@ -136,6 +158,7 @@ async function ownerDigest({db, auth, now = Date.now()}) {
   return {
     day: period.day,
     users,
+    nights,
     ai,
     reports: {total: reportsTotal, yesterday: reportsYesterday},
     photosPending,

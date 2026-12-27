@@ -15,6 +15,7 @@ and no account.
 | `users.total` | Accounts, the owner's and the testers' included |
 | `users.newYesterday`, `newLast7Days`, `newThisMonth` | Accounts created, up to the end of `day`. The month is the one `day` is in. |
 | `users.activeLast7Days` | Accounts whose sign-in the app renewed in the last 7 days |
+| `nights.total`, `yesterday`, `last7Days`, `thisMonth` | Nights that started, up to the end of `day`, incognito ones included. A deleted night or account stops counting, so the total can go down. A night kept on the phone without an account is not here. One that uploads late counts on the day it started, so past days can also go up. |
 | `ai.month`, `ai.calls`, `ai.estimatedCostMxn` | Calls to Claude this UTC month and an estimate of their cost, each at the worst case `report-policy.js` prices. Emoji-heavy text and retries can cost more (`docs/UNIT-ECONOMICS.md`). A deleted account takes its calls with it. |
 | `reports.total`, `reports.yesterday` | Reports people sent about someone or something |
 | `photosPending` | Recovery photos waiting for review |

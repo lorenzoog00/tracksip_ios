@@ -93,7 +93,7 @@ const account = (created, seen) => ({
   lastRefreshTime: seen ? new Date(seen).toUTCString() : null,
 });
 
-test("counts accounts, AI calls, reports and photos", async () => {
+test("counts accounts, nights, AI calls, reports and photos", async () => {
   const digest = await ownerDigest({
     now: NOW,
     auth: fakeAuth([
@@ -111,6 +111,14 @@ test("counts accounts, AI calls, reports and photos", async () => {
         {month: "2026-12", total: 500},
         {month: "2026-11", total: 900},
       ],
+      night_events: [
+        {started_at: Date.parse("2026-11-20T03:00:00Z")}, // last month
+        {started_at: Date.parse("2026-12-01T06:00:00Z")}, // the month's first
+        {started_at: Date.parse("2026-12-19T05:59:59Z")}, // just over a week
+        {started_at: Date.parse("2026-12-19T06:00:00Z")}, // the week's first
+        {started_at: Date.parse("2026-12-26T05:59:59Z")}, // late yesterday
+        {started_at: Date.parse("2026-12-26T06:00:00Z")}, // today
+      ],
       reports: [
         {created_at: Date.parse("2026-12-01T12:00:00Z")},
         {created_at: Date.parse("2026-12-25T12:00:00Z")},
@@ -126,6 +134,7 @@ test("counts accounts, AI calls, reports and photos", async () => {
       total: 7, newYesterday: 2, newLast7Days: 3, newThisMonth: 4,
       activeLast7Days: 4,
     },
+    nights: {total: 5, yesterday: 1, last7Days: 2, thisMonth: 4},
     ai: {month: "2026-12", calls: 1500, estimatedCostMxn: 16.5},
     reports: {total: 3, yesterday: 1},
     photosPending: 1,
@@ -137,6 +146,7 @@ test("an empty app is zeros, not an error", async () => {
     now: NOW, auth: fakeAuth([]), db: fakeDb({}),
   });
   assert.equal(digest.users.total, 0);
+  assert.equal(digest.nights.total, 0);
   assert.deepEqual(digest.ai, {month: "2026-12", calls: 0, estimatedCostMxn: 0});
 });
 
