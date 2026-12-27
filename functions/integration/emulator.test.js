@@ -28,6 +28,7 @@ const {generateReport} = require("../report-service");
 const {lookupDrink} = require("../drink-lookup");
 const {deleteAccount} = require("../accounts");
 const {completeLibraryPhoto} = require("../recovery/image");
+const {ownerDigest} = require("../owner-digest");
 let env;
 let app;
 let db;
@@ -296,6 +297,32 @@ test("an old night report can be updated once with alcohol dose data", async () 
   assert.equal((await db.doc("users/alice/report_usage/current").get()).data().total, 2);
   const legacyAgain = await report(generate);
   assert.equal(legacyAgain.report, current.report);
+});
+
+test("the owner's digest adds up every account's ledger, nights and reports", async () => {
+  const now = Date.parse("2026-12-26T14:00:00Z");
+  const yesterday = Date.parse("2026-12-25T18:00:00Z");
+  await Promise.all([
+    db.doc("users/alice/report_usage/current").set({month: "2026-12", total: 3}),
+    db.doc("users/bob/report_usage/current").set({month: "2026-12", total: 4}),
+    db.doc("users/carol/report_usage/current").set({month: "2026-11", total: 9}),
+    db.doc("users/alice/night_events/a").set({...EVENT, started_at: yesterday}),
+    db.doc("users/bob/night_events/b").set({...EVENT, started_at: yesterday}),
+    db.doc("users/bob/night_events/old").set(EVENT),
+    db.doc("users/bob/night_events/today").set({...EVENT, started_at: now}),
+    db.doc("reports/new").set({created_at: yesterday}),
+    db.doc("reports/old").set({created_at: yesterday - 5 * 86400000}),
+    db.doc("recovery_library/eggs").set({review: "pending"}),
+    db.doc("recovery_library/soup").set({review: "approved"}),
+  ]);
+  const digest = await ownerDigest({
+    db, now, auth: {listUsers: async () => ({users: []})},
+  });
+  assert.equal(digest.ai.calls, 7);
+  assert.deepEqual(
+      digest.nights, {total: 3, yesterday: 2, last7Days: 2, thisMonth: 2});
+  assert.deepEqual(digest.reports, {total: 2, yesterday: 1});
+  assert.equal(digest.photosPending, 1);
 });
 
 test("API failure records failure and allows bounded retry", async () => {

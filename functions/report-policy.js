@@ -93,10 +93,16 @@ function worstCaseUsdPerReport() {
   );
 }
 
+/** What this many AI calls cost at the priced worst case, in MXN. */
+// eslint-disable-next-line require-jsdoc
+function maxSpendMxn(calls) {
+  return calls * worstCaseUsdPerReport() * MXN_PER_USD;
+}
+
 /** Most a single user can cost in a month, in MXN, if they hit every cap. */
 // eslint-disable-next-line require-jsdoc
 function maxMonthlySpendMxn() {
-  return MONTHLY_REPORT_CAP * worstCaseUsdPerReport() * MXN_PER_USD;
+  return maxSpendMxn(MONTHLY_REPORT_CAP);
 }
 
 /**
@@ -312,9 +318,15 @@ function validateAlcoholDose(data) {
   }
 }
 
+/** The month the spend ledger files a call under: UTC, as `YYYY-MM`. */
+// eslint-disable-next-line require-jsdoc
+function usageMonth(now) {
+  return new Date(now).toISOString().slice(0, 7);
+}
+
 // eslint-disable-next-line require-jsdoc
 function reserveQuota(usage, kind, pro, now = Date.now()) {
-  const month = new Date(now).toISOString().slice(0, 7);
+  const month = usageMonth(now);
   const day = new Date(now).toISOString().slice(0, 10);
   const counts = usage.month === month ? {...usage.counts} : {};
   const total = usage.month === month ? usage.total || 0 : 0;
@@ -347,8 +359,10 @@ module.exports = {
   isProTester,
   assertPromptFits,
   validateRequest,
+  usageMonth,
   reserveQuota,
   remainingQuota,
+  maxSpendMxn,
   maxMonthlySpendMxn,
   MONTHLY_BUDGET_MXN,
   MAX_OUTPUT_TOKENS,
