@@ -99,8 +99,7 @@ struct LiveNowRow: View {
                     }
                 // Cut to its column; the full @username is in the VoiceOver label.
                 Text(item.profile.username)
-                    .dsText(.footnote)
-                    .foregroundStyle(live ? DSColor.textPrimary : DSColor.textSecondary)
+                    .dsText(.footnote, color: live ? DSColor.textPrimary : DSColor.textSecondary)
                     .lineLimit(1)
                 Text(live ? stage.name
                           : LiveNowLabel.ended(since: item.night.endedAt ?? item.night.lastDrinkAt, now: now))
@@ -198,9 +197,8 @@ struct FriendNightPeekSheet: View {
 
                     VStack(alignment: .leading, spacing: 0) {
                         Text(BACFormat.text(bac))
-                            .dsText(.display)
+                            .dsText(.display, color: IntoxicationStage.stage(for: bac).color)
                             .monospacedDigit()
-                            .foregroundStyle(IntoxicationStage.stage(for: bac).color)
                         Text("BAC now")
                             .dsText(.caption, color: DSColor.textSecondary)
                     }

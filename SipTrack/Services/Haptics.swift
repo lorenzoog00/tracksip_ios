@@ -185,17 +185,7 @@ final class Haptics {
         stopContinuousPlayer()
         guard let engine = runningEngine() else { return }
         do {
-            let event = CHHapticEvent(
-                eventType: .hapticContinuous,
-                parameters: [
-                    // Full-scale event: the intensity *control* below does the
-                    // shaping, and it multiplies this value.
-                    CHHapticEventParameter(parameterID: .hapticIntensity, value: Self.fullScaleIntensity),
-                    CHHapticEventParameter(parameterID: .hapticSharpness, value: Self.continuousSharpness)
-                ],
-                relativeTime: 0,
-                duration: Self.continuousDuration
-            )
+            let event = continuous(sharpness: Self.continuousSharpness, duration: Self.continuousDuration)
             let start = CHHapticDynamicParameter(
                 parameterID: .hapticIntensityControl,
                 value: clamped(initialIntensity),
@@ -309,84 +299,42 @@ final class Haptics {
     private func makePattern(for pattern: HapticPattern) throws -> CHHapticPattern {
         switch pattern {
         case .selection:
-            return try CHHapticPattern(
-                events: [transient(intensity: Self.selectionIntensity, sharpness: Self.selectionSharpness)],
-                parameters: []
-            )
+            return try taps(transient(intensity: Self.selectionIntensity, sharpness: Self.selectionSharpness))
 
         case .light:
-            return try CHHapticPattern(
-                events: [transient(intensity: Self.lightIntensity, sharpness: Self.lightSharpness)],
-                parameters: []
-            )
+            return try taps(transient(intensity: Self.lightIntensity, sharpness: Self.lightSharpness))
 
         // A rising pair.
         case .success:
-            return try CHHapticPattern(
-                events: [
-                    transient(intensity: Self.successFirstIntensity, sharpness: Self.successFirstSharpness),
-                    transient(
-                        intensity: Self.successSecondIntensity,
-                        sharpness: Self.successSecondSharpness,
-                        at: Self.successGap
-                    )
-                ],
-                parameters: []
+            return try taps(
+                transient(intensity: Self.successFirstIntensity, sharpness: Self.successFirstSharpness),
+                transient(intensity: Self.successSecondIntensity, sharpness: Self.successSecondSharpness, at: Self.successGap)
             )
 
         // Two dull, slow taps — deliberately unlike the ceiling alarm's two sharp
         // ones.
         case .warning:
-            return try CHHapticPattern(
-                events: [
-                    transient(intensity: Self.warningIntensity, sharpness: Self.warningSharpness),
-                    transient(
-                        intensity: Self.warningIntensity,
-                        sharpness: Self.warningSharpness,
-                        at: Self.warningGap
-                    )
-                ],
-                parameters: []
+            return try taps(
+                transient(intensity: Self.warningIntensity, sharpness: Self.warningSharpness),
+                transient(intensity: Self.warningIntensity, sharpness: Self.warningSharpness, at: Self.warningGap)
             )
 
         // One tap, always the same strength; `HapticSpec.advanceSharpness` returns
         // 0.2...0.9, so the value needs no clamping here.
         case .storyAdvance(let bacDelta):
-            return try CHHapticPattern(
-                events: [
-                    transient(
-                        intensity: Self.storyAdvanceIntensity,
-                        sharpness: HapticSpec.advanceSharpness(bacDelta: bacDelta)
-                    )
-                ],
-                parameters: []
-            )
+            return try taps(transient(intensity: Self.storyAdvanceIntensity,
+                                      sharpness: HapticSpec.advanceSharpness(bacDelta: bacDelta)))
 
         case .ceilingCrossed:
-            return try CHHapticPattern(
-                events: [
-                    transient(intensity: Self.ceilingIntensity, sharpness: Self.ceilingSharpness),
-                    transient(
-                        intensity: Self.ceilingIntensity,
-                        sharpness: Self.ceilingSharpness,
-                        at: Self.ceilingGap
-                    )
-                ],
-                parameters: []
+            return try taps(
+                transient(intensity: Self.ceilingIntensity, sharpness: Self.ceilingSharpness),
+                transient(intensity: Self.ceilingIntensity, sharpness: Self.ceilingSharpness, at: Self.ceilingGap)
             )
 
         // A short swell: the curve scales the event's intensity, so the event runs
         // at full scale and the curve carries the 0.3 → 1.0 ramp.
         case .peak:
-            let event = CHHapticEvent(
-                eventType: .hapticContinuous,
-                parameters: [
-                    CHHapticEventParameter(parameterID: .hapticIntensity, value: Self.fullScaleIntensity),
-                    CHHapticEventParameter(parameterID: .hapticSharpness, value: Self.peakSharpness)
-                ],
-                relativeTime: 0,
-                duration: Self.peakDuration
-            )
+            let event = continuous(sharpness: Self.peakSharpness, duration: Self.peakDuration)
             let ramp = CHHapticParameterCurve(
                 parameterID: .hapticIntensityControl,
                 controlPoints: [
@@ -402,11 +350,12 @@ final class Haptics {
 
         // One crisp tap confirming a logged drink, on every path that logs one.
         case .pourEnd:
-            return try CHHapticPattern(
-                events: [transient(intensity: Self.pourEndIntensity, sharpness: Self.pourEndSharpness)],
-                parameters: []
-            )
+            return try taps(transient(intensity: Self.pourEndIntensity, sharpness: Self.pourEndSharpness))
         }
+    }
+
+    private func taps(_ events: CHHapticEvent...) throws -> CHHapticPattern {
+        try CHHapticPattern(events: events, parameters: [])
     }
 
     private func transient(intensity: Float, sharpness: Float, at relativeTime: TimeInterval = 0) -> CHHapticEvent {
@@ -417,6 +366,20 @@ final class Haptics {
                 CHHapticEventParameter(parameterID: .hapticSharpness, value: sharpness)
             ],
             relativeTime: relativeTime
+        )
+    }
+
+    // A buzz at full scale: the intensity control or curve that goes with it does the
+    // shaping, and it multiplies this value.
+    private func continuous(sharpness: Float, duration: TimeInterval) -> CHHapticEvent {
+        CHHapticEvent(
+            eventType: .hapticContinuous,
+            parameters: [
+                CHHapticEventParameter(parameterID: .hapticIntensity, value: Self.fullScaleIntensity),
+                CHHapticEventParameter(parameterID: .hapticSharpness, value: sharpness)
+            ],
+            relativeTime: 0,
+            duration: duration
         )
     }
 

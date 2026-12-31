@@ -149,14 +149,14 @@ struct NightsScreenshotTests {
         switch faces {
         case .drinks(let counts):
             return AnyView(NightCard(date: date(night), name: night.displayName,
-                                     face: .drinks(counts[night.id] ?? 0), size: size, curve: curve(night)))
+                                     face: .drinks(counts[night.id] ?? 0), size: size, curve: curve(night)) { EmptyView() })
         case .stats:
             return AnyView(NightCard(date: date(night), name: night.displayName,
-                                     face: .stats(statLines(night)), size: size, curve: curve(night)))
+                                     face: .stats(statLines(night)), size: size, curve: curve(night)) { EmptyView() })
         case .photosFirst(let counts):
             guard night.id == first else {
                 return AnyView(NightCard(date: date(night), name: night.displayName,
-                                         face: .drinks(counts[night.id] ?? 0), size: size, curve: curve(night)))
+                                         face: .drinks(counts[night.id] ?? 0), size: size, curve: curve(night)) { EmptyView() })
             }
             return AnyView(NightCard(date: date(night), name: night.displayName,
                                      face: .photos(count: 5, showing: 1), size: size, curve: curve(night)) {

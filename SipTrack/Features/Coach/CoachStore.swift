@@ -78,107 +78,55 @@ final class CoachStore {
 
     /// Last week's and last month's reports, each once, when that period had a night.
     func checkAndGenerateAutoReports(now: Date = Date()) {
-        guard userProfile.aiReportsEnabled == true else { return }
-        guard currentUserId != nil else { return }
         let cal = Calendar(identifier: .iso8601)
-
-        guard let prevWeekDate = cal.date(byAdding: .weekOfYear, value: -1, to: now) else { return }
-        let weekId = weeklyReportId(for: prevWeekDate)
-        if !coachReports.contains(where: { $0.id == weekId }) {
-            guard let weekStart = cal.date(from: cal.dateComponents([.yearForWeekOfYear, .weekOfYear], from: prevWeekDate)),
-                  let weekEnd = cal.date(byAdding: .day, value: 7, to: weekStart) else { return }
-            let hasNights = events.contains { $0.endTime != nil && $0.startTime >= weekStart && $0.startTime < weekEnd }
-            if hasNights { generateWeeklyReport(for: prevWeekDate) }
-        }
-
-        guard let prevMonth = cal.date(byAdding: .month, value: -1, to: now) else { return }
-        let y = cal.component(.year, from: prevMonth)
-        let m = cal.component(.month, from: prevMonth)
-        let monthId = "monthly-\(y)-\(String(format: "%02d", m))"
-        if !coachReports.contains(where: { $0.id == monthId }) {
-            let comps = DateComponents(year: y, month: m, day: 1)
-            guard let monthStart = cal.date(from: comps),
-                  let monthEnd = cal.date(byAdding: .month, value: 1, to: monthStart) else { return }
-            let hasNights  = events.contains { $0.endTime != nil && $0.startTime >= monthStart && $0.startTime < monthEnd }
-            if hasNights { generateMonthlyReport(year: y, month: m) }
-        }
+        guard let lastWeek = cal.date(byAdding: .weekOfYear, value: -1, to: now),
+              let lastMonth = cal.date(byAdding: .month, value: -1, to: now) else { return }
+        generateWeeklyReport(for: lastWeek)
+        generateMonthlyReport(for: lastMonth)
     }
 
-    private func weeklyReportId(for date: Date) -> String {
-        let cal = Calendar(identifier: .iso8601)
-        let year = cal.component(.yearForWeekOfYear, from: date)
-        let week = cal.component(.weekOfYear, from: date)
-        return "weekly-\(year)-W\(String(format: "%02d", week))"
+    /// Whether a report can be asked for: AI reports are on, someone is signed in, and it is
+    /// not in the list yet, written or not.
+    private func canAsk(for reportId: String) -> Bool {
+        userProfile.aiReportsEnabled == true && currentUserId != nil
+            && !coachReports.contains { $0.id == reportId }
     }
 
-    private func generateWeeklyReport(for refDate: Date = Date()) {
-        guard userProfile.aiReportsEnabled == true else { return }
-        guard currentUserId != nil else { return }
+    /// The report of the week `date` is in.
+    private func generateWeeklyReport(for date: Date) {
         let cal = Calendar(identifier: .iso8601)
-        let now = Date()
-        guard let weekStart = cal.date(from: cal.dateComponents([.yearForWeekOfYear, .weekOfYear], from: refDate)),
-              let weekEnd   = cal.date(byAdding: .day, value: 7, to: weekStart) else { return }
-        let reportId  = weeklyReportId(for: refDate)
-
-        guard !coachReports.contains(where: { $0.id == reportId }) else { return }
-
+        let week = cal.dateComponents([.yearForWeekOfYear, .weekOfYear], from: date)
+        guard let year = week.yearForWeekOfYear, let number = week.weekOfYear,
+              let weekStart = cal.date(from: week),
+              let weekEnd = cal.date(byAdding: .day, value: 7, to: weekStart) else { return }
+        let reportId = "weekly-\(year)-W\(String(format: "%02d", number))"
+        guard canAsk(for: reportId) else { return }
         let data = buildWeeklyData(from: weekStart, to: weekEnd)
         guard !data.isEmpty else { return }
 
         let fmt = AppDates.formatter(dateStyle: .medium, timeStyle: .none)
-        coachReports.append(CoachReport(
-            id: reportId, type: .weekly,
-            periodStart: weekStart, periodEnd: weekEnd,
-            report: nil, createdAt: now
-        ))
-        var payload: [String: Any] = [
-            "type": "weekly",
-            "period_start": weekStart.timeIntervalSince1970 * 1000,
-            "period_end":   weekEnd.timeIntervalSince1970 * 1000,
-            "created_at":   now.timeIntervalSince1970 * 1000,
-            "status": "pending",
-            "request_data": data
-        ]
-        payload["week_start_label"] = fmt.string(from: weekStart)
-        payload["week_end_label"]   = fmt.string(from: weekEnd)
-        let label = payload["week_start_label"] as? String ?? String(localized: "this week")
-        request(reportId, payload: payload) { [reminders] in reminders.reportReady(.weekly, periodLabel: label) }
+        let label = fmt.string(from: weekStart)
+        let report = CoachReport(id: reportId, type: .weekly, periodStart: weekStart, periodEnd: weekEnd, createdAt: Date())
+        request(report, data: data, extra: ["week_start_label": label, "week_end_label": fmt.string(from: weekEnd)]) { [reminders] in
+            reminders.reportReady(.weekly, periodLabel: label)
+        }
     }
 
-    private func generateMonthlyReport(year: Int? = nil, month: Int? = nil) {
-        guard userProfile.aiReportsEnabled == true else { return }
-        guard currentUserId != nil else { return }
+    /// The report of the month `date` is in.
+    private func generateMonthlyReport(for date: Date) {
         let cal = Calendar(identifier: .iso8601)
-        let now = Date()
-        guard let prevMonth = cal.date(byAdding: .month, value: -1, to: now) else { return }
-        let y = year  ?? cal.component(.year,  from: prevMonth)
-        let m = month ?? cal.component(.month, from: prevMonth)
-        let reportId = "monthly-\(y)-\(String(format: "%02d", m))"
-
-        guard !coachReports.contains(where: { $0.id == reportId }) else { return }
-
-        let comps = DateComponents(year: y, month: m, day: 1)
-        guard let monthStart = cal.date(from: comps),
-              let monthEnd   = cal.date(byAdding: .month, value: 1, to: monthStart) else { return }
-
+        let month = cal.dateComponents([.year, .month], from: date)
+        guard let year = month.year, let number = month.month,
+              let monthStart = cal.date(from: month),
+              let monthEnd = cal.date(byAdding: .month, value: 1, to: monthStart) else { return }
+        let reportId = "monthly-\(year)-\(String(format: "%02d", number))"
+        guard canAsk(for: reportId) else { return }
         let data = buildMonthlyData(from: monthStart, to: monthEnd)
         guard !data.isEmpty else { return }
 
-        coachReports.append(CoachReport(
-            id: reportId, type: .monthly,
-            periodStart: monthStart, periodEnd: monthEnd,
-            report: nil, createdAt: now
-        ))
-        let payload: [String: Any] = [
-            "type": "monthly",
-            "period_start": monthStart.timeIntervalSince1970 * 1000,
-            "period_end":   monthEnd.timeIntervalSince1970 * 1000,
-            "created_at":   now.timeIntervalSince1970 * 1000,
-            "status": "pending",
-            "request_data": data
-        ]
         let label = AppDates.formatter("MMMM yyyy").string(from: monthStart)
-        request(reportId, payload: payload) { [reminders] in reminders.reportReady(.monthly, periodLabel: label) }
+        let report = CoachReport(id: reportId, type: .monthly, periodStart: monthStart, periodEnd: monthEnd, createdAt: Date())
+        request(report, data: data) { [reminders] in reminders.reportReady(.monthly, periodLabel: label) }
     }
 
     func generateComparisonReport(eventA: NightEvent, eventB: NightEvent) {
@@ -186,50 +134,40 @@ final class CoachStore {
             sources.failed(String(localized: "Enable AI reports in Settings to share your night data with Anthropic."))
             return
         }
-        guard currentUserId != nil else { return }
-        let now = Date()
         let reportId = "comparison-\(eventA.id)-\(eventB.id)"
-
-        if coachReports.contains(where: { $0.id == reportId }) { return }
+        guard canAsk(for: reportId) else { return }
 
         let aData = buildEventSummaryData(event: eventA)
         let bData = buildEventSummaryData(event: eventB)
         guard !aData.isEmpty, !bData.isEmpty else { return }
 
-        let currentYear = Calendar.current.component(.year, from: now)
-        var userData: [String: Any] = [
-            "userSex": userProfile.sex.rawValue,
-            "userWeightKg": userProfile.weightKg,
-        ]
-        if let birthYear = userProfile.birthYear { userData["userAge"] = currentYear - birthYear }
-
-        let placeholder = CoachReport(
+        var data = personData(calendar: .current)
+        data["eventA"] = aData
+        data["eventB"] = bData
+        let report = CoachReport(
             id: reportId, type: .comparison,
             periodStart: min(eventA.startTime, eventB.startTime),
             periodEnd: max(eventA.endTime ?? eventA.startTime, eventB.endTime ?? eventB.startTime),
-            report: nil, createdAt: now,
-            eventAId: eventA.id, eventBId: eventB.id
+            createdAt: Date(), eventAId: eventA.id, eventBId: eventB.id
         )
-        coachReports.append(placeholder)
-
-        var requestData = userData
-        requestData["eventA"] = aData
-        requestData["eventB"] = bData
-        let payload: [String: Any] = [
-            "type": "comparison",
-            "period_start": placeholder.periodStart.timeIntervalSince1970 * 1000,
-            "period_end":   placeholder.periodEnd.timeIntervalSince1970 * 1000,
-            "created_at":   now.timeIntervalSince1970 * 1000,
-            "event_a_id": eventA.id,
-            "event_b_id": eventB.id,
-            "status": "pending",
-            "request_data": requestData
-        ]
-        request(reportId, payload: payload)
+        request(report, data: data, extra: ["event_a_id": eventA.id, "event_b_id": eventB.id])
     }
 
-    /// Asks for the report, waits for the model to write it, and keeps it. `ready`: once it is in.
-    private func request(_ reportId: String, payload: [String: Any], ready: @escaping () -> Void = {}) {
+    /// Lists `report` as still to be written, asks for it with `data`, waits for the model to
+    /// write it, and keeps it. `extra`: what only its type sends. `ready`: once it is in.
+    private func request(_ report: CoachReport, data: [String: Any], extra: [String: Any] = [:],
+                         ready: @escaping () -> Void = {}) {
+        coachReports.append(report)
+        let reportId = report.id
+        var payload: [String: Any] = [
+            "type": report.type.rawValue,
+            "period_start": report.periodStart.timeIntervalSince1970 * 1000,
+            "period_end": report.periodEnd.timeIntervalSince1970 * 1000,
+            "created_at": report.createdAt.timeIntervalSince1970 * 1000,
+            "status": "pending",
+            "request_data": data
+        ]
+        payload.merge(extra) { _, new in new }
         Task {
             generatingCoachReportIds.insert(reportId)
             failedCoachReportIds.remove(reportId)
@@ -259,10 +197,7 @@ final class CoachStore {
         case .weekly:
             generateWeeklyReport(for: report.periodStart)
         case .monthly:
-            let cal = Calendar(identifier: .iso8601)
-            let y = cal.component(.year,  from: report.periodStart)
-            let m = cal.component(.month, from: report.periodStart)
-            generateMonthlyReport(year: y, month: m)
+            generateMonthlyReport(for: report.periodStart)
         case .comparison:
             guard let aId = report.eventAId, let bId = report.eventBId,
                   let eventA = events.first(where: { $0.id == aId }),
@@ -319,238 +254,176 @@ final class CoachStore {
 
     // MARK: - What a report is asked with
 
-    private func buildWeeklyData(from weekStart: Date, to weekEnd: Date) -> [String: Any] {
-        let cal = Calendar(identifier: .iso8601)
-        let now = Date()
-        let weekNights = events.filter {
-            $0.endTime != nil && $0.userId == currentUserId
-            && $0.startTime >= weekStart && $0.startTime < weekEnd
+    /// A night of a period with its peak, which is worked out once.
+    private struct RatedNight {
+        let log: NightLog
+        let peakBAC: Double
+        var name: String { log.event.displayName }
+    }
+
+    /// The account's finished nights that started in the period.
+    private func finishedNights(from start: Date, to end: Date) -> [NightEvent] {
+        events.filter {
+            $0.endTime != nil && $0.userId == currentUserId && $0.startTime >= start && $0.startTime < end
         }
-        guard !weekNights.isEmpty else { return [:] }
+    }
 
-        var totalCals = 0.0; var totalWater = 0
-        var peakBac = 0.0; var peakBacNight = ""
-        var bacValues: [Double] = []
-        var highestAlcoholNight = ""; var highestAlcoholGrams = 0.0
-        var drivingNights = 0; var drivingExceeded = 0
-        var bestHydrationNight = ""; var bestHydrationCount = 0 // one WaterEntry == one logged glass
-        var bestBACNight = ""; var bestBACValue = Double.infinity
+    private func rated(_ nights: [NightEvent]) -> [RatedNight] {
+        nights.map(sources.log).map { RatedNight(log: $0, peakBAC: peak($0)?.bac ?? 0) }
+    }
 
-        for event in weekNights {
-            let log = sources.log(event)
-            let evEntries = log.entries
-            let evWater   = log.water
-            let nightDose = ReportAlcoholDose(entries: evEntries, drinkTypes: allDrinkTypes)
-            totalCals   += NightStats.totalCalories(evEntries, drinkTypes: allDrinkTypes)
-            totalWater  += evWater.count
+    /// The night with alcohol whose peak was the lowest.
+    private func lowestPeak(_ nights: [RatedNight]) -> RatedNight? {
+        nights.filter { $0.peakBAC > 0 }.min { $0.peakBAC < $1.peakBAC }
+    }
 
-            let nightPeak = peak(log)?.bac ?? 0
-            bacValues.append(nightPeak)
-            if nightPeak > peakBac { peakBac = nightPeak; peakBacNight = event.displayName }
-
-            if nightDose.grams > highestAlcoholGrams {
-                highestAlcoholGrams = nightDose.grams
-                highestAlcoholNight = event.displayName
-            }
-
-            if evWater.count > bestHydrationCount {
-                bestHydrationCount = evWater.count
-                bestHydrationNight = event.displayName
-            }
-            if nightPeak > 0 && nightPeak < bestBACValue {
-                bestBACValue = nightPeak
-                bestBACNight = event.displayName
-            }
-
-            if event.drivingMode {
-                drivingNights += 1
-                if nightPeak > (event.bacLimit ?? 0.08) { drivingExceeded += 1 }
-            }
+    /// Who the report is for: sex, weight and, once given, age by the year of `calendar`.
+    private func personData(calendar: Calendar) -> [String: Any] {
+        var d: [String: Any] = ["userSex": userProfile.sex.rawValue, "userWeightKg": userProfile.weightKg]
+        if let birthYear = userProfile.birthYear {
+            d["userAge"] = calendar.component(.year, from: Date()) - birthYear
         }
+        return d
+    }
 
-        let bestBehaviorType: String
-        let bestBehaviorNight: String
-        let bestBehaviorDetail: String
-        if bestHydrationCount >= 2 {
-            bestBehaviorType = "hydration"
-            bestBehaviorNight = bestHydrationNight
-            bestBehaviorDetail = "\(bestHydrationCount) glasses of water"
-        } else if !bestBACNight.isEmpty {
-            bestBehaviorType = "pace"
-            bestBehaviorNight = bestBACNight
-            bestBehaviorDetail = BACFormat.text(bestBACValue) + " peak BAC"
-        } else {
-            bestBehaviorType = "none"
-            bestBehaviorNight = ""
-            bestBehaviorDetail = ""
+    /// What a week's and a month's report both send: the person, with height and BMI, and the
+    /// totals of the nights.
+    private func periodData(_ nights: [RatedNight], calendar: Calendar) -> [String: Any] {
+        var peakBac = 0.0
+        var peakBacNight = ""
+        for night in nights where night.peakBAC > peakBac {
+            peakBac = night.peakBAC
+            peakBacNight = night.name
         }
+        let driving = nights.filter(\.log.event.drivingMode)
 
-        let avgBac = bacValues.isEmpty ? 0.0 : bacValues.reduce(0, +) / Double(bacValues.count)
-        let dateFmt = AppDates.formatter("MMM d")
-        let currentYear = cal.component(.year, from: now)
-
-        let weekEntries = weekNights.flatMap { sources.log($0).entries }
-        let dose = ReportAlcoholDose(entries: weekEntries, drinkTypes: allDrinkTypes)
-
-        var d: [String: Any] = [
-            "userSex": userProfile.sex.rawValue,
-            "userWeightKg": userProfile.weightKg,
-            "weekStart": dateFmt.string(from: weekStart),
-            "weekEnd":   dateFmt.string(from: cal.date(byAdding: .day, value: -1, to: weekEnd) ?? weekEnd),
-            "nightCount": weekNights.count,
-            "peakBac": peakBac,
-            "peakBacNight": peakBacNight,
-            "avgBacPerNight": avgBac,
-            "totalWater": totalWater,
-            "highestAlcoholNight": highestAlcoholNight,
-            "bestBehaviorType": bestBehaviorType,
-            "bestBehaviorNight": bestBehaviorNight,
-            "bestBehaviorDetail": bestBehaviorDetail,
-            "drivingNights": drivingNights,
-            "drivingExceededBACLimit": drivingExceeded,
-        ]
-        if showsCalories { d["totalCalories"] = totalCals }
-        d.merge(dose.fields()) { _, new in new }
-        if let birthYear = userProfile.birthYear { d["userAge"] = currentYear - birthYear }
+        var d = personData(calendar: calendar)
         if let h = userProfile.heightCm {
             d["userHeightCm"] = h
             d["userBMI"] = String(format: "%.1f", userProfile.weightKg / ((h / 100) * (h / 100)))
         }
+        d["nightCount"] = nights.count
+        d["peakBac"] = peakBac
+        d["peakBacNight"] = peakBacNight
+        d["avgBacPerNight"] = nights.reduce(0.0) { $0 + $1.peakBAC } / Double(nights.count)
+        // One entry is one logged glass.
+        d["totalWater"] = nights.reduce(0) { $0 + $1.log.water.count }
+        d["drivingNights"] = driving.count
+        d["drivingExceededBACLimit"] = driving.filter { $0.peakBAC > ($0.log.event.bacLimit ?? 0.08) }.count
+        if showsCalories {
+            d["totalCalories"] = nights.reduce(0.0) { $0 + NightStats.totalCalories($1.log.entries, drinkTypes: allDrinkTypes) }
+        }
+        d.merge(ReportAlcoholDose(entries: nights.flatMap(\.log.entries), drinkTypes: allDrinkTypes).fields()) { _, new in new }
+        return d
+    }
+
+    private func buildWeeklyData(from weekStart: Date, to weekEnd: Date) -> [String: Any] {
+        let cal = Calendar(identifier: .iso8601)
+        let nights = rated(finishedNights(from: weekStart, to: weekEnd))
+        guard !nights.isEmpty else { return [:] }
+
+        var highestAlcoholNight = ""
+        var highestAlcoholGrams = 0.0
+        var bestHydrationNight = ""
+        var bestHydrationCount = 0
+        for night in nights {
+            let grams = ReportAlcoholDose(entries: night.log.entries, drinkTypes: allDrinkTypes).grams
+            if grams > highestAlcoholGrams {
+                highestAlcoholGrams = grams
+                highestAlcoholNight = night.name
+            }
+            if night.log.water.count > bestHydrationCount {
+                bestHydrationCount = night.log.water.count
+                bestHydrationNight = night.name
+            }
+        }
+
+        let best: (type: String, night: String, detail: String)
+        if bestHydrationCount >= 2 {
+            best = ("hydration", bestHydrationNight, "\(bestHydrationCount) glasses of water")
+        } else if let lowest = lowestPeak(nights) {
+            best = ("pace", lowest.name, BACFormat.text(lowest.peakBAC) + " peak BAC")
+        } else {
+            best = ("none", "", "")
+        }
+
+        let dateFmt = AppDates.formatter("MMM d")
+        var d = periodData(nights, calendar: cal)
+        d["weekStart"] = dateFmt.string(from: weekStart)
+        d["weekEnd"] = dateFmt.string(from: cal.date(byAdding: .day, value: -1, to: weekEnd) ?? weekEnd)
+        d["highestAlcoholNight"] = highestAlcoholNight
+        d["bestBehaviorType"] = best.type
+        d["bestBehaviorNight"] = best.night
+        d["bestBehaviorDetail"] = best.detail
         return d
     }
 
     private func buildMonthlyData(from monthStart: Date, to monthEnd: Date) -> [String: Any] {
         let cal = Calendar.current
-        let monthNights = events.filter {
-            $0.endTime != nil && $0.userId == currentUserId
-            && $0.startTime >= monthStart && $0.startTime < monthEnd
-        }
-        guard !monthNights.isEmpty else { return [:] }
+        let nights = rated(finishedNights(from: monthStart, to: monthEnd))
+        guard !nights.isEmpty else { return [:] }
 
-        var totalCals = 0.0; var totalWater = 0
-        var peakBac = 0.0; var peakBacNight = ""
-        var bacValues: [Double] = []
-        var nightDates = Set<Date>()
-        var drivingNights = 0; var drivingExceeded = 0
-        var bestMonthBACNight = ""; var bestMonthBACValue = Double.infinity
-        var frontLoadedNights = 0; var lateDrinkNights = 0; var mixingNights = 0
-
-        for event in monthNights {
-            let log = sources.log(event)
-            let evEntries = log.entries
-            let evWater   = log.water
-            let nightDose = ReportAlcoholDose(entries: evEntries, drinkTypes: allDrinkTypes)
-            totalCals   += NightStats.totalCalories(evEntries, drinkTypes: allDrinkTypes)
-            totalWater  += evWater.count
-            nightDates.insert(cal.startOfDay(for: event.startTime))
-
-            let nightPeak = peak(log)?.bac ?? 0
-            bacValues.append(nightPeak)
-            if nightPeak > peakBac { peakBac = nightPeak; peakBacNight = event.displayName }
-
-            // Best night (lowest non-zero peak BAC)
-            if nightPeak > 0 && nightPeak < bestMonthBACValue {
-                bestMonthBACValue = nightPeak
-                bestMonthBACNight = event.displayName
-            }
+        var frontLoadedNights = 0
+        var lateDrinkNights = 0
+        var mixingNights = 0
+        for night in nights {
+            let event = night.log.event
+            let entries = night.log.entries
 
             // Front-loading measures alcohol mass in the first half of the night.
-            if let evEnd = event.endTime {
-                let duration = evEnd.timeIntervalSince(event.startTime)
-                if duration > 0 {
-                    let midPoint = event.startTime.addingTimeInterval(duration / 2)
-                    if nightDose.grams > 0, nightDose.missingServings == 0,
-                       nightDose.grams(upTo: midPoint) / nightDose.grams > 0.6 {
-                        frontLoadedNights += 1
-                    }
-                }
+            let dose = ReportAlcoholDose(entries: entries, drinkTypes: allDrinkTypes)
+            if let end = event.endTime, end > event.startTime, dose.grams > 0, dose.missingServings == 0 {
+                let midPoint = event.startTime.addingTimeInterval(end.timeIntervalSince(event.startTime) / 2)
+                if dose.grams(upTo: midPoint) / dose.grams > 0.6 { frontLoadedNights += 1 }
             }
 
             // Late drinker detection (last drink between midnight and 5am)
-            if let lastEntry = evEntries.max(by: { $0.timestamp < $1.timestamp }) {
-                let hour = Calendar.current.component(.hour, from: lastEntry.timestamp)
-                if hour < 5 { lateDrinkNights += 1 }
+            if let last = entries.map(\.timestamp).max(), cal.component(.hour, from: last) < 5 {
+                lateDrinkNights += 1
             }
 
             // Mixing detection (beer/wine AND spirits/agave in same night)
-            var hasBeerWine = false; var hasSpirits = false
-            for entry in evEntries {
-                if let dt = allDrinkTypes.first(where: { $0.id == entry.drinkTypeId }) {
-                    let cat = dt.drinkCategory
-                    if cat == "beer" || cat == "wine" { hasBeerWine = true }
-                    if cat == "spirits" || cat == "agave" { hasSpirits = true }
-                }
-            }
-            if hasBeerWine && hasSpirits { mixingNights += 1 }
-
-            if event.drivingMode {
-                drivingNights += 1
-                if nightPeak > (event.bacLimit ?? 0.08) { drivingExceeded += 1 }
+            let categories = Set(entries.compactMap { entry in
+                allDrinkTypes.first { $0.id == entry.drinkTypeId }?.drinkCategory
+            })
+            if !categories.isDisjoint(with: ["beer", "wine"]), !categories.isDisjoint(with: ["spirits", "agave"]) {
+                mixingNights += 1
             }
         }
 
-        let nightCountM = monthNights.count
         let signatureMove: String
-        if frontLoadedNights > nightCountM / 2 { signatureMove = "front_loads" }
-        else if lateDrinkNights > nightCountM / 2 { signatureMove = "late_drinker" }
-        else if mixingNights > nightCountM / 2 { signatureMove = "mixes_drinks" }
+        if frontLoadedNights > nights.count / 2 { signatureMove = "front_loads" }
+        else if lateDrinkNights > nights.count / 2 { signatureMove = "late_drinker" }
+        else if mixingNights > nights.count / 2 { signatureMove = "mixes_drinks" }
         else { signatureMove = "none" }
 
         let daysInMonth = cal.range(of: .day, in: .month, for: monthStart)?.count ?? 30
-        let soberDays = daysInMonth - nightDates.count
-        let avgBac = bacValues.isEmpty ? 0.0 : bacValues.reduce(0, +) / Double(bacValues.count)
+        let nightDates = Set(nights.map { cal.startOfDay(for: $0.log.event.startTime) })
 
         var weekBreakdowns: [[String: Any]] = []
         var weekStart = monthStart
         while weekStart < monthEnd {
             let weekEnd = min(cal.date(byAdding: .day, value: 7, to: weekStart) ?? monthEnd, monthEnd)
-            let wNights = monthNights.filter { $0.startTime >= weekStart && $0.startTime < weekEnd }
-            let wEntries = wNights.flatMap { sources.log($0).entries }
-            let weekDose = ReportAlcoholDose(entries: wEntries, drinkTypes: allDrinkTypes)
-            let wPeakBac = wNights.map { peak(sources.log($0))?.bac ?? 0 }.max() ?? 0
-            weekBreakdowns.append(["nights": wNights.count, "standardDrinks": weekDose.standardDrinks,
-                                   "missingServings": weekDose.missingServings, "peakBac": wPeakBac])
+            let week = nights.filter { $0.log.event.startTime >= weekStart && $0.log.event.startTime < weekEnd }
+            let weekDose = ReportAlcoholDose(entries: week.flatMap(\.log.entries), drinkTypes: allDrinkTypes)
+            weekBreakdowns.append(["nights": week.count, "standardDrinks": weekDose.standardDrinks,
+                                   "missingServings": weekDose.missingServings,
+                                   "peakBac": week.map(\.peakBAC).max() ?? 0])
             weekStart = weekEnd
         }
 
         let prevMonthStart = cal.date(byAdding: .month, value: -1, to: monthStart) ?? monthStart
-        let prevMonthNightCount = events.filter {
-            $0.endTime != nil && $0.userId == currentUserId
-            && $0.startTime >= prevMonthStart && $0.startTime < monthStart
-        }.count
+        let yearFmt = DateFormatter()
+        yearFmt.dateFormat = "yyyy"
 
-        let monthFmt = AppDates.formatter("MMMM")
-        let yearFmt  = DateFormatter(); yearFmt.dateFormat  = "yyyy"
-        let currentYear = cal.component(.year, from: Date())
-
-        let monthEntries = monthNights.flatMap { sources.log($0).entries }
-        let dose = ReportAlcoholDose(entries: monthEntries, drinkTypes: allDrinkTypes)
-
-        var d: [String: Any] = [
-            "userSex": userProfile.sex.rawValue,
-            "userWeightKg": userProfile.weightKg,
-            "monthName": monthFmt.string(from: monthStart),
-            "year": yearFmt.string(from: monthStart),
-            "nightCount": monthNights.count,
-            "peakBac": peakBac,
-            "peakBacNight": peakBacNight,
-            "avgBacPerNight": avgBac,
-            "totalWater": totalWater,
-            "soberDays": soberDays,
-            "prevMonthNightCount": prevMonthNightCount,
-            "weekBreakdowns": weekBreakdowns,
-            "signatureMove": signatureMove,
-            "bestMonthNight": bestMonthBACNight,
-            "drivingNights": drivingNights,
-            "drivingExceededBACLimit": drivingExceeded,
-        ]
-        if showsCalories { d["totalCalories"] = totalCals }
-        d.merge(dose.fields()) { _, new in new }
-        if let birthYear = userProfile.birthYear { d["userAge"] = currentYear - birthYear }
-        if let h = userProfile.heightCm {
-            d["userHeightCm"] = h
-            d["userBMI"] = String(format: "%.1f", userProfile.weightKg / ((h / 100) * (h / 100)))
-        }
+        var d = periodData(nights, calendar: cal)
+        d["monthName"] = AppDates.formatter("MMMM").string(from: monthStart)
+        d["year"] = yearFmt.string(from: monthStart)
+        d["soberDays"] = daysInMonth - nightDates.count
+        d["prevMonthNightCount"] = finishedNights(from: prevMonthStart, to: monthStart).count
+        d["weekBreakdowns"] = weekBreakdowns
+        d["signatureMove"] = signatureMove
+        d["bestMonthNight"] = lowestPeak(nights)?.name ?? ""
         return d
     }
 

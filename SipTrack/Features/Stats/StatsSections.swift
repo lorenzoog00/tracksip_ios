@@ -107,8 +107,7 @@ struct TypicalWeekCard: View {
         StatsCard {
             if let top {
                 Text("\(StatsFormat.dayName(top.label))s are your biggest night")
-                    .dsText(.headline)
-                    .foregroundStyle(DSColor.textPrimary)
+                    .dsText(.headline, color: DSColor.textPrimary)
                     .fixedSize(horizontal: false, vertical: true)
             }
             StatsBarList(
@@ -136,12 +135,10 @@ struct InsightsGroup: View {
         DSListGroup {
             ForEach(insights, id: \.self) { insight in
                 Text(insight)
-                    .dsText(.body)
-                    .foregroundStyle(DSColor.textPrimary)
+                    .dsText(.body, color: DSColor.textPrimary)
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, DSSpacing.m)
-                    .padding(.vertical, DSSpacing.s)
+                    .dsInset()
             }
         }
     }

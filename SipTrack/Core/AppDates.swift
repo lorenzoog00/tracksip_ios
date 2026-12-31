@@ -34,8 +34,3 @@ enum AppDates {
         return formatter
     }
 }
-
-extension Date.FormatStyle {
-    /// Months and weekdays in the app's language, for `Text(date, format:)` call sites.
-    var inAppLanguage: Date.FormatStyle { locale(AppDates.locale) }
-}

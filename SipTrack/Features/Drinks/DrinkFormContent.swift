@@ -45,7 +45,8 @@ struct DrinkFormContent: View {
                         DrinkFieldRow(label: String(localized: "Time to finish"), placeholder: "20", unit: "min",
                                       text: $values.minutes, keyboard: .numberPad)
                     }
-                    footnote(String(localized: "How long you typically take to drink one. Used to spread your BAC rise realistically."))
+                    Text("How long you typically take to drink one. Used to spread your BAC rise realistically.")
+                        .dsGroupNote()
                     DSSectionLabel(String(localized: "Serving"))
                     DSListGroup {
                         DrinkFieldRow(label: String(localized: "Volume"), placeholder: "355", unit: "ml", text: $values.volume,
@@ -61,7 +62,8 @@ struct DrinkFormContent: View {
                     .guideHighlight(highlightsCalories && showsCalories, radius: DSRadius.card)
                     .id(Self.calorieFieldID)
                     if highlightsCalories && showsCalories {
-                        footnote(String(localized: "Enter the calories for the serving size above, then save."))
+                        Text("Enter the calories for the serving size above, then save.")
+                            .dsGroupNote()
                     }
                     DSSectionLabel(String(localized: "Icon"))
                     icons
@@ -87,24 +89,10 @@ struct DrinkFormContent: View {
             }
         }
         .background(DSColor.background)
-        .navigationTitle(isNew ? "New Drink" : "Edit Drink")
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            ToolbarItem(placement: .cancellationAction) {
-                Button("Cancel", action: onCancel)
-            }
-        }
+        .dsSheetHeader(isNew ? "New Drink" : "Edit Drink", onCancel: onCancel)
     }
 
     private var roomChange: Animation? { reduceMotion ? nil : DSMotion.settle }
-
-    private func footnote(_ text: String) -> some View {
-        Text(text)
-            .dsText(.footnote, color: DSColor.textSecondary)
-            .fixedSize(horizontal: false, vertical: true)
-            .padding(.horizontal, DSSpacing.xxs)
-            .padding(.top, DSSpacing.xs)
-    }
 
     // MARK: - Lookup
 
@@ -185,9 +173,8 @@ struct DrinkFormContent: View {
             let isOn = values.icon == icon.symbol
             choice(icon.name, isOn: isOn, action: { pick(icon.symbol, for: \.icon) }) {
                 Image(systemName: icon.symbol)
-                    .dsText(.title, weight: .regular)
+                    .dsText(.title, weight: .regular, color: isOn ? DSColor.onPrimary : DSColor.textSecondary)
                     .dynamicTypeSize(.large)
-                    .foregroundStyle(isOn ? DSColor.onPrimary : DSColor.textSecondary)
                     .frame(width: DSSize.touchTarget, height: DSSize.touchTarget)
                     .background(isOn ? DSColor.primaryFill : DSColor.surfaceRaised, in: Self.tile)
             }
@@ -216,9 +203,8 @@ struct DrinkFormContent: View {
                         if isOn {
                             Circle().strokeBorder(DSColor.textPrimary, lineWidth: DSSize.hairline * 2)
                             Image(systemName: "checkmark")
-                                .dsText(.footnote, weight: .bold)
+                                .dsText(.footnote, weight: .bold, color: DSColor.textPrimary)
                                 .dynamicTypeSize(.large)
-                                .foregroundStyle(DSColor.textPrimary)
                         }
                     }
                     .frame(width: DSSize.touchTarget, height: DSSize.touchTarget)
@@ -289,8 +275,7 @@ struct DrinkFieldRow: View {
                 }
             }
         }
-        .padding(.horizontal, DSSpacing.m)
-        .padding(.vertical, DSSpacing.s)
+        .dsInset()
         .frame(minHeight: DSSize.row)
     }
 }

@@ -60,7 +60,7 @@ struct YourCodeContent: View {
 
     var body: some View {
         VStack(spacing: DSSpacing.l) {
-            bar
+            FriendSheetBar(title: "Your code", onClose: onClose) { IconButtonSpace() }
             card
             Text("Point any phone camera at it. It opens your profile.")
                 .dsText(.footnote, color: DSColor.textSecondary)
@@ -75,18 +75,6 @@ struct YourCodeContent: View {
             }
         }
         .padding(DSSpacing.m)
-    }
-
-    private var bar: some View {
-        HStack(spacing: DSSpacing.xs) {
-            DSIconButton(systemName: "xmark", label: String(localized: "Close"), action: onClose)
-            Text("Your code")
-                .dsText(.headline, color: DSColor.textPrimary)
-                .frame(maxWidth: .infinity)
-                .accessibilityAddTraits(.isHeader)
-            Color.clear
-                .frame(width: DSSize.iconButton, height: DSSize.iconButton)
-        }
     }
 
     private var card: some View {

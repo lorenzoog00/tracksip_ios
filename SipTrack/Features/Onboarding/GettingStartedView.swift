@@ -105,8 +105,7 @@ struct GettingStartedView: View {
                               message: String(localized: "Tap a link, then check off the step."))
             ProgressView(value: Double(done), total: Double(total)) {
                 Text("\(done) of \(total) steps complete")
-                    .dsText(.footnote, weight: .semibold)
-                    .foregroundStyle(DSColor.textSecondary)
+                    .dsText(.footnote, weight: .semibold, color: DSColor.textSecondary)
             }
             .tint(DSColor.textPrimary)
 
@@ -249,8 +248,7 @@ private struct GuideLinkLabel: View {
 
     var body: some View {
         Label(title, systemImage: "arrow.up.right")
-            .dsText(.body, weight: .semibold)
-            .foregroundStyle(DSColor.textPrimary)
+            .dsText(.body, weight: .semibold, color: DSColor.textPrimary)
             .multilineTextAlignment(.leading)
             .frame(minHeight: DSSize.touchTarget, alignment: .leading)
             .contentShape(Rectangle())

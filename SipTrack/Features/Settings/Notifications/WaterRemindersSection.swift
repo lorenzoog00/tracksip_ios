@@ -83,13 +83,11 @@ struct WaterRemindersSection: View {
     private var permissionDeniedRow: some View {
         VStack(alignment: .leading, spacing: DSSpacing.xs) {
             Text("Allow Tracksip notifications in iPhone Settings, then try again.")
-                .dsText(.footnote)
-                .foregroundStyle(DSColor.textSecondary)
+                .dsText(.footnote, color: DSColor.textSecondary)
             Button("Open iPhone Settings") { openURL(SettingsLinks.iPhoneSettings) }
                 .buttonStyle(.dsPill)
         }
-        .padding(.horizontal, DSSpacing.m)
-        .padding(.vertical, DSSpacing.s)
+        .dsInset()
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
@@ -104,10 +102,8 @@ struct WaterRemindersSection: View {
                 .accessibilityLabel("Remind me every")
                 .accessibilityValue("\(numbers.waterInterval) minutes")
             Text("During a night, logging water restarts this interval.")
-                .dsText(.footnote)
-                .foregroundStyle(DSColor.textSecondary)
+                .dsText(.footnote, color: DSColor.textSecondary)
         }
-        .padding(.horizontal, DSSpacing.m)
-        .padding(.vertical, DSSpacing.s)
+        .dsInset()
     }
 }

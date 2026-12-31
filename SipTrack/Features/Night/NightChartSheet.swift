@@ -29,8 +29,7 @@ struct NightChartSheet: View {
                     relatedTime: relatedTime,
                     showsTitle: false
                 )
-                .padding(.horizontal, DSSpacing.m)
-                .padding(.vertical, DSSpacing.s)
+                .dsInset()
             }
             .background(DSColor.background)
             .navigationTitle("BAC timeline")

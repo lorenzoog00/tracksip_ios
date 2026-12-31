@@ -55,14 +55,14 @@ final class ToastCenter: ObservableObject {
 
     /// That screen has left the screen, which a full-screen cover going over it counts as.
     /// Its claim stays while a night camera is on screen and a moment after
-    /// (`ToastClaimRelease`), so the toast a shot brings up as the camera closes is already
+    /// (`ScreenClaimRelease`), so the toast a shot brings up as the camera closes is already
     /// above the bar; the screen coming back claims again, and one that really went gives
     /// the claim up then.
     func release(_ key: String) {
         cancelRelease(key)
         let leftAt = Date()
         releases[key] = Task { @MainActor [weak self] in
-            var release = ToastClaimRelease(leftAt: leftAt)
+            var release = ScreenClaimRelease(leftAt: leftAt, grace: ScreenClaimRelease.toastGrace)
             while !release.isOver(cameraShowing: NightCameraPresence.isShowing, now: Date()) {
                 try? await Task.sleep(for: .milliseconds(200))
                 if Task.isCancelled { return }

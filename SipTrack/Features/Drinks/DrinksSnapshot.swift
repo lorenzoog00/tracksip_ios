@@ -1,6 +1,6 @@
 import Foundation
 
-/// The pills above the drinks list.
+/// The pills above the drinks list, and above the night's drink picker.
 enum DrinkFilter: CaseIterable, Hashable {
     case all, favorites, beer, wine, spirits, cocktail
 

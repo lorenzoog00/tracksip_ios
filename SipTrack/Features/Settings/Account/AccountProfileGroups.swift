@@ -134,8 +134,7 @@ struct AccountProfileGroups: View {
                     .autocorrectionDisabled()
                     .submitLabel(.done)
                     .onSubmit { saveName() }
-                    .dsText(.body)
-                    .foregroundStyle(DSColor.textPrimary)
+                    .dsText(.body, color: DSColor.textPrimary)
                     .accessibilityLabel("Name")
                 if isSavingName {
                     ProgressView()

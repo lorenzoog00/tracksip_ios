@@ -95,8 +95,6 @@ nonisolated enum MonitoringContext: Equatable {
     case nightActive(Bool)
     case appVersion(String)
 
-    static let allKeys = ["tab", "night_active", "app_version"]
-
     var key: String {
         switch self {
         case .tab: return "tab"

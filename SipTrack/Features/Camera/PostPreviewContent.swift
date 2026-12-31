@@ -119,8 +119,7 @@ struct PostPreviewContent: View {
                 }
             }
             .dsText(.headline, color: DSColor.onPrimary)
-            .padding(.horizontal, DSSpacing.m)
-            .padding(.vertical, DSSpacing.s)
+            .dsInset()
             .frame(maxWidth: .infinity, minHeight: DSSize.button)
             .background(isReady ? DSColor.brand : DSColor.primaryFill,
                         in: RoundedRectangle(cornerRadius: DSRadius.control, style: .continuous))

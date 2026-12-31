@@ -26,13 +26,7 @@ struct EditEntryScreen: View {
             }
             .scrollDismissesKeyboard(.interactively)
             .background(DSColor.background)
-            .navigationTitle("Edit drink")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
-                }
-            }
+            .dsSheetHeader("Edit drink") { dismiss() }
         }
     }
 

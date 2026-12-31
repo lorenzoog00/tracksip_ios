@@ -42,8 +42,7 @@ struct CreateGoalContent: View {
                     targetPicker
                 }
                 Text(GoalFormat.description(type, target: target))
-                    .dsText(.footnote)
-                    .foregroundStyle(DSColor.textSecondary)
+                    .dsText(.footnote, color: DSColor.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.horizontal, DSSpacing.xxs)
                     .padding(.top, DSSpacing.s)
@@ -57,13 +56,7 @@ struct CreateGoalContent: View {
             .padding(.bottom, DSSpacing.xl)
         }
         .background(DSColor.background)
-        .navigationTitle("New Goal")
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            ToolbarItem(placement: .cancellationAction) {
-                Button("Cancel", action: onCancel)
-            }
-        }
+        .dsSheetHeader("New Goal", onCancel: onCancel)
     }
 
     /// The kind and the target change together, with one tick. Another kind can open or close
@@ -83,8 +76,7 @@ struct CreateGoalContent: View {
     private func checkmark(_ isOn: Bool) -> some View {
         if isOn {
             Image(systemName: "checkmark")
-                .dsText(.body, weight: .semibold)
-                .foregroundStyle(DSColor.textPrimary)
+                .dsText(.body, weight: .semibold, color: DSColor.textPrimary)
                 .accessibilityHidden(true)
         }
     }

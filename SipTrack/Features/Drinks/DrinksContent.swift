@@ -50,8 +50,7 @@ struct DrinksContent: View {
             VStack(alignment: .leading, spacing: DSSpacing.xs) {
                 if highlightsCalories {
                     Label("Tap a drink to edit its calories per serving.", systemImage: "arrow.down")
-                        .dsText(.footnote, weight: .semibold)
-                        .foregroundStyle(DSColor.textPrimary)
+                        .dsText(.footnote, weight: .semibold, color: DSColor.textPrimary)
                         .fixedSize(horizontal: false, vertical: true)
                         .padding(.horizontal, DSSpacing.m)
                 }
@@ -63,8 +62,7 @@ struct DrinksContent: View {
         .safeAreaInset(edge: .bottom, spacing: 0) {
             Button("New drink", action: actions.create)
                 .buttonStyle(.dsPrimary)
-                .padding(.horizontal, DSSpacing.m)
-                .padding(.vertical, DSSpacing.s)
+                .dsInset()
                 .background(DSColor.background)
         }
         .background(DSColor.background)

@@ -80,33 +80,14 @@ struct DrinkPickerScreen: View {
 
 /// What the drink picker shows: one filter and what is typed in its search.
 struct DrinkPickerQuery: Equatable {
-    enum Filter: CaseIterable {
-        case favorites, all, beer, wine, spirits, cocktail
+    /// The pills in the picker's order: the favorites come first, with a heart.
+    static let filters: [DrinkFilter] = [.favorites, .all, .beer, .wine, .spirits, .cocktail]
 
-        var label: String {
-            switch self {
-            case .favorites: String(localized: "♥ Favorites")
-            case .all: String(localized: "All")
-            case .beer: String(localized: "Beer")
-            case .wine: String(localized: "Wine")
-            case .spirits: String(localized: "Spirits")
-            case .cocktail: String(localized: "Cocktail")
-            }
-        }
-
-        func matches(_ drink: DrinkType, isFavorite: Bool) -> Bool {
-            switch self {
-            case .favorites: isFavorite
-            case .all: true
-            case .beer: drink.drinkCategory == "beer"
-            case .wine: drink.drinkCategory == "wine"
-            case .spirits: drink.drinkCategory == "spirits" || drink.drinkCategory == "agave"
-            case .cocktail: drink.drinkCategory == "cocktails"
-            }
-        }
+    static func label(_ filter: DrinkFilter) -> String {
+        filter == .favorites ? String(localized: "♥ Favorites") : filter.title
     }
 
-    var filter = Filter.all
+    var filter = DrinkFilter.all
     var text = ""
 
     /// What is typed, without the spaces around it.
@@ -196,8 +177,8 @@ struct DrinkPickerContent: View {
     private var filters: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: DSSpacing.xs) {
-                ForEach(DrinkPickerQuery.Filter.allCases, id: \.self) { filter in
-                    Button(filter.label) { query = DrinkPickerQuery(filter: filter) }
+                ForEach(DrinkPickerQuery.filters, id: \.self) { filter in
+                    Button(DrinkPickerQuery.label(filter)) { query = DrinkPickerQuery(filter: filter) }
                         .buttonStyle(.dsPill(query.filter == filter ? .primary : .neutral))
                 }
             }

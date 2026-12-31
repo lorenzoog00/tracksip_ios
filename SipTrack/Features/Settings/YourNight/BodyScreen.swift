@@ -66,14 +66,12 @@ struct BodyScreen: View {
                     .keyboardType(.numberPad)
                     .multilineTextAlignment(.trailing)
                     .focused($focused, equals: field)
-                    .dsText(.body)
+                    .dsText(.body, color: DSColor.textPrimary)
                     .monospacedDigit()
-                    .foregroundStyle(DSColor.textPrimary)
                     .accessibilityLabel(label)
                 if let unit {
                     Text(unit)
-                        .dsText(.body)
-                        .foregroundStyle(DSColor.textSecondary)
+                        .dsText(.body, color: DSColor.textSecondary)
                 }
             }
         })

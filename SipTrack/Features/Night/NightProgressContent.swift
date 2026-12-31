@@ -32,8 +32,7 @@ struct NightProgressContent: View {
             DSSectionLabel(String(localized: "Timeline"))
             timeline
             Text("Estimates from what you logged, not a breath test.")
-                .dsText(.footnote)
-                .foregroundStyle(DSColor.textTertiary)
+                .dsText(.footnote, color: DSColor.textTertiary)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.horizontal, DSSpacing.xxs)
                 .padding(.top, DSSpacing.m)
@@ -91,8 +90,7 @@ struct NightProgressContent: View {
                                   removeButton(row)
                               } label: {
                                   Image(systemName: "ellipsis")
-                                      .dsText(.body, weight: .semibold)
-                                      .foregroundStyle(DSColor.textSecondary)
+                                      .dsText(.body, weight: .semibold, color: DSColor.textSecondary)
                                       .dsTouchTarget(width: DSTextStyle.body.size, height: DSTextStyle.body.size)
                               }
                               .accessibilityLabel("More for \(row.title)")

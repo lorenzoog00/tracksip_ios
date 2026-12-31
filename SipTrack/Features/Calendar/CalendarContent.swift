@@ -165,9 +165,8 @@ struct CalendarDayNights: View {
                           trailing: {
                     VStack(alignment: .trailing, spacing: 0) {
                         Text(BACFormat.percent(night.peakBAC))
-                            .dsText(.body, weight: .semibold)
+                            .dsText(.body, weight: .semibold, color: stage.color)
                             .monospacedDigit()
-                            .foregroundStyle(stage.color)
                         Text(stage.name)
                             .dsText(.footnote, color: DSColor.textSecondary)
                     }
@@ -177,9 +176,8 @@ struct CalendarDayNights: View {
             if night.hasStory {
                 NavigationLink(value: Route.stories(night.id)) {
                     Image(systemName: "photo.on.rectangle.angled")
-                        .dsText(.body, weight: .medium)
+                        .dsText(.body, weight: .medium, color: DSColor.textSecondary)
                         .dynamicTypeSize(.large)
-                        .foregroundStyle(DSColor.textSecondary)
                         .frame(width: DSSize.touchTarget, height: DSSize.touchTarget)
                         .contentShape(Rectangle())
                 }

@@ -44,8 +44,7 @@ struct NightsSyncBanner: View {
             Button("Retry", action: onRetry)
                 .buttonStyle(.dsPill)
         }
-        .padding(.horizontal, DSSpacing.m)
-        .padding(.vertical, DSSpacing.s)
+        .dsInset()
         .background(DSColor.surface)
         .overlay(alignment: .top) {
             Rectangle()

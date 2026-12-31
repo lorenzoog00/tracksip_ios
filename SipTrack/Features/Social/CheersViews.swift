@@ -21,8 +21,7 @@ struct CheersPairRow: View {
                 VStack(alignment: .leading, spacing: 0) {
                     Text(Cheers.pairLine(friend: pair.friend.profile.username,
                                          at: NightReview.time(pair.at)))
-                        .dsText(.body, weight: .semibold)
-                        .foregroundStyle(DSColor.textPrimary)
+                        .dsText(.body, weight: .semibold, color: DSColor.textPrimary)
                     Text("Posted at the same time")
                         .dsText(.footnote, color: DSColor.textSecondary)
                 }
@@ -80,8 +79,7 @@ struct CheersScreen: View {
                 .fixedSize(horizontal: false, vertical: true)
                 Label(Cheers.pairLine(friend: friend, at: NightReview.time(pair.at)),
                       systemImage: "rectangle.stack")
-                    .dsText(.footnote, weight: .medium)
-                    .foregroundStyle(DSColor.textSecondary)
+                    .dsText(.footnote, weight: .medium, color: DSColor.textSecondary)
                     .padding(.horizontal, DSSpacing.m)
                     .frame(minHeight: DSSize.touchTarget)
                     .background(DSColor.surface, in: Capsule())
