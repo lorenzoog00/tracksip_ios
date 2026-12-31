@@ -56,7 +56,7 @@ const POST_FILES = ["main", "inset", "main_feed", "inset_feed"]
 /**
  * The collection group and batch parts of a fake Firestore: a group query
  * finds the seeded activity rows that pass its `==` filters, and a batch
- * records each delete in `calls`.
+ * records each delete and update in `calls`.
  * @param {object} opts
  * @param {Array} opts.rows seeded docs, each `{path, data}`
  * @param {Array} opts.calls where deletes are recorded
@@ -93,6 +93,7 @@ function groupParts({rows, calls, groupQueries, groupError}) {
     },
     batch: () => ({
       delete: (r) => calls.push({op: "delete", path: r.path}),
+      update: (r) => calls.push({op: "update", path: r.path}),
       commit: async () => {},
     }),
   };
@@ -1326,6 +1327,22 @@ test("a deleted night's photo threads take their activity rows",
         ["delete", "activity/B/items/c_x"],
         ["recursiveDelete", `night_threads/${THREAD}`],
       ]);
+    });
+
+test("a night that ran out keeps its activity rows, without the photo",
+    async () => {
+      for (const [expiresAt, op] of [[NOW - 1, "update"], [NOW + 1, "delete"]]) {
+        const db = cleanupDb({threads: [[THREAD, PID]], rows: ROWS});
+        await deletePhotosOfDeletedEndedCopy({
+          db, bucket: withDeleteFiles(), uid: "u", started: String(S),
+          night: {expires_at: Timestamp.fromMillis(expiresAt)}, now: NOW,
+        });
+        assert.deepEqual(db.calls.map((c) => [c.op, c.path]), [
+          ["recursiveDelete", `night_photos/u/nights/${S}`],
+          [op, "activity/B/items/c_x"],
+          ["recursiveDelete", `night_threads/${THREAD}`],
+        ]);
+      }
     });
 
 test("a deleted main doc keeps photos while the ended copy is alive",

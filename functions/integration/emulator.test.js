@@ -4327,7 +4327,7 @@ test("endIdleNights ends an idle night everywhere the app would, and " +
 // The callables that store each event write the rows. Here they run on the
 // emulator's Firestore: its real merges, transactions, collection-group
 // queries, count() and rules.
-const {activityBadge} = require("../activity");
+const {activityBadge, ROW_TTL_MS} = require("../activity");
 // The ids of the rows in someone's bell, sorted.
 const bellRows = async (uid) =>
   (await db.collection(`activity/${uid}/items`).get()).docs
@@ -4398,16 +4398,15 @@ test("activity rules: only the owner reads, seen_at is the server's time, rows o
 test("activity: comments and reactions on a photo fill the owner's bell, and deleting them empties it", async () => {
   await commentsSetup();
   await seedPostedPhoto(P1, "A");
-  const night = (await db.doc("shared_nights/A").get()).data();
   const photoThread = `A_${T}_${P1}`;
   const photo = {
     thread: photoThread, owner: "A", owner_name: "alice", started_at: T,
     photo_id: P1, thumb_url: null, preview: null,
   };
-  // A stored row, with its TTL checked apart: the thread's own.
+  // A stored row, with its TTL checked apart.
   const stored = async (path) => {
     const {expires_at: expiresAt, ...row} = (await db.doc(path).get()).data();
-    assert.equal(expiresAt.toMillis(), graceAfter(night));
+    assert.equal(expiresAt.toMillis(), row.at + ROW_TTL_MS);
     return row;
   };
 
@@ -4479,20 +4478,20 @@ test("activity: accepting writes an accepted row; unfriending removes it", async
   const {calls, notify} = makeNotify();
   await call("sendFriendRequest", "A", {toUid: "B"}, notify);
   await call("respondToFriendRequest", "B", {fromUid: "A", accept: true}, notify);
-  // B accepted A's request: the row is in A's bell, for seven days.
+  // B accepted A's request: the row is in A's bell, for thirty days.
   const {at, expires_at: expiresAt, ...accepted} =
     (await db.doc("activity/A/items/a_B").get()).data();
   assert.deepEqual(accepted,
       {kind: "accepted", opened: false, from: "B", from_name: "bobby"});
   assert.equal(typeof at, "number");
-  assert.equal(expiresAt.toMillis(), at + 7 * 24 * 3600 * 1000);
+  assert.equal(expiresAt.toMillis(), at + ROW_TTL_MS);
   // Sending a request to someone who already sent one accepts it too.
   await call("sendFriendRequest", "C", {toUid: "A"}, notify);
   await call("sendFriendRequest", "A", {toUid: "C"}, notify);
   assert.equal((await db.doc("activity/C/items/a_A").get()).data().from_name,
       "alice");
-  assert.deepEqual(await bellRows("A"), ["a_B"]);
-  assert.deepEqual(await bellRows("B"), []);
+  assert.deepEqual(await bellRows("A"), ["a_B", "f_C"]);
+  assert.deepEqual(await bellRows("B"), ["f_A"]);
   assert.deepEqual(calls, [
     ["B", "request", "alice"], ["A", "accepted", "bobby", "B"],
     ["A", "request", "carla"], ["C", "accepted", "alice", "A"],

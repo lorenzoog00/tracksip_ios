@@ -541,6 +541,7 @@ exports.cleanupEndedThread = onDocumentDeleted(
         db: getFirestore(),
         uid: event.params.uid,
         started: event.params.started,
+        night: event.data && event.data.data(),
       };
       return Promise.all([
         interactions.deleteThreadOfEndedCopy(args),

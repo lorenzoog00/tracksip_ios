@@ -2,11 +2,12 @@ const {test} = require("node:test");
 const assert = require("node:assert/strict");
 const {Timestamp} = require("firebase-admin/firestore");
 const {
-  ACCEPTED_TTL_MS, REACTION_KEYS, reactionItemId, commentItemId,
+  ROW_TTL_MS, REACTION_KEYS, reactionItemId, commentItemId,
   acceptedItemId, photoOfThread, photoFields, writeCommentItem,
   writeAcceptedItem, deleteItemsOfThread, deleteItemsOfComment,
   deleteAcceptedBetween, deleteActivityOf, activityBadge,
-  rebuildReactionItem, deleteItemsBetween,
+  rebuildReactionItem, deleteItemsBetween, writeFriendsItem,
+  writeNightItem, retireItemsOfThread,
 } = require("./activity");
 const {memoryDb} = require("./testing/memory-db");
 
@@ -45,21 +46,21 @@ test("activity: a photo row points at the feed copy and its preview", () => {
 test("activity: a comment row is unopened and carries the comment",
     async () => {
       const db = memoryDb({});
-      const expiresAt = Timestamp.fromMillis(NOW + 1000);
       const photo = photoFields({
         thread: THREAD, ownerName: "alice", post: {main_url: "main"},
       });
       await writeCommentItem({
         db, to: "B", kind: "reply", from: "C", fromName: "carla",
-        commentId: "c1", text: "hi", photo, now: NOW, expiresAt,
+        commentId: "c1", text: "hi", photo, now: NOW,
       });
       assert.deepEqual(db.store.get("activity/B/items/c_c1"), {
-        kind: "reply", at: NOW, opened: false, expires_at: expiresAt,
+        kind: "reply", at: NOW, opened: false,
+        expires_at: Timestamp.fromMillis(NOW + ROW_TTL_MS),
         from: "C", from_name: "carla", comment_id: "c1", text: "hi", ...photo,
       });
     });
 
-test("activity: an accepted row lasts seven days", async () => {
+test("activity: an accepted row lasts thirty days", async () => {
   const db = memoryDb({});
   await writeAcceptedItem({
     db, to: "B", from: "C", fromName: "carla", now: NOW,
@@ -69,9 +70,83 @@ test("activity: an accepted row lasts seven days", async () => {
   assert.equal(row.opened, false);
   assert.equal(row.from, "C");
   assert.equal(row.from_name, "carla");
-  assert.equal(row.expires_at.toMillis(), NOW + 7 * 24 * 3600 * 1000);
-  assert.equal(ACCEPTED_TTL_MS, 7 * 24 * 3600 * 1000);
+  assert.equal(row.expires_at.toMillis(), NOW + ROW_TTL_MS);
+  assert.equal(ROW_TTL_MS, 30 * 24 * 3600 * 1000);
 });
+
+test("activity: who accepted keeps an opened row naming the new friend",
+    async () => {
+      const db = memoryDb({});
+      await writeFriendsItem({
+        db, to: "C", from: "B", fromName: "bobby", now: NOW,
+      });
+      assert.deepEqual(db.store.get("activity/C/items/f_B"), {
+        kind: "friends", at: NOW, opened: true, from: "B", from_name: "bobby",
+        expires_at: Timestamp.fromMillis(NOW + ROW_TTL_MS),
+      });
+      // They did it themselves: nothing to count on the app's icon.
+      assert.equal(await activityBadge({db, uid: "C"}), 0);
+    });
+
+test("activity: a friend's night row carries the night and its thread",
+    async () => {
+      const db = memoryDb({});
+      await writeNightItem({
+        db, to: "B", from: "A", fromName: "alice", night: "A_" + T,
+        startedAt: T, now: NOW,
+      });
+      assert.deepEqual(db.store.get("activity/B/items/n_A_" + T), {
+        kind: "night", at: NOW, opened: false, from: "A", from_name: "alice",
+        thread: "A_" + T, started_at: T,
+        expires_at: Timestamp.fromMillis(NOW + ROW_TTL_MS),
+      });
+    });
+
+test("activity: an expired night's rows keep their words, not its photo",
+    async () => {
+      const db = memoryDb({
+        "activity/A/items/r_1": {
+          kind: "reaction", thread: THREAD, owner: "A", at: NOW, opened: false,
+          thumb_url: "feed", preview: "AAA", reactors: [{uid: "B"}, {uid: "C"}],
+        },
+        "activity/B/items/c_1": {
+          kind: "reply", thread: THREAD, owner: "A", from: "C", text: "hi",
+          thumb_url: "feed", preview: "AAA",
+        },
+        "activity/B/items/c_2": {thread: "other", thumb_url: "feed"},
+      });
+      await retireItemsOfThread({db, thread: THREAD});
+      assert.deepEqual(db.store.get("activity/B/items/c_1"), {
+        kind: "reply", thread: THREAD, owner: "A", from: "C", text: "hi",
+        thumb_url: null, preview: null, retired: true, people: ["A"],
+      });
+      assert.deepEqual(db.store.get("activity/A/items/r_1").people,
+          ["A", "B", "C"]);
+      assert.equal(db.store.get("activity/B/items/c_2").thumb_url, "feed");
+      // An app from before the inbox hides them, so its icon skips them.
+      assert.equal(await activityBadge({db, uid: "A"}), 0);
+      assert.equal(await activityBadge({db, uid: "A", features: ["inbox"]}), 1);
+    });
+
+test("activity: a retired row still goes with the people it names",
+    async () => {
+      const seed = () => memoryDb({
+        "activity/A/items/r_1": {
+          kind: "reaction", thread: THREAD, owner: "A", retired: true,
+          people: ["A", "B"], reactors: [{uid: "B"}],
+        },
+        "activity/A/items/r_2": {
+          kind: "reaction", thread: THREAD, owner: "A", retired: true,
+          people: ["A", "D"], reactors: [{uid: "D"}],
+        },
+      });
+      const deleted = seed();
+      await deleteActivityOf({db: deleted, uid: "B"});
+      assert.deepEqual([...deleted.store.keys()], ["activity/A/items/r_2"]);
+      const blocked = seed();
+      await deleteItemsBetween({db: blocked, a: "A", b: "B"});
+      assert.deepEqual([...blocked.store.keys()], ["activity/A/items/r_2"]);
+    });
 
 test("activity: the badge counts unopened rows and requests since seen_at",
     async () => {
@@ -120,6 +195,7 @@ test("activity: unfriending removes both accepted rows", async () => {
   const db = memoryDb({
     "activity/A/items/a_B": {kind: "accepted"},
     "activity/B/items/a_A": {kind: "accepted"},
+    "activity/B/items/f_A": {kind: "friends"},
     "activity/A/items/a_C": {kind: "accepted"},
   });
   await deleteAcceptedBetween({db, a: "A", b: "B"});
@@ -145,7 +221,7 @@ test("activity: reaction keys match the thread's", () => {
 
 const POST = {main_url: "https://m", main_feed_url: "https://f", preview: "AAA"};
 const BUMP = {
-  ownerName: "alice", post: POST, expiresAt: Timestamp.fromMillis(NOW + 5000),
+  ownerName: "alice", post: POST,
 };
 const ROW = "activity/A/items/r_" + THREAD;
 const REACTIONS = "night_threads/" + THREAD + "/reactions/";

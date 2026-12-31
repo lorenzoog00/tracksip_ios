@@ -2,12 +2,15 @@
  * Compares a stored value with a filter value the way Firestore does for
  * the operators the fake supports.
  * @param {*} actual the stored field
- * @param {string} op one of ==, > or <
+ * @param {string} op one of ==, array-contains, > or <
  * @param {*} expected the filter value
  * @return {boolean} whether the doc passes the filter
  */
 function passes(actual, op, expected) {
   if (op === "==") return actual === expected;
+  if (op === "array-contains") {
+    return Array.isArray(actual) && actual.includes(expected);
+  }
   if (typeof actual !== "number" || typeof expected !== "number") return false;
   return op === ">" ? actual > expected : actual < expected;
 }
@@ -107,6 +110,7 @@ function memoryDb(docs) {
     doc: docRef,
     collection: collectionRef,
     collectionGroup: (name) => query({group: name}),
+    getAll: async (...refs) => refs.map(snap),
     batch: () => {
       const ops = [];
       const add = (op) => (...args) => {

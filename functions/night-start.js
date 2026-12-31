@@ -1,5 +1,7 @@
 const {tokenIsDead} = require("./live-activity");
 const {nightKey} = require("./interactions");
+const {activityBadge, nightItemId, writeNightItem} = require("./activity");
+const {pushAlert, hasInbox} = require("./push-text");
 
 // Friends hear when someone starts a night they can see. shared_nights/{uid}
 // exists only for such nights: an incognito night never writes it, so it
@@ -50,11 +52,25 @@ function wantsNightPush(token, prefs) {
 }
 
 /**
- * Pushes "@username started a night" to every friend of the owner who can
- * see it. night_start_pushes/{uid} is checked and written in one transaction
- * before anything is sent, so a retried or duplicated trigger, the same night
- * shown again, or a second night inside COOLDOWN_MS sends nothing: at most
- * one push, never two. Dead tokens are deleted.
+ * Whether a friend's bell gets the row: unless they switched these off, or
+ * their app is too old to show it (its icon would count a row nobody sees).
+ * Someone who never allowed notifications has no token, and gets it.
+ * @param {object} token the push_tokens snapshot
+ * @param {object} prefs the notification_prefs snapshot
+ * @return {boolean}
+ */
+function wantsNightRow(token, prefs) {
+  if (prefs.exists && prefs.data().friend_nights === false) return false;
+  return !token.exists || hasInbox(token.data().features);
+}
+
+/**
+ * Writes "username started a night" in the bell of every friend of the owner
+ * who can see it, and pushes it to their phones. night_start_pushes/{uid} is
+ * checked and written in one transaction before anything is sent, so a retried
+ * or duplicated trigger, the same night shown again, or a second night inside
+ * COOLDOWN_MS does nothing: at most one row and one push, never two.
+ * Dead tokens are deleted.
  * @param {object} params
  * @param {object} params.db Firestore
  * @param {string} params.uid the night's owner
@@ -88,17 +104,27 @@ async function notifyFriendsOfNight({
   });
   if (skipped) return {sent: 0, skipped};
 
-  const payload = {
-    aps: {
-      "alert": {body: `@${profile.data().username} started a night`},
-      "sound": "default",
-      // Grouped with that night's reaction and comment pushes.
-      "thread-id": nightKey(uid, startedAt),
-    },
-    // The same night sheet a reaction push opens.
-    route: "thread",
-    owner: uid,
-    started_at: startedAt,
+  const username = profile.data().username;
+  const night = nightKey(uid, startedAt);
+  const payloadFor = async (id, features) => {
+    const inbox = hasInbox(features);
+    const badge = inbox ?
+      await activityBadge({db, uid: id, features}) : null;
+    return {
+      aps: {
+        "alert": pushAlert(features, "night", [username],
+            `@${username} started a night`),
+        "sound": "default",
+        // Grouped with that night's reaction and comment pushes.
+        "thread-id": night,
+        ...(badge === null ? {} : {badge}),
+      },
+      // An app with the inbox opens who started it; an older one, Social.
+      ...(inbox ? {route: "night", username, item: nightItemId(night)} :
+        {route: "thread"}),
+      owner: uid,
+      started_at: startedAt,
+    };
   };
   const friends = await db.collection(`friendships/${uid}/friends`).get();
   const ids = friends.docs.map((doc) => doc.id);
@@ -111,9 +137,21 @@ async function notifyFriendsOfNight({
     ]));
     await Promise.all(chunk.map(async (id, index) => {
       const token = snaps[2 * index];
-      if (!wantsNightPush(token, snaps[2 * index + 1])) return;
-      const {token: deviceToken, environment} = token.data();
-      const result = await send(environment, deviceToken, payload);
+      const prefs = snaps[2 * index + 1];
+      if (wantsNightRow(token, prefs)) {
+        // Before the push, so the push's badge counts it.
+        try {
+          await writeNightItem({
+            db, to: id, from: uid, fromName: username, night, startedAt, now,
+          });
+        } catch (error) {
+          console.error("night row failed", error);
+        }
+      }
+      if (!wantsNightPush(token, prefs)) return;
+      const {token: deviceToken, environment, features} = token.data();
+      const result = await send(environment, deviceToken,
+          await payloadFor(id, features));
       if (tokenIsDead(result)) {
         await token.ref.delete();
       } else if (result.status === 200) {
