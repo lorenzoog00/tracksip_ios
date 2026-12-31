@@ -5,8 +5,9 @@ const {BAD_IMAGE, decodeJpeg, isRejected, avatarUrl} = require("./avatar");
 const {isValidId} = require("./social");
 const {
   goneNightOfMainDoc, goneNightOfEndedCopy, loadNight, visibleNight,
+  nightRanOut,
 } = require("./interactions");
-const {deleteItemsOfThread} = require("./activity");
+const {deleteItemsOfThread, retireItemsOfThread} = require("./activity");
 const feedPhotosModule = require("./feed-photos");
 
 const MAIN_MAX_BYTES = 1500000;
@@ -649,9 +650,11 @@ async function deletePrefix(bucket, prefix) {
  * @param {object} params.bucket Cloud Storage bucket
  * @param {string} params.uid the night owner
  * @param {number} params.startedAt the night's started_at
+ * @param {boolean} params.ranOut the night expired by itself: the bell's rows
+ *     about its photos stay, without the photo
  * @return {Promise<void>}
  */
-async function deletePhotosOfNight({db, bucket, uid, startedAt}) {
+async function deletePhotosOfNight({db, bucket, uid, startedAt, ranOut}) {
   await db.recursiveDelete(db.doc(`night_photos/${uid}/nights/${startedAt}`));
   await deletePrefix(bucket, `night_photos/${uid}/${startedAt}/`);
   const threads = await db
@@ -661,7 +664,8 @@ async function deletePhotosOfNight({db, bucket, uid, startedAt}) {
       .get();
   for (const thread of threads.docs) {
     if (thread.data().photo_id === undefined) continue;
-    await deleteItemsOfThread({db, thread: thread.id});
+    const settle = ranOut ? retireItemsOfThread : deleteItemsOfThread;
+    await settle({db, thread: thread.id});
     await db.recursiveDelete(thread.ref);
   }
 }
@@ -681,7 +685,8 @@ async function deletePhotosOfDeletedNight(
     {db, bucket, uid, night, now = Date.now()}) {
   const startedAt = await goneNightOfMainDoc({db, uid, night, now});
   if (startedAt === null) return;
-  await deletePhotosOfNight({db, bucket, uid, startedAt});
+  await deletePhotosOfNight(
+      {db, bucket, uid, startedAt, ranOut: nightRanOut(night, now)});
 }
 
 /**
@@ -692,14 +697,16 @@ async function deletePhotosOfDeletedNight(
  * @param {object} params.bucket Cloud Storage bucket
  * @param {string} params.uid the night owner
  * @param {string} params.started the copy's id: the night's started_at
+ * @param {object|undefined} params.night the deleted copy's data, if any
  * @param {number} [params.now] current time in ms
  * @return {Promise<void>}
  */
 async function deletePhotosOfDeletedEndedCopy(
-    {db, bucket, uid, started, now = Date.now()}) {
+    {db, bucket, uid, started, night, now = Date.now()}) {
   const startedAt = await goneNightOfEndedCopy({db, uid, started, now});
   if (startedAt === null) return;
-  await deletePhotosOfNight({db, bucket, uid, startedAt});
+  await deletePhotosOfNight(
+      {db, bucket, uid, startedAt, ranOut: nightRanOut(night, now)});
 }
 
 /**

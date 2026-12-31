@@ -136,6 +136,13 @@
       ]
     },
     {
+      "collectionGroup": "items",
+      "fieldPath": "people",
+      "indexes": [
+        {"arrayConfig": "CONTAINS", "queryScope": "COLLECTION_GROUP"}
+      ]
+    },
+    {
       "collectionGroup": "report_usage",
       "fieldPath": "month",
       "indexes": [
