@@ -1,8 +1,8 @@
 import SwiftUI
 
-/// The sheet RootView presents for `Router.pendingCheckIn`. A tapped morning notification
-/// opens on the night's recap, whose "How are you feeling?" pushes the check-in (none once the
-/// plan exists). Otherwise a night that already had its plan when the sheet opened (an old
+/// The sheet RootView presents for `Router.pendingCheckIn`. A tapped morning notification or
+/// memory opens on the night's recap, whose "How are you feeling?" pushes the check-in (only
+/// while one is due). Otherwise a night that already had its plan when the sheet opened (an old
 /// notification) opens straight on the plan, and any other on the check-in, which pushes the
 /// plan when it arrives. Closing sets `pendingCheckIn` back to nil.
 struct MorningCheckInSheet: View {
@@ -11,18 +11,20 @@ struct MorningCheckInSheet: View {
     /// Decided once, when the sheet opens: a plan that arrives while the check-in is on
     /// screen is pushed, not swapped in.
     @State private var opensOnPlan: Bool
+    @State private var checkInDue: Bool
     @State private var checkingIn = false
 
-    init(pending: PendingCheckIn, opensOnPlan: Bool) {
+    init(pending: PendingCheckIn, opensOnPlan: Bool, checkInDue: Bool) {
         self.pending = pending
         _opensOnPlan = State(initialValue: opensOnPlan)
+        _checkInDue = State(initialValue: checkInDue)
     }
 
     var body: some View {
         NavigationStack {
             if pending.opensOnRecap {
                 MorningRecapScreen(eventId: pending.eventId,
-                                   checkIn: opensOnPlan ? nil : { checkingIn = true },
+                                   checkIn: checkInDue ? { checkingIn = true } : nil,
                                    close: { router.pendingCheckIn = nil })
                     .navigationDestination(isPresented: $checkingIn) {
                         MorningCheckInScreen(eventId: pending.eventId, preselected: nil)

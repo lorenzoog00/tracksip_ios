@@ -16,6 +16,7 @@ final class FakeReportsService: ReportsService {
 
     private(set) var planRequests: [String] = []
     private(set) var removed: [String] = []
+    private(set) var notified: [UNNotificationRequest] = []
 
     func recoveryBrief(eventId: String) async -> String? { briefs[eventId] }
 
@@ -29,7 +30,7 @@ final class FakeReportsService: ReportsService {
 
     func morningPlans(uid: String, since: Date) async -> [MorningRecord] { cloudPlans }
 
-    func notify(_ request: UNNotificationRequest) {}
+    func notify(_ request: UNNotificationRequest) { notified.append(request) }
 
     func removeNotifications(_ ids: [String]) { removed += ids }
 
@@ -40,9 +41,12 @@ final class FakeReportsService: ReportsService {
 final class MemoryReportsStorage: ReportsStorage {
     var recoveries: [NightRecovery] = []
     var plans: [String: MorningRecord] = [:]
+    var openedMoments: Set<String> = []
 
     func loadNightRecoveries() -> [NightRecovery] { recoveries }
     func saveNightRecoveries(_ recoveries: [NightRecovery]) { self.recoveries = recoveries }
     func loadMorningPlans() -> [String: MorningRecord] { plans }
     func saveMorningPlans(_ plans: [String: MorningRecord]) { self.plans = plans }
+    func loadOpenedMoments() -> Set<String> { openedMoments }
+    func saveOpenedMoments(_ ids: Set<String>) { openedMoments = ids }
 }

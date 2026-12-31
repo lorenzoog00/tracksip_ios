@@ -273,6 +273,11 @@ final class DataStore {
 
     func saveCeilingCrossedEventIds(_ ids: Set<String>) { save(ids, key: "siptrack_ceiling_crossed") }
 
+    /// The bell's rows about nights of mine that were opened (`NightMoment.id`).
+    func loadOpenedMoments() -> Set<String> { load(Set<String>.self, key: "siptrack_opened_moments") ?? [] }
+
+    func saveOpenedMoments(_ ids: Set<String>) { save(ids, key: "siptrack_opened_moments") }
+
     // MARK: - Local night stories
 
     func loadNightStoryState(eventId: String) -> NightStoryState {
@@ -347,7 +352,7 @@ final class DataStore {
     /// so another account on this phone never sees them. `deleteNightMedia()` removes
     /// what this keeps.
     func clearForSignOut() {
-        let keys = ["siptrack_events","siptrack_entries","siptrack_water","siptrack_drink_types","siptrack_challenges","siptrack_profile","siptrack_coach_reports","siptrack_night_recoveries","siptrack_morning_plans","siptrack_morning_allowance","siptrack_food","siptrack_ceiling_crossed","siptrack_cloud_ledger"]
+        let keys = ["siptrack_events","siptrack_entries","siptrack_water","siptrack_drink_types","siptrack_challenges","siptrack_profile","siptrack_coach_reports","siptrack_night_recoveries","siptrack_morning_plans","siptrack_morning_allowance","siptrack_food","siptrack_ceiling_crossed","siptrack_opened_moments","siptrack_cloud_ledger"]
         for key in keys {
             try? FileManager.default.removeItem(at: url(key: key))
         }

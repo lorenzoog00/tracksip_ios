@@ -42,6 +42,14 @@ struct NotificationPreferences: Codable {
     var caloriesPerNight: Int  = 800
     var bacApproachWarning: Bool = true
     var stageChangeWarning: Bool = true
+    /// Optional, so a profile saved before it existed still decodes; nil is on.
+    var memories: Bool?
+
+    /// "On this day" notifications about nights of mine.
+    var bringsMemories: Bool {
+        get { memories ?? true }
+        set { memories = newValue }
+    }
 }
 
 struct UserProfile: Codable {
@@ -116,7 +124,7 @@ struct UserProfile: Codable {
 //
 // It does not reach nested types. `notifications` decodes through
 // NotificationPreferences, which still uses the strictly synthesized decoder, so
-// adding a field to NotificationPreferences would throw from here, fail the whole
+// adding a non-optional field to NotificationPreferences would throw from here, fail the whole
 // UserProfile decode, and wipe the saved profile the same way, one level down.
 //
 // It lives in an extension so the memberwise initializer and `UserProfile()`

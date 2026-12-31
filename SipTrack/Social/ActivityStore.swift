@@ -5,10 +5,10 @@ import UserNotifications
 
 /// The activity bell's live state. Listens to `activity/{uid}` (its `seen_at`: when the
 /// bell was last opened) and that inbox's newest rows, mixes in the friend requests
-/// `FriendsStore` keeps, and keeps three counts in step with them: the bell's and the
-/// Social tab's (`unseenCount`), and the app icon's badge. Starts and stops with sign-in,
-/// like `FriendsStore`; the rules themselves are `ActivityFeed`'s, and the backend is its
-/// `ActivityService`.
+/// `FriendsStore` keeps and the nights of mine this phone brings back (`NightMomentsSource`),
+/// and keeps three counts in step with them: the bell's and the Social tab's (`unseenCount`),
+/// and the app icon's badge. Starts and stops with sign-in, like `FriendsStore`; the rules
+/// themselves are `ActivityFeed`'s, and the backend is its `ActivityService`.
 @MainActor
 final class ActivityStore: ObservableObject {
     /// What the list shows, newest first.
@@ -23,6 +23,7 @@ final class ActivityStore: ObservableObject {
 
     private let friends: FriendsStore
     private let service: any ActivityService
+    private let source: (any NightMomentsSource)?
     private var uid: String?
     /// Bumped by every start/stop so a late listener callback from an old account is dropped.
     private var session = 0
@@ -47,6 +48,9 @@ final class ActivityStore: ObservableObject {
     private var itemsAnswered = false
     private var loaded: Bool { inboxRead && itemsAnswered }
 
+    /// The nights of mine in the list, read again as the app or the list opens.
+    private var moments: [NightMoment] = []
+
     /// FriendsStore's, as last published (@Published sends a value before storing it).
     private var requests: [PendingRequest] = []
     private var feed: [FeedItem] = []
@@ -58,7 +62,8 @@ final class ActivityStore: ObservableObject {
     /// While it's open: `seen_at` from before it opened, once `sinceKnown`.
     private var since: Date?
     private var sinceKnown = false
-    /// Requests accepted on the open list: they say "Friends ✓" until it closes.
+    /// Requests accepted on the open list: they say "You and ana are now friends." in their
+    /// place until it closes.
     private var kept: [PendingRequest] = []
     /// Senders of the requests declined on the open list: those rows go at once.
     private var declined: Set<String> = []
@@ -70,9 +75,10 @@ final class ActivityStore: ObservableObject {
 
     private var cancellables: Set<AnyCancellable> = []
 
-    init(friends: FriendsStore, service: any ActivityService) {
+    init(friends: FriendsStore, service: any ActivityService, moments source: (any NightMomentsSource)? = nil) {
         self.friends = friends
         self.service = service
+        self.source = source
         service.watchAccount { [weak self] uid in
             guard let self else { return }
             if let uid {
@@ -94,19 +100,16 @@ final class ActivityStore: ObservableObject {
 
         // Back in front: nights may have expired meanwhile, and pushes may have put
         // another number on the icon.
-        NotificationCenter.default
-            .publisher(for: UIApplication.didBecomeActiveNotification)
-            .sink { [weak self] _ in self?.rebuild(setBadge: true) }
-            .store(in: &cancellables)
-        NotificationCenter.default
-            .publisher(for: UIApplication.willEnterForegroundNotification)
-            .sink { [weak self] _ in self?.reattachDeadListeners() }
-            .store(in: &cancellables)
+        on(UIApplication.didBecomeActiveNotification) { $0.readMoments(setBadge: true) }
+        on(UIApplication.willEnterForegroundNotification) { $0.reattachDeadListeners() }
         // Away from the app with the list open: what it showed is seen now, should iOS end
         // the app before the list closes.
-        NotificationCenter.default
-            .publisher(for: UIApplication.didEnterBackgroundNotification)
-            .sink { [weak self] _ in self?.writeSeenInBackground() }
+        on(UIApplication.didEnterBackgroundNotification) { $0.writeSeenInBackground() }
+    }
+
+    private func on(_ name: Notification.Name, _ run: @escaping (ActivityStore) -> Void) {
+        NotificationCenter.default.publisher(for: name)
+            .sink { [weak self] _ in self.map(run) }
             .store(in: &cancellables)
     }
 
@@ -128,6 +131,7 @@ final class ActivityStore: ObservableObject {
         if self.uid == uid { return }
         stop()
         self.uid = uid
+        readMoments()
         attachInbox(uid, session: session)
         attachItems(uid, session: session)
     }
@@ -169,7 +173,7 @@ final class ActivityStore: ObservableObject {
             sinceKnown = false
         }
         markSeenIfReady()
-        rebuild()
+        readMoments()
     }
 
     /// The list closed (not for a screen it pushed). `seen_at` is written again, so what
@@ -209,8 +213,14 @@ final class ActivityStore: ObservableObject {
         service.markOpened(uid: uid, itemId: itemId)
     }
 
-    /// Accepted on the list: the row says "Friends ✓" at once, until the list closes. A
-    /// failed call puts it back.
+    /// A night's recap was opened, from its row or its notification: its rows are no longer unseen.
+    func markMomentOpened(eventId: String) {
+        source?.momentsOpened(eventId: eventId)
+        readMoments()
+    }
+
+    /// Accepted on the list: the row says you are now friends at once. A failed call puts
+    /// the request back.
     func accept(_ request: PendingRequest) async {
         let from = request.profile.uid
         guard uid != nil, !isAnswered(from) else { return }
@@ -275,6 +285,11 @@ final class ActivityStore: ObservableObject {
 
     // MARK: - Rows and counts
 
+    private func readMoments(setBadge: Bool = false) {
+        moments = source?.recentMoments(now: Date()) ?? []
+        rebuild(setBadge: setBadge)
+    }
+
     /// The rows and the counts, from what the listeners and FriendsStore last said.
     /// `setBadge`: set the app badge even if the number didn't change.
     private func rebuild(setBadge: Bool = false) {
@@ -285,11 +300,11 @@ final class ActivityStore: ObservableObject {
             // Requests answered on the open list: accepted ones come back through `kept`.
             let answered = declined.union(kept.map(\.profile.uid))
             // Everyone I blocked, even before their profile loads. Who blocked me is the
-            // server's job: it deletes the rows both ways and the friendship, so their
-            // nights leave `visibleNights` too.
+            // server's job: it deletes the rows both ways.
             next = ActivityFeed.rows(items: items,
                                      requests: requests.filter { !answered.contains($0.profile.uid) },
                                      kept: kept,
+                                     moments: moments,
                                      visibleNights: visibleNights(),
                                      blocked: friends.blockedUidSet)
         }
@@ -313,8 +328,8 @@ final class ActivityStore: ObservableObject {
         if changed || setBadge { syncBadge() }
     }
 
-    /// The nights whose photo rows may show: mine and my friends', unexpired. nil until
-    /// FriendsStore knows the nights, so nothing is hidden for not being loaded yet.
+    /// The nights whose photos may show: mine and my friends', unexpired. nil until
+    /// FriendsStore knows the nights, so no photo goes for not being loaded yet.
     private func visibleNights() -> Set<String>? {
         guard nightsKnown else { return nil }
         let now = Date()

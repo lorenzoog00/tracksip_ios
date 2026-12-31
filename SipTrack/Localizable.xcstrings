@@ -87,6 +87,26 @@
         }
       }
     },
+    " are now friends." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : " ya son amigos."
+          }
+        }
+      }
+    },
+    " commented on your photo." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : " comentó tu foto."
+          }
+        }
+      }
+    },
     " commented: %@" : {
       "localizations" : {
         "es" : {
@@ -107,42 +127,22 @@
         }
       }
     },
-    " mentioned you on their photo: %@" : {
+    " mentioned you on their photo" : {
       "localizations" : {
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : " te mencionó en su foto: %@"
+            "value" : " te mencionó en su foto"
           }
         }
       }
     },
-    " reacted %@ to your photo." : {
+    " replied on their photo" : {
       "localizations" : {
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : " reaccionó %@ a tu foto."
-          }
-        }
-      }
-    },
-    " reacted to your photo." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : " reaccionó a tu foto."
-          }
-        }
-      }
-    },
-    " replied on their photo: %@" : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : " respondió en su foto: %@"
+            "value" : " respondió en su foto"
           }
         }
       }
@@ -153,6 +153,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : " te envió una solicitud de amistad."
+          }
+        }
+      }
+    },
+    " started a night." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : " empezó una noche."
           }
         }
       }
@@ -6251,16 +6261,6 @@
         }
       }
     },
-    "Friends ✓" : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Amigos ✓"
-          }
-        }
-      }
-    },
     "Friends, water reminders and app news" : {
       "localizations" : {
         "es" : {
@@ -8039,6 +8039,26 @@
         }
       }
     },
+    "Memories" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Recuerdos"
+          }
+        }
+      }
+    },
+    "Memories bring back a night with photos: a month, 100 days or a year later. The morning check-in comes with Coach & reports. Turn it on or off there." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Los recuerdos te traen de vuelta una noche con fotos: al mes, a los 100 días o al año. El check-in de la mañana viene con Coach y reportes. Actívalo o desactívalo ahí."
+          }
+        }
+      }
+    },
     "Mention @%@" : {
       "localizations" : {
         "es" : {
@@ -8307,16 +8327,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Plan de la mañana y check-in"
-          }
-        }
-      }
-    },
-    "Mornings" : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Mañanas"
           }
         }
       }
@@ -9661,6 +9671,66 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "En Tracksip"
+          }
+        }
+      }
+    },
+    "On this day, %lld years ago" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "On this day, a year ago"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "On this day, %lld years ago"
+                }
+              }
+            }
+          }
+        },
+        "es" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Un día como hoy, hace %lld año"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Un día como hoy, hace %lld años"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "On this day, 100 days ago" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un día como hoy, hace 100 días"
+          }
+        }
+      }
+    },
+    "On this day, a month ago" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un día como hoy, hace un mes"
           }
         }
       }
@@ -13583,16 +13653,6 @@
         }
       }
     },
-    "The morning check-in comes with Coach & reports. Turn it on or off there." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "El check-in de la mañana viene con Coach y reportes. Actívalo o desactívalo ahí."
-          }
-        }
-      }
-    },
     "The server could not complete this request. Please try again in a moment." : {
       "localizations" : {
         "es" : {
@@ -15489,6 +15549,16 @@
         }
       }
     },
+    "You and " : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tú y "
+          }
+        }
+      }
+    },
     "You and %@ · cheers at %@" : {
       "localizations" : {
         "es" : {
@@ -16221,6 +16291,38 @@
         }
       }
     },
+    "activity.reactedMany" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : " reacted%@ to your photo."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : " reaccionaron%@ a tu foto."
+          }
+        }
+      }
+    },
+    "activity.reactedOne" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : " reacted%@ to your photo."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : " reaccionó%@ a tu foto."
+          }
+        }
+      }
+    },
     "added to your night" : {
       "localizations" : {
         "es" : {
@@ -16891,6 +16993,204 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "la porción, el % de alcohol y las calorías"
+          }
+        }
+      }
+    },
+    "push.accepted" : {
+      "comment" : "A push's words: the server sends this key (functions/push-text.js).",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "@%1$@ accepted your friend request"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "@%1$@ aceptó tu solicitud. Ya son amigos"
+          }
+        }
+      }
+    },
+    "push.comment" : {
+      "comment" : "A push's words: the server sends this key (functions/push-text.js).",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "@%1$@ commented on your photo: %2$@"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "@%1$@ comentó tu foto: %2$@"
+          }
+        }
+      }
+    },
+    "push.contact" : {
+      "comment" : "A push's words: the server sends this key (functions/push-text.js).",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "@%1$@ is on TrackSip. Add them as a friend"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "@%1$@ ya está en TrackSip. Mándale solicitud"
+          }
+        }
+      }
+    },
+    "push.contactNoProfile" : {
+      "comment" : "A push's words: the server sends this key (functions/push-text.js).",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "@%1$@ is on TrackSip Social. Create your profile to add them"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "@%1$@ ya está en TrackSip. Crea tu perfil y mándale solicitud"
+          }
+        }
+      }
+    },
+    "push.mention" : {
+      "comment" : "A push's words: the server sends this key (functions/push-text.js).",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "@%1$@ mentioned you on @%2$@'s photo: %3$@"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "@%1$@ te mencionó en la foto de @%2$@: %3$@"
+          }
+        }
+      }
+    },
+    "push.night" : {
+      "comment" : "A push's words: the server sends this key (functions/push-text.js).",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "@%1$@ started a night"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "@%1$@ empezó una noche"
+          }
+        }
+      }
+    },
+    "push.reaction" : {
+      "comment" : "A push's words: the server sends this key (functions/push-text.js).",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "@%1$@ reacted %2$@ to your photo"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "@%1$@ reaccionó %2$@ a tu foto"
+          }
+        }
+      }
+    },
+    "push.reaction_others" : {
+      "comment" : "A push's words: the server sends this key (functions/push-text.js).",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "@%1$@ and %2$@ more reacted to your photo"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "@%1$@ y %2$@ más reaccionaron a tu foto"
+          }
+        }
+      }
+    },
+    "push.reply" : {
+      "comment" : "A push's words: the server sends this key (functions/push-text.js).",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "@%1$@ on @%2$@'s photo: %3$@"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "@%1$@ en la foto de @%2$@: %3$@"
+          }
+        }
+      }
+    },
+    "push.reply_own" : {
+      "comment" : "A push's words: the server sends this key (functions/push-text.js).",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "@%1$@ replied on their photo: %2$@"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "@%1$@ respondió en su foto: %2$@"
+          }
+        }
+      }
+    },
+    "push.request" : {
+      "comment" : "A push's words: the server sends this key (functions/push-text.js).",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "@%1$@ sent you a friend request"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "@%1$@ te envió una solicitud de amistad"
           }
         }
       }

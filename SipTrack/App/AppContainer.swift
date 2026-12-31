@@ -93,7 +93,7 @@ final class AppContainer {
                                         social: FirebaseSocialService())
         app = state
         friends = friendsStore
-        activity = ActivityStore(friends: friendsStore, service: FirebaseActivityService())
+        activity = ActivityStore(friends: friendsStore, service: FirebaseActivityService(), moments: state.reports)
         let social = FirebaseSocialService()
         let contacts = SystemContactsService()
         let friendsLocal = DefaultsFriendsLocalStore()
@@ -169,8 +169,9 @@ final class AppContainer {
         PushRegistration.onOpen = { [weak router] route in
             router?.open(push: route)
         }
-        // A tapped morning notification (WaterReminderManager) opens the check-in.
-        MorningCheckIn.onOpen = { [weak router] eventId, preselected in
+        // A tapped morning notification or memory (WaterReminderManager): the recap or the check-in.
+        MorningCheckIn.onOpen = { [weak router, activity] eventId, preselected in
+            activity.markMomentOpened(eventId: eventId)
             router?.open(preselected == nil ? .morningRecap(eventId: eventId)
                                             : .morningCheckIn(eventId: eventId, preselected: preselected))
         }

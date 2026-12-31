@@ -5,9 +5,12 @@ import Foundation
 // and the words each row says. `ActivityStore` and the views use it; tests run it.
 
 /// What a row is about. Reactions to my photo, a comment on it, a reply on a photo I
-/// commented on, a mention, or someone who accepted my friend request.
+/// commented on, a mention, someone who accepted my friend request, someone whose request I
+/// accepted, or a friend who started a night.
 nonisolated enum ActivityKind: String, Sendable {
-    case reaction, comment, reply, mention, accepted
+    case reaction, comment, reply, mention, accepted, friends, night
+
+    var isAboutAPhoto: Bool { [.reaction, .comment, .reply, .mention].contains(self) }
 }
 
 /// One of the newest people on a reaction row (the server keeps three).
@@ -33,14 +36,14 @@ nonisolated struct ActivityPhoto: Equatable, Sendable {
 
     /// The photo's thread.
     var key: NightKey { NightKey(owner: owner, startedAt: startedAt, photoId: photoId) }
-    /// Its night's id, the same as that night's `FeedItem.id`: a photo row shows only
-    /// while its night does.
+    /// Its night's id, the same as that night's `FeedItem.id`: once that night is no longer
+    /// shown, the photo is gone.
     var nightId: String { NightKey(owner: owner, startedAt: startedAt).id }
 }
 
 /// One row of `activity/{uid}/items`.
 nonisolated struct ActivityItem: Identifiable, Equatable, Sendable {
-    /// `r_{thread}`, `c_{commentId}` or `a_{uid}`.
+    /// `r_{thread}`, `c_{commentId}`, `a_{uid}`, `f_{uid}` or `n_{night}`.
     var id: String
     var kind: ActivityKind
     /// When the row's newest event happened.
@@ -50,8 +53,10 @@ nonisolated struct ActivityItem: Identifiable, Equatable, Sendable {
     /// Who did it, and their username. nil on reaction rows.
     var from: String? = nil
     var fromName: String? = nil
-    /// nil only on `accepted` rows.
+    /// nil on the rows about a person or their night.
     var photo: ActivityPhoto? = nil
+    /// The night a friend started; only on `night` rows.
+    var night: NightKey? = nil
     var commentId: String? = nil
     var text: String? = nil
     /// Reaction rows: the newest reactors, how many people reacted in all, and which
@@ -62,8 +67,8 @@ nonisolated struct ActivityItem: Identifiable, Equatable, Sendable {
 
     /// A row as the server writes it. nil for a kind this version doesn't know, a row
     /// without a time, a photo row without its owner, night start or a photo id of letters
-    /// and digits, any row but a reaction without who did it, and a comment, reply or
-    /// mention without its text.
+    /// and digits, any row but a reaction without who did it, and a friend's night
+    /// without its start. A comment whose night expired comes without its text.
     static func parse(_ data: [String: Any], id: String) -> ActivityItem? {
         guard let rawKind = data["kind"] as? String,
               let kind = ActivityKind(rawValue: rawKind),
@@ -71,12 +76,10 @@ nonisolated struct ActivityItem: Identifiable, Equatable, Sendable {
               at.timeIntervalSince1970.isFinite
         else { return nil }
 
-        let photo: ActivityPhoto?
-        if kind == .accepted {
-            photo = nil
-        } else {
-            guard let owner = pathSegment(data["owner"]),
-                  let startedAt = millis(data["started_at"]),
+        let startedAt = millis(data["started_at"])
+        var photo: ActivityPhoto?
+        if kind.isAboutAPhoto {
+            guard let owner = pathSegment(data["owner"]), let startedAt,
                   let photoId = data["photo_id"] as? String,
                   PushRoute.isValidPhotoId(photoId)
             else { return nil }
@@ -94,7 +97,8 @@ nonisolated struct ActivityItem: Identifiable, Equatable, Sendable {
         let fromName = (data["from_name"] as? String).flatMap { $0.isEmpty ? nil : $0 }
         if kind != .reaction && (from == nil || fromName == nil) { return nil }
         let text = data["text"] as? String
-        if kind == .comment || kind == .reply || kind == .mention, text == nil { return nil }
+        let night = kind == .night ? startedAt.map { NightKey(owner: from ?? "", startedAt: $0) } : nil
+        if kind == .night && night == nil { return nil }
 
         let reactors = (data["reactors"] as? [Any] ?? []).compactMap { raw -> ActivityReactor? in
             guard let dict = raw as? [String: Any],
@@ -116,6 +120,7 @@ nonisolated struct ActivityItem: Identifiable, Equatable, Sendable {
             from: from,
             fromName: fromName,
             photo: photo,
+            night: night,
             commentId: data["comment_id"] as? String,
             text: text,
             reactors: reactors,
@@ -152,24 +157,28 @@ nonisolated struct PendingRequest: Equatable, Sendable {
     var createdAt: Date
 }
 
-/// One row of the list: an inbox row, or a friend request.
+/// One row of the list: an inbox row, a friend request, or a night of mine to go back to.
 nonisolated enum ActivityRow: Identifiable, Equatable, Sendable {
     case item(ActivityItem)
-    /// Pending, or accepted on the open list (it says "Friends ✓" until the list closes).
+    /// Pending, or accepted on the open list: "You and ana are now friends." in its place
+    /// until the list closes, and then on the server's own `friends` row.
     case request(PendingRequest, accepted: Bool)
+    case moment(NightMoment)
 
     var id: String {
         switch self {
         case .item(let item): return item.id
         case .request(let request, _): return "q_\(request.profile.uid)"
+        case .moment(let moment): return moment.id
         }
     }
 
-    /// The row's newest event, or when the request was sent.
+    /// The row's newest event, or when the request or the notification was sent.
     var at: Date {
         switch self {
         case .item(let item): return item.at
         case .request(let request, _): return request.createdAt
+        case .moment(let moment): return moment.at
         }
     }
 }
@@ -186,19 +195,22 @@ nonisolated enum ActivityFeed {
     }
 
     /// What the list shows, newest first (a tie goes by id). Leaves out rows from or on the
-    /// photo of someone blocked, and photo rows whose night is no longer shown
-    /// (`visibleNights` is nil until the nights are known); takes blocked people out of
-    /// reaction rows. A request in `kept` that is no longer pending was accepted on the
-    /// open list.
+    /// photo of someone blocked, and takes blocked people out of reaction rows. Once a night is no
+    /// longer shown, its photos, comments and reactions are gone, and its rows only say who did
+    /// something (`visibleNights` is nil until the nights are known). A request in `kept` that is no longer pending was accepted
+    /// on the open list, and says so itself: the server's row about it waits for the list to close.
     static func rows(items: [ActivityItem], requests: [PendingRequest], kept: [PendingRequest],
-                     visibleNights: Set<String>?, blocked: Set<String>) -> [ActivityRow] {
+                     moments: [NightMoment] = [], visibleNights: Set<String>?,
+                     blocked: Set<String>) -> [ActivityRow] {
         var rows: [ActivityRow] = []
         var ids = Set<String>()
         // Each id once: a list with the same id twice misdraws its rows.
         func add(_ row: ActivityRow) {
             if ids.insert(row.id).inserted { rows.append(row) }
         }
-        for item in items {
+        moments.forEach { add(.moment($0)) }
+        let answered = Set(kept.map(\.profile.uid))
+        for item in items where item.kind != .friends || !answered.contains(item.from ?? "") {
             if let item = shown(item, visibleNights: visibleNights, blocked: blocked) {
                 add(.item(item))
             }
@@ -219,14 +231,19 @@ nonisolated enum ActivityFeed {
     private static func shown(_ item: ActivityItem, visibleNights: Set<String>?,
                               blocked: Set<String>) -> ActivityItem? {
         if let from = item.from, blocked.contains(from) { return nil }
+        var shown = item
         if let photo = item.photo {
             if blocked.contains(photo.owner) { return nil }
-            if let visibleNights, !visibleNights.contains(photo.nightId) { return nil }
+            if let visibleNights, !visibleNights.contains(photo.nightId) {
+                shown.photo?.thumbURL = nil
+                shown.photo?.preview = nil
+                shown.text = nil
+                shown.reactions = []
+            }
         }
-        guard item.kind == .reaction else { return item }
+        guard item.kind == .reaction else { return shown }
         let left = item.reactors.filter { !blocked.contains($0.uid) }
         guard left.contains(where: { !$0.username.isEmpty }) else { return nil }
-        var shown = item
         if left.count < item.reactors.count {
             shown.reactors = left
             shown.count = max(left.count, item.count - (item.reactors.count - left.count))
@@ -245,6 +262,7 @@ nonisolated enum ActivityFeed {
         switch row {
         case .item(let item): return !item.opened && item.at > seen
         case .request(let request, let accepted): return !accepted && request.createdAt > seen
+        case .moment(let moment): return !moment.opened && moment.at > seen
         }
     }
 
@@ -295,8 +313,12 @@ nonisolated enum ActivityText {
         switch row {
         case .item(let item):
             return merged(itemParts(item))
-        case .request(let request, _):
+        case .request(let request, accepted: false):
             return [.name(request.profile.username), .text(String(localized: " sent you a friend request."))]
+        case .request(let request, accepted: true):
+            return friends(request.profile.username)
+        case .moment(let moment):
+            return [.name(moment.title), .text(". " + moment.summary)]
         }
     }
 
@@ -363,24 +385,38 @@ nonisolated enum ActivityText {
     private static func itemParts(_ item: ActivityItem) -> [Part] {
         let from = Part.name(item.fromName ?? "")
         let said = quote(item.text ?? "")
+        let isGone = item.text == nil
+        let then = isGone ? "." : ": \(said)"
         let onOwnPhoto = item.from != nil && item.from == item.photo?.owner
         switch item.kind {
         case .reaction:
-            let emoji = item.reactions.map(\.emoji).joined()
             let names = item.reactors.map(\.username).filter { !$0.isEmpty }
-            let reacted = emoji.isEmpty ? String(localized: " reacted to your photo.") : String(localized: " reacted \(emoji) to your photo.")
+            let emoji = item.reactions.isEmpty ? "" : " " + item.reactions.map(\.emoji).joined()
+            // Two keys for the same English: Spanish says it differently of one and of many.
+            let reacted = item.count > 1
+                ? String(localized: "activity.reactedMany", defaultValue: " reacted\(emoji) to your photo.")
+                : String(localized: "activity.reactedOne", defaultValue: " reacted\(emoji) to your photo.")
             return people(names, total: item.count) + [.text(reacted)]
         case .comment:
-            return [from, .text(String(localized: " commented: \(said)"))]
+            return [from, .text(isGone ? String(localized: " commented on your photo.") : String(localized: " commented: \(said)"))]
         case .reply:
-            if onOwnPhoto { return [from, .text(String(localized: " replied on their photo: \(said)"))] }
-            return [from, .text(String(localized: " also commented on "))] + whosePhoto(item.photo, then: ": \(said)")
+            if onOwnPhoto { return [from, .text(String(localized: " replied on their photo") + then)] }
+            return [from, .text(String(localized: " also commented on "))] + whosePhoto(item.photo, then: then)
         case .mention:
-            if onOwnPhoto { return [from, .text(String(localized: " mentioned you on their photo: \(said)"))] }
-            return [from, .text(String(localized: " mentioned you on "))] + whosePhoto(item.photo, then: ": \(said)")
+            if onOwnPhoto { return [from, .text(String(localized: " mentioned you on their photo") + then)] }
+            return [from, .text(String(localized: " mentioned you on "))] + whosePhoto(item.photo, then: then)
         case .accepted:
             return [from, .text(String(localized: " accepted your friend request."))]
+        case .friends:
+            return friends(item.fromName ?? "")
+        case .night:
+            return [from, .text(String(localized: " started a night."))]
         }
+    }
+
+    /// "You and ana are now friends."
+    private static func friends(_ name: String) -> [Part] {
+        [.text(String(localized: "You and ")), .name(name), .text(String(localized: " are now friends."))]
     }
 
     /// "beto", "beto and lu", "beto, lu and ana", or "beto, lu and 3 others": everyone up
@@ -445,8 +481,9 @@ nonisolated enum ActivityOpen: Equatable, Sendable {
     case photo(ActivityPhotoTarget)
     /// A friend request: the bell's list, with the sender's request brought into view.
     case requests(username: String?)
-    /// My friend request was accepted: the new friend's profile, else the bell's list.
-    case profile(username: String, itemId: String?)
+    /// My friend request was accepted, or a friend started `night`: that night while it is
+    /// shown, else the friend's profile, else the bell's list.
+    case friend(username: String, itemId: String?, night: NightKey? = nil)
 }
 
 /// What `ActivityPhotoScreen` shows: which post, which comment is marked, and its title.

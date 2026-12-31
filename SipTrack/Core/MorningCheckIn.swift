@@ -146,9 +146,9 @@ enum MorningCheckIn {
 
     // MARK: - Notification
 
-    /// Opens the check-in for a night, with a tile pre-selected or nil. Set by
-    /// `AppContainer`; called on the main actor by `WaterReminderManager` when a
-    /// morning notification (or one of its quick answers) is tapped.
+    /// Opens the check-in for a night with a tile pre-selected, or its recap (nil). Set by
+    /// `AppContainer`; called on the main actor by `WaterReminderManager` when a memory or
+    /// a morning notification (or one of its quick answers) is tapped.
     @MainActor static var onOpen: (@MainActor (String, Symptom?) -> Void)?
 
     static func notificationId(eventId: String) -> String {
@@ -172,14 +172,20 @@ enum MorningCheckIn {
     /// relive it." Only what the night logged; the wink only for a real gap.
     static func notificationText(weekday: String, photos: Int, drinks: Int,
                                  quietMinutes: Int?) -> (title: String, body: String) {
+        (String(localized: "Your \(weekday) night is ready"),
+         summary(photos: photos, drinks: drinks, quietMinutes: quietMinutes) + " "
+            + (photos > 0 ? String(localized: "Tap to relive it.") : String(localized: "Tap to see how it went.")))
+    }
+
+    /// "14 photos, 6 drinks and a 47-minute mystery."
+    nonisolated static func summary(photos: Int, drinks: Int, quietMinutes: Int? = nil) -> String {
         var parts = [photos > 0 ? String(localized: "\(photos) photos") : nil,
                      String(localized: "\(drinks) drinks")].compactMap { $0 }
         if let quietMinutes { parts.append(String(localized: "a \(quietMinutes)-minute mystery")) }
         let list = parts.count > 1
             ? parts.dropLast().joined(separator: ", ") + " " + String(localized: "and") + " " + parts[parts.count - 1]
             : parts[0]
-        return (String(localized: "Your \(weekday) night is ready"),
-                list + ". " + (photos > 0 ? String(localized: "Tap to relive it.") : String(localized: "Tap to see how it went.")))
+        return list + "."
     }
 
     /// The longest stretch between two drinks, in minutes, when it is long enough to be a
@@ -194,29 +200,35 @@ enum MorningCheckIn {
     /// The morning notification for a night, firing at its morning time.
     static func notificationRequest(eventId: String, nightEnd: Date, text: (title: String, body: String),
                                     calendar: Calendar = .current) -> UNNotificationRequest {
+        notificationRequest(id: notificationId(eventId: eventId), category: categoryId, eventId: eventId,
+                            at: morningTime(nightEnd: nightEnd, calendar: calendar), text: text, calendar: calendar)
+    }
+
+    /// A notification about the night `eventId`, firing at `at`.
+    nonisolated static func notificationRequest(id: String, category: String, eventId: String, at: Date,
+                                                text: (title: String, body: String),
+                                                calendar: Calendar) -> UNNotificationRequest {
         let content = UNMutableNotificationContent()
         content.title = text.title
         content.body = text.body
         content.sound = .default
-        content.categoryIdentifier = categoryId
+        content.categoryIdentifier = category
         content.userInfo = ["eventId": eventId]
-        let morning = morningTime(nightEnd: nightEnd, calendar: calendar)
-        // With the calendar and time zone attached the components name one
-        // instant, the computed morning time, rather than a wall-clock time.
-        var parts = calendar.dateComponents([.year, .month, .day, .hour, .minute, .second], from: morning)
+        // With the calendar and time zone attached the components name one instant, rather
+        // than a wall-clock time.
+        var parts = calendar.dateComponents([.year, .month, .day, .hour, .minute, .second], from: at)
         parts.calendar = calendar
         parts.timeZone = calendar.timeZone
-        let trigger = UNCalendarNotificationTrigger(dateMatching: parts, repeats: false)
-        return UNNotificationRequest(identifier: notificationId(eventId: eventId), content: content,
-                                     trigger: trigger)
+        return UNNotificationRequest(identifier: id, content: content,
+                                     trigger: UNCalendarNotificationTrigger(dateMatching: parts, repeats: false))
     }
 
     /// What a tapped notification opens: its night and the tile its action
     /// pre-selects (nil for the default tap). Nil unless it is a morning
-    /// notification that names a night.
+    /// notification or a memory, and names a night.
     static func checkInRequest(categoryId category: String, eventId: String?,
                                actionId: String) -> (eventId: String, preselected: Symptom?)? {
-        guard category == Self.categoryId, let eventId, !eventId.isEmpty,
+        guard category == Self.categoryId || category == NightMoment.categoryId, let eventId, !eventId.isEmpty,
               actionId != UNNotificationDismissActionIdentifier else { return nil }
         return (eventId, symptom(forAction: actionId))
     }

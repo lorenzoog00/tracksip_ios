@@ -199,7 +199,7 @@ struct RouterTests {
         #expect(router.pendingActivity == .requests(username: "ana"))
 
         router.open(.friendAccepted(username: "ana", itemId: "item-1"))
-        #expect(router.pendingActivity == .profile(username: "ana", itemId: "item-1"))
+        #expect(router.pendingActivity == .friend(username: "ana", itemId: "item-1"))
 
         router.open(.appStore)
         #expect(router.pendingAppStore)
