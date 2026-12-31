@@ -5,7 +5,7 @@ const {
   ROW_TTL_MS, REACTION_KEYS, reactionItemId, commentItemId,
   acceptedItemId, photoOfThread, photoFields, writeCommentItem,
   writeAcceptedItem, deleteItemsOfThread, deleteItemsOfComment,
-  deleteRowsAbout, deleteActivityOf, activityBadge,
+  deleteActivityOf, writeContactItem, activityBadge,
   rebuildReactionItem, deleteItemsBetween, writeFriendsItem,
   writeNightItem, retireItemsOfThread,
 } = require("./activity");
@@ -43,7 +43,10 @@ test("activity: a photo row points at the feed copy and its preview", () => {
   assert.equal(noFeed.preview, null);
 });
 
-test("activity: a comment row is unopened and carries the comment",
+// When the photos' threads expire: long before a month.
+const THREAD_END = Timestamp.fromMillis(NOW + 72 * 3600 * 1000);
+
+test("activity: a comment row is unopened and goes with the photo's thread",
     async () => {
       const db = memoryDb({});
       const photo = photoFields({
@@ -51,11 +54,10 @@ test("activity: a comment row is unopened and carries the comment",
       });
       await writeCommentItem({
         db, to: "B", kind: "reply", from: "C", fromName: "carla",
-        commentId: "c1", text: "hi", photo, now: NOW,
+        commentId: "c1", text: "hi", photo, now: NOW, expiresAt: THREAD_END,
       });
       assert.deepEqual(db.store.get("activity/B/items/c_c1"), {
-        kind: "reply", at: NOW, opened: false,
-        expires_at: Timestamp.fromMillis(NOW + ROW_TTL_MS),
+        kind: "reply", at: NOW, opened: false, expires_at: THREAD_END,
         from: "C", from_name: "carla", comment_id: "c1", text: "hi", ...photo,
       });
     });
@@ -113,17 +115,19 @@ test("activity: an expired night's rows only keep who did something",
         },
         "activity/B/items/c_1": {
           kind: "reply", thread: THREAD, owner: "A", from: "C", text: "hi",
-          thumb_url: "feed", preview: "AAA",
+          at: NOW, expires_at: THREAD_END, thumb_url: "feed", preview: "AAA",
         },
         "activity/B/items/c_2": {thread: "other", thumb_url: "feed"},
       });
       await retireItemsOfThread({db, thread: THREAD});
       assert.deepEqual(db.store.get("activity/B/items/c_1"), {
         kind: "reply", thread: THREAD, owner: "A", from: "C", text: null,
+        at: NOW, expires_at: Timestamp.fromMillis(NOW + ROW_TTL_MS),
         thumb_url: null, preview: null, retired: true, people: ["A"],
       });
       assert.deepEqual(db.store.get("activity/A/items/r_1"), {
         kind: "reaction", thread: THREAD, owner: "A", at: NOW, opened: false,
+        expires_at: Timestamp.fromMillis(NOW + ROW_TTL_MS),
         thumb_url: null, preview: null, retired: true, people: ["A", "B", "C"],
         emojis: {}, count: 2,
         reactors: [{uid: "B", username: "bobby"},
@@ -133,11 +137,17 @@ test("activity: an expired night's rows only keep who did something",
       // An app from before the inbox hides them, so its icon skips them.
       assert.equal(await activityBadge({db, uid: "A"}), 0);
       assert.equal(await activityBadge({db, uid: "A", features: ["inbox"]}), 1);
-      // Nor does it know the row of a night that started.
+      // Nor does it know the rows of a night that started and of a contact.
       db.store.set("activity/A/items/n_1",
           {kind: "night", at: NOW, opened: false});
+      await writeContactItem(
+          {db, to: "A", from: "D", fromName: "dan", now: NOW});
+      assert.deepEqual(db.store.get("activity/A/items/k_D"), {
+        kind: "contact", at: NOW, opened: false, from: "D", from_name: "dan",
+        expires_at: Timestamp.fromMillis(NOW + ROW_TTL_MS),
+      });
       assert.equal(await activityBadge({db, uid: "A"}), 0);
-      assert.equal(await activityBadge({db, uid: "A", features: ["inbox"]}), 2);
+      assert.equal(await activityBadge({db, uid: "A", features: ["inbox"]}), 3);
     });
 
 test("activity: a retired row still goes with the people it names",
@@ -214,10 +224,20 @@ test("activity: unfriending removes what each left in the other's bell",
         "activity/B/items/f_A": {kind: "friends", from: "A"},
         "activity/A/items/a_C": {kind: "accepted", from: "C"},
         "activity/C/items/n_B": {kind: "night", from: "B"},
+        // Both reacted to A's photo, whose night is still shown.
+        [ROW]: {kind: "reaction", thread: THREAD, owner: "A", count: 2},
+        [REACTIONS + "B"]: {uid: "B", username: "bobby", emoji: "beer", at: 2},
+        [REACTIONS + "C"]: {uid: "C", username: "carla", emoji: "beer", at: 1},
+        // And to one whose night is over.
+        "activity/A/items/r_old": {kind: "reaction", owner: "A", retired: true,
+          reactors: [{uid: "C"}, {uid: "B"}]},
       });
-      await deleteRowsAbout({db, a: "A", b: "B"});
-      assert.deepEqual([...db.store.keys()].sort(),
-          ["activity/A/items/a_C", "activity/C/items/n_B"]);
+      await deleteItemsBetween({db, a: "A", b: "B"});
+      assert.deepEqual([...db.store.keys()].sort()
+          .filter((key) => key.startsWith("activity")),
+      ["activity/A/items/a_C", ROW, "activity/C/items/n_B"]);
+      assert.deepEqual(db.store.get(ROW).reactors.map(({uid}) => uid), ["C"]);
+      assert.equal(db.store.get(ROW).count, 1);
     });
 
 test("activity: a deleted account's inbox and the rows it caused go",
@@ -239,7 +259,7 @@ test("activity: reaction keys match the thread's", () => {
 
 const POST = {main_url: "https://m", main_feed_url: "https://f", preview: "AAA"};
 const BUMP = {
-  ownerName: "alice", post: POST,
+  ownerName: "alice", post: POST, expiresAt: THREAD_END,
 };
 const ROW = "activity/A/items/r_" + THREAD;
 const REACTIONS = "night_threads/" + THREAD + "/reactions/";

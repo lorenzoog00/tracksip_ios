@@ -2185,6 +2185,10 @@ test("social: contacts on Social come back; others are nudged, not shown", async
   assert.deepEqual(results.map((r) => [r.uid, r.in_contacts]), [["B", true]]);
   assert.deepEqual(calls,
       [["B", "contact", "alice"], ["D", "contactNoProfile", "alice"]]);
+  // Only who has a profile has a bell, and it says who.
+  const row = (await db.doc("activity/B/items/k_A").get()).data();
+  assert.deepEqual([row.kind, row.from_name], ["contact", "alice"]);
+  assert.equal(await exists("activity/D/items/k_A"), false);
   // Nothing from the contact list is stored.
   const stored = JSON.stringify(
       (await db.collection("contact_nudges").get()).docs.map((d) => d.data()));
@@ -4329,7 +4333,8 @@ test("endIdleNights ends an idle night everywhere the app would, and " +
 // The callables that store each event write the rows. Here they run on the
 // emulator's Firestore: its real merges, transactions, collection-group
 // queries, count() and rules.
-const {activityBadge, ROW_TTL_MS} = require("../activity");
+const activityRows = require("../activity");
+const {activityBadge, ROW_TTL_MS} = activityRows;
 // The ids of the rows in someone's bell, sorted.
 const bellRows = async (uid) =>
   (await db.collection(`activity/${uid}/items`).get()).docs
@@ -4405,10 +4410,11 @@ test("activity: comments and reactions on a photo fill the owner's bell, and del
     thread: photoThread, owner: "A", owner_name: "alice", started_at: T,
     photo_id: P1, thumb_url: null, preview: null,
   };
-  // A stored row, with its TTL checked apart.
+  // A stored row, with its TTL checked apart: the photo's thread's.
+  const threadEnd = graceAfter((await db.doc("shared_nights/A").get()).data());
   const stored = async (path) => {
     const {expires_at: expiresAt, ...row} = (await db.doc(path).get()).data();
-    assert.equal(expiresAt.toMillis(), row.at + ROW_TTL_MS);
+    assert.equal(expiresAt.toMillis(), threadEnd);
     return row;
   };
 
@@ -4452,6 +4458,27 @@ test("activity: comments and reactions on a photo fill the owner's bell, and del
   await reactOnPhoto("B", null, P1, {now: 3000000});
   assert.equal(await exists(reactionRow), false);
   assert.equal((await db.collectionGroup("items").get()).size, 0);
+});
+
+test("activity: an expired night's rows stay a month without what was shared, and go with an account", async () => {
+  await commentsSetup();
+  await seedPostedPhoto(P1, "A");
+  const said = await commentOnPhoto("C", "nice one", 1000000);
+  await reactOnPhoto("B", "beer", P1, {now: 2000000});
+  const thread = `A_${T}_${P1}`;
+  await activityRows.retireItemsOfThread({db, thread});
+  const row = async (id) => (await db.doc(`activity/A/items/${id}`).get()).data();
+  const comment = await row(`c_${said.id}`);
+  assert.equal(comment.text, null);
+  assert.equal(comment.from_name, "carla");
+  assert.equal(comment.expires_at.toMillis(), 1000000 + ROW_TTL_MS);
+  const reaction = await row(`r_${thread}`);
+  assert.deepEqual(reaction.emojis, {});
+  assert.deepEqual(reaction.reactors, [{uid: "B", username: "bobby"}]);
+  assert.deepEqual(reaction.people, ["A", "B"]);
+  // B's account goes: the collection-group query on people finds the row.
+  await activityRows.deleteActivityOf({db, uid: "B"});
+  assert.deepEqual(await bellRows("A"), [`c_${said.id}`]);
 });
 
 test("activity: taking back the only water leaves the row with no water key", async () => {

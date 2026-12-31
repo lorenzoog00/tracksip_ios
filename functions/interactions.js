@@ -360,7 +360,7 @@ async function reactToNight({db, uid, data, notify, now = Date.now()}) {
     try {
       await rebuildReactionItem({db, thread, now,
         bump: outcome.emoji === null ? null :
-          {ownerName, post}});
+          {ownerName, post, expiresAt: threadExpiry(night)}});
     } catch (error) {
       console.error("reaction row failed", error);
     }
@@ -571,7 +571,7 @@ async function addComment({db, uid, data, notify, now = Date.now()}) {
 
   await pushComment({
     db, notify, owner, ownerName, startedAt, photoId, uid, viewerName, text,
-    mentions, earlier, commentId: commentRef.id, post, now,
+    mentions, earlier, commentId: commentRef.id, post, night, now,
   });
   return {id: commentRef.id, text, mentions, at: now};
 }
@@ -596,10 +596,11 @@ async function addComment({db, uid, data, notify, now = Date.now()}) {
  * @param {string[]} params.earlier uids of earlier commenters, oldest first
  * @param {string} params.commentId the new comment's id
  * @param {?object} params.post the photo post's data, null for a night thread
+ * @param {object} params.night the shared night data
  * @param {number} params.now current time in ms
  */
 async function pushComment({db, notify, owner, ownerName, startedAt, photoId,
-  uid, viewerName, text, mentions, earlier, commentId, post, now}) {
+  uid, viewerName, text, mentions, earlier, commentId, post, night, now}) {
   const kinds = new Map();
   if (uid !== owner) kinds.set(owner, "comment");
   for (const id of earlier) if (!kinds.has(id)) kinds.set(id, "reply");
@@ -631,7 +632,7 @@ async function pushComment({db, notify, owner, ownerName, startedAt, photoId,
       try {
         await writeCommentItem({
           db, to: toUid, kind, from: uid, fromName: viewerName, commentId,
-          text, now,
+          text, now, expiresAt: threadExpiry(night),
           photo: photoFields({thread, ownerName, post}),
         });
       } catch (error) {

@@ -7,9 +7,9 @@ const {
   isReserved,
 } = require("./username-policy");
 const {validatePushToken, tokenIsDead} = require("./live-activity");
-const {pushAlert} = require("./push-text");
+const {pushAlert, hasInbox} = require("./push-text");
 const {
-  writeAcceptedItem, writeFriendsItem, deleteRowsAbout,
+  writeAcceptedItem, writeFriendsItem, writeContactItem,
   deleteItemsBetween,
   activityBadge, acceptedItemId,
 } = require("./activity");
@@ -456,7 +456,7 @@ async function removeFriend({db, uid, data}) {
   batch.delete(db.doc(`friendships/${friendUid}/friends/${uid}`));
   await batch.commit();
   try {
-    await deleteRowsAbout({db, a: uid, b: friendUid});
+    await deleteItemsBetween({db, a: uid, b: friendUid});
   } catch (error) {
     console.error("bell cleanup after unfriending failed", error);
   }
@@ -737,7 +737,8 @@ function notifyFromPushTokens({db, send}) {
       route: PUSH_ROUTE[kind],
       username: fromUsername,
     };
-    const inBell = kind === "request" || kind === "accepted";
+    const inBell = kind === "request" || kind === "accepted" ||
+      (kind === "contact" && hasInbox(features));
     if (inBell && Array.isArray(features) && features.includes("activity")) {
       payload.kind = kind;
       const badge = await activityBadge({db, uid: toUid, features});
@@ -1038,6 +1039,14 @@ async function matchContacts({
   ].slice(0, CONTACT_PUSHES_PER_CALL);
   for (const [toUid, kind] of targets) {
     if (await claimNudge(db, toUid, uid, now)) {
+      if (kind === "contact") {
+        try {
+          await writeContactItem(
+              {db, to: toUid, from: uid, fromName: fromUsername, now});
+        } catch (error) {
+          console.error("contact row failed", error);
+        }
+      }
       await notifySafely(notify, toUid, kind, fromUsername);
     }
   }

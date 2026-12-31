@@ -1143,7 +1143,7 @@ test("delete is refused once the account is being deleted", async () => {
 
 const THREAD = `u_${S}_${PID}`;
 const ROWS = [
-  {path: "activity/B/items/c_x", data: {thread: THREAD}},
+  {path: "activity/B/items/c_x", data: {thread: THREAD, at: NOW}},
   {path: "activity/C/items/r_x", data: {thread: `u_${S}_other`}},
 ];
 
