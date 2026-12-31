@@ -9,7 +9,7 @@ const {
 const {validatePushToken, tokenIsDead} = require("./live-activity");
 const {pushAlert} = require("./push-text");
 const {
-  writeAcceptedItem, writeFriendsItem, deleteAcceptedBetween,
+  writeAcceptedItem, writeFriendsItem, deleteRowsAbout,
   deleteItemsBetween,
   activityBadge, acceptedItemId,
 } = require("./activity");
@@ -456,9 +456,9 @@ async function removeFriend({db, uid, data}) {
   batch.delete(db.doc(`friendships/${friendUid}/friends/${uid}`));
   await batch.commit();
   try {
-    await deleteAcceptedBetween({db, a: uid, b: friendUid});
+    await deleteRowsAbout({db, a: uid, b: friendUid});
   } catch (error) {
-    console.error("accepted rows cleanup failed", error);
+    console.error("bell cleanup after unfriending failed", error);
   }
   return {status: "removed"};
 }

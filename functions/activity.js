@@ -5,7 +5,8 @@ const {hasInbox} = require("./push-text");
 // not required from there: interactions.js will require this module.
 const REACTION_KEYS = ["beer", "water"];
 // How long the bell keeps a row. It outlives the night it is about: once that
-// night expires the row keeps its words and loses its photo.
+// night expires the row only says who did something, without the photo, the
+// comment's words or the emoji.
 const ROW_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 const BATCH_SIZE = 400;
 
@@ -236,10 +237,11 @@ async function deleteItemsOfThread({db, thread}) {
 }
 
 /**
- * Takes the photo off a thread's rows once its night has expired: the photo
- * and its files are gone, the words stay until the row expires. `people` is
- * who the row names besides `from`, so deleteActivityOf still finds them: the
- * thread that knew them is deleted next.
+ * Takes what was shared off a thread's rows once its night has expired: the
+ * photo, the comments and the reactions are deleted then, here too, and the
+ * row stays to say who did something. `people` is who the row names besides
+ * `from`, so deleteActivityOf still finds them: the thread that knew them is
+ * deleted next.
  * @param {object} args the arguments
  * @param {object} args.db Firestore
  * @param {string} args.thread the thread key
@@ -251,10 +253,15 @@ async function retireItemsOfThread({db, thread}) {
   for (let i = 0; i < found.docs.length; i += BATCH_SIZE) {
     const batch = db.batch();
     for (const doc of found.docs.slice(i, i + BATCH_SIZE)) {
-      const {owner, reactors = []} = doc.data();
+      const {owner, reactors} = doc.data();
+      const named = (reactors || []).map(({uid}) => uid);
       batch.update(doc.ref, {
         thumb_url: null, preview: null, retired: true,
-        people: [...new Set([owner, ...reactors.map(({uid}) => uid)])],
+        people: [...new Set([owner, ...named])],
+        ...(reactors ? {
+          emojis: {},
+          reactors: reactors.map(({uid, username}) => ({uid, username})),
+        } : {text: null}),
       });
     }
     await batch.commit();
@@ -274,20 +281,19 @@ async function deleteItemsOfComment({db, commentId}) {
 }
 
 /**
- * Deletes the rows two people's friendship left in each other's inbox.
+ * Deletes every row two people left in each other's inbox: what the other did
+ * and what anyone did on the other's photos.
  * @param {object} args the arguments
  * @param {object} args.db Firestore
  * @param {string} args.a one friend
  * @param {string} args.b the other friend
  * @return {Promise<void>} resolves once deleted
  */
-async function deleteAcceptedBetween({db, a, b}) {
-  await Promise.all([
-    itemsRef(db, a).doc(acceptedItemId(b)).delete(),
-    itemsRef(db, b).doc(acceptedItemId(a)).delete(),
-    itemsRef(db, a).doc(friendsItemId(b)).delete(),
-    itemsRef(db, b).doc(friendsItemId(a)).delete(),
-  ]);
+async function deleteRowsAbout({db, a, b}) {
+  for (const [x, y] of [[a, b], [b, a]]) {
+    await deleteMatching(db, itemsRef(db, x).where("from", "==", y));
+    await deleteMatching(db, itemsRef(db, x).where("owner", "==", y));
+  }
 }
 
 /**
@@ -393,9 +399,8 @@ async function rebuildReactionItem({
  * @return {Promise<void>} resolves once cleaned
  */
 async function deleteItemsBetween({db, a, b}) {
+  await deleteRowsAbout({db, a, b});
   for (const [x, y] of [[a, b], [b, a]]) {
-    await deleteMatching(db, itemsRef(db, x).where("from", "==", y));
-    await deleteMatching(db, itemsRef(db, x).where("owner", "==", y));
     const reactions = await itemsRef(db, x).where("kind", "==", "reaction")
         .get();
     for (const doc of reactions.docs) {
@@ -417,7 +422,8 @@ async function deleteItemsBetween({db, a, b}) {
  * @param {object} args.db Firestore
  * @param {string} args.uid the person
  * @param {*} args.features what their phone's token registered: an app from
- *     before the inbox hides the rows of a night that is over
+ *     before the inbox shows no row of a night that is over, nor of one that
+ *     started
  * @return {Promise<?number>} the count, or null when counting fails
  */
 async function activityBadge({db, uid, features}) {
@@ -425,15 +431,18 @@ async function activityBadge({db, uid, features}) {
     const inbox = await db.collection("activity").doc(uid).get();
     const seenAt = inbox.exists ? inbox.data().seen_at : null;
     const seen = seenAt ? seenAt.toMillis() : 0;
+    const unseen = itemsRef(db, uid).where("opened", "==", false)
+        .where("at", ">", seen);
     const [rows, requests] = await Promise.all([
-      itemsRef(db, uid).where("opened", "==", false).where("at", ">", seen)
-          .select("retired").get(),
+      hasInbox(features) ?
+        unseen.count().get().then((found) => found.data().count) :
+        unseen.select("retired", "kind").get().then(({docs}) =>
+          docs.map((doc) => doc.data()).filter((row) =>
+            !row.retired && row.kind !== "night").length),
       db.collection("friend_requests").where("to", "==", uid)
           .where("created_at", ">", seen).count().get(),
     ]);
-    const shown = hasInbox(features) ? rows.docs :
-      rows.docs.filter((doc) => !doc.data().retired);
-    return shown.length + requests.data().count;
+    return rows + requests.data().count;
   } catch (e) {
     console.error("activityBadge failed", e);
     return null;
@@ -445,6 +454,6 @@ module.exports = {
   acceptedItemId, friendsItemId, nightItemId, photoOfThread, photoFields,
   writeCommentItem, writeAcceptedItem, writeFriendsItem, writeNightItem,
   deleteItemsOfThread, retireItemsOfThread, deleteItemsOfComment,
-  deleteAcceptedBetween, deleteActivityOf, activityBadge, hiddenFrom,
+  deleteRowsAbout, deleteActivityOf, activityBadge, hiddenFrom,
   rebuildReactionItem, deleteItemsBetween,
 };

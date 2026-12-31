@@ -5,7 +5,7 @@ const {
   ROW_TTL_MS, REACTION_KEYS, reactionItemId, commentItemId,
   acceptedItemId, photoOfThread, photoFields, writeCommentItem,
   writeAcceptedItem, deleteItemsOfThread, deleteItemsOfComment,
-  deleteAcceptedBetween, deleteActivityOf, activityBadge,
+  deleteRowsAbout, deleteActivityOf, activityBadge,
   rebuildReactionItem, deleteItemsBetween, writeFriendsItem,
   writeNightItem, retireItemsOfThread,
 } = require("./activity");
@@ -102,12 +102,14 @@ test("activity: a friend's night row carries the night and its thread",
       });
     });
 
-test("activity: an expired night's rows keep their words, not its photo",
+test("activity: an expired night's rows only keep who did something",
     async () => {
       const db = memoryDb({
         "activity/A/items/r_1": {
           kind: "reaction", thread: THREAD, owner: "A", at: NOW, opened: false,
-          thumb_url: "feed", preview: "AAA", reactors: [{uid: "B"}, {uid: "C"}],
+          thumb_url: "feed", preview: "AAA", emojis: {beer: 1, water: 1}, count: 2,
+          reactors: [{uid: "B", username: "bobby", emoji: "beer"},
+            {uid: "C", username: "carla", emoji: "water"}],
         },
         "activity/B/items/c_1": {
           kind: "reply", thread: THREAD, owner: "A", from: "C", text: "hi",
@@ -117,15 +119,25 @@ test("activity: an expired night's rows keep their words, not its photo",
       });
       await retireItemsOfThread({db, thread: THREAD});
       assert.deepEqual(db.store.get("activity/B/items/c_1"), {
-        kind: "reply", thread: THREAD, owner: "A", from: "C", text: "hi",
+        kind: "reply", thread: THREAD, owner: "A", from: "C", text: null,
         thumb_url: null, preview: null, retired: true, people: ["A"],
       });
-      assert.deepEqual(db.store.get("activity/A/items/r_1").people,
-          ["A", "B", "C"]);
+      assert.deepEqual(db.store.get("activity/A/items/r_1"), {
+        kind: "reaction", thread: THREAD, owner: "A", at: NOW, opened: false,
+        thumb_url: null, preview: null, retired: true, people: ["A", "B", "C"],
+        emojis: {}, count: 2,
+        reactors: [{uid: "B", username: "bobby"},
+          {uid: "C", username: "carla"}],
+      });
       assert.equal(db.store.get("activity/B/items/c_2").thumb_url, "feed");
       // An app from before the inbox hides them, so its icon skips them.
       assert.equal(await activityBadge({db, uid: "A"}), 0);
       assert.equal(await activityBadge({db, uid: "A", features: ["inbox"]}), 1);
+      // Nor does it know the row of a night that started.
+      db.store.set("activity/A/items/n_1",
+          {kind: "night", at: NOW, opened: false});
+      assert.equal(await activityBadge({db, uid: "A"}), 0);
+      assert.equal(await activityBadge({db, uid: "A", features: ["inbox"]}), 2);
     });
 
 test("activity: a retired row still goes with the people it names",
@@ -191,16 +203,22 @@ test("activity: a thread's or a comment's rows go from every inbox",
           ["activity/C/items/r_1", "activity/C/items/r_2"]);
     });
 
-test("activity: unfriending removes both accepted rows", async () => {
-  const db = memoryDb({
-    "activity/A/items/a_B": {kind: "accepted"},
-    "activity/B/items/a_A": {kind: "accepted"},
-    "activity/B/items/f_A": {kind: "friends"},
-    "activity/A/items/a_C": {kind: "accepted"},
-  });
-  await deleteAcceptedBetween({db, a: "A", b: "B"});
-  assert.deepEqual([...db.store.keys()], ["activity/A/items/a_C"]);
-});
+test("activity: unfriending removes what each left in the other's bell",
+    async () => {
+      const db = memoryDb({
+        "activity/A/items/a_B": {kind: "accepted", from: "B"},
+        "activity/A/items/n_B": {kind: "night", from: "B"},
+        "activity/A/items/c_1": {kind: "comment", from: "B", owner: "A"},
+        // Someone else's reply, on B's photo.
+        "activity/A/items/c_2": {kind: "reply", from: "C", owner: "B"},
+        "activity/B/items/f_A": {kind: "friends", from: "A"},
+        "activity/A/items/a_C": {kind: "accepted", from: "C"},
+        "activity/C/items/n_B": {kind: "night", from: "B"},
+      });
+      await deleteRowsAbout({db, a: "A", b: "B"});
+      assert.deepEqual([...db.store.keys()].sort(),
+          ["activity/A/items/a_C", "activity/C/items/n_B"]);
+    });
 
 test("activity: a deleted account's inbox and the rows it caused go",
     async () => {

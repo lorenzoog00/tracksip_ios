@@ -1,6 +1,8 @@
 const {tokenIsDead} = require("./live-activity");
-const {nightKey} = require("./interactions");
-const {activityBadge, nightItemId, writeNightItem} = require("./activity");
+const {nightKey, visibleNight} = require("./interactions");
+const {
+  activityBadge, nightItemId, writeNightItem, deleteItemsOfThread,
+} = require("./activity");
 const {pushAlert, hasInbox} = require("./push-text");
 
 // Friends hear when someone starts a night they can see. shared_nights/{uid}
@@ -70,7 +72,8 @@ function wantsNightRow(token, prefs) {
  * checked and written in one transaction before anything is sent, so a retried
  * or duplicated trigger, the same night shown again, or a second night inside
  * COOLDOWN_MS does nothing: at most one row and one push, never two.
- * Dead tokens are deleted.
+ * Dead tokens are deleted. A night hidden or deleted meanwhile leaves no row:
+ * the trigger that cleans up after it may have run before the rows were there.
  * @param {object} params
  * @param {object} params.db Firestore
  * @param {string} params.uid the night's owner
@@ -79,7 +82,8 @@ function wantsNightRow(token, prefs) {
  *     {status, reason}
  * @param {number} [params.now] current time in ms
  * @return {Promise<{sent: number, skipped: ?string}>} skipped names why
- *     nothing went out: "deleting", "no-profile", "duplicate" or "cooldown"
+ *     nothing went out: "deleting", "no-profile", "gone", "duplicate" or
+ *     "cooldown"
  */
 async function notifyFriendsOfNight({
   db, uid, startedAt, send, now = Date.now(),
@@ -90,6 +94,9 @@ async function notifyFriendsOfNight({
   ]);
   if (deleting.exists) return {sent: 0, skipped: "deleting"};
   if (!profile.exists) return {sent: 0, skipped: "no-profile"};
+  const isShown = async () =>
+    await visibleNight({db, owner: uid, startedAt, now}) !== null;
+  if (!await isShown()) return {sent: 0, skipped: "gone"};
 
   const markRef = db.doc(`night_start_pushes/${uid}`);
   const skipped = await db.runTransaction(async (tx) => {
@@ -159,6 +166,7 @@ async function notifyFriendsOfNight({
       }
     }));
   }
+  if (!await isShown()) await deleteItemsOfThread({db, thread: night});
   return {sent, skipped: null};
 }
 

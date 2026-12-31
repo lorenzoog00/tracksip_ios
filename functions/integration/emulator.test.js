@@ -3952,6 +3952,8 @@ const nightPushes = async ({
   startedAt = NIGHT_AT, now = NIGHT_AT, result = {status: 200, reason: ""},
 } = {}) => {
   const sent = [];
+  await db.doc("shared_nights/A").set({started_at: startedAt,
+    expires_at: AdminTimestamp.fromMillis(now + 24 * 3600000)});
   const outcome = await nightStart.notifyFriendsOfNight({
     db, uid: "A", startedAt, now,
     send: async (environment, token, payload) => {
@@ -4499,7 +4501,8 @@ test("activity: accepting writes an accepted row; unfriending removes it", async
 
   // Unfriending takes the rows between those two, and only theirs.
   await call("removeFriend", "A", {friendUid: "B"}, notify);
-  assert.deepEqual(await bellRows("A"), []);
+  assert.deepEqual(await bellRows("A"), ["f_C"]);
+  assert.deepEqual(await bellRows("B"), []);
   assert.deepEqual(await bellRows("C"), ["a_A"]);
   await call("removeFriend", "C", {friendUid: "A"}, notify);
   assert.deepEqual(await bellRows("C"), []);
