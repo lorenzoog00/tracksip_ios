@@ -2,6 +2,7 @@ const {HttpsError} = require("firebase-functions/v2/https");
 const {Timestamp} = require("firebase-admin/firestore");
 const {assertNotDeleting, isValidId} = require("./social");
 const {tokenIsDead} = require("./live-activity");
+const {pushAlert} = require("./push-text");
 const {
   reactionItemId, commentItemId, photoFields, writeCommentItem,
   rebuildReactionItem, deleteItemsOfThread, deleteItemsOfComment,
@@ -872,6 +873,32 @@ const PHOTO_THREAD_COPY = {
     `@${from} mentioned you on @${ownerName}'s photo: ${pushText(text)}`,
 };
 
+// The key and the gaps of a photo push's words in the app (see pushAlert).
+const PHOTO_THREAD_TEXT = {
+  reaction: ({from, emoji, others}) => others > 0 ?
+    ["reaction_others", from, others] : ["reaction", from, emoji],
+  comment: ({from, text}) => ["comment", from, pushText(text)],
+  reply: ({from, ownerName, text}) => from === ownerName ?
+    ["reply_own", from, pushText(text)] :
+    ["reply", from, ownerName, pushText(text)],
+  mention: ({from, ownerName, text}) =>
+    ["mention", from, ownerName, pushText(text)],
+};
+
+/**
+ * The words of a thread push. A push about a night itself, which only older
+ * versions of the app still cause, stays in English.
+ * @param {*} features what the phone's token registered
+ * @param {string} kind the push kind
+ * @param {object} payload the push payload
+ * @return {object} the alert
+ */
+function threadAlert(features, kind, payload) {
+  if (payload.photoId == null) return {body: THREAD_COPY[kind](payload)};
+  const [key, ...args] = PHOTO_THREAD_TEXT[kind](payload);
+  return pushAlert(features, key, args, PHOTO_THREAD_COPY[kind](payload));
+}
+
 /**
  * Builds the notifier reactToNight and addComment call. A switch set to
  * false in notification_prefs/{uid} skips the push; a missing doc or key
@@ -886,8 +913,9 @@ const PHOTO_THREAD_COPY = {
 function notifyThread({db, send}) {
   return async (toUid, kind, payload) => {
     const isPhoto = payload.photoId != null;
-    const copy = (isPhoto ? PHOTO_THREAD_COPY : THREAD_COPY)[kind];
-    if (!copy) throw new Error(`unknown notification kind ${kind}`);
+    if (!Object.hasOwn(THREAD_COPY, kind)) {
+      throw new Error(`unknown notification kind ${kind}`);
+    }
     const ref = db.doc(`push_tokens/${toUid}`);
     const [prefs, snap] = await Promise.all([
       db.doc(`notification_prefs/${toUid}`).get(),
@@ -902,10 +930,11 @@ function notifyThread({db, send}) {
     if (!Array.isArray(features) || !features.includes(needed)) return;
     // Only phones that know the activity bell get its badge and row ids.
     const activity = features.includes("activity") && payload.item != null;
-    const badge = activity ? await activityBadge({db, uid: toUid}) : null;
+    const badge = activity ?
+      await activityBadge({db, uid: toUid, features}) : null;
     const result = await send(environment, token, {
       aps: {
-        "alert": {body: copy(payload)},
+        "alert": threadAlert(features, kind, payload),
         "sound": "default",
         // Notification Center groups each thread's pushes together.
         "thread-id": threadKey(payload.owner, payload.startedAt,
@@ -1029,8 +1058,7 @@ async function goneNightOfEndedCopy({db, uid, started, now = Date.now()}) {
 async function deleteThreadOfNight({db, uid, night, now = Date.now()}) {
   const startedAt = await goneNightOfMainDoc({db, uid, night, now});
   if (startedAt === null) return;
-  await db.recursiveDelete(
-      db.doc(`night_threads/${nightKey(uid, startedAt)}`));
+  await dropNightThread({db, uid, startedAt, night, now});
 }
 
 /**
@@ -1041,12 +1069,42 @@ async function deleteThreadOfNight({db, uid, night, now = Date.now()}) {
  * @param {object} params.db Firestore
  * @param {string} params.uid the night owner
  * @param {string} params.started the copy's id: the night's started_at
+ * @param {object|undefined} params.night the deleted copy's data, if any
  * @param {number} [params.now] current time in ms
  */
-async function deleteThreadOfEndedCopy({db, uid, started, now = Date.now()}) {
+async function deleteThreadOfEndedCopy(
+    {db, uid, started, night, now = Date.now()}) {
   const startedAt = await goneNightOfEndedCopy({db, uid, started, now});
   if (startedAt === null) return;
-  await db.recursiveDelete(db.doc(`night_threads/${uid}_${started}`));
+  await dropNightThread({db, uid, startedAt, night, now});
+}
+
+/**
+ * Whether a deleted night had run its time, rather than being hidden or
+ * deleted by its owner: then the bell keeps what it said about it.
+ * @param {object|undefined} night the deleted shared night's data, if any
+ * @param {number} now current time in ms
+ * @return {boolean}
+ */
+function nightRanOut(night, now) {
+  return Boolean(night && night.expires_at) &&
+    night.expires_at.toMillis() <= now;
+}
+
+/**
+ * Deletes a gone night's own thread and, when its owner took the night away,
+ * the "started a night" rows it left in friends' bells.
+ * @param {object} params
+ * @param {object} params.db Firestore
+ * @param {string} params.uid the night owner
+ * @param {number} params.startedAt the night's started_at
+ * @param {object|undefined} params.night the deleted doc's data, if any
+ * @param {number} params.now current time in ms
+ */
+async function dropNightThread({db, uid, startedAt, night, now}) {
+  const thread = nightKey(uid, startedAt);
+  if (!nightRanOut(night, now)) await deleteItemsOfThread({db, thread});
+  await db.recursiveDelete(db.doc(`night_threads/${thread}`));
 }
 
 module.exports = {
@@ -1055,5 +1113,5 @@ module.exports = {
   reactToNight, addComment, deleteComment, getNightThread,
   notifyThread, deleteThreadsFor, deleteThreadOfNight,
   deleteThreadOfEndedCopy, goneNightOfMainDoc, goneNightOfEndedCopy,
-  removeFromThread, photoIdOf, requirePhoto,
+  removeFromThread, photoIdOf, requirePhoto, nightRanOut,
 };

@@ -7,8 +7,10 @@ const {
   isReserved,
 } = require("./username-policy");
 const {validatePushToken, tokenIsDead} = require("./live-activity");
+const {pushAlert, hasInbox} = require("./push-text");
 const {
-  writeAcceptedItem, deleteAcceptedBetween, deleteItemsBetween,
+  writeAcceptedItem, writeFriendsItem, writeContactItem,
+  deleteItemsBetween,
   activityBadge, acceptedItemId,
 } = require("./activity");
 
@@ -265,16 +267,33 @@ async function notifySafely(notify, toUid, kind, fromUsername, fromUid) {
 }
 
 /**
- * Writes the accepted row before the push, so the push's badge counts it. A
- * failure is logged and goes no further: the friendship is already committed.
- * @param {object} args the arguments of writeAcceptedItem
+ * Writes both sides' rows of a new friendship before the push, so the push's
+ * badge counts the asker's. A failure is logged and goes no further: the
+ * friendship is already committed.
+ * @param {object} args the arguments
+ * @param {object} args.db Firestore
+ * @param {string} args.accepter who accepted
+ * @param {string} args.accepterName their username
+ * @param {string} args.asker who had asked
+ * @param {?string} args.askerName their username; null writes no row for the
+ *     accepter, which could not name them
+ * @param {number} args.now epoch ms
  * @return {Promise<void>} resolves once written or logged
  */
-async function writeAcceptedRow(args) {
+async function writeFriendshipRows({
+  db, accepter, accepterName, asker, askerName, now,
+}) {
   try {
-    await writeAcceptedItem(args);
+    await Promise.all([
+      writeAcceptedItem({
+        db, to: asker, from: accepter, fromName: accepterName, now,
+      }),
+      askerName === null ? null : writeFriendsItem({
+        db, to: accepter, from: asker, fromName: askerName, now,
+      }),
+    ]);
   } catch (error) {
-    console.error("accepted row failed", error);
+    console.error("friendship rows failed", error);
   }
 }
 
@@ -321,7 +340,10 @@ async function sendFriendRequest({db, uid, data, notify, now = Date.now()}) {
       if (mine.exists) tx.delete(mine.ref);
       tx.set(db.doc(`friendships/${uid}/friends/${toUid}`), {since: now});
       tx.set(db.doc(`friendships/${toUid}/friends/${uid}`), {since: now});
-      return {status: "friends", kind: "accepted", fromUsername};
+      return {
+        status: "friends", kind: "accepted", fromUsername,
+        askerName: them.data().username,
+      };
     }
     if (mine.exists) return {status: "requested"};
     tx.set(mine.ref, {from: uid, to: toUid, created_at: now});
@@ -329,8 +351,9 @@ async function sendFriendRequest({db, uid, data, notify, now = Date.now()}) {
   });
 
   if (outcome.kind === "accepted") {
-    await writeAcceptedRow({
-      db, to: toUid, from: uid, fromName: outcome.fromUsername, now,
+    await writeFriendshipRows({
+      db, accepter: uid, accepterName: outcome.fromUsername,
+      asker: toUid, askerName: outcome.askerName, now,
     });
     await notifySafely(
         notify, toUid, "accepted", outcome.fromUsername, uid);
@@ -361,13 +384,15 @@ async function respondToFriendRequest({
   const accept = data.accept;
 
   const outcome = await db.runTransaction(async (tx) => {
-    const [request, me, blockedThem, blockedMe, deleting] = await Promise.all([
-      tx.get(db.doc(`friend_requests/${fromUid}_${uid}`)),
-      tx.get(db.doc(`public_profiles/${uid}`)),
-      tx.get(db.doc(`blocks/${uid}/blocked/${fromUid}`)),
-      tx.get(db.doc(`blocks/${fromUid}/blocked/${uid}`)),
-      tx.get(db.doc(`account_deletions/${uid}`)),
-    ]);
+    const [request, me, them, blockedThem, blockedMe, deleting] =
+      await Promise.all([
+        tx.get(db.doc(`friend_requests/${fromUid}_${uid}`)),
+        tx.get(db.doc(`public_profiles/${uid}`)),
+        tx.get(db.doc(`public_profiles/${fromUid}`)),
+        tx.get(db.doc(`blocks/${uid}/blocked/${fromUid}`)),
+        tx.get(db.doc(`blocks/${fromUid}/blocked/${uid}`)),
+        tx.get(db.doc(`account_deletions/${uid}`)),
+      ]);
     assertNotDeleting(deleting);
     if (!request.exists) {
       throw new HttpsError("not-found", "No such friend request.");
@@ -385,12 +410,16 @@ async function respondToFriendRequest({
     tx.delete(request.ref);
     tx.set(db.doc(`friendships/${uid}/friends/${fromUid}`), {since: now});
     tx.set(db.doc(`friendships/${fromUid}/friends/${uid}`), {since: now});
-    return {status: "friends", fromUsername: me.data().username};
+    return {
+      status: "friends", fromUsername: me.data().username,
+      askerName: them.exists ? them.data().username : null,
+    };
   });
 
   if (outcome.status === "friends") {
-    await writeAcceptedRow({
-      db, to: fromUid, from: uid, fromName: outcome.fromUsername, now,
+    await writeFriendshipRows({
+      db, accepter: uid, accepterName: outcome.fromUsername,
+      asker: fromUid, askerName: outcome.askerName, now,
     });
     await notifySafely(
         notify, fromUid, "accepted", outcome.fromUsername, uid);
@@ -427,9 +456,9 @@ async function removeFriend({db, uid, data}) {
   batch.delete(db.doc(`friendships/${friendUid}/friends/${uid}`));
   await batch.commit();
   try {
-    await deleteAcceptedBetween({db, a: uid, b: friendUid});
+    await deleteItemsBetween({db, a: uid, b: friendUid});
   } catch (error) {
-    console.error("accepted rows cleanup failed", error);
+    console.error("bell cleanup after unfriending failed", error);
   }
   return {status: "removed"};
 }
@@ -489,7 +518,9 @@ const ALREADY_EXISTS = 6;
 // "nights": it can switch off pushes about friends starting a night.
 // "activity": it shows the activity bell and reads the kind, badge and item
 // a friend push then carries.
-const PUSH_FEATURES = ["threads", "nights", "photos", "activity"];
+// "inbox": its bell keeps friends' nights and new friendships too, and it has
+// the words of every push in its own languages (push-text.js).
+const PUSH_FEATURES = ["threads", "nights", "photos", "activity", "inbox"];
 const MAX_PUSH_FEATURES = 5;
 const PUSH_COPY = {
   request: (username) => `@${username} sent you a friend request`,
@@ -699,14 +730,18 @@ function notifyFromPushTokens({db, send}) {
     if (!snap.exists) return;
     const {token, environment, features} = snap.data();
     const payload = {
-      aps: {alert: {body: copy(fromUsername)}, sound: "default"},
+      aps: {
+        alert: pushAlert(features, kind, [fromUsername], copy(fromUsername)),
+        sound: "default",
+      },
       route: PUSH_ROUTE[kind],
       username: fromUsername,
     };
-    const inBell = kind === "request" || kind === "accepted";
+    const inBell = kind === "request" || kind === "accepted" ||
+      (kind === "contact" && hasInbox(features));
     if (inBell && Array.isArray(features) && features.includes("activity")) {
       payload.kind = kind;
-      const badge = await activityBadge({db, uid: toUid});
+      const badge = await activityBadge({db, uid: toUid, features});
       if (badge !== null) payload.aps.badge = badge;
       if (kind === "accepted" && fromUid) {
         payload.item = acceptedItemId(fromUid);
@@ -1004,6 +1039,14 @@ async function matchContacts({
   ].slice(0, CONTACT_PUSHES_PER_CALL);
   for (const [toUid, kind] of targets) {
     if (await claimNudge(db, toUid, uid, now)) {
+      if (kind === "contact") {
+        try {
+          await writeContactItem(
+              {db, to: toUid, from: uid, fromName: fromUsername, now});
+        } catch (error) {
+          console.error("contact row failed", error);
+        }
+      }
       await notifySafely(notify, toUid, kind, fromUsername);
     }
   }

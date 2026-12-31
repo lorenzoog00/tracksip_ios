@@ -286,6 +286,7 @@ test("a delete removes the user's threads, reactions, comments and prefs", async
       [
         ["reactions", "uid", "==", "u1"], ["comments", "uid", "==", "u1"],
         ["items", "from", "==", "u1"],
+        ["items", "people", "array-contains", "u1"],
       ],
   );
   // Removed thread by thread, each in one transaction that also clears

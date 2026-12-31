@@ -318,7 +318,8 @@ test("a mutual request writes the accepted row before the push", async () => {
   });
   assert.deepEqual(result, {status: "friends"});
   assert.deepEqual(calls, [["B", "accepted", "alice", "A"]]);
-  assert.deepEqual(rows, [["activity/B/items/a_A"]]);
+  assert.deepEqual(rows, [["activity/B/items/a_A", "activity/A/items/f_B"]]);
+  assert.equal(db.store.get("activity/A/items/f_B").from_name, "bobby");
   const row = db.store.get("activity/B/items/a_A");
   assert.equal(row.kind, "accepted");
   assert.equal(row.from_name, "alice");
@@ -345,7 +346,8 @@ test("accepting a request writes the accepted row before the push", async () => 
   });
   assert.deepEqual(result, {status: "friends"});
   assert.deepEqual(calls, [["A", "accepted", "bobby", "B"]]);
-  assert.deepEqual(rows, [["activity/A/items/a_B"]]);
+  assert.deepEqual(rows, [["activity/A/items/a_B", "activity/B/items/f_A"]]);
+  assert.equal(db.store.get("activity/B/items/f_A").from_name, "alice");
   assert.equal(db.store.get("activity/A/items/a_B").from_name, "bobby");
 });
 
