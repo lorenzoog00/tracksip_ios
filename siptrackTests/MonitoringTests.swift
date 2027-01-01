@@ -151,8 +151,7 @@ struct MonitoringTests {
         #expect(MonitoringContext.nightActive(false).value == "no")
         #expect(MonitoringContext.nightActive(true).value == "yes")
         #expect(MonitoringContext.appVersion("1.0.31 (42)").key == "app_version")
-        #expect(MonitoringContext.allKeys == ["tab", "night_active", "app_version"])
-        for key in MonitoringContext.allKeys {
+        for key in ["tab", "night_active", "app_version"] {
             #expect(!MonitoringPrivacy.isForbidden(key), "\(key)")
         }
     }

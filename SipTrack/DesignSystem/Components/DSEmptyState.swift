@@ -14,7 +14,7 @@ struct DSEmptyState<Actions: View>: View {
     private let actions: Actions
 
     init(systemImage: String? = nil, title: String, message: String? = nil,
-         @ViewBuilder actions: () -> Actions) {
+         @ViewBuilder actions: () -> Actions = { EmptyView() }) {
         self.systemImage = systemImage
         self.title = title
         self.message = message
@@ -44,13 +44,5 @@ struct DSEmptyState<Actions: View>: View {
         .frame(maxWidth: .infinity)
         .padding(.horizontal, DSSpacing.l)
         .padding(.vertical, DSSpacing.xl)
-    }
-}
-
-extension DSEmptyState where Actions == EmptyView {
-    init(systemImage: String? = nil, title: String, message: String? = nil) {
-        self.init(systemImage: systemImage, title: title, message: message) {
-            EmptyView()
-        }
     }
 }

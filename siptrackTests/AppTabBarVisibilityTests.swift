@@ -57,7 +57,7 @@ struct AppTabBarVisibilityTests {
         #expect(visibility.hiddenByScreen)
         await settle(visibility)
         #expect(!visibility.hiddenByScreen)
-        #expect(world.date.timeIntervalSince(left) >= AppTabBarRelease.grace)
+        #expect(world.date.timeIntervalSince(left) >= ScreenClaimRelease.tabBarGrace)
     }
 
     @Test func aNightCameraHoldsTheBarHiddenUntilItCloses() async {
@@ -74,7 +74,7 @@ struct AppTabBarVisibilityTests {
         await settle(visibility)
         #expect(!visibility.hiddenByScreen)
         // Counted from the last check that saw the camera, at most one tick before it closed.
-        #expect(world.date.timeIntervalSince(closed) >= AppTabBarRelease.grace - 0.11)
+        #expect(world.date.timeIntervalSince(closed) >= ScreenClaimRelease.tabBarGrace - 0.11)
     }
 
     @Test func theScreenComingBackKeepsItsClaim() async {

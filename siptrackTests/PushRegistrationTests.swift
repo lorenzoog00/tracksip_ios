@@ -61,6 +61,20 @@ struct PushRegistrationTests {
             == .friendAccepted(username: "ana_9", itemId: nil))
     }
 
+    @Test func aFriendsNightPushOpensThatNight() {
+        let night: [AnyHashable: Any] = ["route": "night", "username": "Ana_9", "owner": "A",
+                                         "started_at": 1700000000000, "item": "n_A_1700000000000"]
+        #expect(PushRoute(userInfo: night)
+            == .friendNight(username: "ana_9", owner: "A", startedAt: 1700000000000, itemId: "n_A_1700000000000"))
+        // Without what finds the night: Social, as an older push.
+        for missing in ["username", "owner", "started_at"] {
+            var partial = night
+            partial[missing] = nil
+            #expect(PushRoute(userInfo: partial) == .social)
+        }
+        #expect(PushRoute(userInfo: night.merging(["owner": "a/b"]) { $1 }) == .social)
+    }
+
     @Test func malformedActivityFieldsFallBackToTodaysRoutes() {
         // A bad row id or comment id is dropped; the photo still opens.
         #expect(photoPush(["item": "../x", "comment_id": "c1"])

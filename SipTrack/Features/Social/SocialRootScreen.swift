@@ -54,8 +54,8 @@ struct SocialRootScreen: View {
     @State private var feedCovered = false
     /// The photo a tapped push opened, pushed over the feed.
     @State private var openedPhoto: ActivityPhotoTarget?
-    /// The new friend an "accepted" push opened, pushed over the feed.
-    @State private var openedProfile: FriendProfile?
+    /// The new friend, or the friend's night, a push opened, pushed over the feed.
+    @State private var openedFriend: OpenedFriend?
     /// Waits for the stack to reset, or for the new friend to be listed, before a tapped
     /// push lands; replaced and cancelled by every newer push, so an older one can never
     /// land last.
@@ -211,7 +211,7 @@ struct SocialRootScreen: View {
     /// photo or profile, or the feed's own), a sheet or alert over it, or the bar's sheet or
     /// camera.
     private var feedIsCovered: Bool {
-        showsActivity || openedPhoto != nil || openedProfile != nil
+        showsActivity || openedPhoto != nil || openedFriend != nil
             || feedCovered || router.pendingFriendLink != nil || showPhonePrompt || barCovers.up
     }
 
@@ -239,7 +239,7 @@ struct SocialRootScreen: View {
         // rebuilt one. The list closing ends its viewing and its highlight (onChange).
         showsActivity = false
         openedPhoto = nil
-        openedProfile = nil
+        openedFriend = nil
         feedCovered = false
         showPhonePrompt = false
         router.pendingFriendLink = nil
@@ -263,7 +263,7 @@ struct SocialRootScreen: View {
     }
 
     /// A tapped push, over the bare feed: the photo with the comment marked, the bell's list
-    /// on the sender's request, or the new friend's profile. Its row counts as opened.
+    /// on the sender's request, or a friend's night or profile. Its row counts as opened.
     private func land(_ pending: ActivityOpen) {
         switch pending {
         case .photo(let target):
@@ -272,16 +272,15 @@ struct SocialRootScreen: View {
         case .requests(let username):
             highlightRequest = username
             showsActivity = true
-        case .profile(let username, let itemId):
+        case .friend(let username, let itemId, let night):
             activity.markOpened(itemId)
-            if let profile = friend(named: username) {
-                openedProfile = profile
-                return
-            }
-            // Just accepted, they may not be listed yet: up to 2 s.
+            openedFriend = opened(username, night: night)
+            guard openedFriend == nil else { return }
+            // Just accepted, or the app just launched, they may not be listed yet, and a night
+            // that just began may still be on its way: up to 2 s.
             pushOpenTask = Task {
                 var waits = 0
-                while friend(named: username) == nil, waits < 20, !Task.isCancelled {
+                while opened(username, night: night) == nil, waits < 20, !Task.isCancelled {
                     try? await clock.sleep(for: .milliseconds(100))
                     waits += 1
                 }
@@ -289,14 +288,20 @@ struct SocialRootScreen: View {
                 pushOpenTask = nil
                 // Anything opened meanwhile was the user's own choice: it stays on top.
                 guard router.selectedTab == .social, friends.myProfile != nil, !feedIsCovered else { return }
-                if let profile = friend(named: username) {
-                    openedProfile = profile
-                } else {
-                    // No longer a friend (unfriended, or a block either way): the list instead.
-                    showsActivity = true
-                }
+                openedFriend = opened(username, night: night) ?? friend(named: username).map(OpenedFriend.profile)
+                // No longer a friend (unfriended, or a block either way): the list instead.
+                if openedFriend == nil { showsActivity = true }
             }
         }
+    }
+
+    /// The friend's night, or their profile when there is none or it is over a day old, and so
+    /// no longer shown; nil while either may still load.
+    private func opened(_ username: String, night: NightKey?) -> OpenedFriend? {
+        guard let profile = friend(named: username) else { return nil }
+        if let night, let shown = OpenedFriend.night(night, in: friends.feed) { return shown }
+        let isOver = night.map { Date().timeIntervalSince1970 - Double($0.startedAt) / 1000 > 86_400 } ?? true
+        return isOver ? .profile(profile) : nil
     }
 
     /// A friend by username, whatever its case; never someone I blocked.
@@ -313,7 +318,7 @@ struct SocialRootScreen: View {
     /// appear there when the profile finishes loading after a tab switch.
     private func promptForPhoneIfNeeded() {
         guard router.selectedTab == .social, !showPhonePrompt,
-              router.pendingActivity == nil, openedPhoto == nil, openedProfile == nil, pushOpenTask == nil,
+              router.pendingActivity == nil, openedPhoto == nil, openedFriend == nil, pushOpenTask == nil,
               router.pendingFriendLink == nil,
               !showsActivity, !feedCovered, !barCovers.up,
               let uid = firebase.currentUserId() else { return }
@@ -352,19 +357,14 @@ struct SocialRootScreen: View {
         .navigationDestination(isPresented: $showsActivity) {
             ActivityScreen(highlightRequestFrom: highlightRequest, photoFeed: photoFeed)
         }
-        // A tapped push's photo, which keeps clear of the tab bar itself, or new friend.
+        // A tapped push's photo, which keeps clear of the tab bar itself, or friend.
         .navigationDestination(item: $openedPhoto) { ActivityPhotoScreen(target: $0, photoFeed: photoFeed) }
-        .navigationDestination(isPresented: $openedProfile.isPresent()) {
-            if let openedProfile {
-                FriendProfileScreen(profile: openedProfile)
-                    .endsAboveAppTabBar()
-            }
-        }
+        .navigationDestination(isPresented: $openedFriend.isPresent()) { openedFriend?.screen }
         // Social tapped again in the bar: these pop too, as the feed goes back to its top.
         .onChange(of: router.socialReselect) { _, _ in
             showsActivity = false
             openedPhoto = nil
-            openedProfile = nil
+            openedFriend = nil
         }
         // The back button's title on pushed screens. The bar itself is hidden here, so the
         // Live now row is the first thing on screen.

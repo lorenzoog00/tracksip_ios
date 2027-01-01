@@ -517,6 +517,9 @@ exports.cleanupThreads = onDocumentDeleted(
         db: getFirestore(),
         uid: event.params.uid,
         night: event.data && event.data.data(),
+        // When it was deleted, not when a retry runs: a night hidden before
+        // its time is never taken for one that expired.
+        now: Date.parse(event.time),
       };
       return Promise.all([
         interactions.deleteThreadOfNight(args),
@@ -541,6 +544,10 @@ exports.cleanupEndedThread = onDocumentDeleted(
         db: getFirestore(),
         uid: event.params.uid,
         started: event.params.started,
+        night: event.data && event.data.data(),
+        // When it was deleted, not when a retry runs: a night hidden before
+        // its time is never taken for one that expired.
+        now: Date.parse(event.time),
       };
       return Promise.all([
         interactions.deleteThreadOfEndedCopy(args),

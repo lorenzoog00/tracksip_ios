@@ -78,8 +78,7 @@ struct CommentsSheetContent: View {
                     .accessibilityAddTraits(.isHeader)
                     .padding(.top, DSSpacing.l)
                 reactions
-                    .padding(.horizontal, DSSpacing.m)
-                    .padding(.vertical, DSSpacing.s)
+                    .dsInset()
                 Rectangle().fill(DSColor.separator).frame(height: DSSize.hairline)
                 comments
             }
@@ -289,8 +288,7 @@ struct CommentsSheetContent: View {
                     .dsText(.body, color: DSColor.textPrimary)
                     .tint(DSColor.textPrimary)
                     .focused($composerFocused)
-                    .padding(.horizontal, DSSpacing.m)
-                    .padding(.vertical, DSSpacing.s)
+                    .dsInset()
                     .frame(minHeight: DSSize.touchTarget)
                     .background(DSColor.surfaceRaised, in: Capsule())
                     .overlay {

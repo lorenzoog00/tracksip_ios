@@ -7,6 +7,8 @@ protocol ReportsStorage: AnyObject {
     func saveNightRecoveries(_ recoveries: [NightRecovery])
     func loadMorningPlans() -> [String: MorningRecord]
     func saveMorningPlans(_ plans: [String: MorningRecord])
+    func loadOpenedMoments() -> OpenedMoments?
+    func saveOpenedMoments(_ opened: OpenedMoments)
 }
 
 extension DataStore: ReportsStorage {}
@@ -20,8 +22,8 @@ struct ReportsNights {
     /// The night's own drinks, water and food (`NightStore.log(for:)`).
     var log: (NightEvent) -> NightLog = { NightLog($0, from: []) }
     var drinkTypes: () -> [DrinkType] = { DrinkType.presets }
-    /// How many photos the night took on this phone (`NightPhotoStore`).
-    var photoCount: (String) -> Int = { _ in 0 }
+    /// The ids of the photos the night took on this phone, oldest first (`NightPhotoStore`).
+    var photos: (String) -> [String] = { _ in [] }
 }
 
 /// A night's morning recovery plan: asking the server for it, waiting for it, keeping it, and
@@ -67,13 +69,14 @@ final class ReportsStore {
     /// The account was signed out: none of its reports stay, nor its morning notifications.
     func reset() {
         cancelMorningNotifications()
+        cancelNotifications(prefix: NightMoment.notificationPrefix)
         nightRecoveries = []
         morningPlans = [:]
         morningPlanFailed = []
         morningPlanUnavailable = []
     }
 
-    /// A deleted night's plan and old brief go with it, and its morning notification.
+    /// A deleted night's plan and old brief go with it, and its notifications.
     func forget(eventId: String) {
         if morningPlans.removeValue(forKey: eventId) != nil { storage.saveMorningPlans(morningPlans) }
         if nightRecoveries.contains(where: { $0.id == eventId }) {
@@ -81,6 +84,7 @@ final class ReportsStore {
             storage.saveNightRecoveries(nightRecoveries)
         }
         cancelMorningNotification(eventId: eventId)
+        scheduleMemories()
     }
 
     /// Asks up to 15 times, 3 s apart, until `read` has an answer.
@@ -257,15 +261,18 @@ final class ReportsStore {
         guard let event = nights.nights().first(where: { $0.id == eventId }), let end = event.endTime,
               MorningCheckIn.notificationDate(nightEnd: end, now: Date()) != nil else { return }
         let entries = nights.log(event).entries
-        let dose = ReportAlcoholDose(entries: entries, drinkTypes: nights.drinkTypes())
-        guard MorningCheckIn.shouldNotify(
-            standardDrinks: dose.standardDrinks, missingServings: dose.missingServings,
-            signedIn: nights.uid() != nil, aiEnabled: nights.profile().aiReportsEnabled == true
-        ) else { return }
+        guard isWorthAMorning(entries) else { return }
         let text = MorningCheckIn.notificationText(
-            weekday: MorningPlanDisplay.nightWeekday(start: event.startTime), photos: nights.photoCount(eventId),
+            weekday: MorningPlanDisplay.nightWeekday(start: event.startTime), photos: nights.photos(eventId).count,
             drinks: NightStats.totalDrinks(entries), quietMinutes: MorningCheckIn.quietStretch(between: entries.map(\.timestamp)))
         service.notify(MorningCheckIn.notificationRequest(eventId: eventId, nightEnd: end, text: text))
+    }
+
+    /// Whether a night with these drinks gets its morning notification.
+    private func isWorthAMorning(_ entries: [DrinkEntry]) -> Bool {
+        let dose = ReportAlcoholDose(entries: entries, drinkTypes: nights.drinkTypes())
+        return MorningCheckIn.shouldNotify(standardDrinks: dose.standardDrinks, missingServings: dose.missingServings,
+                                           signedIn: nights.uid() != nil, aiEnabled: aiReportsEnabled)
     }
 
     /// Removes one night's morning notification, queued or already delivered.
@@ -275,10 +282,98 @@ final class ReportsStore {
 
     /// Removes every morning notification, queued or delivered: a new night
     /// started (or the account changed), so no earlier night gets a check-in.
-    func cancelMorningNotifications() {
+    func cancelMorningNotifications() { cancelNotifications(prefix: MorningCheckIn.notificationPrefix) }
+
+    /// Removes every notification whose id starts with `prefix`, but the ones in `kept`.
+    private func cancelNotifications(prefix: String, kept: Set<String> = []) {
         Task {
-            let ids = await service.notificationIds(prefix: MorningCheckIn.notificationPrefix)
+            let ids = await service.notificationIds(prefix: prefix).filter { !kept.contains($0) }
             if !ids.isEmpty { service.removeNotifications(ids) }
         }
+    }
+}
+
+// MARK: - Nights that come back
+
+extension ReportsStore: NightMomentsSource {
+    /// How many weeks ahead the memories are queued: the app is opened again well before.
+    private static let weeksQueued = 10
+
+    /// Queues the coming weeks' memories, and takes away the ones that no longer hold: a night
+    /// deleted, its photos gone, or memories turned off in Settings.
+    func scheduleMemories(now: Date = Date()) {
+        let day: TimeInterval = 86_400
+        let memories = memories(from: now.addingTimeInterval(-Double(NightMemories.keptDays) * day),
+                                to: now.addingTimeInterval(Double(Self.weeksQueued * 7) * day))
+        cancelNotifications(prefix: NightMoment.notificationPrefix, kept: Set(memories.map(\.notificationId)))
+        for memory in memories where memory.at > now { service.notify(memory.notificationRequest()) }
+    }
+
+    func recentMoments(now: Date) -> [NightMoment] {
+        let from = now.addingTimeInterval(-Double(NightMemories.keptDays) * 86_400)
+        let opened = openedMoments(now: now)
+        return (memories(from: from, to: now) + mornings(from: from, to: now)).map { moment in
+            var moment = moment
+            moment.opened = moment.at <= opened.since || opened.ids.contains(moment.id)
+            return moment
+        }
+    }
+
+    func momentsOpened(eventId: String) {
+        let now = Date()
+        var opened = openedMoments(now: now)
+        // Only the ids still in the bell are kept, so the list never grows.
+        opened.ids = Set(recentMoments(now: now).filter { $0.opened || $0.eventId == eventId }.map(\.id))
+        storage.saveOpenedMoments(opened)
+    }
+
+    /// The first time, everything until now counts as seen: a month of nights isn't news.
+    private func openedMoments(now: Date) -> OpenedMoments {
+        if let opened = storage.loadOpenedMoments() { return opened }
+        let opened = OpenedMoments(since: now)
+        storage.saveOpenedMoments(opened)
+        return opened
+    }
+
+    private var ended: [NightEvent] {
+        guard let uid = nights.uid() else { return [] }
+        return nights.nights().filter { $0.userId == uid && $0.endTime != nil }
+    }
+
+    /// The nights with photos that come back in between, one a week. A week more on each side
+    /// is weighed too, so a week cut by either end picks the same one.
+    private func memories(from: Date, to: Date) -> [NightMoment] {
+        guard nights.profile().notifications.bringsMemories else { return [] }
+        let week: TimeInterval = 7 * 86_400
+        let all = ended.flatMap { night in
+            let dates = NightMemories.dates(nightStart: night.startTime, from: from.addingTimeInterval(-week),
+                                            to: to.addingTimeInterval(week))
+            // The photos are only counted, and the peak worked out, for a night that comes back.
+            guard !dates.isEmpty, !nights.photos(night.id).isEmpty,
+                  NightStats.peakBAC(nights.log(night), drinkTypes: nights.drinkTypes(),
+                                     profile: nights.profile()) < NightMemories.peakLimit else { return [NightMoment]() }
+            return dates.map { moment($0.kind, of: night, at: $0.at) }
+        }
+        return NightMemories.onePerWeek(all).filter { $0.at > from && $0.at <= to }
+    }
+
+    /// The nights whose morning notification went out in between: a night begun before then
+    /// took the earlier one's away.
+    private func mornings(from: Date, to: Date) -> [NightMoment] {
+        ended.compactMap { night in
+            guard let end = night.endTime else { return nil }
+            let at = MorningCheckIn.morningTime(nightEnd: end)
+            guard at > from, at <= to, isWorthAMorning(nights.log(night).entries),
+                  !nights.nights().contains(where: { $0.id != night.id && $0.startTime >= end && $0.startTime < at })
+            else { return nil }
+            return moment(.ready(weekday: MorningPlanDisplay.nightWeekday(start: night.startTime)), of: night, at: at)
+        }
+    }
+
+    private func moment(_ kind: NightMoment.Kind, of night: NightEvent, at: Date) -> NightMoment {
+        let photos = nights.photos(night.id)
+        return NightMoment(kind: kind, eventId: night.id, at: at, photos: photos.count,
+                           drinks: NightStats.totalDrinks(nights.log(night).entries),
+                           coverId: photos.isEmpty ? nil : photos[photos.count / 2])
     }
 }

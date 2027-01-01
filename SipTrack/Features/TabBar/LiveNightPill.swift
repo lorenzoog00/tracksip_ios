@@ -10,16 +10,9 @@ nonisolated enum LiveNightPillText {
         FriendNightFormat.duration(now.timeIntervalSince(start))
     }
 
-    /// The same for VoiceOver, which reads "1h 29m" letter by letter: "1 hour 29 minutes",
-    /// "35 minutes", "2 hours".
+    /// The same for VoiceOver.
     static func spokenElapsed(since start: Date, now: Date) -> String {
-        let total = FriendNightFormat.wholeMinutes(now.timeIntervalSince(start))
-        let hours = total / 60
-        let minutes = total % 60
-        let mins = minutes == 1 ? String(localized: "1 minute") : String(localized: "\(minutes) minutes")
-        guard hours > 0 else { return mins }
-        let hrs = hours == 1 ? String(localized: "1 hour") : String(localized: "\(hours) hours")
-        return minutes == 0 ? hrs : "\(hrs) \(mins)"
+        FriendNightFormat.spoken(minutes: FriendNightFormat.wholeMinutes(now.timeIntervalSince(start)))
     }
 
     /// VoiceOver's label: "Your night, BAC 0.03 percent, 1 hour 29 minutes", then the

@@ -150,7 +150,7 @@ struct CoachReportBody: View {
                 DSSectionLabel(String(localized: "What stood out"))
                 DSListGroup {
                     ForEach(item.sections) { section in
-                        topic(section)
+                        DSParagraphRow(icon: section.icon, title: section.title, text: section.body)
                     }
                 }
             }
@@ -196,23 +196,6 @@ struct CoachReportBody: View {
         .fixedSize(horizontal: false, vertical: true)
         .frame(maxWidth: .infinity, alignment: .leading)
         .dsCard()
-    }
-
-    private func topic(_ section: CoachReportItem.Section) -> some View {
-        HStack(alignment: .top, spacing: DSSpacing.s) {
-            DSIconTile(systemName: section.icon)
-            VStack(alignment: .leading, spacing: DSSpacing.xxs) {
-                Text(section.title)
-                    .dsText(.body, weight: .semibold, color: DSColor.textPrimary)
-                Text(section.body)
-                    .dsText(.body, color: DSColor.textSecondary)
-            }
-            .fixedSize(horizontal: false, vertical: true)
-            .frame(maxWidth: .infinity, alignment: .leading)
-        }
-        .padding(.horizontal, DSSpacing.m)
-        .padding(.vertical, DSSpacing.s)
-        .accessibilityElement(children: .combine)
     }
 }
 

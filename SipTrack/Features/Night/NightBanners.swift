@@ -132,8 +132,7 @@ struct NightAddedToast: View {
             Button("Undo", action: onUndo)
                 .buttonStyle(.dsPill)
         }
-        .padding(.horizontal, DSSpacing.m)
-        .padding(.vertical, DSSpacing.s)
+        .dsInset()
         .background {
             let shape = RoundedRectangle(cornerRadius: DSRadius.card, style: .continuous)
             shape.fill(.ultraThinMaterial)

@@ -10,6 +10,8 @@ nonisolated enum PushRoute: Equatable, Sendable {
     case friendRequest(username: String)
     /// My friend request was accepted: their profile. `itemId` is its row in the bell.
     case friendAccepted(username: String, itemId: String?)
+    /// A friend started a night: that night, by its owner and start. `itemId` is its row in the bell.
+    case friendNight(username: String, owner: String, startedAt: Int64, itemId: String?)
     /// The add sheet for someone who has you in their contacts.
     case add(username: String)
     /// Social, where someone without a profile picks a username.
@@ -27,6 +29,15 @@ nonisolated enum PushRoute: Equatable, Sendable {
         case "add":
             if let name = (userInfo["username"] as? String)?.lowercased(), FriendLink.isValid(name) {
                 self = .add(username: name)
+            } else {
+                self = .social
+            }
+        case "night":
+            if let name = (userInfo["username"] as? String)?.lowercased(), FriendLink.isValid(name),
+               let owner = userInfo["owner"] as? String, !owner.isEmpty, !owner.contains("/"),
+               let startedAt = Self.millis(userInfo["started_at"]) {
+                self = .friendNight(username: name, owner: owner, startedAt: startedAt,
+                                    itemId: Self.activityItemId(userInfo["item"]))
             } else {
                 self = .social
             }
@@ -83,7 +94,7 @@ nonisolated enum PushRoute: Equatable, Sendable {
         return id
     }
 
-    /// A bell row's id (`r_…`, `c_…` or `a_…`): 1 to 200 ASCII letters, digits and "_".
+    /// A bell row's id (`r_…`, `c_…`, `a_…` or `n_…`): 1 to 200 ASCII letters, digits and "_".
     /// Anything else is nil: nothing is marked opened, and the push opens all the same.
     private static func activityItemId(_ value: Any?) -> String? {
         guard let id = value as? String, (1...200).contains(id.count),

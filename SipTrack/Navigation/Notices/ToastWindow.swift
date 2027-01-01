@@ -14,7 +14,7 @@ extension View {
 
     /// Holds toasts above a bar `height` tall along the bottom of this screen, with their
     /// usual 8 pt gap, while this screen is on screen and `active`. A night camera covering
-    /// the screen keeps the claim (`ToastClaimRelease`); with `releaseAtOnce` (the camera's
+    /// the screen keeps the claim (`ScreenClaimRelease`); with `releaseAtOnce` (the camera's
     /// own claim) it goes the moment the screen does.
     func raisesToasts(by height: CGFloat, active: Bool = true, releaseAtOnce: Bool = false) -> some View {
         modifier(ToastRaiser(height: active ? height : 0, releaseAtOnce: releaseAtOnce))

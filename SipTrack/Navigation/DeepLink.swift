@@ -21,6 +21,8 @@ enum DeepLink: Equatable {
     case friendRequest(username: String)
     /// "Accepted your request": the new friend's profile. `itemId` is its row in the bell.
     case friendAccepted(username: String, itemId: String?)
+    /// "Started a night": that night while it is shown, else the friend's profile.
+    case friendNight(username: String, night: NightKey, itemId: String?)
     /// A push with nothing more to show than Social itself.
     case social
     /// An update announcement: the App Store page.
@@ -30,7 +32,8 @@ enum DeepLink: Equatable {
     /// The morning notification, tapped or answered with a quick answer, and the in-app
     /// "Check in" buttons: that night's check-in.
     case morningCheckIn(eventId: String, preselected: Symptom?)
-    /// The morning notification tapped: that night's recap, which ends on its check-in.
+    /// The morning notification or a memory tapped, or its row in the bell: that night's
+    /// recap, which ends on the check-in while the night still has one due.
     case morningRecap(eventId: String)
     /// The "Still out?" notification, tapped or answered.
     case idleNight(eventId: String, answer: IdleNight.Answer)
@@ -72,6 +75,8 @@ extension DeepLink {
             self = .friendRequest(username: username)
         case .friendAccepted(let username, let itemId):
             self = .friendAccepted(username: username, itemId: itemId)
+        case .friendNight(let username, let owner, let startedAt, let itemId):
+            self = .friendNight(username: username, night: NightKey(owner: owner, startedAt: startedAt), itemId: itemId)
         case .add(let username):
             self = .addFriend(username: username)
         case .social:
@@ -118,7 +123,7 @@ enum DeepLinkStep: Equatable {
     case selectTab(AppTab)
     /// The add-friend sheet, on Social.
     case addFriend(username: String)
-    /// A photo, the bell's list or a new friend's profile, on Social.
+    /// A photo, the bell's list, or a friend's night or profile, on Social.
     case activity(ActivityOpen)
     /// The full list of friends, on Search.
     case friends
@@ -155,7 +160,9 @@ enum DeepLinkPlan {
         case .friendRequest(let username):
             return [.activity(.requests(username: username))]
         case .friendAccepted(let username, let itemId):
-            return [.activity(.profile(username: username, itemId: itemId))]
+            return [.activity(.friend(username: username, itemId: itemId))]
+        case .friendNight(let username, let night, let itemId):
+            return [.activity(.friend(username: username, itemId: itemId, night: night))]
         case .social:
             return [.selectTab(.social)]
         case .appStore:
@@ -177,8 +184,6 @@ enum DeepLinkPlan {
             guard hasPlan || context.checkInEventId == eventId else { return [] }
             return [.checkIn(eventId: eventId, preselected: hasPlan ? nil : preselected)]
         case .morningRecap(let eventId):
-            // The same nights as the check-in.
-            guard context.nightsWithMorningPlan.contains(eventId) || context.checkInEventId == eventId else { return [] }
             return [.checkIn(eventId: eventId, preselected: nil, recap: true)]
         case .idleNight(let eventId, let answer):
             // Only the running night answers; the question about any other is stale.

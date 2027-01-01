@@ -69,8 +69,7 @@ struct HelpScreen: View {
             settings.copy(AppVersion.current)
         } label: {
             Text(AppVersion.settingsFooter)
-                .dsText(.footnote)
-                .foregroundStyle(DSColor.textTertiary)
+                .dsText(.footnote, color: DSColor.textTertiary)
                 .frame(maxWidth: .infinity, minHeight: DSSize.touchTarget)
         }
         .buttonStyle(DSPlainButtonStyle())

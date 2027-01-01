@@ -393,6 +393,11 @@ private struct GalleryCards: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .dsCard()
             GalleryNote(".dsCard()")
+            DSListGroup {
+                DSParagraphRow(icon: "info.circle.fill", title: "Heading", text: "A paragraph, in full, however long it is.")
+                DSParagraphRow(icon: "car.fill", title: "Danger", text: "The icon in red.", danger: true)
+            }
+            GalleryNote("DSParagraphRow")
             VStack(alignment: .leading, spacing: 0) {
                 DSSectionLabel("Inside .dsScreenColumn()")
                 DSListGroup {

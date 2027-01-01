@@ -69,6 +69,7 @@ struct SipTrackApp: App {
                     Haptics.shared.prepare()
                     app.liveNight.refreshWaterReminder()
                     app.liveNight.refreshLiveState()
+                    app.reports.scheduleMemories()
                     // In front before the unlock notification reached the app: read the files
                     // now. That load runs the full launch pull itself.
                     if app.localDataReady { app.cloudSync.refreshOnForeground() } else { app.loadAfterUnlock() }

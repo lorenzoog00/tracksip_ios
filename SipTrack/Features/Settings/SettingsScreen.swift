@@ -152,9 +152,8 @@ struct SettingsHeaderCard: View {
                          photoURL: profile.photoURL, size: .large)
             } else {
                 Image(systemName: "person.fill")
-                    .dsText(.title)
+                    .dsText(.title, color: DSColor.textSecondary)
                     .dynamicTypeSize(.large)
-                    .foregroundStyle(DSColor.textSecondary)
                     .frame(width: DSSize.avatarLarge, height: DSSize.avatarLarge)
                     .background(DSColor.surfaceRaised, in: Circle())
                     .accessibilityHidden(true)

@@ -33,13 +33,7 @@ struct NewNightScreen: View {
             .navigationDestination(isPresented: $showsDriveLimit) {
                 DrinkDriveLimitScreen()
             }
-            .navigationTitle("New Night")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
-                }
-            }
+            .dsSheetHeader("New Night") { dismiss() }
         }
     }
 

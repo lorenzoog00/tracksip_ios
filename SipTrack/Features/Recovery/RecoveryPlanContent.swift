@@ -10,15 +10,13 @@ struct RecoveryPlanContent: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             Text(model.label)
-                .dsText(.caption)
-                .foregroundStyle(model.isRecoveryMode ? DSColor.danger : DSColor.textSecondary)
+                .dsText(.caption, color: model.isRecoveryMode ? DSColor.danger : DSColor.textSecondary)
             if !model.symptoms.isEmpty {
                 symptoms
                     .padding(.top, DSSpacing.s)
             }
             Text(model.headline)
-                .dsText(.title)
-                .foregroundStyle(DSColor.textPrimary)
+                .dsText(.title, color: DSColor.textPrimary)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.top, DSSpacing.s)
 
@@ -29,11 +27,7 @@ struct RecoveryPlanContent: View {
                 }
                 if let note = section.note {
                     Text(note)
-                        .dsText(.footnote)
-                        .foregroundStyle(DSColor.textSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .padding(.horizontal, DSSpacing.xxs)
-                        .padding(.top, DSSpacing.xs)
+                        .dsGroupNote()
                 }
             }
 
@@ -62,8 +56,7 @@ struct RecoveryPlanContent: View {
             HStack(spacing: DSSpacing.xs) {
                 ForEach(model.symptoms, id: \.self) { symptom in
                     Text(symptom)
-                        .dsText(.footnote, weight: .semibold)
-                        .foregroundStyle(DSColor.textPrimary)
+                        .dsText(.footnote, weight: .semibold, color: DSColor.textPrimary)
                         .padding(.horizontal, DSSpacing.s)
                         .padding(.vertical, DSSpacing.xxs)
                         .background(DSColor.surfaceRaised, in: Capsule())
@@ -92,8 +85,7 @@ struct RecoveryPlanContent: View {
                 } icon: {
                     Image(systemName: "exclamationmark.triangle.fill")
                 }
-                .dsText(.footnote, weight: .medium)
-                .foregroundStyle(DSColor.danger)
+                .dsText(.footnote, weight: .medium, color: DSColor.danger)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -111,9 +103,8 @@ private struct PlanThumbnail: View {
         DSColor.surfaceRaised
             .overlay {
                 Image(systemName: placeholder)
-                    .dsText(.title)
+                    .dsText(.title, color: DSColor.textSecondary)
                     .dynamicTypeSize(.large)
-                    .foregroundStyle(DSColor.textSecondary)
             }
             .overlay {
                 if let url {

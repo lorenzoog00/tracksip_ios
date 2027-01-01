@@ -2282,18 +2282,18 @@ final class PostHarness {
 extension PhotoPostsTests {
     @Test func aToastClaimOutlivesItsScreenForAMoment() {
         let left = Date(timeIntervalSince1970: 1_800_000_000)
-        var release = ToastClaimRelease(leftAt: left)
+        var release = ScreenClaimRelease(leftAt: left, grace: ScreenClaimRelease.toastGrace)
         // Just left: the screen may be on its way back, under a closing cover.
         let justLeft = release.isOver(cameraShowing: false, now: left.addingTimeInterval(0.4))
         #expect(!justLeft)
         // It never came back: the claim goes.
-        let afterGrace = release.isOver(cameraShowing: false, now: left.addingTimeInterval(ToastClaimRelease.grace))
+        let afterGrace = release.isOver(cameraShowing: false, now: left.addingTimeInterval(ScreenClaimRelease.toastGrace))
         #expect(afterGrace)
     }
 
     @Test func theNightCameraHoldsTheNightScreensToastClaim() {
         let left = Date(timeIntervalSince1970: 1_800_000_000)
-        var release = ToastClaimRelease(leftAt: left)
+        var release = ScreenClaimRelease(leftAt: left, grace: ScreenClaimRelease.toastGrace)
         // The camera covers the night screen: the claim stays however long it is up.
         let underCamera = release.isOver(cameraShowing: true, now: left.addingTimeInterval(0.2))
         #expect(!underCamera)
@@ -2304,10 +2304,10 @@ extension PhotoPostsTests {
         let closing = release.isOver(cameraShowing: false, now: left.addingTimeInterval(60.2))
         #expect(!closing)
         let nearlyBack = release.isOver(cameraShowing: false,
-                                        now: left.addingTimeInterval(60 + ToastClaimRelease.grace - 0.1))
+                                        now: left.addingTimeInterval(60 + ScreenClaimRelease.toastGrace - 0.1))
         #expect(!nearlyBack)
         // The night screen never came back (the night ended under the camera): it goes.
-        let gone = release.isOver(cameraShowing: false, now: left.addingTimeInterval(60 + ToastClaimRelease.grace))
+        let gone = release.isOver(cameraShowing: false, now: left.addingTimeInterval(60 + ScreenClaimRelease.toastGrace))
         #expect(gone)
     }
 

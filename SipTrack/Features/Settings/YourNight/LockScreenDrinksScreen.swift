@@ -65,17 +65,14 @@ struct LockScreenDrinksScreen: View {
                 if let position {
                     HStack(spacing: DSSpacing.xs) {
                         Text("\(position)")
-                            .dsText(.footnote, weight: .bold)
+                            .dsText(.footnote, weight: .bold, color: DSColor.textSecondary)
                             .monospacedDigit()
-                            .foregroundStyle(DSColor.textSecondary)
                         Image(systemName: "minus.circle.fill")
-                            .dsText(.title)
-                            .foregroundStyle(DSColor.textSecondary)
+                            .dsText(.title, color: DSColor.textSecondary)
                     }
                 } else {
                     Image(systemName: "plus.circle.fill")
-                        .dsText(.title)
-                        .foregroundStyle(isFull ? DSColor.textTertiary : DSColor.textPrimary)
+                        .dsText(.title, color: isFull ? DSColor.textTertiary : DSColor.textPrimary)
                 }
             })
         }

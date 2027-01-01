@@ -326,7 +326,7 @@ private struct AboveAppTabBar: ViewModifier {
 extension View {
     /// Hides the tab bar while this screen is on screen and `active`, as the full-screen
     /// story pages do. A night camera over the screen keeps the bar hidden
-    /// (`AppTabBarRelease`).
+    /// (`ScreenClaimRelease`).
     func hidesAppTabBar(active: Bool = true) -> some View {
         modifier(AppTabBarHider(active: active))
     }

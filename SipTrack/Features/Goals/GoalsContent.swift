@@ -123,13 +123,11 @@ struct GoalRowView: View {
                       trailing: {
                           VStack(alignment: .trailing, spacing: DSSpacing.xxs) {
                               Text(row.status)
-                                  .dsText(.footnote, weight: .semibold)
-                                  .foregroundStyle(statusColor)
+                                  .dsText(.footnote, weight: .semibold, color: statusColor)
                               if let percent = row.percent {
                                   Text(percent)
-                                      .dsText(.footnote)
+                                      .dsText(.footnote, color: DSColor.textSecondary)
                                       .monospacedDigit()
-                                      .foregroundStyle(DSColor.textSecondary)
                               }
                           }
                           .fixedSize()

@@ -143,7 +143,13 @@ struct AddFriendContent: View {
         // The person takes the spinner's place, and the button gives way to what it did.
         let change = reduceMotion ? nil : DSMotion.travel
         VStack(spacing: DSSpacing.l) {
-            bar
+            FriendSheetBar(title: "Add friend", onClose: onClose) {
+                if case .found(let profile) = lookup, relation?.offersReport == true {
+                    moreMenu(profile)
+                } else {
+                    IconButtonSpace()
+                }
+            }
             content
             if let errorText {
                 Text(errorText)
@@ -158,22 +164,6 @@ struct AddFriendContent: View {
         .padding(DSSpacing.m)
     }
 
-    private var bar: some View {
-        HStack(spacing: DSSpacing.xs) {
-            DSIconButton(systemName: "xmark", label: String(localized: "Close"), action: onClose)
-            Text("Add friend")
-                .dsText(.headline, color: DSColor.textPrimary)
-                .frame(maxWidth: .infinity)
-                .accessibilityAddTraits(.isHeader)
-            if case .found(let profile) = lookup, relation?.offersReport == true {
-                moreMenu(profile)
-            } else {
-                Color.clear
-                    .frame(width: DSSize.iconButton, height: DSSize.iconButton)
-            }
-        }
-    }
-
     /// Report and Block, in a circle like the close button's.
     private func moreMenu(_ profile: FriendProfile) -> some View {
         Menu {
@@ -181,9 +171,8 @@ struct AddFriendContent: View {
             Button("Block", role: .destructive) { onBlock(profile) }
         } label: {
             Image(systemName: "ellipsis")
-                .dsText(.body, weight: .semibold)
+                .dsText(.body, weight: .semibold, color: DSColor.textPrimary)
                 .dynamicTypeSize(.large)
-                .foregroundStyle(DSColor.textPrimary)
                 .frame(width: DSSize.iconButton, height: DSSize.iconButton)
                 .background(DSColor.surface, in: Circle())
                 .dsTouchTarget(width: DSSize.iconButton, height: DSSize.iconButton)

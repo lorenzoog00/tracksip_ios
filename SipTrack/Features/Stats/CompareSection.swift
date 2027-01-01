@@ -84,17 +84,14 @@ struct ComparePeriodPicker: View {
             HStack(spacing: DSSpacing.xs) {
                 StatsDot(color: slot.color)
                 Text(slot.letter)
-                    .dsText(.footnote, weight: .semibold)
-                    .foregroundStyle(DSColor.textSecondary)
+                    .dsText(.footnote, weight: .semibold, color: DSColor.textSecondary)
                 Text(LocalizedStringKey(selection.rawValue))
-                    .dsText(.body, weight: .semibold)
-                    .foregroundStyle(DSColor.textPrimary)
+                    .dsText(.body, weight: .semibold, color: DSColor.textPrimary)
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
                 Spacer(minLength: 0)
                 Image(systemName: "chevron.up.chevron.down")
-                    .dsText(.footnote, weight: .semibold)
-                    .foregroundStyle(DSColor.textTertiary)
+                    .dsText(.footnote, weight: .semibold, color: DSColor.textTertiary)
             }
             .padding(.horizontal, DSSpacing.s)
             .padding(.vertical, DSSpacing.xs)
@@ -135,12 +132,10 @@ struct CompareTableView: View {
             headerCell(.a)
             headerCell(.b)
             Text("Change")
-                .dsText(.footnote, weight: .semibold)
-                .foregroundStyle(DSColor.textSecondary)
+                .dsText(.footnote, weight: .semibold, color: DSColor.textSecondary)
                 .frame(width: valueWidth, alignment: .trailing)
         }
-        .padding(.horizontal, DSSpacing.m)
-        .padding(.vertical, DSSpacing.s)
+        .dsInset()
         .accessibilityHidden(true)
     }
 
@@ -148,8 +143,7 @@ struct CompareTableView: View {
         HStack(spacing: DSSpacing.xxs) {
             StatsDot(color: slot.color)
             Text(slot.letter)
-                .dsText(.footnote, weight: .semibold)
-                .foregroundStyle(DSColor.textSecondary)
+                .dsText(.footnote, weight: .semibold, color: DSColor.textSecondary)
         }
         .frame(width: valueWidth, alignment: .trailing)
     }
@@ -159,21 +153,18 @@ struct CompareTableView: View {
         if isStacked {
             VStack(alignment: .leading, spacing: DSSpacing.xxs) {
                 Text(row.label)
-                    .dsText(.body)
-                    .foregroundStyle(DSColor.textPrimary)
+                    .dsText(.body, color: DSColor.textPrimary)
                     .fixedSize(horizontal: false, vertical: true)
                 named(CompareSlot.a.letter) { value(row.a, slot: .a) }
                 named(CompareSlot.b.letter) { value(row.b, slot: .b) }
                 named(String(localized: "Change")) { change(row.change) }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, DSSpacing.m)
-            .padding(.vertical, DSSpacing.s)
+            .dsInset()
         } else {
             HStack(spacing: DSSpacing.s) {
                 Text(row.label)
-                    .dsText(.body)
-                    .foregroundStyle(DSColor.textPrimary)
+                    .dsText(.body, color: DSColor.textPrimary)
                     .lineLimit(2)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 value(row.a, slot: .a)
@@ -192,8 +183,7 @@ struct CompareTableView: View {
     private func named<Value: View>(_ name: String, @ViewBuilder value: () -> Value) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: DSSpacing.s) {
             Text(name)
-                .dsText(.footnote, weight: .semibold)
-                .foregroundStyle(DSColor.textTertiary)
+                .dsText(.footnote, weight: .semibold, color: DSColor.textTertiary)
                 .lineLimit(1)
             Spacer(minLength: 0)
             value()
@@ -202,18 +192,16 @@ struct CompareTableView: View {
 
     private func value(_ text: String, slot: CompareSlot) -> some View {
         Text(text)
-            .dsText(.body, weight: .semibold)
+            .dsText(.body, weight: .semibold, color: slot == .b ? DSColor.textPrimary : DSColor.textSecondary)
             .monospacedDigit()
-            .foregroundStyle(slot == .b ? DSColor.textPrimary : DSColor.textSecondary)
             .lineLimit(1)
             .minimumScaleFactor(0.7)
     }
 
     private func change(_ text: String) -> some View {
         Text(text)
-            .dsText(.footnote, weight: .semibold)
+            .dsText(.footnote, weight: .semibold, color: DSColor.textSecondary)
             .monospacedDigit()
-            .foregroundStyle(DSColor.textSecondary)
             .lineLimit(1)
     }
 }

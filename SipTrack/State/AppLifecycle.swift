@@ -123,7 +123,7 @@ final class AppLifecycle {
         nights.sources = sources
         reports.nights = ReportsNights(
             uid: sources.uid, profile: sources.profile, nights: { nights.events }, log: { nights.log(for: $0) },
-            drinkTypes: sources.drinkTypes, photoCount: { NightPhotoStore.assets(eventId: $0).count })
+            drinkTypes: sources.drinkTypes, photos: { NightPhotoStore.assets(eventId: $0).map(\.id) })
         liveNight.isReady = { [weak self] in self?.localDataReady ?? false }
         liveNight.photoNudgeUntil = { [photoNudge] in photoNudge.until(for: $0) }
         photoNudge.cleared = { [liveNight] in liveNight.updateLiveActivity(for: $0) }
@@ -143,6 +143,7 @@ final class AppLifecycle {
             Haptics.shared.setEnabled(profile.hapticsEnabled)
             self?.cloudSync.sendProfile(explicitShareStats: explicitShareStats)
             self?.liveNight.refreshWaterReminder()
+            self?.reports.scheduleMemories()
         }
         profileStore.onShareStatsChanged = { [profileStats] in profileStats.shareStatsChanged($0) }
         sharedNight.failed = { [session] in session.syncFailed = true }
@@ -193,6 +194,7 @@ final class AppLifecycle {
         coach.checkAndGenerateAutoReports()
         reports.syncPendingRecoveries()
         coach.scheduleReminders()
+        reports.scheduleMemories()
     }
 
     /// Reads the phone's files once iOS allows it, then does the launch work held

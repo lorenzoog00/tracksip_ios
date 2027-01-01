@@ -59,8 +59,7 @@ struct CountryDetectedSheet: View {
                 }
             }
             Label("BAC % limits per WHO and national legislation.", systemImage: "info.circle")
-                .dsText(.footnote)
-                .foregroundStyle(DSColor.textTertiary)
+                .dsText(.footnote, color: DSColor.textTertiary)
                 .fixedSize(horizontal: false, vertical: true)
 
             VStack(spacing: DSSpacing.xs) {
@@ -86,9 +85,8 @@ struct CountryDetectedSheet: View {
         }, trailing: {
             // A zero limit is zero tolerance: the one value drawn in red.
             Text(BACFormat.percent(value, .limit))
-                .dsText(.body, weight: .semibold)
+                .dsText(.body, weight: .semibold, color: value == 0 ? DSColor.danger : DSColor.textPrimary)
                 .monospacedDigit()
-                .foregroundStyle(value == 0 ? DSColor.danger : DSColor.textPrimary)
         })
     }
 
@@ -102,8 +100,7 @@ struct CountryDetectedSheet: View {
                            note: nil)
             }
             Text("We don't have the legal BAC limit for \(name) yet. Keep using your saved limit, or set one manually in Settings.")
-                .dsText(.body)
-                .foregroundStyle(DSColor.textSecondary)
+                .dsText(.body, color: DSColor.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
             VStack(spacing: DSSpacing.xs) {
                 Button("Got it", action: onKeepMine)
@@ -132,22 +129,18 @@ private struct CountryRow: View {
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: DSSpacing.xxs) {
                 Text(name)
-                    .dsText(.title)
-                    .foregroundStyle(DSColor.textPrimary)
+                    .dsText(.title, color: DSColor.textPrimary)
                 detail
-                    .dsText(.footnote, weight: .medium)
-                    .foregroundStyle(DSColor.textSecondary)
+                    .dsText(.footnote, weight: .medium, color: DSColor.textSecondary)
                 if let note {
                     Text(note)
-                        .dsText(.footnote)
-                        .foregroundStyle(DSColor.textTertiary)
+                        .dsText(.footnote, color: DSColor.textTertiary)
                 }
             }
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .padding(.horizontal, DSSpacing.m)
-        .padding(.vertical, DSSpacing.s)
+        .dsInset()
         .accessibilityElement(children: .combine)
     }
 }

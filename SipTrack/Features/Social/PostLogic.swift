@@ -12,6 +12,17 @@ enum FriendNightFormat {
         return String(localized: "\(String(minutes / 60))h \(minutes % 60)m")
     }
 
+    /// A duration for VoiceOver, which reads "1h 29m" letter by letter: "1 hour 29 minutes",
+    /// "35 minutes", "2 hours".
+    nonisolated static func spoken(minutes total: Int) -> String {
+        let hours = total / 60
+        let minutes = total % 60
+        let mins = minutes == 1 ? String(localized: "1 minute") : String(localized: "\(minutes) minutes")
+        guard hours > 0 else { return mins }
+        let hrs = hours == 1 ? String(localized: "1 hour") : String(localized: "\(hours) hours")
+        return minutes == 0 ? hrs : "\(hrs) \(mins)"
+    }
+
     /// "just now", "12m ago", "3h ago".
     nonisolated static func ago(_ interval: TimeInterval) -> String {
         let minutes = wholeMinutes(interval)

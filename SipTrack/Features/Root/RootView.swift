@@ -333,7 +333,8 @@ struct RootView: View {
                     set: { router.pendingCheckIn = $0 }
                 )) { pending in
                     MorningCheckInSheet(pending: pending,
-                                        opensOnPlan: reports.morningPlans[pending.eventId] != nil)
+                                        opensOnPlan: reports.morningPlans[pending.eventId] != nil,
+                                        checkInDue: reports.morningCheckInEventId() == pending.eventId)
                 }
                 // Gone at once: signing in or out redraws the tabs and pops their stacks,
                 // which a fade would show.

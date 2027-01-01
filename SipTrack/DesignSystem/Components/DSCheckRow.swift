@@ -30,14 +30,12 @@ struct DSCheckRow<Trailing: View>: View {
                 arrangement {
                     VStack(alignment: .leading, spacing: DSSpacing.xxs) {
                         Text(title)
-                            .dsText(.body, weight: .medium)
-                            .foregroundStyle(isOn ? DSColor.textSecondary : DSColor.textPrimary)
+                            .dsText(.body, weight: .medium, color: isOn ? DSColor.textSecondary : DSColor.textPrimary)
                             .strikethrough(isOn, color: DSColor.textSecondary)
                             .animation(DSMotion.fade, value: isOn)
                         if let detail {
                             Text(detail)
-                                .dsText(.footnote)
-                                .foregroundStyle(DSColor.textSecondary)
+                                .dsText(.footnote, color: DSColor.textSecondary)
                         }
                     }
                     .fixedSize(horizontal: false, vertical: true)
@@ -45,8 +43,7 @@ struct DSCheckRow<Trailing: View>: View {
                     trailing
                 }
             }
-            .padding(.horizontal, DSSpacing.m)
-            .padding(.vertical, DSSpacing.s)
+            .dsInset()
             .frame(minHeight: DSSize.row)
         }
         .buttonStyle(.dsListRow)
@@ -57,9 +54,8 @@ struct DSCheckRow<Trailing: View>: View {
 
     private var tick: some View {
         Image(systemName: "checkmark")
-            .dsText(.footnote, weight: .bold)
+            .dsText(.footnote, weight: .bold, color: isOn ? DSColor.onPrimary : Color.clear)
             .dynamicTypeSize(.large)
-            .foregroundStyle(isOn ? DSColor.onPrimary : Color.clear)
             .frame(width: DSSize.tick, height: DSSize.tick)
             .background(isOn ? DSColor.primaryFill : Color.clear, in: Circle())
             .overlay(Circle().strokeBorder(isOn ? Color.clear : DSColor.textTertiary, lineWidth: DSSize.progressLine))

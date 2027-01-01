@@ -16,9 +16,11 @@ struct ActivityStoreTests {
     private let state = TestApp().state
     private let seenAt = Date().addingTimeInterval(-3600)
 
+    private let nights = FakeNightMoments()
+
     private func signedIn() -> ActivityStore {
         let friends = FriendsStore(links: state.friendsLinks, service: friendsService, social: FakeSocialService())
-        let store = ActivityStore(friends: friends, service: service)
+        let store = ActivityStore(friends: friends, service: service, moments: nights)
         friendsService.account.signIn("me")
         service.account.signIn("me")
         return store
@@ -52,6 +54,21 @@ struct ActivityStoreTests {
         await settle { store.rows.count == 3 }
 
         #expect(store.rows.count == 3)
+        #expect(store.unseenCount == 1)
+    }
+
+    @Test func aNightOfMineCountsUntilItsRecapIsOpened() async {
+        nights.moments = [NightMoment(kind: .hundredDays, eventId: "friday", at: seenAt.addingTimeInterval(60),
+                                      photos: 3, drinks: 4)]
+        let store = signedIn()
+        service.seenAtWatch?(.value(seenAt))
+        service.itemsWatch?(.value([accepted("ana", minutes: 5)]))
+        await settle { store.rows.count == 2 }
+        #expect(store.rows.map(\.id) == ["a_ana", "m_2_friday"])
+        #expect(store.unseenCount == 2)
+
+        store.markMomentOpened(eventId: "friday")
+        #expect(store.rows.count == 2)
         #expect(store.unseenCount == 1)
     }
 
@@ -111,5 +128,17 @@ struct ActivityStoreTests {
         #expect(service.itemsWatch == nil)
         #expect(store.unseenCount == 0)
         #expect(store.rows.isEmpty)
+    }
+}
+
+/// The nights the test put in, opened as the app would.
+@MainActor
+private final class FakeNightMoments: NightMomentsSource {
+    var moments: [NightMoment] = []
+
+    func recentMoments(now: Date) -> [NightMoment] { moments }
+
+    func momentsOpened(eventId: String) {
+        for index in moments.indices where moments[index].eventId == eventId { moments[index].opened = true }
     }
 }

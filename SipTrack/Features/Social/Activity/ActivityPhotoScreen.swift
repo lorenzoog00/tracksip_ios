@@ -28,10 +28,8 @@ struct ActivityPhotoScreen: View {
     @State private var threadTyping = false
     /// The target whose sheet has been up: it comes up by itself only once.
     @State private var sheetShownFor: String?
-    /// The night pushed from the card's "● Live".
-    @State private var openedNight: FeedItem?
-    /// The profile pushed from the card's avatar or name.
-    @State private var openedProfile: FriendProfile?
+    /// The night pushed from the card's "● Live", or the profile from its avatar or name.
+    @State private var openedFriend: OpenedFriend?
     /// The post reported from here: gone at once, from the feed or from its doc.
     @State private var reportedId: String?
     /// My post being deleted from here: a spinner until it's gone, then back.
@@ -90,18 +88,7 @@ struct ActivityPhotoScreen: View {
         .navigationTitle(ActivityPhotoResolve.title(target: target, nights: shownNights, myUid: myUid))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.visible, for: .navigationBar)
-        .navigationDestination(isPresented: $openedNight.isPresent()) {
-            if let openedNight {
-                FriendNightScreen(item: openedNight)
-                    .endsAboveAppTabBar()
-            }
-        }
-        .navigationDestination(isPresented: $openedProfile.isPresent()) {
-            if let openedProfile {
-                FriendProfileScreen(profile: openedProfile)
-                    .endsAboveAppTabBar()
-            }
-        }
+        .navigationDestination(isPresented: $openedFriend.isPresent()) { openedFriend?.screen }
         .sheet(item: $thread) { sheet in
             CommentsSheet(
                 key: sheet.key,
@@ -177,9 +164,9 @@ struct ActivityPhotoScreen: View {
             PhotoPostCard(item: item, now: now, actions: PostActions(
                 openThread: { openThread(typing: true) },
                 readThread: { openThread(typing: false) },
-                openNight: { openedNight = FeedItem(profile: item.profile, night: item.night) },
+                openNight: { openedFriend = .night(FeedItem(profile: item.profile, night: item.night)) },
                 // No profile of mine to open from here.
-                openProfile: item.isMine ? nil : { openedProfile = item.profile },
+                openProfile: item.isMine ? nil : { openedFriend = .profile(item.profile) },
                 delete: { confirmDelete(item.post) },
                 report: { report(item) },
                 block: { actions.blockTarget = item.profile },

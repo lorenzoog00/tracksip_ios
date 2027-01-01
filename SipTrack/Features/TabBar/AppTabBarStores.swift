@@ -61,13 +61,13 @@ final class AppTabBarVisibility: ObservableObject {
         publish()
     }
 
-    /// The screen has left the screen (`AppTabBarRelease`): checked every tenth of a second.
+    /// The screen has left the screen (`ScreenClaimRelease`): checked every tenth of a second.
     func leave(_ key: String) {
         cancelRelease(key)
         guard claims.holds(key) else { return }
         let leftAt = now()
         releases[key] = Task { @MainActor [weak self, clock] in
-            var release = AppTabBarRelease(leftAt: leftAt)
+            var release = ScreenClaimRelease(leftAt: leftAt, grace: ScreenClaimRelease.tabBarGrace)
             while let self, !release.isOver(cameraShowing: self.cameraShowing(), now: self.now()) {
                 try? await clock.sleep(for: .milliseconds(100))
                 if Task.isCancelled { return }

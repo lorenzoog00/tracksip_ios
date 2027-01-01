@@ -154,6 +154,48 @@ test("deleting an owner's threads takes the night-level docs of a night " +
   assert.deepEqual(left, []);
 });
 
+test("a night its owner took away leaves no bell row; one that ran out does",
+    async () => {
+      const row = `activity/B/items/n_A_${T}`;
+      for (const [expiresAt, stays] of [[NOW + MIN, false], [NOW, true]]) {
+        const db = nightDb();
+        db.store.delete("shared_nights/A");
+        db.store.set(row, {kind: "night", from: "A", thread: `A_${T}`});
+        await deleteThreadOfNight({
+          db, uid: "A", now: NOW,
+          night: {started_at: T, expires_at: Timestamp.fromMillis(expiresAt)},
+        });
+        assert.equal(db.store.has(row), stays);
+      }
+    });
+
+test("a phone with the inbox gets the key of the words, not the words",
+    async () => {
+      const db = nightDb();
+      db.store.set("push_tokens/A", {...TOKEN,
+        features: ["threads", "nights", "photos", "activity", "inbox"]});
+      const {sent, send} = sender();
+      const notify = notifyThread({db, send});
+      await notify("A", "comment", photoPayload);
+      await notify("A", "reaction", {...photoPayload, emoji: "🍺"});
+      await notify("A", "reaction", {...photoPayload, emoji: "🍺", others: 2});
+      await notify("A", "reply", {...photoPayload, from: "alice"});
+      await notify("A", "reply", photoPayload);
+      await notify("A", "mention", photoPayload);
+      assert.deepEqual(sent.map((push) => push.payload.aps.alert), [
+        {"loc-key": "push.comment", "loc-args": ["bobby", "hi"]},
+        {"loc-key": "push.reaction", "loc-args": ["bobby", "🍺"]},
+        {"loc-key": "push.reaction_others", "loc-args": ["bobby", "2"]},
+        {"loc-key": "push.reply_own", "loc-args": ["alice", "hi"]},
+        {"loc-key": "push.reply", "loc-args": ["bobby", "alice", "hi"]},
+        {"loc-key": "push.mention", "loc-args": ["bobby", "alice", "hi"]},
+      ]);
+      // About a night itself: no words in the app for those.
+      await notify("A", "comment", {...photoPayload, photoId: null});
+      assert.deepEqual(sent[6].payload.aps.alert,
+          {body: "@bobby commented: hi"});
+    });
+
 test("a retried thread cleanup keeps a night that came back", async () => {
   const db = nightDb();
   await say(db, "B", "nice", NOW);

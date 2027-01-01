@@ -177,12 +177,7 @@ struct MorningRecapContent: View {
                     .accessibilityElement(children: .combine)
                     DSSparkline(values: model.curve, marks: model.photos.map(\.timestamp),
                                 from: model.curveStart, to: model.curveEnd)
-                    DSStatGrid {
-                        ForEach(model.stats.indices, id: \.self) { i in
-                            let stat = model.stats[i]
-                            DSStatCell(value: stat.value, label: stat.label, detail: stat.detail, tone: stat.tone)
-                        }
-                    }
+                    RecapStats(stats: model.stats)
                 }
                 .padding(.top, DSSpacing.l)
             }

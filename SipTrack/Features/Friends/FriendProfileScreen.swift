@@ -240,10 +240,7 @@ struct FriendProfileContent: View {
                 DSStatCell(value: (inWindow ? stats.favoriteDrink : nil) ?? "—", label: String(localized: "Favorite drink"))
             }
             Text("Averages and favorite from the last 90 days. On Tracksip since \(stats.memberSince.formatted(.dateTime.month(.wide).year())).")
-                .dsText(.footnote, color: DSColor.textSecondary)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.horizontal, DSSpacing.xxs)
-                .padding(.top, DSSpacing.xs)
+                .dsGroupNote()
         }
     }
 

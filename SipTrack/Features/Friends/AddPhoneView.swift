@@ -107,8 +107,7 @@ struct AddPhoneView: View {
                 HStack(spacing: DSSpacing.xs) {
                     Text(verbatim: "\(country?.flag ?? "") +\(country?.dialCode ?? 0)")
                     Image(systemName: "chevron.down")
-                        .dsText(.caption)
-                        .foregroundStyle(DSColor.textSecondary)
+                        .dsText(.caption, color: DSColor.textSecondary)
                 }
                 .onboardingField()
                 .fixedSize(horizontal: true, vertical: false)
@@ -182,13 +181,11 @@ struct AddPhoneView: View {
     private var doneStep: some View {
         VStack(spacing: DSSpacing.m) {
             Image(systemName: "checkmark.circle.fill")
-                .dsText(.display)
-                .foregroundStyle(DSColor.success)
+                .dsText(.display, color: DSColor.success)
                 .scaleEffect(checkShown || reduceMotion ? 1 : 0.4)
                 .opacity(checkShown ? 1 : 0)
             Text("Number verified")
-                .dsText(.title)
-                .foregroundStyle(DSColor.textPrimary)
+                .dsText(.title, color: DSColor.textPrimary)
                 .opacity(checkShown ? 1 : 0)
         }
         .frame(maxWidth: .infinity)

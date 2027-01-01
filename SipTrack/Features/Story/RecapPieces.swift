@@ -45,6 +45,20 @@ struct RecapHeading: View {
     }
 }
 
+/// The night's numbers, on the recap's last page and in its video.
+struct RecapStats: View {
+    let stats: [MorningRecapContent.Model.Stat]
+
+    var body: some View {
+        DSStatGrid {
+            ForEach(stats.indices, id: \.self) { i in
+                let stat = stats[i]
+                DSStatCell(value: stat.value, label: stat.label, detail: stat.detail, tone: stat.tone)
+            }
+        }
+    }
+}
+
 /// The one line of numbers under a photo: the level, the drink and the time.
 struct RecapPhotoStrip: View {
     let photo: MorningRecapContent.Model.Photo

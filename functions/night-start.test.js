@@ -1,8 +1,15 @@
 const {test} = require("node:test");
 const assert = require("node:assert/strict");
-const {isNewNight, FRESH_MS, COOLDOWN_MS} = require("./night-start");
+const {
+  isNewNight, notifyFriendsOfNight, FRESH_MS, COOLDOWN_MS,
+} = require("./night-start");
+const {memoryDb} = require("./testing/memory-db");
+const {Timestamp} = require("firebase-admin/firestore");
 
 const NOW = 1764000000000;
+const SHOWN = {
+  started_at: NOW, expires_at: Timestamp.fromMillis(NOW + 3600000),
+};
 const night = (overrides = {}) => ({
   started_at: NOW - 60000, last_drink_at: NOW - 60000, ...overrides,
 });
@@ -53,3 +60,82 @@ test("a night that began over six hours ago is not new", () => {
 test("the cooldown is twelve hours", () => {
   assert.equal(COOLDOWN_MS, 12 * 3600000);
 });
+
+test("friends keep the night in their bell, and older apps get today's push",
+    async () => {
+      const phone = (token, features) =>
+        ({token, environment: "production", features});
+      const db = memoryDb({
+        "public_profiles/A": {username: "alpha"},
+        "shared_nights/A": SHOWN,
+        "friendships/A/friends/new": {since: 1},
+        "friendships/A/friends/old": {since: 1},
+        "friendships/A/friends/off": {since: 1},
+        "friendships/A/friends/quiet": {since: 1},
+        "push_tokens/new": phone("n", ["nights", "activity", "inbox"]),
+        "push_tokens/old": phone("o", ["nights", "activity"]),
+        "push_tokens/off": phone("x", ["nights", "activity", "inbox"]),
+        "notification_prefs/off": {friend_nights: false},
+      });
+      const sent = {};
+      const outcome = await notifyFriendsOfNight({
+        db, uid: "A", startedAt: NOW, now: NOW,
+        send: async (_, token, payload) => {
+          sent[token] = payload;
+          return {status: 200};
+        },
+      });
+      assert.deepEqual(outcome, {sent: 2, skipped: null});
+      assert.deepEqual(sent.n, {
+        aps: {
+          "alert": {"loc-key": "push.night", "loc-args": ["alpha"]},
+          "sound": "default", "thread-id": `A_${NOW}`, "badge": 1,
+        },
+        route: "night", username: "alpha", item: `n_A_${NOW}`,
+        owner: "A", started_at: NOW,
+      });
+      assert.deepEqual(sent.o, {
+        aps: {
+          "alert": {body: "@alpha started a night"},
+          "sound": "default", "thread-id": `A_${NOW}`,
+        },
+        route: "thread", owner: "A", started_at: NOW,
+      });
+      const rows = [...db.store.keys()]
+          .filter((key) => key.startsWith("activity/")).sort();
+      // "quiet" never allowed notifications: the bell is all they have.
+      assert.deepEqual(rows, [
+        `activity/new/items/n_A_${NOW}`, `activity/quiet/items/n_A_${NOW}`,
+      ]);
+    });
+
+test("a night hidden before or while friends are told leaves no row",
+    async () => {
+      const seed = {
+        "public_profiles/A": {username: "alpha"},
+        "friendships/A/friends/B": {since: 1},
+        "push_tokens/B": {
+          token: "b", environment: "production", features: ["nights", "inbox"],
+        },
+      };
+      const rows = (db) => [...db.store.keys()]
+          .filter((key) => key.startsWith("activity/"));
+      const before = memoryDb(seed);
+      const send = async () => ({status: 200});
+      const tell = (db, send) => notifyFriendsOfNight(
+          {db, uid: "A", startedAt: NOW, now: NOW, send});
+      assert.deepEqual(await tell(before, send), {sent: 0, skipped: "gone"});
+      assert.deepEqual(rows(before), []);
+      // Shown again, it still has its one push to send.
+      assert.equal(before.store.has("night_start_pushes/A"), false);
+
+      const during = memoryDb({...seed, "shared_nights/A": SHOWN});
+      let had = [];
+      await tell(during, async () => {
+        had = rows(during);
+        during.store.delete("shared_nights/A");
+        return {status: 200};
+      });
+      assert.deepEqual(had, [`activity/B/items/n_A_${NOW}`]);
+      assert.deepEqual(rows(during), []);
+    });
