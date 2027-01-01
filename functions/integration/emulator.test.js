@@ -2185,6 +2185,10 @@ test("social: contacts on Social come back; others are nudged, not shown", async
   assert.deepEqual(results.map((r) => [r.uid, r.in_contacts]), [["B", true]]);
   assert.deepEqual(calls,
       [["B", "contact", "alice"], ["D", "contactNoProfile", "alice"]]);
+  // Only who has a profile has a bell, and it says who.
+  const row = (await db.doc("activity/B/items/k_A").get()).data();
+  assert.deepEqual([row.kind, row.from_name], ["contact", "alice"]);
+  assert.equal(await exists("activity/D/items/k_A"), false);
   // Nothing from the contact list is stored.
   const stored = JSON.stringify(
       (await db.collection("contact_nudges").get()).docs.map((d) => d.data()));
@@ -3952,6 +3956,8 @@ const nightPushes = async ({
   startedAt = NIGHT_AT, now = NIGHT_AT, result = {status: 200, reason: ""},
 } = {}) => {
   const sent = [];
+  await db.doc("shared_nights/A").set({started_at: startedAt,
+    expires_at: AdminTimestamp.fromMillis(now + 24 * 3600000)});
   const outcome = await nightStart.notifyFriendsOfNight({
     db, uid: "A", startedAt, now,
     send: async (environment, token, payload) => {
@@ -4327,7 +4333,8 @@ test("endIdleNights ends an idle night everywhere the app would, and " +
 // The callables that store each event write the rows. Here they run on the
 // emulator's Firestore: its real merges, transactions, collection-group
 // queries, count() and rules.
-const {activityBadge} = require("../activity");
+const activityRows = require("../activity");
+const {activityBadge, ROW_TTL_MS} = activityRows;
 // The ids of the rows in someone's bell, sorted.
 const bellRows = async (uid) =>
   (await db.collection(`activity/${uid}/items`).get()).docs
@@ -4398,16 +4405,16 @@ test("activity rules: only the owner reads, seen_at is the server's time, rows o
 test("activity: comments and reactions on a photo fill the owner's bell, and deleting them empties it", async () => {
   await commentsSetup();
   await seedPostedPhoto(P1, "A");
-  const night = (await db.doc("shared_nights/A").get()).data();
   const photoThread = `A_${T}_${P1}`;
   const photo = {
     thread: photoThread, owner: "A", owner_name: "alice", started_at: T,
     photo_id: P1, thumb_url: null, preview: null,
   };
-  // A stored row, with its TTL checked apart: the thread's own.
+  // A stored row, with its TTL checked apart: the photo's thread's.
+  const threadEnd = graceAfter((await db.doc("shared_nights/A").get()).data());
   const stored = async (path) => {
     const {expires_at: expiresAt, ...row} = (await db.doc(path).get()).data();
-    assert.equal(expiresAt.toMillis(), graceAfter(night));
+    assert.equal(expiresAt.toMillis(), threadEnd);
     return row;
   };
 
@@ -4453,6 +4460,27 @@ test("activity: comments and reactions on a photo fill the owner's bell, and del
   assert.equal((await db.collectionGroup("items").get()).size, 0);
 });
 
+test("activity: an expired night's rows stay a month without what was shared, and go with an account", async () => {
+  await commentsSetup();
+  await seedPostedPhoto(P1, "A");
+  const said = await commentOnPhoto("C", "nice one", 1000000);
+  await reactOnPhoto("B", "beer", P1, {now: 2000000});
+  const thread = `A_${T}_${P1}`;
+  await activityRows.retireItemsOfThread({db, thread});
+  const row = async (id) => (await db.doc(`activity/A/items/${id}`).get()).data();
+  const comment = await row(`c_${said.id}`);
+  assert.equal(comment.text, null);
+  assert.equal(comment.from_name, "carla");
+  assert.equal(comment.expires_at.toMillis(), 1000000 + ROW_TTL_MS);
+  const reaction = await row(`r_${thread}`);
+  assert.deepEqual(reaction.emojis, {});
+  assert.deepEqual(reaction.reactors, [{uid: "B", username: "bobby"}]);
+  assert.deepEqual(reaction.people, ["A", "B"]);
+  // B's account goes: the collection-group query on people finds the row.
+  await activityRows.deleteActivityOf({db, uid: "B"});
+  assert.deepEqual(await bellRows("A"), [`c_${said.id}`]);
+});
+
 test("activity: taking back the only water leaves the row with no water key", async () => {
   await commentsSetup();
   await seedPostedPhoto(P1, "A");
@@ -4479,20 +4507,20 @@ test("activity: accepting writes an accepted row; unfriending removes it", async
   const {calls, notify} = makeNotify();
   await call("sendFriendRequest", "A", {toUid: "B"}, notify);
   await call("respondToFriendRequest", "B", {fromUid: "A", accept: true}, notify);
-  // B accepted A's request: the row is in A's bell, for seven days.
+  // B accepted A's request: the row is in A's bell, for thirty days.
   const {at, expires_at: expiresAt, ...accepted} =
     (await db.doc("activity/A/items/a_B").get()).data();
   assert.deepEqual(accepted,
       {kind: "accepted", opened: false, from: "B", from_name: "bobby"});
   assert.equal(typeof at, "number");
-  assert.equal(expiresAt.toMillis(), at + 7 * 24 * 3600 * 1000);
+  assert.equal(expiresAt.toMillis(), at + ROW_TTL_MS);
   // Sending a request to someone who already sent one accepts it too.
   await call("sendFriendRequest", "C", {toUid: "A"}, notify);
   await call("sendFriendRequest", "A", {toUid: "C"}, notify);
   assert.equal((await db.doc("activity/C/items/a_A").get()).data().from_name,
       "alice");
-  assert.deepEqual(await bellRows("A"), ["a_B"]);
-  assert.deepEqual(await bellRows("B"), []);
+  assert.deepEqual(await bellRows("A"), ["a_B", "f_C"]);
+  assert.deepEqual(await bellRows("B"), ["f_A"]);
   assert.deepEqual(calls, [
     ["B", "request", "alice"], ["A", "accepted", "bobby", "B"],
     ["A", "request", "carla"], ["C", "accepted", "alice", "A"],
@@ -4500,7 +4528,8 @@ test("activity: accepting writes an accepted row; unfriending removes it", async
 
   // Unfriending takes the rows between those two, and only theirs.
   await call("removeFriend", "A", {friendUid: "B"}, notify);
-  assert.deepEqual(await bellRows("A"), []);
+  assert.deepEqual(await bellRows("A"), ["f_C"]);
+  assert.deepEqual(await bellRows("B"), []);
   assert.deepEqual(await bellRows("C"), ["a_A"]);
   await call("removeFriend", "C", {friendUid: "A"}, notify);
   assert.deepEqual(await bellRows("C"), []);
