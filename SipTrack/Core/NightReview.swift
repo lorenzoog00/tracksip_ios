@@ -31,6 +31,8 @@ struct NightReview {
     let showsCalories: Bool
     let ceiling: StoryCeiling
     let comparison: Comparison?
+    /// The logs the review reads, up to its end, and what the night carried over.
+    let log: NightLog
 
     var drinkCount: Int { NightStats.totalDrinks(entries) }
     /// Minutes from one drink to the next, on average (`NightStats.minutesPerDrink`).
@@ -39,11 +41,10 @@ struct NightReview {
     var standardDrinks: Double { BACCalculator.standardDrinks(alcoholGrams: alcoholGrams) }
     var peak: BACDataPoint? { NightStats.peak(timeline) }
     var path: BACPath { BACPath(timeline: timeline, start: event.startTime, end: end) }
-    /// The logs the review reads, up to its end.
-    var log: NightLog { NightLog(event: event, entries: entries, water: waters, food: foods) }
 
     init(event: NightEvent, entries: [DrinkEntry], waters: [WaterEntry], foods: [FoodEntry],
-         drinkTypes: [DrinkType], profile: UserProfile, previousEvents: [NightEvent], now: Date = .now) {
+         drinkTypes: [DrinkType], profile: UserProfile, previousEvents: [NightEvent],
+         carryOver: NightCarryOver = NightCarryOver(), now: Date = .now) {
         self.event = event
         let end = max(event.startTime, event.endTime ?? now)
         self.end = end
@@ -53,8 +54,8 @@ struct NightReview {
         self.waters = water
         let food = foods.filter { $0.eventId == event.id && $0.timestamp <= end }
         self.foods = food
-        self.timeline = NightStats.timeline(NightLog(event: event, entries: logged, water: water, food: food),
-                                            drinkTypes: drinkTypes, profile: profile)
+        self.log = NightLog(event: event, entries: logged, water: water, food: food, carryOver: carryOver)
+        self.timeline = NightStats.timeline(log, drinkTypes: drinkTypes, profile: profile)
         let doses = logged.map { (time: $0.timestamp, grams: Self.grams($0, drinkTypes: drinkTypes)) }.filter { $0.grams > 0 }
         self.dose = doses
         self.calories = NightStats.totalCalories(logged, drinkTypes: drinkTypes)

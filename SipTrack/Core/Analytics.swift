@@ -57,7 +57,7 @@ struct AnalyticsEngine {
         stats.avgDrinksPerNight = finished.isEmpty ? 0 : Double(stats.totalDrinks) / Double(finished.count)
         stats.totalAlcoholG = totalAlcoholG(relevant, drinkTypes: drinkTypes)
         stats.totalCalories = NightStats.totalCalories(relevant, drinkTypes: drinkTypes)
-        stats.avgMeanBAC = computeAvgMeanBAC(finished.map { NightLog($0, from: relevant, food: foods) }, drinkTypes: drinkTypes, profile: profile)
+        stats.avgMeanBAC = computeAvgMeanBAC(finished.map { NightLog($0, from: entries, food: foods, previous: events) }, drinkTypes: drinkTypes, profile: profile)
         stats.favoriteDrink = favoriteDrink(entries: relevant, drinkTypes: drinkTypes)
         stats.busiestDay = busiestDay(events: finished, entries: relevant)
         stats.avgMinutesPerDrink = avgMinutesPerDrink(events: finished, entries: relevant)
@@ -86,7 +86,7 @@ struct AnalyticsEngine {
         stats.avgDrinksPerNight = Double(stats.totalDrinks) / Double(finished.count)
         stats.totalAlcoholG = totalAlcoholG(relevant, drinkTypes: drinkTypes)
         stats.totalCalories = NightStats.totalCalories(relevant, drinkTypes: drinkTypes)
-        stats.avgMeanBAC = computeAvgMeanBAC(finished.map { NightLog($0, from: relevant, food: foods) }, drinkTypes: drinkTypes, profile: profile)
+        stats.avgMeanBAC = computeAvgMeanBAC(finished.map { NightLog($0, from: entries, food: foods, previous: events) }, drinkTypes: drinkTypes, profile: profile)
         stats.favoriteDrink = favoriteDrink(entries: relevant, drinkTypes: drinkTypes)
         stats.recordNight = recordNight(events: finished, entries: relevant)
         stats.drinksByType = drinksByType(entries: relevant, drinkTypes: drinkTypes)
@@ -114,7 +114,7 @@ struct AnalyticsEngine {
         stats.totalAlcoholG = totalAlcoholG(relevant, drinkTypes: drinkTypes)
         stats.totalCalories = NightStats.totalCalories(relevant, drinkTypes: drinkTypes)
         stats.drinksByType = drinksByType(entries: relevant, drinkTypes: drinkTypes)
-        stats.avgMeanBAC = computeAvgMeanBAC(finished.map { NightLog($0, from: relevant, food: foods) }, drinkTypes: drinkTypes, profile: profile)
+        stats.avgMeanBAC = computeAvgMeanBAC(finished.map { NightLog($0, from: entries, food: foods, previous: events) }, drinkTypes: drinkTypes, profile: profile)
 
         let dayMap: [(String, Int)] = [
             ("Mon", 2), ("Tue", 3), ("Wed", 4), ("Thu", 5),

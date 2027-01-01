@@ -1,16 +1,49 @@
 import Foundation
 
+/// What the body is still working through when a night starts: the same account's drinks and
+/// food from the `hours` before it, which is as long as a night's alcohol lasts. A night after
+/// another inherits the level it left; what it carries counts towards the BAC alone, never
+/// towards the night's drinks, calories or log.
+struct NightCarryOver {
+    static let hours = 12.0
+    var drinks: [DrinkEntry] = []
+    var food: [FoodEntry] = []
+}
+
+extension NightCarryOver {
+    init(before event: NightEvent, previous nights: [NightEvent], entries: [DrinkEntry], food: [FoodEntry]) {
+        let ids: Set<String> = Set(nights.filter { $0.id != event.id && $0.userId == event.userId }.map(\.id))
+        let window: Range<Date> = event.startTime.addingTimeInterval(-Self.hours * 3600)..<event.startTime
+        func carried(_ eventId: String, _ time: Date) -> Bool { ids.contains(eventId) && window.contains(time) }
+        // "I've just eaten" is declared on a night, not logged as food, so it travels as a meal.
+        let declared = nights.compactMap { night -> FoodEntry? in
+            guard ids.contains(night.id), let state = night.stomachState, state != .empty else { return nil }
+            return FoodEntry(id: "stomach-\(night.id)", eventId: night.id, type: state,
+                             timestamp: night.stomachStateTimestamp ?? night.startTime)
+        }
+        self.drinks = entries.filter { carried($0.eventId, $0.timestamp) }
+        self.food = food.filter { carried($0.eventId, $0.timestamp) } + declared.filter { $0.timestamp < window.upperBound }
+    }
+}
+
 /// One night's logs, as the night's calculations read them.
 struct NightLog {
     let event: NightEvent
     let entries: [DrinkEntry]
     let water: [WaterEntry]
     let food: [FoodEntry]
+    var carryOver = NightCarryOver()
 
     /// What was in the stomach when the night started: empty unless the night says otherwise.
     var stomachState: StomachState { event.stomachState ?? .empty }
     /// When that stomach state was set: the night's start unless the night says otherwise.
     var stomachStateTimestamp: Date { event.stomachStateTimestamp ?? event.startTime }
+
+    /// Everything behind the night's level, in time order: what it carried over, then its own.
+    var bacEntries: [DrinkEntry] { carryOver.drinks + entries }
+    var bacFood: [FoodEntry] { carryOver.food + food }
+    /// Where the night's own curve begins, so a carried-over peak belongs to the night before.
+    var curveStart: Date? { carryOver.drinks.isEmpty ? nil : event.startTime }
 
     /// The same night with one more `dtId` logged at `time`, for the numbers before a drink.
     func adding(_ dtId: String, volumeOverrideMl: Double?, at time: Date) -> NightLog {
@@ -18,20 +51,23 @@ struct NightLog {
             id: "__projected__", eventId: event.id, drinkTypeId: dtId, timestamp: time,
             quantity: 1, comment: nil, volumeOverrideMl: volumeOverrideMl, abvOverride: nil
         )
-        return NightLog(event: event, entries: entries + [drink], water: water, food: food)
+        return NightLog(event: event, entries: entries + [drink], water: water, food: food, carryOver: carryOver)
     }
 
     /// The same night without its last drink, for the numbers just before it.
     var withoutLastDrink: NightLog {
-        NightLog(event: event, entries: Array(entries.dropLast()), water: water, food: food)
+        NightLog(event: event, entries: Array(entries.dropLast()), water: water, food: food, carryOver: carryOver)
     }
 }
 
 extension NightLog {
-    /// The night's own logs, picked out of everyone's.
-    init(_ event: NightEvent, from entries: [DrinkEntry], water: [WaterEntry] = [], food: [FoodEntry] = []) {
+    /// The night's own logs, picked out of everyone's, with what it carried over from the
+    /// account's `previous` nights.
+    init(_ event: NightEvent, from entries: [DrinkEntry], water: [WaterEntry] = [], food: [FoodEntry] = [],
+         previous nights: [NightEvent] = []) {
         self.init(event: event, entries: entries.filter { $0.eventId == event.id },
-                  water: water.filter { $0.eventId == event.id }, food: food.filter { $0.eventId == event.id })
+                  water: water.filter { $0.eventId == event.id }, food: food.filter { $0.eventId == event.id },
+                  carryOver: NightCarryOver(before: event, previous: nights, entries: entries, food: food))
     }
 }
 
@@ -41,9 +77,9 @@ enum NightStats {
     /// BAC at `time`, with the night's food and stomach.
     static func currentBAC(_ log: NightLog, drinkTypes: [DrinkType], profile: UserProfile, asOf time: Date = .now) -> Double {
         BACCalculator.currentBAC(
-            entries: log.entries, waterEntries: log.water, drinkTypes: drinkTypes, profile: profile,
+            entries: log.bacEntries, waterEntries: log.water, drinkTypes: drinkTypes, profile: profile,
             eventStart: log.event.startTime, stomachState: log.stomachState,
-            stomachStateTimestamp: log.stomachStateTimestamp, foodEntries: log.food, asOf: time
+            stomachStateTimestamp: log.stomachStateTimestamp, foodEntries: log.bacFood, asOf: time
         )
     }
 
@@ -62,9 +98,9 @@ enum NightStats {
     /// The night's whole BAC curve, past and ahead, with its food and stomach.
     static func timeline(_ log: NightLog, drinkTypes: [DrinkType], profile: UserProfile) -> [BACDataPoint] {
         BACCalculator.bacTimeline(
-            entries: log.entries, drinkTypes: drinkTypes, profile: profile,
+            entries: log.bacEntries, drinkTypes: drinkTypes, profile: profile,
             eventStart: log.event.startTime, stomachState: log.stomachState,
-            stomachStateTimestamp: log.stomachStateTimestamp, foodEntries: log.food
+            stomachStateTimestamp: log.stomachStateTimestamp, foodEntries: log.bacFood, from: log.curveStart
         )
     }
 
@@ -79,6 +115,7 @@ enum NightStats {
         return WarningContext(
             currentBAC: bac,
             previousBAC: previousBAC,
+            isFirstDrink: log.entries.count == 1,
             drivingMode: log.event.drivingMode,
             bacLimit: bacLimit,
             drinksLastHour: BACCalculator.drinksInLastHour(entries: log.entries),
@@ -107,17 +144,18 @@ enum NightStats {
         removing id: String, _ log: NightLog, drinkTypes: [DrinkType], profile: UserProfile, now: Date
     ) -> BACRemovalImpact {
         BACCalculator.removalImpact(
-            removing: id, entries: log.entries, drinkTypes: drinkTypes, profile: profile,
+            removing: id, entries: log.bacEntries, drinkTypes: drinkTypes, profile: profile,
             eventStart: log.event.startTime, stomachState: log.stomachState,
-            stomachStateTimestamp: log.stomachStateTimestamp, foodEntries: log.food, asOf: now
+            stomachStateTimestamp: log.stomachStateTimestamp, foodEntries: log.bacFood, asOf: now
         )
     }
 
     /// What each drink adds to the night's curve, by drink id.
     static func drinkContributions(_ log: NightLog, drinkTypes: [DrinkType], profile: UserProfile) -> [String: Double] {
         BACCalculator.drinkContributions(
-            entries: log.entries, drinkTypes: drinkTypes, profile: profile, eventStart: log.event.startTime,
-            stomachState: log.stomachState, stomachStateTimestamp: log.stomachStateTimestamp, foodEntries: log.food
+            entries: log.bacEntries, drinkTypes: drinkTypes, profile: profile, eventStart: log.event.startTime,
+            stomachState: log.stomachState, stomachStateTimestamp: log.stomachStateTimestamp,
+            foodEntries: log.bacFood, scoring: Set(log.entries.map(\.id))
         )
     }
 
@@ -126,9 +164,9 @@ enum NightStats {
     static func meanBAC(_ log: NightLog, drinkTypes: [DrinkType], profile: UserProfile) -> Double {
         guard let end = log.event.endTime else { return 0 }
         return BACCalculator.meanBACForEvent(
-            entries: log.entries, drinkTypes: drinkTypes, profile: profile, eventStart: log.event.startTime,
+            entries: log.bacEntries, drinkTypes: drinkTypes, profile: profile, eventStart: log.event.startTime,
             eventEnd: end, stomachState: log.stomachState, stomachStateTimestamp: log.stomachStateTimestamp,
-            foodEntries: log.food
+            foodEntries: log.bacFood
         )
     }
 

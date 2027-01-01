@@ -125,12 +125,19 @@ struct SipTrackApp: App {
 }
 
 extension LiveActivityActions {
-    /// Leaves "Red Wine added" on the card for a few seconds, then clears it.
-    /// iOS keeps the background launch alive while an intent runs, so waiting
-    /// here is what lets the message go away without the app being opened.
-    static func showActionBriefly() async {
-        try? await Task.sleep(for: .seconds(5))
-        await LiveActivityManager.shared.clearAction()
+    /// Ends a lock-screen tap as soon as the card shows it. Behind it, with the app held
+    /// awake, "Red Wine added" goes after a few seconds and the push server hears of the
+    /// change. The message never waits for the server: with a bad signal iOS suspended the
+    /// app first, and the message stayed on the card.
+    static func finishTap() async {
+        let hold = BackgroundHold("Finishing a lock-screen tap")
+        await LiveActivityManager.shared.waitForCard()
+        Task {
+            try? await Task.sleep(for: .seconds(5))
+            await LiveActivityManager.shared.clearAction()
+            await LiveActivityManager.shared.finishSync()
+            hold.end()
+        }
     }
 }
 

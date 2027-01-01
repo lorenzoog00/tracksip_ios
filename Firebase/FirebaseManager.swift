@@ -1112,7 +1112,8 @@ final class FirebaseManager: ObservableObject {
         if let token { data["token"] = token }
         if let template { data["template"] = template }
         do {
-            _ = try await callFunction("syncLiveActivity", data: data)
+            // Short: a lock-screen tap has about 30 s of background, enough for two tries.
+            _ = try await callFunction("syncLiveActivity", data: data, timeout: 12)
             return true
         } catch {
             #if DEBUG
@@ -1188,11 +1189,11 @@ final class FirebaseManager: ObservableObject {
     /// and a non-fatal named after the function, with its code (`shouldReportCallFailure`).
     private func callFunction(
         _ name: String, data: [String: Any], idToken: String? = nil,
-        forcingTokenRefresh: Bool = false
+        forcingTokenRefresh: Bool = false, timeout: TimeInterval = 130
     ) async throws -> [String: Any] {
         do {
             return try await performCall(name, data: data, idToken: idToken,
-                                         forcingTokenRefresh: forcingTokenRefresh)
+                                         forcingTokenRefresh: forcingTokenRefresh, timeout: timeout)
         } catch {
             if Self.shouldReportCallFailure(function: name, data: data, error: error) {
                 monitoring.event(Self.callFailedEvent(function: name, error: error))
@@ -1203,12 +1204,14 @@ final class FirebaseManager: ObservableObject {
     }
 
     /// Not the camera's warm-up, which would drown the real failures, nor a call the app
-    /// itself gave up on, nor one made with the phone offline: nobody can fix those.
+    /// itself gave up on, nor one made with the phone offline, nor a lock-screen sync on a bad
+    /// signal, which is tried again: nobody can fix those.
     nonisolated static func shouldReportCallFailure(function: String, data: [String: Any], error: Error) -> Bool {
         if function == "postNightPhoto", data["warm"] != nil { return false }
         if error is CancellationError { return false }
         let error = error as NSError
         guard error.domain == NSURLErrorDomain else { return true }
+        if function == "syncLiveActivity", error.code == NSURLErrorTimedOut { return false }
         return error.code != NSURLErrorCancelled && error.code != NSURLErrorNotConnectedToInternet
     }
 
@@ -1224,7 +1227,7 @@ final class FirebaseManager: ObservableObject {
 
     private func performCall(
         _ name: String, data: [String: Any], idToken: String?,
-        forcingTokenRefresh: Bool
+        forcingTokenRefresh: Bool, timeout: TimeInterval
     ) async throws -> [String: Any] {
         guard let project = appCheck.projectID,
               let url = URL(string: "https://us-central1-\(project).cloudfunctions.net/\(name)") else {
@@ -1242,7 +1245,7 @@ final class FirebaseManager: ObservableObject {
             token = try await user.getIDToken(forcingRefresh: forcingTokenRefresh)
         }
         let appCheckHeader = try await appCheckToken()
-        var request = URLRequest(url: url, timeoutInterval: 130)
+        var request = URLRequest(url: url, timeoutInterval: timeout)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")

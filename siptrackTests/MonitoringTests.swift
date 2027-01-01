@@ -126,6 +126,8 @@ struct MonitoringTests {
             function: "claimUsername", data: [:], error: URLError(.cancelled)))
         #expect(!FirebaseManager.shouldReportCallFailure(
             function: "claimUsername", data: [:], error: URLError(.notConnectedToInternet)))
+        #expect(!FirebaseManager.shouldReportCallFailure(
+            function: "syncLiveActivity", data: [:], error: URLError(.timedOut)))
         #expect(FirebaseManager.shouldReportCallFailure(
             function: "claimUsername", data: [:], error: URLError(.timedOut)))
     }

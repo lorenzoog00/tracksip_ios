@@ -243,7 +243,8 @@ struct BACCalculator {
         foodEntries: [FoodEntry],
         until: Date?,
         sampleSeconds: TimeInterval = 300,
-        excludingId: String? = nil
+        excludingId: String? = nil,
+        samplesFrom: Date? = nil
     ) -> [BACDataPoint] {
         let weightKg = profile.weightKg, r = profileR(profile: profile)
         guard weightKg > 0, r > 0 else { return [] }
@@ -313,11 +314,15 @@ struct BACCalculator {
         let sampleH = sampleSeconds / 3600
         var nextSample = 0.0
         var out: [BACDataPoint] = []
+        // A night's curve, and so its peak, starts at `samplesFrom`: what it carries is level.
+        func emit(_ hours: Double, _ bac: Double) {
+            let date = firstTs.addingTimeInterval(hours * 3600)
+            if date >= samplesFrom ?? .distantPast { out.append(BACDataPoint(date: date, bac: bac)) }
+        }
 
         while tH <= endHours + 1e-9 {
             if tH + 1e-9 >= nextSample {
-                let shown = c < bacFloor ? 0 : c
-                out.append(BACDataPoint(date: firstTs.addingTimeInterval(tH * 3600), bac: shown))
+                emit(tH, c < bacFloor ? 0 : c)
                 nextSample += sampleH
             }
             if let u = untilHours, tH + 1e-9 >= u { break }
@@ -341,7 +346,7 @@ struct BACCalculator {
             // floor-only test would truncate the curve at the first minute. M-M elimination
             // decays asymptotically and never reaches exactly 0, hence the floor.
             if dCin < 1e-9, c < bacFloor, tH > lastStart {
-                out.append(BACDataPoint(date: firstTs.addingTimeInterval(tH * 3600), bac: 0))
+                emit(tH, 0)
                 break
             }
         }
@@ -349,7 +354,7 @@ struct BACCalculator {
         // the loop exits before sampling the post-step `c`. Emit a trailing point so
         // the live BAC meter shows a nonzero value immediately rather than 0.
         if let u = untilHours, c > bacFloor, (out.last?.bac ?? 0) < bacFloor {
-            out.append(BACDataPoint(date: firstTs.addingTimeInterval(u * 3600), bac: c))
+            emit(u, c)
         }
         return out
     }
@@ -361,13 +366,14 @@ struct BACCalculator {
         eventStart: Date,
         stomachState: StomachState = .empty,
         stomachStateTimestamp: Date? = nil,
-        foodEntries: [FoodEntry] = []
+        foodEntries: [FoodEntry] = [],
+        from samplesFrom: Date? = nil
     ) -> [BACDataPoint] {
         integrateBAC(
             entries: entries, drinkTypes: drinkTypes, profile: profile,
             stomachState: stomachState,
             stomachStateTimestamp: stomachStateTimestamp ?? eventStart,
-            foodEntries: foodEntries, until: nil, sampleSeconds: 300
+            foodEntries: foodEntries, until: nil, sampleSeconds: 300, samplesFrom: samplesFrom
         )
     }
 
@@ -383,7 +389,8 @@ struct BACCalculator {
         eventStart: Date,
         stomachState: StomachState = .empty,
         stomachStateTimestamp: Date? = nil,
-        foodEntries: [FoodEntry] = []
+        foodEntries: [FoodEntry] = [],
+        scoring scored: Set<String>? = nil
     ) -> [String: Double] {
         guard !entries.isEmpty, profile.weightKg > 0 else { return [:] }
         func curve(excluding id: String?) -> [Double] {
@@ -397,7 +404,7 @@ struct BACCalculator {
         }
         let full = curve(excluding: nil)
         var out: [String: Double] = [:]
-        for e in entries {
+        for e in entries where scored?.contains(e.id) ?? true {
             let without = curve(excluding: e.id)
             var maxDelta = 0.0
             for (i, b) in full.enumerated() {
@@ -519,19 +526,13 @@ struct BACCalculator {
 
     // MARK: - Hydration (UI/coaching only — does NOT modify BAC)
 
-    static func computeHydrationRatio(waterEntries: [WaterEntry], drinkCount: Int) -> Double {
-        guard drinkCount > 0 else { return 0 }
-        let glasses = waterEntries.reduce(0.0) { $0 + $1.volumeMl } / 250.0
-        return glasses / Double(drinkCount)
-    }
-
     enum HydrationLevel: String {
         case none = "none", behind = "behind", balanced = "balanced", great = "great"
     }
 
     static func hydrationLevel(waterEntries: [WaterEntry], drinkCount: Int) -> HydrationLevel {
         guard drinkCount > 0 else { return .none }
-        let ratio = computeHydrationRatio(waterEntries: waterEntries, drinkCount: drinkCount)
+        let ratio = waterEntries.reduce(0.0) { $0 + $1.volumeMl } / 250.0 / Double(drinkCount)
         if ratio <= 0 { return .none }
         if ratio < 0.85 { return .behind }
         if ratio < 1.25 { return .balanced }
@@ -635,7 +636,10 @@ struct BACCalculator {
         let empty = kinetics(for: .empty)
 
         func resolved(state: StomachState, since: Date) -> (kA: Double, fpm: Double) {
-            let minutes = max(0, drinkTime.timeIntervalSince(since) / 60)
+            // A state declared after the drink — the night's own, for one carried over from
+            // the night before — never slowed it down.
+            guard drinkTime >= since else { return (empty.kAPerHour, empty.firstPassFraction) }
+            let minutes = drinkTime.timeIntervalSince(since) / 60
             let weight  = max(0.0, 1.0 - minutes / stomachDecayMinutes)
             let k       = kinetics(for: state)
             let kA  = empty.kAPerHour         * (1 - weight) + k.kAPerHour         * weight

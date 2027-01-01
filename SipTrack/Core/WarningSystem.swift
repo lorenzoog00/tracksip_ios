@@ -17,6 +17,8 @@ struct DrinkWarning: Identifiable {
 struct WarningContext {
     let currentBAC: Double
     let previousBAC: Double
+    /// The night's first drink: a night that starts over the limit has no crossing to catch.
+    var isFirstDrink = false
     let drivingMode: Bool
     let bacLimit: Double
     let drinksLastHour: Int
@@ -34,7 +36,7 @@ func buildWarnings(context: WarningContext) -> [DrinkWarning] {
     // Driving limit crossed — always warn, even if notifications are off
     if context.drivingMode {
         let limit = BACCalculator.drivingThreshold(limit: context.bacLimit)
-        if context.previousBAC < limit && context.currentBAC >= limit {
+        if context.currentBAC >= limit, context.previousBAC < limit || context.isFirstDrink {
             warnings.append(DrinkWarning(
                 kind: .bacExceeded,
                 title: String(localized: "Do Not Drive"),

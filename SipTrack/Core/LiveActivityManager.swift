@@ -20,6 +20,39 @@ nonisolated struct LockScreenMessage {
     }
 }
 
+/// The calls to the push server, one at a time. Each carries the whole state, so one that a
+/// newer one overtook while it waited is never sent: several taps with a bad signal leave one
+/// call waiting, not a line of them. A call says whether the server took it.
+@MainActor
+final class LatestCallQueue {
+    typealias Call = @MainActor () async -> Bool
+    private var last: Task<Void, Never>?
+    private var newest = 0
+    /// The newest call, when it failed: an older state is never sent again.
+    private var failed: Call?
+
+    func send(_ call: @escaping Call) {
+        newest += 1
+        failed = nil
+        let number = newest
+        let previous = last
+        last = Task {
+            await previous?.value
+            guard number == newest else { return }
+            let taken = await call()
+            if !taken, number == newest { failed = call }
+        }
+    }
+
+    /// Waits for the newest call, and makes it once more if it failed.
+    func finish() async {
+        await last?.value
+        guard let failed else { return }
+        send(failed)
+        await last?.value
+    }
+}
+
 @MainActor
 final class LiveActivityManager {
 
@@ -53,7 +86,7 @@ final class LiveActivityManager {
         ].joined(separator: "|")
     }
     private var pendingUpdate: Task<Void, Never>?
-    private var pendingSync: Task<Void, Never>?
+    private let syncs = LatestCallQueue()
 
     /// Title for an alert on the next update, set by a lock-screen button.
     private var pendingAlert: String?
@@ -179,13 +212,12 @@ final class LiveActivityManager {
         await activity.update(ActivityContent(state: state, staleDate: Date().addingTimeInterval(600)))
     }
 
-    /// Waits for the last lock-screen update and server sync to finish. A
-    /// lock-screen button runs in a background launch that iOS ends as soon as
-    /// the intent returns, so the intent waits on this first.
-    func flush() async {
-        await pendingUpdate?.value
-        await pendingSync?.value
-    }
+    /// Waits until the last update is on the card. Never waits for the server.
+    func waitForCard() async { await pendingUpdate?.value }
+
+    /// Waits until the push server has the last state, asking twice: with the phone locked
+    /// nothing else tries again, and its next push would put the old count back on the card.
+    func finishSync() async { await syncs.finish() }
 
     private func observePushToken(_ activity: Activity<SipTrackActivityAttributes>) {
         guard observedTokenFor != activity.id else { return }
@@ -212,17 +244,18 @@ final class LiveActivityManager {
         // sync while this one is in flight; a failure clears it to retry.
         let key = Self.contentKey(template)
         syncedContentKey = key
-        let previous = pendingSync
-        pendingSync = Task { [weak self] in
-            await previous?.value
+        syncs.send { [weak self] in
             let ok = await FirebaseManager.shared.syncLiveActivity(
                 token: token, template: templateJSON, samples: samples
             )
             if ok {
                 self?.syncedToken = token
+                // Cleared if this is the second try.
+                if self?.syncedContentKey == nil { self?.syncedContentKey = key }
             } else if self?.syncedContentKey == key {
                 self?.syncedContentKey = nil
             }
+            return ok
         }
     }
 
@@ -233,10 +266,8 @@ final class LiveActivityManager {
         syncedToken = nil
         syncedContentKey = nil
         guard wasSynced else { return }
-        let previous = pendingSync
-        pendingSync = Task {
-            await previous?.value
-            _ = await FirebaseManager.shared.syncLiveActivity(token: nil, template: nil, samples: [])
+        syncs.send {
+            await FirebaseManager.shared.syncLiveActivity(token: nil, template: nil, samples: [])
         }
     }
 
