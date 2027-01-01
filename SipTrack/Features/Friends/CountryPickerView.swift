@@ -31,8 +31,7 @@ struct CountryPickerView: View {
                             .foregroundStyle(DSColor.textSecondary)
                         if country.region == selected {
                             Image(systemName: "checkmark")
-                                .dsText(.footnote, weight: .semibold)
-                                .foregroundStyle(DSColor.accent)
+                                .dsText(.footnote, weight: .semibold, color: DSColor.accent)
                         }
                     }
                     .contentShape(Rectangle())
@@ -49,13 +48,7 @@ struct CountryPickerView: View {
                 }
             }
             .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Country or code")
-            .navigationTitle("Country")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
-                }
-            }
+            .dsSheetHeader("Country") { dismiss() }
         }
     }
 }

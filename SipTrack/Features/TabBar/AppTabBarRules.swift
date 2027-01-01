@@ -276,29 +276,3 @@ nonisolated struct AppTabBarClaims: Equatable {
         keys.remove(key)
     }
 }
-
-/// When a screen's claim goes after the screen has left. A full-screen cover going over a
-/// screen counts as leaving it, and the night camera's cover closes back onto the night
-/// screen: the bar must not come up under the camera and drop again as it closes, moving the
-/// night screen under it. So a night camera on screen holds the claim, and it goes `grace`
-/// after its screen left or a camera was last seen. The screen coming back claims again
-/// before then; Back brings the bar a moment after the night screen has gone.
-nonisolated struct AppTabBarRelease: Equatable {
-    /// Past a cover's closing, short enough that Back brings the bar straight away.
-    static let grace: TimeInterval = 0.3
-
-    /// The last time the claim was known to be needed.
-    private(set) var lastNeeded: Date
-
-    init(leftAt: Date) {
-        lastNeeded = leftAt
-    }
-
-    mutating func isOver(cameraShowing: Bool, now: Date) -> Bool {
-        if cameraShowing {
-            lastNeeded = now
-            return false
-        }
-        return now.timeIntervalSince(lastNeeded) >= Self.grace
-    }
-}

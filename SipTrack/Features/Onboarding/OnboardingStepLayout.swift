@@ -132,10 +132,8 @@ struct OnboardingProgressBar: View {
 extension View {
     /// A field of a first-time step: a line on a surface, as tall as a button.
     func onboardingField(invalid: Bool = false) -> some View {
-        dsText(.headline, weight: .regular)
-            .foregroundStyle(DSColor.textPrimary)
-            .padding(.horizontal, DSSpacing.m)
-            .padding(.vertical, DSSpacing.s)
+        dsText(.headline, weight: .regular, color: DSColor.textPrimary)
+            .dsInset()
             .frame(maxWidth: .infinity, minHeight: DSSize.button, alignment: .leading)
             .background(DSColor.surface, in: RoundedRectangle(cornerRadius: DSRadius.control, style: .continuous))
             .overlay {
@@ -193,8 +191,7 @@ struct OnboardingTextButton: View {
     var body: some View {
         Button(action: action) {
             LoadingTitle(title: title, isLoading: isLoading, spinner: DSColor.textSecondary)
-                .dsText(.body, weight: .medium)
-                .foregroundStyle(DSColor.textSecondary)
+                .dsText(.body, weight: .medium, color: DSColor.textSecondary)
                 .multilineTextAlignment(.center)
                 .frame(maxWidth: .infinity, minHeight: DSSize.touchTarget)
                 .contentShape(Rectangle())
@@ -234,8 +231,7 @@ struct OnboardingFieldNote: View {
 
     var body: some View {
         Text(text)
-            .dsText(.footnote)
-            .foregroundStyle(color)
+            .dsText(.footnote, color: color)
             .fixedSize(horizontal: false, vertical: true)
     }
 }

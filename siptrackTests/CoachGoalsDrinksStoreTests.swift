@@ -68,6 +68,7 @@ struct CoachStoreTests {
         var nights: [NightEvent] = []
         var entries: [DrinkEntry] = []
         var food: [FoodEntry] = []
+        var water: [WaterEntry] = []
         var profile = UserProfile()
         var uid: String? = "me"
         var errors: [String] = []
@@ -75,7 +76,8 @@ struct CoachStoreTests {
 
         /// The night's logs, as `NightStore.log(for:)` gives them.
         func log(_ night: NightEvent) -> NightLog {
-            NightLog(event: night, entries: entries.filter { $0.eventId == night.id }, water: [],
+            NightLog(event: night, entries: entries.filter { $0.eventId == night.id },
+                     water: water.filter { $0.eventId == night.id },
                      food: food.filter { $0.eventId == night.id })
         }
     }
@@ -208,6 +210,81 @@ struct CoachStoreTests {
         let data = try #require(service.requests.first?.data["request_data"] as? [String: Any])
         #expect(data["peakBac"] as? Double == withFood)
         #expect(data["avgBacPerNight"] as? Double == withFood)
+    }
+
+    /// A named night with `drinks`, ten minutes apart, and `glasses` of water.
+    private func night(_ name: String, on start: Date, drinks: [String], glasses: Int = 0, limit: Double? = nil) {
+        night(name, on: start)
+        world.nights[world.nights.count - 1].name = name
+        world.nights[world.nights.count - 1].drivingMode = limit != nil
+        world.nights[world.nights.count - 1].bacLimit = limit
+        world.entries.removeAll { $0.eventId == name }
+        world.entries += drinks.enumerated().map { index, drink in
+            DrinkEntry(id: "\(name)-\(index)", eventId: name, drinkTypeId: drink,
+                       timestamp: start.addingTimeInterval(Double(index + 1) * 600), quantity: 1)
+        }
+        world.water += (0..<glasses).map {
+            WaterEntry(id: "\(name)-w\($0)", eventId: name, timestamp: start.addingTimeInterval(Double($0) * 900), volumeMl: 250)
+        }
+    }
+
+    /// What the report asked for in `type` was sent.
+    private func sentData(_ type: String) async throws -> [String: Any] {
+        coach().checkAndGenerateAutoReports(now: now)
+        await eventually { service.requests.contains { $0.data["type"] as? String == type } }
+        let request = try #require(service.requests.first { $0.data["type"] as? String == type })
+        return try #require(request.data["request_data"] as? [String: Any])
+    }
+
+    @Test func aWeeksReportSendsItsTotals() async throws {
+        world.profile.heightCm = 180
+        world.profile.weightKg = 81
+        night("Quiet", on: Self.day(9, hour: 19), drinks: ["beer"], glasses: 3)
+        night("Long", on: Self.day(11, hour: 19), drinks: ["beer", "beer", "tequila"], glasses: 1, limit: 0.01)
+        // The week before and this one stay out.
+        night("Before", on: Self.day(5, hour: 19), drinks: ["beer"])
+        night("After", on: Self.day(14, hour: 19), drinks: ["beer"])
+        let data = try await sentData("weekly")
+        #expect(data["nightCount"] as? Int == 2)
+        #expect(data["weekStart"] as? String == "Dec 7")
+        #expect(data["weekEnd"] as? String == "Dec 13")
+        #expect(data["totalWater"] as? Int == 4)
+        #expect(data["drivingNights"] as? Int == 1)
+        #expect(data["drivingExceededBACLimit"] as? Int == 1)
+        #expect(data["peakBacNight"] as? String == "Long")
+        #expect(data["highestAlcoholNight"] as? String == "Long")
+        #expect(data["bestBehaviorType"] as? String == "hydration")
+        #expect(data["bestBehaviorNight"] as? String == "Quiet")
+        #expect(data["bestBehaviorDetail"] as? String == "3 glasses of water")
+        #expect(data["userBMI"] as? String == "25.0")
+    }
+
+    @Test func aWeekWithoutWaterPraisesItsLowestPeak() async throws {
+        night("Quiet", on: Self.day(9, hour: 19), drinks: ["beer"])
+        night("Long", on: Self.day(11, hour: 19), drinks: ["beer", "beer", "tequila"])
+        let data = try await sentData("weekly")
+        #expect(data["bestBehaviorType"] as? String == "pace")
+        #expect(data["bestBehaviorNight"] as? String == "Quiet")
+    }
+
+    @Test func aMonthsReportSendsItsWeeksAndHabits() async throws {
+        night("October", on: Self.day(10, month: 10, hour: 19), drinks: ["beer"])
+        night("First", on: Self.day(3, month: 11, hour: 19), drinks: ["beer"])
+        // Two nights that began the same day leave 28 sober days of 30.
+        night("Lunch", on: Self.day(20, month: 11, hour: 13), drinks: ["beer", "tequila"])
+        night("Dinner", on: Self.day(20, month: 11, hour: 19), drinks: ["red-wine", "mezcal"])
+        let data = try await sentData("monthly")
+        #expect(data["monthName"] as? String == "November")
+        #expect(data["year"] as? String == "2026")
+        #expect(data["nightCount"] as? Int == 3)
+        #expect(data["prevMonthNightCount"] as? Int == 1)
+        #expect(data["soberDays"] as? Int == 28)
+        #expect(data["bestMonthNight"] as? String == "First")
+        // Every drink of these three-hour nights is in the first half.
+        #expect(data["signatureMove"] as? String == "front_loads")
+        let weeks = try #require(data["weekBreakdowns"] as? [[String: Any]])
+        #expect(weeks.map { $0["nights"] as? Int } == [1, 0, 2, 0, 0])
+        #expect(weeks[1]["peakBac"] as? Double == 0)
     }
 
     @Test func aReportThatNeverArrivesIsMarkedFailed() async {

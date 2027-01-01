@@ -18,17 +18,14 @@ struct DSPickerRow<Value: Hashable>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: DSSpacing.xs) {
             Text(title)
-                .dsText(.body, weight: .medium)
-                .foregroundStyle(DSColor.textPrimary)
+                .dsText(.body, weight: .medium, color: DSColor.textPrimary)
             DSSegmentedControl(selection: $selection, segments: segments)
             if let note {
                 Text(note)
-                    .dsText(.footnote)
-                    .foregroundStyle(DSColor.textSecondary)
+                    .dsText(.footnote, color: DSColor.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
-        .padding(.horizontal, DSSpacing.m)
-        .padding(.vertical, DSSpacing.s)
+        .dsInset()
     }
 }

@@ -92,36 +92,6 @@ nonisolated struct ToastInsets: Equatable {
     }
 }
 
-/// When a screen's toast claim goes after the screen has left. A full-screen cover going over
-/// a screen counts as leaving it, and the night camera's cover closes the moment a shot is
-/// taken, with "Posted · Undo" coming up as it slides away. A claim given up under the camera
-/// only came back once the cover had gone, so the toast started at the bottom, over End Night,
-/// and jumped up. So the claim stays while a night camera is on screen, and for `grace` after
-/// its screen left or a camera was last seen, which outlasts the cover's closing slide. The
-/// screen coming back claims again before then; only a screen that really went loses it.
-nonisolated struct ToastClaimRelease: Equatable {
-    /// How long a claim outlives its screen, or the camera that covered it.
-    static let grace: TimeInterval = 1
-
-    /// The last time the claim was known to be needed: its screen leaving, or a night camera
-    /// seen on screen since.
-    private(set) var lastNeeded: Date
-
-    init(leftAt: Date) {
-        lastNeeded = leftAt
-    }
-
-    /// Whether the claim goes at `now`. A night camera on screen holds it, and starts the
-    /// grace again.
-    mutating func isOver(cameraShowing: Bool, now: Date) -> Bool {
-        if cameraShowing {
-            lastNeeded = now
-            return false
-        }
-        return now.timeIntervalSince(lastNeeded) >= Self.grace
-    }
-}
-
 /// Whether the toast up draws. Toasts draw in a window over the app's own, and notices and
 /// the update wall draw in the app's window, under it, where a toast would sit on top of
 /// them. So no toast draws while a notice (a safety warning above all) or the update wall is

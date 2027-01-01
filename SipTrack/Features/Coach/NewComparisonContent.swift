@@ -97,17 +97,10 @@ struct NewComparisonContent: View {
             Button("Compare", action: onCompare)
                 .buttonStyle(.dsPrimary)
                 .disabled(!pick.isComplete)
-                .padding(.horizontal, DSSpacing.m)
-                .padding(.vertical, DSSpacing.s)
+                .dsInset()
                 .background(DSColor.background)
         }
-        .navigationTitle("Compare two nights")
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            ToolbarItem(placement: .cancellationAction) {
-                Button("Cancel", action: onCancel)
-            }
-        }
+        .dsSheetHeader("Compare two nights", onCancel: onCancel)
     }
 
     private func slot(_ letter: String, id: String?) -> some View {
@@ -116,8 +109,7 @@ struct NewComparisonContent: View {
             Text("Night \(letter)")
                 .dsText(.caption, color: DSColor.textSecondary)
             Text(night?.title ?? String(localized: "Not picked"))
-                .dsText(.headline)
-                .foregroundStyle(night == nil ? DSColor.textTertiary : DSColor.textPrimary)
+                .dsText(.headline, color: night == nil ? DSColor.textTertiary : DSColor.textPrimary)
                 .contentTransition(.opacity)
             if let night {
                 Text(night.subtitle)
@@ -133,17 +125,15 @@ struct NewComparisonContent: View {
     private func badge(_ letter: String?) -> some View {
         if let letter {
             Text(letter)
-                .dsText(.footnote, weight: .bold)
+                .dsText(.footnote, weight: .bold, color: DSColor.onPrimary)
                 .dynamicTypeSize(.large)
-                .foregroundStyle(DSColor.onPrimary)
                 .frame(width: DSSize.iconTile, height: DSSize.iconTile)
                 .background(DSColor.primaryFill, in: Circle())
                 .accessibilityLabel("Night \(letter)")
         } else {
             Image(systemName: "plus.circle")
-                .dsText(.title, weight: .regular)
+                .dsText(.title, weight: .regular, color: DSColor.textTertiary)
                 .dynamicTypeSize(.large)
-                .foregroundStyle(DSColor.textTertiary)
                 .frame(width: DSSize.iconTile, height: DSSize.iconTile)
                 .accessibilityHidden(true)
         }

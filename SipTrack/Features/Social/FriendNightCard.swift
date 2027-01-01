@@ -64,9 +64,8 @@ struct FriendNightCard: View {
             if !isStacked { Spacer(minLength: DSSpacing.xs) }
             VStack(alignment: isStacked ? .leading : .trailing, spacing: 0) {
                 Text(BACFormat.text(night.bac))
-                    .dsText(.title)
+                    .dsText(.title, color: IntoxicationStage.stage(for: night.bac).color)
                     .monospacedDigit()
-                    .foregroundStyle(IntoxicationStage.stage(for: night.bac).color)
                 Text(night.isLive ? "BAC now" : "Peak")
                     .dsText(.caption, color: DSColor.textSecondary)
             }

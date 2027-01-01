@@ -77,11 +77,9 @@ struct PendingPostCard: View {
                 avatar
                 VStack(alignment: .leading, spacing: 0) {
                     Text("You")
-                        .dsText(.body, weight: .semibold)
-                        .foregroundStyle(DSColor.textPrimary)
+                        .dsText(.body, weight: .semibold, color: DSColor.textPrimary)
                     status
-                        .dsText(.footnote)
-                        .foregroundStyle(DSColor.textSecondary)
+                        .dsText(.footnote, color: DSColor.textSecondary)
                 }
                 .lineLimit(1)
                 Spacer(minLength: 0)
@@ -113,8 +111,7 @@ struct PendingPostCard: View {
         switch stage {
         case .failed:
             Text("Couldn't post")
-                .dsText(.footnote, weight: .semibold)
-                .foregroundStyle(DSColor.danger)
+                .dsText(.footnote, weight: .semibold, color: DSColor.danger)
         case .posted:
             Label("Posted", systemImage: "checkmark")
         case .waiting:
@@ -157,11 +154,7 @@ struct PendingPostCard: View {
             }
             Button("Delete photo", role: .destructive, action: onDelete)
         } label: {
-            Image(systemName: "ellipsis")
-                .dsText(.body, weight: .semibold)
-                .foregroundStyle(DSColor.textSecondary)
-                .frame(width: DSSize.touchTarget, height: DSSize.touchTarget)
-                .contentShape(Rectangle())
+            PostMenuLabel()
         }
         .accessibilityLabel("More options")
     }
@@ -189,8 +182,7 @@ struct FailedPostsRow: View {
                 buttons
             }
         }
-        .padding(.horizontal, DSSpacing.m)
-        .padding(.vertical, DSSpacing.s)
+        .dsInset()
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(DSColor.surface, in: RoundedRectangle(cornerRadius: DSRadius.card, style: .continuous))
     }

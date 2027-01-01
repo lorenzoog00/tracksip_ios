@@ -29,8 +29,7 @@ struct MorningCheckInCardContent: View {
                             Text("Check in")
                             Image(systemName: "chevron.right")
                         }
-                        .dsText(.footnote, weight: .semibold)
-                        .foregroundStyle(DSColor.onBrand)
+                        .dsText(.footnote, weight: .semibold, color: DSColor.onBrand)
                         .padding(.horizontal, DSSpacing.s)
                         .frame(minHeight: DSSize.pill)
                         .background(DSColor.brand, in: Capsule())
@@ -43,8 +42,7 @@ struct MorningCheckInCardContent: View {
             card {
                 NavigationLink(value: Route.enableAIReports) {
                     Text(MorningPlanDisplay.enableAILine)
-                        .dsText(.footnote, weight: .medium)
-                        .foregroundStyle(DSColor.textPrimary)
+                        .dsText(.footnote, weight: .medium, color: DSColor.textPrimary)
                         .multilineTextAlignment(.leading)
                         .fixedSize(horizontal: false, vertical: true)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -57,14 +55,11 @@ struct MorningCheckInCardContent: View {
     private func card<Footer: View>(@ViewBuilder footer: () -> Footer) -> some View {
         VStack(alignment: .leading, spacing: DSSpacing.xxs) {
             Text(model.label)
-                .dsText(.caption)
-                .foregroundStyle(DSColor.textSecondary)
+                .dsText(.caption, color: DSColor.textSecondary)
             Text(MorningPlanDisplay.checkInTitle)
-                .dsText(.title)
-                .foregroundStyle(DSColor.textPrimary)
+                .dsText(.title, color: DSColor.textPrimary)
             Text(model.recap)
-                .dsText(.footnote)
-                .foregroundStyle(DSColor.textSecondary)
+                .dsText(.footnote, color: DSColor.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
             footer()
                 .padding(.top, DSSpacing.s)

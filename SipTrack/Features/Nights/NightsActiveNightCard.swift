@@ -28,9 +28,8 @@ struct NightsActiveNightCard: View {
                     .dsText(.footnote, weight: .semibold, color: DSColor.success)
                 Spacer(minLength: 0)
                 Text(night.elapsed)
-                    .dsText(.footnote)
+                    .dsText(.footnote, color: DSColor.textSecondary)
                     .monospacedDigit()
-                    .foregroundStyle(DSColor.textSecondary)
             }
             level
             footer
@@ -73,8 +72,7 @@ struct NightsActiveNightCard: View {
 
     private var stageText: some View {
         Text(night.stageName)
-            .dsText(.headline)
-            .foregroundStyle(night.stageColor)
+            .dsText(.headline, color: night.stageColor)
             .lineLimit(1)
             // A word, not a number: it fades rather than rolls.
             .contentTransition(.opacity)
@@ -110,9 +108,8 @@ struct NightsActiveNightCard: View {
 
     private var drinksLine: some View {
         Text(night.drinksText)
-            .dsText(.body, weight: .semibold)
+            .dsText(.body, weight: .semibold, color: DSColor.textPrimary)
             .monospacedDigit()
-            .foregroundStyle(DSColor.textPrimary)
             .lineLimit(1)
             .layoutPriority(1)
     }

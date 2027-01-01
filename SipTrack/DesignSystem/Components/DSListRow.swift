@@ -60,7 +60,8 @@ struct DSListRow<Leading: View, Trailing: View>: View {
     init(_ title: String, subtitle: Text? = nil, size: DSListRowSize = .regular,
          titleWeight: Font.Weight = .medium, subtitleLineLimit: Int? = 1, titleLineLimit: Int? = 1,
          accessory: DSListAccessory = .none,
-         @ViewBuilder leading: () -> Leading, @ViewBuilder trailing: () -> Trailing) {
+         @ViewBuilder leading: () -> Leading = { EmptyView() },
+         @ViewBuilder trailing: () -> Trailing = { EmptyView() }) {
         self.title = title
         self.subtitle = subtitle
         self.size = size
@@ -78,14 +79,12 @@ struct DSListRow<Leading: View, Trailing: View>: View {
             arrangement {
                 VStack(alignment: .leading, spacing: 0) {
                     Text(title)
-                        .dsText(.body, weight: titleWeight)
-                        .foregroundStyle(DSColor.textPrimary)
+                        .dsText(.body, weight: titleWeight, color: DSColor.textPrimary)
                         .lineLimit(isStacked ? nil : titleLineLimit)
                         .fixedSize(horizontal: false, vertical: true)
                     if let subtitle {
                         subtitle
-                            .dsText(.footnote)
-                            .foregroundStyle(DSColor.textSecondary)
+                            .dsText(.footnote, color: DSColor.textSecondary)
                             .lineLimit(isStacked ? nil : subtitleLineLimit)
                             .fixedSize(horizontal: false, vertical: true)
                     }
@@ -125,41 +124,8 @@ struct DSListRow<Leading: View, Trailing: View>: View {
 
     private func accessorySymbol(_ name: String) -> some View {
         Image(systemName: name)
-            .dsText(.footnote, weight: .semibold)
-            .foregroundStyle(DSColor.textTertiary)
+            .dsText(.footnote, weight: .semibold, color: DSColor.textTertiary)
             .accessibilityHidden(true)
-    }
-}
-
-extension DSListRow where Leading == EmptyView {
-    init(_ title: String, subtitle: Text? = nil, size: DSListRowSize = .regular,
-         titleWeight: Font.Weight = .medium, subtitleLineLimit: Int? = 1, titleLineLimit: Int? = 1,
-         accessory: DSListAccessory = .none,
-         @ViewBuilder trailing: () -> Trailing) {
-        self.init(title, subtitle: subtitle, size: size, titleWeight: titleWeight,
-                  subtitleLineLimit: subtitleLineLimit, titleLineLimit: titleLineLimit, accessory: accessory,
-                  leading: { EmptyView() }, trailing: trailing)
-    }
-}
-
-extension DSListRow where Trailing == EmptyView {
-    init(_ title: String, subtitle: Text? = nil, size: DSListRowSize = .regular,
-         titleWeight: Font.Weight = .medium, subtitleLineLimit: Int? = 1, titleLineLimit: Int? = 1,
-         accessory: DSListAccessory = .none,
-         @ViewBuilder leading: () -> Leading) {
-        self.init(title, subtitle: subtitle, size: size, titleWeight: titleWeight,
-                  subtitleLineLimit: subtitleLineLimit, titleLineLimit: titleLineLimit, accessory: accessory,
-                  leading: leading, trailing: { EmptyView() })
-    }
-}
-
-extension DSListRow where Leading == EmptyView, Trailing == EmptyView {
-    init(_ title: String, subtitle: Text? = nil, size: DSListRowSize = .regular,
-         titleWeight: Font.Weight = .medium, subtitleLineLimit: Int? = 1, titleLineLimit: Int? = 1,
-         accessory: DSListAccessory = .none) {
-        self.init(title, subtitle: subtitle, size: size, titleWeight: titleWeight,
-                  subtitleLineLimit: subtitleLineLimit, titleLineLimit: titleLineLimit, accessory: accessory,
-                  leading: { EmptyView() }, trailing: { EmptyView() })
     }
 }
 
@@ -173,9 +139,8 @@ struct DSListValue: View {
 
     var body: some View {
         Text(value)
-            .dsText(.body)
+            .dsText(.body, color: DSColor.textSecondary)
             .monospacedDigit()
-            .foregroundStyle(DSColor.textSecondary)
     }
 }
 
@@ -201,23 +166,16 @@ struct DSIconTile: View {
         }
     }
 
-    private let systemName: String
-    private let style: Style
-    private let tint: Color?
-
-    /// - Parameter tint: The icon's colour where it means something: `DSColor.water` on a
-    ///   row about water. Leave it out otherwise.
-    init(systemName: String, style: Style = .standard, tint: Color? = nil) {
-        self.systemName = systemName
-        self.style = style
-        self.tint = tint
-    }
+    let systemName: String
+    var style = Style.standard
+    /// The icon's colour where it means something: `DSColor.water` on a row about water.
+    /// Leave it out otherwise.
+    var tint: Color? = nil
 
     var body: some View {
         Image(systemName: systemName)
-            .dsText(.body, weight: .medium)
+            .dsText(.body, weight: .medium, color: tint ?? style.foreground)
             .dynamicTypeSize(.large)
-            .foregroundStyle(tint ?? style.foreground)
             .frame(width: DSSize.iconTile, height: DSSize.iconTile)
             .background(style.background, in: RoundedRectangle(cornerRadius: DSRadius.inner, style: .continuous))
             .accessibilityHidden(true)

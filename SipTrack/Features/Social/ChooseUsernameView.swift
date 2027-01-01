@@ -110,8 +110,7 @@ struct ChooseUsernameView: View {
                 .clipShape(Circle())
 
                 Text(pickedImage == nil ? "Add a photo (optional)" : "Change photo")
-                    .dsText(.footnote, weight: .semibold)
-                    .foregroundStyle(DSColor.textPrimary)
+                    .dsText(.footnote, weight: .semibold, color: DSColor.textPrimary)
             }
         }
     }

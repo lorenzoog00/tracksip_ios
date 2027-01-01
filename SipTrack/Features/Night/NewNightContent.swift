@@ -192,8 +192,7 @@ struct NewNightContent: View {
                 .disabled(model.hasActiveNight)
                 .guideHighlight(model.isGuided && !model.hasActiveNight, radius: DSRadius.control)
         }
-        .padding(.horizontal, DSSpacing.m)
-        .padding(.vertical, DSSpacing.s)
+        .dsInset()
         .background(DSColor.background)
         .overlay(alignment: .top) { DSSeparator() }
     }

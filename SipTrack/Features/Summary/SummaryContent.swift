@@ -237,7 +237,8 @@ struct SummaryContent: View {
                 DSStatCell(value: NightFormat.decimal(comparison.water), label: String(localized: "Glasses of water per drink"),
                            detail: String(localized: "Usual \(NightFormat.decimal(comparison.usualWater))"), tone: .water)
             }
-            footnote(String(localized: "Pace uses the full logged duration. Your usual is the median. One glass is 250 mL."))
+            Text("Pace uses the full logged duration. Your usual is the median. One glass is 250 mL.")
+                .dsGroupNote()
         }
     }
 
@@ -270,7 +271,8 @@ struct SummaryContent: View {
                 }
             }
             if burnCalories != nil && showsBurns {
-                footnote(String(localized: "Estimates use fixed activity rates. Actual energy use varies."))
+                Text("Estimates use fixed activity rates. Actual energy use varies.")
+                    .dsGroupNote()
             }
         }
     }
@@ -316,14 +318,6 @@ struct SummaryContent: View {
                 .padding(.horizontal, DSSpacing.xxs)
                 .padding(.top, DSSpacing.xs)
         }
-    }
-
-    private func footnote(_ text: String) -> some View {
-        Text(text)
-            .dsText(.footnote, color: DSColor.textSecondary)
-            .fixedSize(horizontal: false, vertical: true)
-            .padding(.horizontal, DSSpacing.xxs)
-            .padding(.top, DSSpacing.xs)
     }
 }
 
@@ -405,8 +399,7 @@ struct SummaryLogScreen: View {
                         .accessibilityElement(children: .combine)
                 }
             }
-            .padding(.horizontal, DSSpacing.m)
-            .padding(.vertical, DSSpacing.s)
+            .dsInset()
         }
         .background(DSColor.background)
         .navigationTitle("Log")

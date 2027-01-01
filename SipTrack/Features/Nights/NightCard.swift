@@ -86,9 +86,8 @@ struct NightCard<Photo: View>: View {
                 dateLine
                     .foregroundStyle(DSColor.textSecondary)
                 Text("\(count)")
-                    .dsText(.display)
+                    .dsText(.display, color: DSColor.textPrimary)
                     .monospacedDigit()
-                    .foregroundStyle(DSColor.textPrimary)
                     .lineLimit(1)
                     .minimumScaleFactor(0.4)
                     .accessibilityLabel(count == 1 ? "1 drink" : "\(count) drinks")
@@ -169,15 +168,6 @@ struct NightCard<Photo: View>: View {
             .foregroundStyle(DSColor.textPrimary)
             .padding(DSSpacing.s)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-        }
-    }
-}
-
-extension NightCard where Photo == EmptyView {
-    /// A card with no photo to draw: the drinks and the stats faces.
-    init(date: String, name: String, face: NightCardFace, size: CGSize, curve: BACPath? = nil) {
-        self.init(date: date, name: name, face: face, size: size, curve: curve) {
-            EmptyView()
         }
     }
 }

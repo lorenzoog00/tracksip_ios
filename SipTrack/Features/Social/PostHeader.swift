@@ -44,8 +44,7 @@ struct PostHeader<Trailing: View>: View {
                                                                            nightIsLive: false, now: now))
                     }
                 }
-                .dsText(.footnote)
-                .foregroundStyle(DSColor.textSecondary)
+                .dsText(.footnote, color: DSColor.textSecondary)
                 .lineLimit(1)
             }
             Spacer(minLength: 0)
@@ -57,8 +56,7 @@ struct PostHeader<Trailing: View>: View {
         HStack(spacing: DSSpacing.xxs) {
             LiveDot()
             Text("Live")
-                .dsText(.footnote, weight: .semibold)
-                .foregroundStyle(DSColor.success)
+                .dsText(.footnote, weight: .semibold, color: DSColor.success)
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Live")
@@ -85,8 +83,7 @@ struct PostHeader<Trailing: View>: View {
     @ViewBuilder
     private var name: some View {
         let label = Text(item.isMine ? String(localized: "You") : item.profile.username)
-            .dsText(.body, weight: .semibold)
-            .foregroundStyle(DSColor.textPrimary)
+            .dsText(.body, weight: .semibold, color: DSColor.textPrimary)
             .lineLimit(1)
         if let openProfile {
             Button(action: openProfile) { label }

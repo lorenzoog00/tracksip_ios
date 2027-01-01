@@ -47,9 +47,8 @@ struct FriendNightContent: View {
             Spacer(minLength: DSSpacing.xs)
             if night.isLive {
                 Text(BACFormat.text(night.bac))
-                    .dsText(.largeTitle)
+                    .dsText(.largeTitle, color: IntoxicationStage.stage(for: night.bac).color)
                     .monospacedDigit()
-                    .foregroundStyle(IntoxicationStage.stage(for: night.bac).color)
             }
         }
     }

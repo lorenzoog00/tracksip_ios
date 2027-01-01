@@ -65,7 +65,7 @@ nonisolated enum NightPhotoStore {
         do {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             let name = fileName(takenAt: date)
-            guard let data = resized(image, maxSide: maxSide).jpegData(compressionQuality: 0.85) else { return nil }
+            guard let data = PostJPEG.resized(image, maxSide: maxSide).jpegData(compressionQuality: 0.85) else { return nil }
             try data.write(to: folder.appendingPathComponent(name), options: [.atomic, .completeFileProtection])
             return StoryAsset(id: "\(folderName)/\(name)", timestamp: date, isVideo: false)
         } catch {
@@ -110,8 +110,8 @@ nonisolated enum NightPhotoStore {
 
     /// The two JPEGs kept for a shot: the big one no larger than the night's photo.
     static func partJPEGs(main: UIImage, inset: UIImage?) -> (main: Data, inset: Data)? {
-        guard let inset, let main = resized(main, maxSide: maxSide).jpegData(compressionQuality: 0.85),
-              let small = resized(inset, maxSide: maxSide / 2).jpegData(compressionQuality: 0.85) else { return nil }
+        guard let inset, let main = PostJPEG.resized(main, maxSide: maxSide).jpegData(compressionQuality: 0.85),
+              let small = PostJPEG.resized(inset, maxSide: maxSide / 2).jpegData(compressionQuality: 0.85) else { return nil }
         return (main, small)
     }
 
@@ -120,11 +120,6 @@ nonisolated enum NightPhotoStore {
         let name = (photo.lastPathComponent as NSString).deletingPathExtension
         return photo.deletingLastPathComponent().appendingPathComponent("Parts", isDirectory: true)
             .appendingPathComponent("\(name).\(part).jpg")
-    }
-
-    /// Tests' clean-up. The app deletes a night's folder through `DataStore`.
-    static func deleteAll(eventId: String) {
-        try? FileManager.default.removeItem(at: rootFolder.appendingPathComponent(DataStore.nightPhotoFolderName(eventId: eventId)))
     }
 
     static func thumbnail(for id: String, size: CGSize) -> AsyncStream<UIImage> {
@@ -177,17 +172,5 @@ nonisolated enum NightPhotoStore {
         // photo filled to a phone screen came out over 3000 px wide) and no detail.
         let scale = min(1, max(target.width / size.width, target.height / size.height))
         return CGSize(width: size.width * scale, height: size.height * scale)
-    }
-
-    private static func resized(_ image: UIImage, maxSide: CGFloat) -> UIImage {
-        let longest = max(image.size.width, image.size.height)
-        guard longest > maxSide else { return image }
-        let scale = maxSide / longest
-        let size = CGSize(width: image.size.width * scale, height: image.size.height * scale)
-        let format = UIGraphicsImageRendererFormat()
-        format.scale = 1
-        return UIGraphicsImageRenderer(size: size, format: format).image { _ in
-            image.draw(in: CGRect(origin: .zero, size: size))
-        }
     }
 }

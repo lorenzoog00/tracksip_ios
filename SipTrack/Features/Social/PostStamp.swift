@@ -121,20 +121,17 @@ struct PostStamp: View {
     private var drink: some View {
         HStack(alignment: .center, spacing: DSSpacing.s) {
             Image(systemName: symbol)
-                .dsText(.body, weight: .semibold)
-                .foregroundStyle(DSColor.textPrimary)
+                .dsText(.body, weight: .semibold, color: DSColor.textPrimary)
                 .frame(width: DSSize.iconButton, height: DSSize.iconButton)
                 .background(DSColor.surfaceRaised, in: RoundedRectangle(cornerRadius: DSRadius.inner, style: .continuous))
             VStack(alignment: .leading, spacing: .zero) {
                 // Its own line: only a very long name is cut, with "…".
                 Text(PostStampFormat.drinkName(row.drinkName, number: row.drinkNumber))
-                    .dsText(.headline)
-                    .foregroundStyle(DSColor.textPrimary)
+                    .dsText(.headline, color: DSColor.textPrimary)
                     .lineLimit(1)
                 Text(PostStampFormat.when(row.takenAt.formatted(.dateTime.weekday(.abbreviated).day()
                     .month(.abbreviated).hour().minute()), number: row.drinkNumber))
-                    .dsText(.footnote)
-                    .foregroundStyle(DSColor.textSecondary)
+                    .dsText(.footnote, color: DSColor.textSecondary)
                     .lineLimit(2)
             }
             Spacer(minLength: .zero)
@@ -183,8 +180,7 @@ struct LevelPill: View {
 
     var body: some View {
         Text(stage.name)
-            .dsText(.footnote, weight: .bold)
-            .foregroundStyle(stage.onColor)
+            .dsText(.footnote, weight: .bold, color: stage.onColor)
             .lineLimit(1)
             .fixedSize()
             .padding(.horizontal, DSSpacing.xs)

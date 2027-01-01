@@ -142,12 +142,7 @@ struct RecapVideoPlate: View {
                 Text(model.heading.line)
                     .dsText(.body, color: DSColor.textSecondary)
             }
-            DSStatGrid {
-                ForEach(model.stats.indices, id: \.self) { i in
-                    let stat = model.stats[i]
-                    DSStatCell(value: stat.value, label: stat.label, detail: stat.detail, tone: stat.tone)
-                }
-            }
+            RecapStats(stats: model.stats)
         }
     }
 }

@@ -23,20 +23,17 @@ struct DSToggleRow: View {
                 }
                 VStack(alignment: .leading, spacing: 0) {
                     Text(title)
-                        .dsText(.body, weight: .medium)
-                        .foregroundStyle(DSColor.textPrimary)
+                        .dsText(.body, weight: .medium, color: DSColor.textPrimary)
                     if let subtitle {
                         Text(subtitle)
-                            .dsText(.footnote)
-                            .foregroundStyle(DSColor.textSecondary)
+                            .dsText(.footnote, color: DSColor.textSecondary)
                     }
                 }
                 .fixedSize(horizontal: false, vertical: true)
             }
         }
         .tint(DSColor.success)
-        .padding(.horizontal, DSSpacing.m)
-        .padding(.vertical, DSSpacing.s)
+        .dsInset()
         .frame(minHeight: subtitle == nil ? DSSize.rowCompact : DSSize.row)
     }
 }

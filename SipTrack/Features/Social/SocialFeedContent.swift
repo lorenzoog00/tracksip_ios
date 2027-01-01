@@ -106,8 +106,7 @@ struct SocialFeedContent<Card: View>: View {
                     // ended night's photos fold into one card above or under the one on show.
                     .scrollTargetLayout()
                     .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { actions.widthChanged($0) }
-                    .padding(.horizontal, DSSpacing.m)
-                    .padding(.vertical, DSSpacing.s)
+                    .dsInset()
             }
             .scrollPosition($position)
             .scrollDisabled(holdsStill)
@@ -121,8 +120,7 @@ struct SocialFeedContent<Card: View>: View {
             .background(DSColor.background)
         } else {
             VStack(alignment: .leading, spacing: DSSpacing.xl) { rows }
-                .padding(.horizontal, DSSpacing.m)
-                .padding(.vertical, DSSpacing.s)
+                .dsInset()
                 .background(DSColor.background)
         }
     }
@@ -164,12 +162,10 @@ struct SocialFeedContent<Card: View>: View {
                     .frame(width: DSSize.dot, height: DSSize.dot)
                     .accessibilityHidden(true)
                 Text(FriendRequestsCopy.title(count: requestCount))
-                    .dsText(.body, weight: .semibold)
-                    .foregroundStyle(DSColor.textPrimary)
+                    .dsText(.body, weight: .semibold, color: DSColor.textPrimary)
                 Spacer(minLength: DSSpacing.xs)
                 Image(systemName: "chevron.right")
-                    .dsText(.footnote, weight: .semibold)
-                    .foregroundStyle(DSColor.textTertiary)
+                    .dsText(.footnote, weight: .semibold, color: DSColor.textTertiary)
                     .accessibilityHidden(true)
             }
             .padding(.horizontal, DSSpacing.m)

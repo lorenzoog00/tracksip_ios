@@ -52,8 +52,7 @@ struct AboutYouStep: View {
     private func labelled<Content: View>(_ label: String, @ViewBuilder content: () -> Content) -> some View {
         VStack(alignment: .leading, spacing: DSSpacing.xs) {
             Text(label)
-                .dsText(.footnote, weight: .medium)
-                .foregroundStyle(DSColor.textSecondary)
+                .dsText(.footnote, weight: .medium, color: DSColor.textSecondary)
             content()
         }
     }
@@ -68,8 +67,7 @@ struct AboutYouStep: View {
                 Text(LocalizedStringKey(entry.sex.rawValue))
                     .frame(maxWidth: .infinity, alignment: .leading)
                 Image(systemName: "chevron.up.chevron.down")
-                    .dsText(.footnote, weight: .semibold)
-                    .foregroundStyle(DSColor.textTertiary)
+                    .dsText(.footnote, weight: .semibold, color: DSColor.textTertiary)
                     .accessibilityHidden(true)
             }
             .onboardingField()

@@ -81,7 +81,8 @@ struct SettingsSection<Content: View, Footer: View>: View {
     private let content: Content
     private let footer: Footer
 
-    init(_ title: String? = nil, @ViewBuilder content: () -> Content, @ViewBuilder footer: () -> Footer) {
+    init(_ title: String? = nil, @ViewBuilder content: () -> Content,
+         @ViewBuilder footer: () -> Footer = { EmptyView() }) {
         self.title = title
         self.content = content()
         self.footer = footer()
@@ -98,19 +99,9 @@ struct SettingsSection<Content: View, Footer: View>: View {
                 content
             }
             footer
-                .dsText(.footnote)
-                .foregroundStyle(DSColor.textSecondary)
-                .padding(.horizontal, DSSpacing.xxs)
-                .padding(.top, DSSpacing.xs)
+                .dsGroupNote()
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .fixedSize(horizontal: false, vertical: true)
         }
-    }
-}
-
-extension SettingsSection where Footer == EmptyView {
-    init(_ title: String? = nil, @ViewBuilder content: () -> Content) {
-        self.init(title, content: content, footer: { EmptyView() })
     }
 }
 
@@ -200,13 +191,9 @@ struct SettingsValueLabel: View {
     var body: some View {
         HStack(spacing: DSSpacing.xs) {
             Text(title)
-                .dsText(.body, weight: .medium)
-                .foregroundStyle(DSColor.textPrimary)
+                .dsText(.body, weight: .medium, color: DSColor.textPrimary)
             Spacer(minLength: DSSpacing.xs)
-            Text(value)
-                .dsText(.body)
-                .monospacedDigit()
-                .foregroundStyle(DSColor.textSecondary)
+            DSListValue(value)
         }
     }
 }
@@ -219,8 +206,7 @@ struct SettingsPill: View {
 
     var body: some View {
         Text(title)
-            .dsText(.footnote, weight: .semibold)
-            .foregroundStyle(kind.foreground)
+            .dsText(.footnote, weight: .semibold, color: kind.foreground)
             .padding(.horizontal, DSSpacing.s)
             .frame(minHeight: DSSize.pill)
             .background(kind.background, in: Capsule())
@@ -255,8 +241,7 @@ struct SettingsActionRow: View {
                         .tint(isDestructive ? DSColor.danger : DSColor.textSecondary)
                 }
                 Text(title)
-                    .dsText(.body, weight: .medium)
-                    .foregroundStyle(isDestructive ? DSColor.danger : DSColor.textPrimary)
+                    .dsText(.body, weight: .medium, color: isDestructive ? DSColor.danger : DSColor.textPrimary)
                     .multilineTextAlignment(.center)
                     .contentTransition(.opacity)
             }
@@ -278,10 +263,8 @@ struct SettingsGuideHint: View {
 
     var body: some View {
         Label(title, systemImage: "arrow.down")
-            .dsText(.footnote, weight: .semibold)
-            .foregroundStyle(DSColor.accent)
-            .padding(.horizontal, DSSpacing.m)
-            .padding(.vertical, DSSpacing.s)
+            .dsText(.footnote, weight: .semibold, color: DSColor.accent)
+            .dsInset()
             .frame(maxWidth: .infinity, alignment: .leading)
     }
 }

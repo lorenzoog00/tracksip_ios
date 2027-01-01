@@ -100,9 +100,13 @@ Components (`DesignSystem/Components/`):
 |---|---|
 | `.dsScreenColumn(top: DSSpacing.xs)` | the content's column inside the screen's `ScrollView` |
 | `.dsCard()` | one block that stands alone: a notice, a number with its chart; it is as wide as its content, so put `.frame(maxWidth: .infinity, alignment: .leading)` before it to fill the column |
-| `DSListGroup { … }` + `DSListRow(_ title, subtitle: Text?, size: .regular/.compact, titleWeight:, subtitleLineLimit:, accessory: .none/.chevron/.symbol(_), leading: {…}, trailing: {…})` | every list; pass `leading:` and `trailing:` inside the parentheses, never as trailing closures (they are ambiguous); `.semibold` for a person |
+| `DSListGroup { … }` + `DSListRow(_ title, subtitle: Text?, size: .regular/.compact, titleWeight:, subtitleLineLimit:, accessory: .none/.chevron/.symbol(_), leading: {…}, trailing: {…})` | every list; pass `leading:` and `trailing:` inside the parentheses, never as trailing closures (a lone one lands in `leading:`); `.semibold` for a person |
 | `DSIconTile(systemName:, style: .standard/.inverted, tint:)`, `DSListValue("72 kg")` | a row's leading icon / trailing value |
 | `Button { } label: { DSListRow(…) }.buttonStyle(.dsListRow)` | a row that opens something |
+| `DSParagraphRow(icon:, title:, text:, danger:)` | a paragraph in a group: icon, heading, the text in full |
+| `.dsInset()` | the inside margins of a row or a button written by hand |
+| `Text(…).dsGroupNote()` | the small note under a group |
+| `.dsSheetHeader(…)` | a sheet's title with Cancel |
 | `DSSectionLabel("Friends")`, `DSSectionLabel(_, actionTitle: "See all") { … }` | the label over a group or block; carries its own spacing |
 | `DSStatHero(label:, value:, detail: Text?, tone: .alcohol/.water/.neutral)` | the one number a screen is about |
 | `DSStatGrid { DSStatCell(value:, label:, detail:, tone:) }` | a table of numbers, two to a row |

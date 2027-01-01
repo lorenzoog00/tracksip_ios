@@ -33,14 +33,12 @@ struct SocialConnectingContent: View {
         ScrollView {
             VStack(alignment: .leading, spacing: DSSpacing.s) {
                 Text("Connecting…")
-                    .dsText(.footnote)
-                    .foregroundStyle(DSColor.textSecondary)
+                    .dsText(.footnote, color: DSColor.textSecondary)
                 PostSkeletonCard()
                 PostSkeletonCard()
                     .padding(.top, DSSpacing.l)
             }
-            .padding(.horizontal, DSSpacing.m)
-            .padding(.vertical, DSSpacing.s)
+            .dsInset()
         }
         .scrollDisabled(true)
         .background(DSColor.background)

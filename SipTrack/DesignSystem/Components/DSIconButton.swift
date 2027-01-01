@@ -41,9 +41,8 @@ struct DSIconButton: View {
     var body: some View {
         Button(action: action) {
             Image(systemName: systemName)
-                .dsText(.body, weight: .semibold)
+                .dsText(.body, weight: .semibold, color: DSColor.textPrimary)
                 .dynamicTypeSize(.large)
-                .foregroundStyle(DSColor.textPrimary)
                 .frame(width: size.side, height: size.side)
                 .background(fill.color, in: Circle())
                 .dsTouchTarget(width: size.side, height: size.side)

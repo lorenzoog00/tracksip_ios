@@ -43,8 +43,8 @@ struct AppDatesTests {
         // `Text(date, format: .dateTime.month(...))` is a separate mechanism
         // from `DateFormatter` and localises independently, so it needs its own
         // check or half the screens drift back.
-        #expect(date.formatted(.dateTime.month(.wide).inAppLanguage) == "November")
-        #expect(date.formatted(.dateTime.month(.abbreviated).inAppLanguage) == "Nov")
+        #expect(date.formatted(.dateTime.month(.wide).locale(AppDates.locale)) == "November")
+        #expect(date.formatted(.dateTime.month(.abbreviated).locale(AppDates.locale)) == "Nov")
     }
 
     @Test func aDateStyleFormatterFollowsTheAppsLanguage() {

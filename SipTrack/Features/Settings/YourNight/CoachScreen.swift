@@ -32,8 +32,7 @@ struct CoachScreen: View {
                 VStack(alignment: .leading, spacing: DSSpacing.xs) {
                     Text("When this is on, your drink logs, BAC estimates, body measurements, night details and how you feel the morning after are sent to Anthropic to write your reports. Reports may be made automatically. You can turn this off at any time. AI reports can be wrong and are not medical advice.")
                     Link("Anthropic Privacy Policy", destination: SettingsLinks.anthropicPrivacy)
-                        .dsText(.footnote, weight: .semibold)
-                        .foregroundStyle(DSColor.textPrimary)
+                        .dsText(.footnote, weight: .semibold, color: DSColor.textPrimary)
                 }
             }
         }

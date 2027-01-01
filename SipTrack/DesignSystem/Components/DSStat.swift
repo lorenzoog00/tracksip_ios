@@ -31,9 +31,8 @@ struct DSStatHero: View {
             Text(label)
                 .dsText(.footnote, weight: .medium, color: DSColor.textSecondary)
             Text(value)
-                .dsText(.display)
+                .dsText(.display, color: tone.color)
                 .monospacedDigit()
-                .foregroundStyle(tone.color)
                 .lineLimit(1)
                 .minimumScaleFactor(0.5)
             if let detail {
@@ -58,9 +57,8 @@ struct DSStatCell: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             Text(value)
-                .dsText(.title)
+                .dsText(.title, color: tone.color)
                 .monospacedDigit()
-                .foregroundStyle(tone.color)
                 .lineLimit(1)
                 .minimumScaleFactor(0.6)
             Text(label)
@@ -68,15 +66,13 @@ struct DSStatCell: View {
                 .fixedSize(horizontal: false, vertical: true)
             if let detail {
                 Text(detail)
-                    .dsText(.footnote, weight: .medium)
+                    .dsText(.footnote, weight: .medium, color: DSColor.textSecondary)
                     .monospacedDigit()
-                    .foregroundStyle(DSColor.textSecondary)
                     .padding(.top, DSSpacing.xxs)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
-        .padding(.horizontal, DSSpacing.m)
-        .padding(.vertical, DSSpacing.s)
+        .dsInset()
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(label)
         .accessibilityValue(detail.map { "\(value), \($0)" } ?? value)
@@ -109,9 +105,8 @@ struct DSStatInline: View {
         HStack(alignment: .firstTextBaseline, spacing: DSSpacing.xxs) {
             if order == .labelFirst { word }
             Text(value)
-                .dsText(.headline)
+                .dsText(.headline, color: tone.color)
                 .monospacedDigit()
-                .foregroundStyle(tone.color)
             if order == .valueFirst { word }
         }
         .lineLimit(1)
@@ -121,8 +116,7 @@ struct DSStatInline: View {
 
     private var word: some View {
         Text(label)
-            .dsText(.footnote)
-            .foregroundStyle(DSColor.textSecondary)
+            .dsText(.footnote, color: DSColor.textSecondary)
     }
 }
 
@@ -145,12 +139,8 @@ nonisolated enum DSStatGridLayout {
 
 /// A table of numbers: `DSStatCell`s, two to a row, in one rounded group.
 struct DSStatGrid<Content: View>: View {
-    private let content: Content
+    @ViewBuilder let content: Content
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-
-    init(@ViewBuilder content: () -> Content) {
-        self.content = content()
-    }
 
     var body: some View {
         Group(subviews: content) { cells in

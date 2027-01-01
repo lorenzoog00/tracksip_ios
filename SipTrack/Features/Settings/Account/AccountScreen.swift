@@ -73,8 +73,7 @@ private struct AccountPhoneGroup: View {
                         ProgressView().tint(DSColor.textSecondary)
                     } else {
                         Label("Verified", systemImage: "checkmark")
-                            .dsText(.footnote, weight: .semibold)
-                            .foregroundStyle(DSColor.success)
+                            .dsText(.footnote, weight: .semibold, color: DSColor.success)
                     }
                 })
                 .accessibilityElement(children: .combine)
@@ -142,8 +141,7 @@ private struct AccountSignInGroup: View {
             if let email {
                 DSListRow(String(localized: "Email"), size: .compact, trailing: {
                     Text(email)
-                        .dsText(.body)
-                        .foregroundStyle(DSColor.textSecondary)
+                        .dsText(.body, color: DSColor.textSecondary)
                         .lineLimit(1)
                         .truncationMode(.middle)
                 })

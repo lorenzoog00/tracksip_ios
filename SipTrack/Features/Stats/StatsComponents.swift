@@ -129,8 +129,7 @@ extension View {
 
     /// A small grey line round a chart or a list of bars: what it shows, or how to read it.
     func statsCaption() -> some View {
-        dsText(.footnote)
-            .foregroundStyle(DSColor.textSecondary)
+        dsText(.footnote, color: DSColor.textSecondary)
             .fixedSize(horizontal: false, vertical: true)
     }
 
@@ -203,8 +202,7 @@ struct MonthStepper: View {
         HStack(spacing: DSSpacing.s) {
             DSIconButton(systemName: "chevron.left", label: String(localized: "Previous month")) { step(-1) }
             Text(title)
-                .dsText(.headline)
-                .foregroundStyle(DSColor.textPrimary)
+                .dsText(.headline, color: DSColor.textPrimary)
                 .multilineTextAlignment(.center)
                 .frame(maxWidth: .infinity)
                 .accessibilityAddTraits(.isHeader)

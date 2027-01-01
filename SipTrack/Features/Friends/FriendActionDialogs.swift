@@ -79,18 +79,11 @@ private struct FriendActionDialogs: ViewModifier {
     let onFailure: ((FriendActionFailure) -> Void)?
     @Environment(\.showNotice) private var showNotice
 
-    private func flag(_ keyPath: ReferenceWritableKeyPath<FriendActionCoordinator, FriendProfile?>) -> Binding<Bool> {
-        Binding(
-            get: { coordinator[keyPath: keyPath] != nil },
-            set: { if !$0 { coordinator[keyPath: keyPath] = nil } }
-        )
-    }
-
     func body(content: Content) -> some View {
         content
             .alert(
                 "Remove @\(coordinator.removeTarget?.username ?? "")?",
-                isPresented: flag(\.removeTarget),
+                isPresented: $coordinator.removeTarget.isPresent(),
                 presenting: coordinator.removeTarget
             ) { profile in
                 Button("Remove", role: .destructive) {
@@ -100,7 +93,7 @@ private struct FriendActionDialogs: ViewModifier {
             }
             .alert(
                 "Block @\(coordinator.blockTarget?.username ?? "")?",
-                isPresented: flag(\.blockTarget),
+                isPresented: $coordinator.blockTarget.isPresent(),
                 presenting: coordinator.blockTarget
             ) { profile in
                 Button("Block", role: .destructive) {
@@ -112,7 +105,7 @@ private struct FriendActionDialogs: ViewModifier {
             }
             .confirmationDialog(
                 "Report @\(coordinator.reportTarget?.username ?? "")",
-                isPresented: flag(\.reportTarget),
+                isPresented: $coordinator.reportTarget.isPresent(),
                 titleVisibility: .visible,
                 presenting: coordinator.reportTarget
             ) { profile in
@@ -122,7 +115,7 @@ private struct FriendActionDialogs: ViewModifier {
             }
             .alert(
                 "Thanks — we'll review it.",
-                isPresented: flag(\.thanksTarget),
+                isPresented: $coordinator.thanksTarget.isPresent(),
                 presenting: coordinator.thanksTarget
             ) { profile in
                 Button("Block @\(profile.username)", role: .destructive) {

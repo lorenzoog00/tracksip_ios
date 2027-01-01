@@ -150,11 +150,7 @@ struct PostCard: View {
                 }
             }
         } label: {
-            Image(systemName: "ellipsis")
-                .dsText(.body, weight: .semibold)
-                .foregroundStyle(DSColor.textSecondary)
-                .frame(width: DSSize.touchTarget, height: DSSize.touchTarget)
-                .contentShape(Rectangle())
+            PostMenuLabel()
         }
         .accessibilityLabel("More options")
     }
@@ -201,5 +197,15 @@ struct PostCard: View {
         let who = item.isMine ? String(localized: "Your photo") : String(localized: "@\(item.profile.username)'s photo")
         let when = PostStatusLabel.spokenText(takenAt: post.takenAt, nightIsLive: live, now: now)
         return "\(who), \(when)"
+    }
+}
+
+/// The "…" at the top of a photo post, whether it is up or still waiting to post.
+struct PostMenuLabel: View {
+    var body: some View {
+        Image(systemName: "ellipsis")
+            .dsText(.body, weight: .semibold, color: DSColor.textSecondary)
+            .frame(width: DSSize.touchTarget, height: DSSize.touchTarget)
+            .contentShape(Rectangle())
     }
 }
