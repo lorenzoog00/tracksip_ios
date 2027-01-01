@@ -122,6 +122,55 @@ struct NightOverTests {
         #expect(message.text == "Beer added")
     }
 
+    // MARK: - Telling the push server
+
+    @Test func tapsMadeWhileTheServerIsSlowSendOnlyTheNewestState() async throws {
+        let queue = LatestCallQueue()
+        var sent: [Int] = []
+        var answer: CheckedContinuation<Void, Never>?
+        queue.send {
+            sent.append(1)
+            await withCheckedContinuation { answer = $0 }
+            return true
+        }
+        for _ in 0..<100 where answer == nil { await Task.yield() }
+        let slow = try #require(answer)
+        for tap in 2...4 { queue.send { sent.append(tap); return true } }
+        slow.resume()
+        await queue.finish()
+        #expect(sent == [1, 4])
+    }
+
+    @Test func aFailedCallIsMadeOnceMoreAndATakenOneIsNot() async {
+        let queue = LatestCallQueue()
+        var sent: [Int] = []
+        queue.send { sent.append(1); return sent.count > 1 }
+        await queue.finish()
+        #expect(sent == [1, 1])
+        queue.send { sent.append(2); return true }
+        await queue.finish()
+        await queue.finish()
+        #expect(sent == [1, 1, 2])
+    }
+
+    @Test func anOlderStateThatFailedIsNotSentOverANewerOne() async throws {
+        let queue = LatestCallQueue()
+        var sent: [Int] = []
+        var answer: CheckedContinuation<Void, Never>?
+        queue.send {
+            sent.append(1)
+            await withCheckedContinuation { answer = $0 }
+            return false
+        }
+        for _ in 0..<100 where answer == nil { await Task.yield() }
+        let failing = try #require(answer)
+        queue.send { sent.append(2); return true }
+        failing.resume()
+        await queue.finish()
+        await queue.finish()
+        #expect(sent == [1, 2])
+    }
+
     // MARK: - Kept until seen
 
     @Test func anEndingIsKeptUntilItsScreenPlays() throws {
