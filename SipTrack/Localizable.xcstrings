@@ -62,7 +62,7 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : " también comentó en "
+            "value" : " también comentó en la foto de "
           }
         }
       }
@@ -132,7 +132,7 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : " te mencionó en "
+            "value" : " te mencionó en la foto de "
           }
         }
       }
@@ -1386,7 +1386,7 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : " (foto)%@"
+            "value" : "%@"
           }
         }
       }
@@ -16274,7 +16274,7 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "una foto%@"
+            "value" : "alguien%@"
           }
         }
       }
