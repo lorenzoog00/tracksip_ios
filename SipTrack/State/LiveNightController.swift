@@ -283,9 +283,9 @@ final class LiveNightController {
         let profile = profile
         let key = [
             event.id,
-            "\(log.entries.count)",
-            "\(log.entries.reduce(0.0) { $0 + $1.timestamp.timeIntervalSince1970 + Double($1.quantity) + ($1.volumeOverrideMl ?? 0) })",
-            "\(log.food.count)",
+            "\(log.bacEntries.count)",
+            "\(log.bacEntries.reduce(0.0) { $0 + $1.timestamp.timeIntervalSince1970 + Double($1.quantity) + ($1.volumeOverrideMl ?? 0) })",
+            "\(log.bacFood.count)",
             String(describing: event.stomachState),
             "\(profile.weightKg)",
             "\(BACCalculator.profileR(profile: profile))",

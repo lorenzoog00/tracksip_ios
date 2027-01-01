@@ -95,7 +95,7 @@ struct ChallengeUtils {
 
         case .maxMonthlyAvgBAC:
             let relevant = events.filter { $0.startTime >= start && $0.startTime <= end && $0.endTime != nil }
-            return AnalyticsEngine.computeAvgMeanBAC(relevant.map { NightLog($0, from: entries, food: foods) },
+            return AnalyticsEngine.computeAvgMeanBAC(relevant.map { NightLog($0, from: entries, food: foods, previous: events) },
                                                      drinkTypes: drinkTypes, profile: profile)
         }
     }
