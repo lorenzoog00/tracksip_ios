@@ -28,7 +28,7 @@ struct NotificationsScreen: View {
                 nightSection
                 WaterRemindersSection(numbers: numbers, guideTarget: guideTarget)
                     .id(ProfileGuideTarget.water)
-                morningsSection
+                yourNightsSection
             }
             .task { await loadPrefs() }
             .task(id: guideTarget) {
@@ -141,15 +141,16 @@ struct NotificationsScreen: View {
         .frame(minHeight: DSSize.rowCompact)
     }
 
-    // MARK: Mornings
+    // MARK: Your nights
 
-    private var morningsSection: some View {
-        SettingsSection(String(localized: "Mornings")) {
+    private var yourNightsSection: some View {
+        SettingsSection(String(localized: "Your nights")) {
+            DSToggleRow(String(localized: "Memories"), isOn: profileStore.binding(\.notifications.bringsMemories))
             SettingsLinkRow(String(localized: "Morning check-in"), value: String(localized: "With Coach")) {
                 CoachScreen()
             }
         } footer: {
-            Text("The morning check-in comes with Coach & reports. Turn it on or off there.")
+            Text("Memories bring back a night with photos: a month, 100 days or a year later. The morning check-in comes with Coach & reports. Turn it on or off there.")
         }
     }
 }

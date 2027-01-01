@@ -818,9 +818,9 @@ struct SocialHubTests {
 
     /// The photo the activity rows are about, on `owner`'s night that started at `startedAt`.
     private func activityPhoto(owner: String = "me-uid", ownerName: String = "me",
-                               startedAt: Int64 = 1_800_000_000_000) -> ActivityPhoto {
+                               startedAt: Int64 = 1_800_000_000_000, thumbURL: URL? = nil) -> ActivityPhoto {
         ActivityPhoto(owner: owner, ownerName: ownerName, startedAt: startedAt,
-                      photoId: "AbCdEfGhIjKlMnOpQrSt", thumbURL: nil, preview: nil)
+                      photoId: "AbCdEfGhIjKlMnOpQrSt", thumbURL: thumbURL, preview: nil)
     }
 
     private func activityProfile(_ username: String) -> FriendProfile {
@@ -882,7 +882,7 @@ struct SocialHubTests {
             thumbURL: URL(string: "https://example.com/feed.jpg"), preview: Data([0, 1, 2])))
         #expect(reaction.photo?.key == NightKey(owner: "beto-uid", startedAt: 1_800_000_000_000,
                                                 photoId: "AbCdEfGhIjKlMnOpQrSt"))
-        // Its night's `FeedItem.id`, which decides whether the row still shows.
+        // Its night's `FeedItem.id`, which decides whether the photo still shows.
         #expect(reaction.photo?.nightId == "beto-uid_1800000000000")
 
         let comment = try #require(ActivityItem.parse(serverActivityRow("comment", ["opened": true]), id: "c_k1"))
@@ -919,6 +919,20 @@ struct SocialHubTests {
         #expect(accepted.from == "ana-uid")
         #expect(accepted.fromName == "ana")
         #expect(accepted.photo == nil)
+
+        // The one whose request I accepted, and a friend who started a night.
+        let friends = try #require(ActivityItem.parse([
+            "kind": "friends", "at": 1_800_000_060_000, "opened": true, "from": "ana-uid", "from_name": "ana"
+        ], id: "f_ana-uid"))
+        #expect(friends.kind == .friends)
+        #expect(friends.opened)
+        #expect(friends.night == nil)
+        let night = try #require(ActivityItem.parse([
+            "kind": "night", "at": 1_800_000_060_000, "opened": false, "from": "ana-uid", "from_name": "ana",
+            "started_at": 1_800_000_000_000
+        ], id: "n_ana-uid_1800000000000"))
+        #expect(night.night == NightKey(owner: "ana-uid", startedAt: 1_800_000_000_000))
+        #expect(night.photo == nil)
     }
 
     @Test func activityItemWithoutPhotoOrSenderIsDropped() {
@@ -948,7 +962,8 @@ struct SocialHubTests {
         for kind in ["comment", "reply", "mention"] {
             #expect(parsed(dropping("from", from: kind)) == nil)
             #expect(parsed(dropping("from_name", from: kind)) == nil)
-            #expect(parsed(dropping("text", from: kind)) == nil)
+            // Its night expired, and its words went with it.
+            #expect(parsed(dropping("text", from: kind)) != nil)
         }
         let accepted: [String: Any] = ["kind": "accepted", "at": 1_800_000_060_000,
                                        "from": "ana-uid", "from_name": "ana"]
@@ -959,6 +974,8 @@ struct SocialHubTests {
         var nobody = accepted
         nobody["from"] = nil
         #expect(parsed(nobody) == nil)
+        // A friend's night without its start can't be found again.
+        #expect(parsed(accepted.merging(["kind": "night"]) { $1 }) == nil)
     }
 
     @Test func activityRowsAreNewestFirstWithRequestsMixedIn() {
@@ -990,19 +1007,20 @@ struct SocialHubTests {
                                    activityTime(100), activityTime(50)])
     }
 
-    @Test func activityRowsHideNightsNoLongerShownAndBlockedPeople() {
+    @Test func activityRowsLoseThePhotoOfANightNoLongerShownAndHideBlockedPeople() throws {
         func comment(_ id: String, by uid: String, on photo: ActivityPhoto, at offset: TimeInterval) -> ActivityItem {
             ActivityItem(id: id, kind: .comment, at: activityTime(offset), opened: false, from: uid,
                          fromName: "someone", photo: photo, commentId: id, text: "hi")
         }
-        let mine = activityPhoto()
+        let thumb = try #require(URL(string: "https://example.com/thumb.jpg"))
+        let mine = activityPhoto(thumbURL: thumb)
         let anas = activityPhoto(owner: "ana-uid", ownerName: "ana")
-        let ended = activityPhoto(startedAt: 1_700_000_000_000)
+        let ended = activityPhoto(startedAt: 1_700_000_000_000, thumbURL: thumb)
         let zeds = activityPhoto(owner: "zed-uid", ownerName: "zed")
         let items = [
             comment("c_1", by: "caro-uid", on: mine, at: 60),
             comment("c_2", by: "sofi-uid", on: anas, at: 50),
-            // A night the feed no longer shows: its rows go with it.
+            // A night the feed no longer shows: its row stays, without its photo.
             comment("c_3", by: "caro-uid", on: ended, at: 40),
             // Someone I blocked, as the author or as the photo's owner.
             comment("c_4", by: "zed-uid", on: mine, at: 30),
@@ -1016,11 +1034,24 @@ struct SocialHubTests {
         let nights: Set<String> = ["me-uid_1800000000000", "ana-uid_1800000000000", "zed-uid_1800000000000"]
         let shown = ActivityFeed.rows(items: items, requests: [zedAsks], kept: [],
                                       visibleNights: nights, blocked: ["zed-uid"])
-        #expect(shown.map(\.id) == ["c_1", "c_2", "a_ana-uid"])
-        // Until the nights are known nothing is hidden for its night; blocks still hide.
+        #expect(shown.map(\.id) == ["c_1", "c_2", "c_3", "a_ana-uid"])
+        guard case .item(let kept) = shown[0], case .item(let gone) = shown[2] else {
+            Issue.record("Not the comments' rows")
+            return
+        }
+        #expect(kept.photo?.thumbURL != nil)
+        #expect(gone.photo?.thumbURL == nil)
+        #expect(gone.photo?.preview == nil)
+        #expect(gone.photo?.key == ended.key)
+        #expect(kept.text == "hi")
+        #expect(gone.text == nil)
+        #expect(ActivityText.plain(shown[2]) == "someone commented on your photo.")
+        // Until the nights are known every photo stays; blocks still hide.
         let early = ActivityFeed.rows(items: items, requests: [], kept: [zedAsks],
                                       visibleNights: nil, blocked: ["zed-uid"])
         #expect(early.map(\.id) == ["c_1", "c_2", "c_3", "a_ana-uid"])
+        guard case .item(let unknown) = early[2] else { return }
+        #expect(unknown.photo?.thumbURL != nil)
     }
 
     @Test func blockedReactorLeavesTheGroupedRow() {
@@ -1164,6 +1195,29 @@ struct SocialHubTests {
                 == "ana mentioned you on their photo: \"nice pic\"")
         #expect(ActivityText.plain(request) == "mike sent you a friend request.")
         #expect(ActivityText.plain(accepted) == "ana accepted your friend request.")
+        // Once its night expired, a row only says who did something.
+        func gone(_ kind: ActivityKind, by uid: String) -> String {
+            ActivityText.plain(.item(ActivityItem(id: "c_1", kind: kind, at: activityTime(0), opened: true, from: uid,
+                                                  fromName: "ana", photo: activityPhoto(owner: "ana-uid", ownerName: "ana"))))
+        }
+        #expect(gone(.reply, by: "ana-uid") == "ana replied on their photo.")
+        #expect(gone(.reply, by: "lu-uid") == "ana also commented on ana's photo.")
+        #expect(gone(.mention, by: "ana-uid") == "ana mentioned you on their photo.")
+        #expect(gone(.mention, by: "lu-uid") == "ana mentioned you on ana's photo.")
+        // Answered on the open list, and as the server keeps it after: the same words.
+        let friends = ActivityRow.item(ActivityItem(id: "f_mike-uid", kind: .friends, at: activityTime(0),
+                                                    opened: true, from: "mike-uid", fromName: "mike"))
+        let answered = ActivityRow.request(PendingRequest(profile: activityProfile("mike"), createdAt: activityTime(0)),
+                                           accepted: true)
+        #expect(ActivityText.plain(friends) == "You and mike are now friends.")
+        #expect(ActivityText.parts(answered) == ActivityText.parts(friends))
+        #expect(ActivityText.plain(.item(ActivityItem(id: "n_1", kind: .night, at: activityTime(0), opened: false,
+                                                      from: "ana-uid", fromName: "ana"))) == "ana started a night.")
+        #expect(ActivityText.plain(.item(ActivityItem(id: "k_1", kind: .contact, at: activityTime(0), opened: false,
+                                                      from: "ana-uid", fromName: "ana"))) == "ana is on Tracksip. Add them as a friend.")
+        #expect(ActivityText.plain(.moment(NightMoment(kind: .hundredDays, eventId: "friday", at: activityTime(0),
+                                                       photos: 14, drinks: 6)))
+                == "On this day, 100 days ago. 14 photos and 6 drinks.")
 
         // Names are parts of their own, which the row sets in bold.
         #expect(ActivityText.parts(reaction(["beto", "lu", "ana"], count: 5, [.beer])) == [
@@ -1236,7 +1290,7 @@ struct SocialHubTests {
     @Test func requestRowIsFoundByUsername() {
         let mike = PendingRequest(profile: activityProfile("mike"), createdAt: activityTime(5))
         let beto = PendingRequest(profile: activityProfile("Beto"), createdAt: activityTime(1))
-        // Accepted on the open list: still a request row, saying "Friends ✓".
+        // Accepted on the open list: still a request row, saying "You and lu are now friends."
         let lu = PendingRequest(profile: activityProfile("lu"), createdAt: activityTime(3))
         let ana = ActivityItem(id: "a_ana-uid", kind: .accepted, at: activityTime(10), opened: false,
                                from: "ana-uid", fromName: "ana")
@@ -1262,14 +1316,18 @@ struct SocialHubTests {
         #expect(open == [.request(mike, accepted: true)])
         let row = try #require(open.first)
         #expect(row.id == "q_mike-uid")
-        // It says "Friends ✓" and never counts as unseen, whenever the bell was last opened.
+        // It says "You and mike are now friends." and never counts as unseen, whenever the bell was last opened.
         #expect(!ActivityFeed.isUnseen(row, seenAt: nil))
         #expect(!ActivityFeed.isUnseen(row, seenAt: activityTime(0)))
         #expect(ActivityFeed.unseenCount(open, seenAt: nil, loaded: true, viewing: false) == 0)
         // A request push can still land on it.
         #expect(ActivityFeed.requestRowId(in: open, username: "mike") == "q_mike-uid")
-        // The list closed, so nothing is kept: the row goes.
-        #expect(ActivityFeed.rows(items: [], requests: [], kept: [], visibleNights: nil, blocked: []).isEmpty)
+        // The server's own row about it waits for the list to close, and then takes its place.
+        let friends = ActivityItem(id: "f_mike-uid", kind: .friends, at: activityTime(9), opened: true,
+                                   from: "mike-uid", fromName: "mike")
+        #expect(ActivityFeed.rows(items: [friends], requests: [], kept: [mike], visibleNights: nil, blocked: []) == open)
+        #expect(ActivityFeed.rows(items: [friends], requests: [], kept: [], visibleNights: nil, blocked: [])
+                == [.item(friends)])
     }
 
     @Test func activityTimesAreSpokenInWords() {

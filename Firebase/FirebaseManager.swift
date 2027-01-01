@@ -1563,9 +1563,10 @@ extension FirebaseManager {
     /// night reaction/comment pushes and has the switches for them. "nights": it has
     /// the switch for pushes about friends starting a night. "activity": it sets the
     /// app badge itself (0 at sign-out), so its pushes may carry `badge`, and it opens
-    /// the activity row a push names. The server sends each kind only to tokens that
+    /// the activity row a push names. "inbox": it has the words of each push in its own
+    /// strings (`push.…`), and opens a friend's night from its push or its row. The server sends each kind only to tokens that
     /// registered it, so older builds get none.
-    static let pushFeatures = ["threads", "nights", "photos", "activity"]
+    static let pushFeatures = ["threads", "nights", "photos", "activity", "inbox"]
 
     /// This phone's APNs token, once iOS has handed it over this launch. Sent with
     /// `unregisterPushToken` so sign-out removes only this phone's token.

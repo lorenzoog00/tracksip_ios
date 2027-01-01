@@ -129,7 +129,9 @@ struct DeepLinkTests {
             == [.checkIn(eventId: "friday", preselected: nil, recap: true)])
         #expect(steps(tapped, in: DeepLinkContext(nightsWithMorningPlan: ["friday"]))
             == [.checkIn(eventId: "friday", preselected: nil, recap: true)])
-        #expect(steps(tapped, in: DeepLinkContext(checkInEventId: "saturday")).isEmpty)
+        // A memory, or an old notification: the recap too. Only the sheet leaves its check-in out.
+        #expect(steps(tapped, in: DeepLinkContext(checkInEventId: "saturday"))
+            == [.checkIn(eventId: "friday", preselected: nil, recap: true)])
     }
 
     @Test func stillOutAnswersOnlyForTheRunningNight() {
@@ -171,9 +173,13 @@ struct DeepLinkTests {
         #expect(push(["route": "friends", "kind": "request", "username": "Ana_9"])
             == [.activity(.requests(username: "ana_9"))])
         #expect(push(["route": "friends", "kind": "accepted", "username": "ana_9", "item": "a_B"])
-            == [.activity(.profile(username: "ana_9", itemId: "a_B"))])
+            == [.activity(.friend(username: "ana_9", itemId: "a_B"))])
         #expect(push(["route": "friends", "kind": "accepted", "username": "ana_9"])
-            == [.activity(.profile(username: "ana_9", itemId: nil))])
+            == [.activity(.friend(username: "ana_9", itemId: nil))])
+        // A friend's night: that night, once Social has it.
+        #expect(push(["route": "night", "username": "ana_9", "owner": "A", "started_at": 1700000000000, "item": "n_A"])
+            == [.activity(.friend(username: "ana_9", itemId: "n_A",
+                                  night: NightKey(owner: "A", startedAt: 1700000000000)))])
         // A kind this version doesn't know, or no valid username: My friends.
         #expect(push(["route": "friends", "kind": "party", "username": "ana_9"]) == [.friends])
         #expect(push(["route": "friends", "kind": "request", "username": "no way!"]) == [.friends])

@@ -34,12 +34,12 @@ struct SocialFeedScreen: View {
     @AppStorage("social.cheersShown") private var cheersShown = ""
     /// Bumped a beat after `cheersCue` changes.
     @State private var cheersBeat = 0
-    /// The night pushed from the Live now row (after its half sheet) or a post's "Live".
-    @State private var openedNight: FeedItem?
+    /// The night pushed from the Live now row (after its half sheet) or a post's "Live", or a
+    /// post's profile.
+    @State private var openedFriend: OpenedFriend?
     @State private var peekedNight: FeedItem?
     /// "Open night" in the half sheet: pushed once the sheet has gone.
     @State private var nightToOpen: FeedItem?
-    @State private var openedProfile: FriendProfile?
     /// My posts being deleted: gone from here at once, before the listener confirms it.
     @State private var deleting: Set<String> = []
     @StateObject private var actions = FriendActionCoordinator()
@@ -97,12 +97,7 @@ struct SocialFeedScreen: View {
             // Pull to refresh: dead photo listeners attach again and waiting posts go.
             .refreshable { await photoFeed.refresh() }
         }
-        .navigationDestination(isPresented: $openedNight.isPresent()) {
-            if let openedNight { FriendNightScreen(item: openedNight).endsAboveAppTabBar() }
-        }
-        .navigationDestination(isPresented: $openedProfile.isPresent()) {
-            if let openedProfile { FriendProfileScreen(profile: openedProfile).endsAboveAppTabBar() }
-        }
+        .navigationDestination(isPresented: $openedFriend.isPresent()) { openedFriend?.screen }
         .sheet(item: $thread) { key in
             CommentsSheet(key: key, ownerName: threadOwnerName, typing: threadTyping)
         }
@@ -112,7 +107,7 @@ struct SocialFeedScreen: View {
         .sheet(item: $peekedNight, onDismiss: {
             guard let next = nightToOpen else { return }
             nightToOpen = nil
-            openedNight = next
+            openedFriend = .night(next)
         }) { item in
             // The night as it is now: a drink they add while the sheet is up shows in it.
             let current = friends.feed.first { $0.id == item.id } ?? item
@@ -126,8 +121,7 @@ struct SocialFeedScreen: View {
         .onChange(of: photoFeed.items.map(\.id)) { _, ids in deleting.formIntersection(ids) }
         .onChange(of: router.socialReselect) { _, _ in
             peekedNight = nil
-            openedNight = nil
-            openedProfile = nil
+            openedFriend = nil
         }
         .onChange(of: coverState, initial: true) { _, covered in
             if isCovered != covered { isCovered = covered }
@@ -212,8 +206,8 @@ struct SocialFeedScreen: View {
         PhotoPostCard(item: item, now: now, pager: pager, actions: PostActions(
             openThread: { open(item, typing: true) },
             readThread: { open(item) },
-            openNight: { openedNight = FeedItem(profile: item.profile, night: item.night) },
-            openProfile: item.isMine ? nil : { openedProfile = item.profile },
+            openNight: { openedFriend = .night(FeedItem(profile: item.profile, night: item.night)) },
+            openProfile: item.isMine ? nil : { openedFriend = .profile(item.profile) },
             delete: { confirmDelete(item.post) },
             report: {
                 // Hidden for me at once, and still hidden if the report fails (its notice
@@ -247,7 +241,7 @@ struct SocialFeedScreen: View {
     private var coverState: Bool {
         let alertUp = actions.blockTarget != nil || actions.thanksTarget != nil
             || actions.reportTarget != nil || actions.removeTarget != nil
-        return thread != nil || openedNight != nil || openedProfile != nil || peekedNight != nil || cheersUp != nil
+        return thread != nil || openedFriend != nil || peekedNight != nil || cheersUp != nil
             || alertUp
     }
 

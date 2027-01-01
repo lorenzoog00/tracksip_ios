@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+import UserNotifications
 @testable import siptrack
 
 /// `ReportsStore` on a fake server, files in memory and no waiting between polls: what it asks
@@ -100,6 +101,83 @@ struct ReportsStoreTests {
         await settle { !store.morningPlans.isEmpty }
         #expect(Set(store.morningPlans.keys) == ["friday"])
         #expect(storage.plans.keys.sorted() == ["friday"])
+    }
+
+    // MARK: - Nights that come back
+
+    private static let now = Date(timeIntervalSince1970: 1_800_000_000)
+
+    /// A store with one ended night `daysAgo` days ago, of so many beers and photos.
+    private func store(nightDaysAgo daysAgo: Double, beers: Int = 3, photos: [String] = ["p1", "p2", "p3"],
+                       memories: Bool = true) -> ReportsStore {
+        let store = ReportsStore(service: service, storage: storage, pause: { _ in })
+        var profile = UserProfile()
+        profile.notifications.bringsMemories = memories
+        let start = Self.now.addingTimeInterval(-daysAgo * 86_400)
+        let night = NightEvent(id: "old", userId: Self.user, name: "Old", startTime: start,
+                               endTime: start.addingTimeInterval(4 * 3600), drivingMode: false,
+                               bacLimit: nil, notes: nil, aiReport: nil, createdAt: start)
+        let drinks = [DrinkEntry(id: "beers", eventId: "old", drinkTypeId: "beer",
+                                 timestamp: start.addingTimeInterval(3600), quantity: beers,
+                                 comment: nil, volumeOverrideMl: nil, abvOverride: nil)]
+        store.nights = ReportsNights(uid: { Self.user }, profile: { profile }, nights: { [night] },
+                                     log: { NightLog($0, from: drinks) }, photos: { _ in photos })
+        return store
+    }
+
+    @Test func theComingMemoriesAreQueuedAndThePastOnesStayInTheBell() async throws {
+        let store = store(nightDaysAgo: 95)
+        service.queuedIds = ["siptrack.memory-m_1_gone", MorningCheckIn.notificationId(eventId: "old")]
+        store.scheduleMemories(now: Self.now)
+        #expect(service.notified.map(\.identifier) == ["siptrack.memory-m_2_old"])
+        // One queued for a night that is gone is taken away; the morning's isn't touched.
+        await settle { !service.removed.isEmpty }
+        #expect(service.removed == ["siptrack.memory-m_1_gone"])
+        // Not in the bell before its day; a week later it is, with the night's middle photo.
+        #expect(store.recentMoments(now: Self.now).isEmpty)
+        let moment = try #require(store.recentMoments(now: Self.now.addingTimeInterval(7 * 86_400)).first)
+        #expect(moment.kind == .hundredDays)
+        #expect(moment.coverId == "p2")
+        #expect(moment.drinks == 3)
+        // Gone from the bell 30 days after.
+        #expect(store.recentMoments(now: Self.now.addingTimeInterval(37 * 86_400)).isEmpty)
+    }
+
+    @Test func aNightWithNoPhotosOrThatReachedDangerNeverComesBack() {
+        for store in [store(nightDaysAgo: 95, photos: []), store(nightDaysAgo: 95, beers: 30),
+                      store(nightDaysAgo: 95, memories: false)] {
+            store.scheduleMemories(now: Self.now)
+            #expect(store.recentMoments(now: Self.now.addingTimeInterval(7 * 86_400)).isEmpty)
+        }
+        #expect(service.notified.isEmpty)
+    }
+
+    @Test func aRecapOpenedStaysOpenedAndOnlyWhatIsInTheBellIsKept() async throws {
+        storage.openedMoments?.ids = ["m_2_long-ago"]
+        let store = store()
+        let ready = try #require(store.recentMoments(now: Date()).first)
+        #expect(ready.id == "m_0_friday")
+        #expect(!ready.opened)
+
+        store.momentsOpened(eventId: "friday")
+        #expect(storage.openedMoments?.ids == ["m_0_friday"])
+        #expect(store.recentMoments(now: Date()).map(\.opened) == [true])
+    }
+
+    @Test func aNightBegunBeforeTheMorningTakesTheEarlierOnesRowAway() {
+        let store = store()
+        var second = friday
+        second.id = "saturday"
+        second.startTime = friday.endTime?.addingTimeInterval(60) ?? friday.startTime
+        second.endTime = nil
+        store.nights.nights = { [friday, second] }
+        #expect(store.recentMoments(now: Date()).isEmpty)
+    }
+
+    @Test func theNightsFromBeforeTheBellKeptThemAreNotNews() {
+        storage.openedMoments = nil
+        #expect(store().recentMoments(now: Date()).map(\.opened) == [true])
+        #expect(storage.openedMoments != nil)
     }
 
     // MARK: - Keeping
