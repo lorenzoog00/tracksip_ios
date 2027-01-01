@@ -7,8 +7,8 @@ protocol ReportsStorage: AnyObject {
     func saveNightRecoveries(_ recoveries: [NightRecovery])
     func loadMorningPlans() -> [String: MorningRecord]
     func saveMorningPlans(_ plans: [String: MorningRecord])
-    func loadOpenedMoments() -> Set<String>
-    func saveOpenedMoments(_ ids: Set<String>)
+    func loadOpenedMoments() -> OpenedMoments?
+    func saveOpenedMoments(_ opened: OpenedMoments)
 }
 
 extension DataStore: ReportsStorage {}
@@ -311,19 +311,28 @@ extension ReportsStore: NightMomentsSource {
 
     func recentMoments(now: Date) -> [NightMoment] {
         let from = now.addingTimeInterval(-Double(NightMemories.keptDays) * 86_400)
-        let opened = storage.loadOpenedMoments()
+        let opened = openedMoments(now: now)
         return (memories(from: from, to: now) + mornings(from: from, to: now)).map { moment in
             var moment = moment
-            moment.opened = opened.contains(moment.id)
+            moment.opened = moment.at <= opened.since || opened.ids.contains(moment.id)
             return moment
         }
     }
 
     func momentsOpened(eventId: String) {
-        let recent = recentMoments(now: Date())
-        let opened = recent.filter { $0.opened || $0.eventId == eventId }
+        let now = Date()
+        var opened = openedMoments(now: now)
         // Only the ids still in the bell are kept, so the list never grows.
-        storage.saveOpenedMoments(Set(opened.map(\.id)))
+        opened.ids = Set(recentMoments(now: now).filter { $0.opened || $0.eventId == eventId }.map(\.id))
+        storage.saveOpenedMoments(opened)
+    }
+
+    /// The first time, everything until now counts as seen: a month of nights isn't news.
+    private func openedMoments(now: Date) -> OpenedMoments {
+        if let opened = storage.loadOpenedMoments() { return opened }
+        let opened = OpenedMoments(since: now)
+        storage.saveOpenedMoments(opened)
+        return opened
     }
 
     private var ended: [NightEvent] {
@@ -348,12 +357,15 @@ extension ReportsStore: NightMomentsSource {
         return NightMemories.onePerWeek(all).filter { $0.at > from && $0.at <= to }
     }
 
-    /// The nights whose morning notification went out in between.
+    /// The nights whose morning notification went out in between: a night begun before then
+    /// took the earlier one's away.
     private func mornings(from: Date, to: Date) -> [NightMoment] {
         ended.compactMap { night in
             guard let end = night.endTime else { return nil }
             let at = MorningCheckIn.morningTime(nightEnd: end)
-            guard at > from, at <= to, isWorthAMorning(nights.log(night).entries) else { return nil }
+            guard at > from, at <= to, isWorthAMorning(nights.log(night).entries),
+                  !nights.nights().contains(where: { $0.id != night.id && $0.startTime >= end && $0.startTime < at })
+            else { return nil }
             return moment(.ready(weekday: MorningPlanDisplay.nightWeekday(start: night.startTime)), of: night, at: at)
         }
     }

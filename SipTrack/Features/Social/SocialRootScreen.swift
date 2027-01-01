@@ -276,7 +276,8 @@ struct SocialRootScreen: View {
             activity.markOpened(itemId)
             openedFriend = opened(username, night: night)
             guard openedFriend == nil else { return }
-            // Just accepted, or the app just launched, they may not be listed yet: up to 2 s.
+            // Just accepted, or the app just launched, they may not be listed yet, and a night
+            // that just began may still be on its way: up to 2 s.
             pushOpenTask = Task {
                 var waits = 0
                 while opened(username, night: night) == nil, waits < 20, !Task.isCancelled {
@@ -294,11 +295,13 @@ struct SocialRootScreen: View {
         }
     }
 
-    /// The friend's night while it is shown, else their profile; nil while either may still load.
+    /// The friend's night, or their profile when there is none or it is over a day old, and so
+    /// no longer shown; nil while either may still load.
     private func opened(_ username: String, night: NightKey?) -> OpenedFriend? {
         guard let profile = friend(named: username) else { return nil }
         if let night, let shown = OpenedFriend.night(night, in: friends.feed) { return shown }
-        return night == nil || friends.nightsKnown ? .profile(profile) : nil
+        let isOver = night.map { Date().timeIntervalSince1970 - Double($0.startedAt) / 1000 > 86_400 } ?? true
+        return isOver ? .profile(profile) : nil
     }
 
     /// A friend by username, whatever its case; never someone I blocked.

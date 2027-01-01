@@ -117,6 +117,16 @@
         }
       }
     },
+    " is on Tracksip. Add them as a friend." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : " ya está en Tracksip. Mándale solicitud."
+          }
+        }
+      }
+    },
     " mentioned you on " : {
       "localizations" : {
         "es" : {
@@ -9931,6 +9941,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Abre su perfil"
+          }
+        }
+      }
+    },
+    "Opens their profile to add them" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Abre su perfil para agregarle"
           }
         }
       }

@@ -1213,6 +1213,8 @@ struct SocialHubTests {
         #expect(ActivityText.parts(answered) == ActivityText.parts(friends))
         #expect(ActivityText.plain(.item(ActivityItem(id: "n_1", kind: .night, at: activityTime(0), opened: false,
                                                       from: "ana-uid", fromName: "ana"))) == "ana started a night.")
+        #expect(ActivityText.plain(.item(ActivityItem(id: "k_1", kind: .contact, at: activityTime(0), opened: false,
+                                                      from: "ana-uid", fromName: "ana"))) == "ana is on Tracksip. Add them as a friend.")
         #expect(ActivityText.plain(.moment(NightMoment(kind: .hundredDays, eventId: "friday", at: activityTime(0),
                                                        photos: 14, drinks: 6)))
                 == "On this day, 100 days ago. 14 photos and 6 drinks.")

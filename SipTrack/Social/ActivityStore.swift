@@ -355,11 +355,12 @@ final class ActivityStore: ObservableObject {
         if rang { arrivals += 1 }
     }
 
-    /// The app icon shows the bell's number while the app is in front. Away from it the
-    /// pushes set it (`aps.badge`), and coming back sets it again.
+    /// The app icon shows the bell's number while the app is in front, without my own nights:
+    /// away from the app the pushes set it (`aps.badge`), and the server knows nothing of them.
     private func syncBadge() {
         guard UIApplication.shared.applicationState == .active else { return }
-        UNUserNotificationCenter.current().setBadgeCount(unseenCount, withCompletionHandler: nil)
+        let count = ActivityFeed.unseenCount(rows.filter { !$0.isMoment }, seenAt: seenAt, loaded: loaded, viewing: viewing)
+        UNUserNotificationCenter.current().setBadgeCount(count, withCompletionHandler: nil)
     }
 
     // MARK: - Listeners

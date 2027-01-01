@@ -153,15 +153,31 @@ struct ReportsStoreTests {
     }
 
     @Test func aRecapOpenedStaysOpenedAndOnlyWhatIsInTheBellIsKept() async throws {
-        storage.openedMoments = ["m_2_long-ago"]
+        storage.openedMoments?.ids = ["m_2_long-ago"]
         let store = store()
         let ready = try #require(store.recentMoments(now: Date()).first)
         #expect(ready.id == "m_0_friday")
         #expect(!ready.opened)
 
         store.momentsOpened(eventId: "friday")
-        #expect(storage.openedMoments == ["m_0_friday"])
+        #expect(storage.openedMoments?.ids == ["m_0_friday"])
         #expect(store.recentMoments(now: Date()).map(\.opened) == [true])
+    }
+
+    @Test func aNightBegunBeforeTheMorningTakesTheEarlierOnesRowAway() {
+        let store = store()
+        var second = friday
+        second.id = "saturday"
+        second.startTime = friday.endTime?.addingTimeInterval(60) ?? friday.startTime
+        second.endTime = nil
+        store.nights.nights = { [friday, second] }
+        #expect(store.recentMoments(now: Date()).isEmpty)
+    }
+
+    @Test func theNightsFromBeforeTheBellKeptThemAreNotNews() {
+        storage.openedMoments = nil
+        #expect(store().recentMoments(now: Date()).map(\.opened) == [true])
+        #expect(storage.openedMoments != nil)
     }
 
     // MARK: - Keeping

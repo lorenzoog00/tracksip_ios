@@ -63,6 +63,7 @@ struct WaterReminderTests {
         #expect(options.contains(.banner))
         #expect(options.contains(.list))
         #expect(options.contains(.sound))
+        #expect(WaterReminderManager.foregroundOptions(for: "siptrack.memory-m_1_n1").contains(.banner))
         #expect(WaterReminderManager.foregroundOptions(for: "weekly-report").isEmpty)
     }
 

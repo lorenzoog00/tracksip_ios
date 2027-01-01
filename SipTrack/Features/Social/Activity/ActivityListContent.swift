@@ -28,6 +28,7 @@ struct ActivityListContent: View {
         var hint: LocalizedStringKey {
             if case .moment = source { return "Plays the night's photos" }
             if isLive { return "Opens the night" }
+            if case .item(let item) = source, item.kind == .contact { return "Opens their profile to add them" }
             return photo == nil ? "Opens their profile" : "Opens the photo"
         }
     }
@@ -106,7 +107,7 @@ struct ActivityListContent: View {
             case .reaction: "heart.fill"
             case .comment, .reply: "bubble.left.fill"
             case .mention: "at"
-            case .accepted, .friends: "person.fill"
+            case .accepted, .friends, .contact: "person.fill"
             case .night: "moon.fill"
             }
         }

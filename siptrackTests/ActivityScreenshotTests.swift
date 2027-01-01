@@ -44,6 +44,8 @@ struct ActivityScreenshotTests {
                             photos: 3, drinks: 4)),
         .item(ActivityItem(id: "n_ben", kind: .night, at: now.addingTimeInterval(-200_000), opened: true,
                            from: ben.uid, fromName: ben.username, night: NightKey(owner: ben.uid, startedAt: 1))),
+        .item(ActivityItem(id: "k_cy", kind: .contact, at: now.addingTimeInterval(-300_000), opened: true,
+                           from: cy.uid, fromName: cy.username)),
         // Its night expired: only who commented is left.
         .item(ActivityItem(id: "c_gone", kind: .comment, at: now.addingTimeInterval(-500_000), opened: true,
                            from: ben.uid, fromName: ben.username, photo: photo)),
@@ -72,7 +74,7 @@ struct ActivityScreenshotTests {
 
     @Test func theRowsSayWhoDidWhatAndWhen() {
         let rows = Self.rows
-        #expect(rows.map(\.id) == ["n_ana", "r_1", "c_1", "q_uid-cy", "q_uid-benja", "m_2_beach", "a_ben", "m_0_bar", "n_ben", "c_gone"])
+        #expect(rows.map(\.id) == ["n_ana", "r_1", "c_1", "q_uid-cy", "q_uid-benja", "m_2_beach", "a_ben", "m_0_bar", "n_ben", "k_cy", "c_gone"])
         #expect(rows.filter(\.isNew).map(\.id) == ["n_ana", "r_1", "c_1"])
         #expect(rows[1].faces.map(\.username) == ["anapaula", "benja"])
         // A friend's own colour comes from my friends list; anyone else has none.
@@ -83,7 +85,7 @@ struct ActivityScreenshotTests {
         #expect(rows[6].photo == nil)
         #expect(String(ActivityListContent.words(rows[2].parts).characters).hasPrefix("anapaula commented: "))
         // Only a night still on says so.
-        #expect(rows.map(\.isLive) == [true] + Array(repeating: false, count: 9))
+        #expect(rows.map(\.isLive) == [true] + Array(repeating: false, count: 10))
         #expect(rows[0].time == "Live now")
         // A night of mine has no face.
         #expect(rows[5].faces.isEmpty)

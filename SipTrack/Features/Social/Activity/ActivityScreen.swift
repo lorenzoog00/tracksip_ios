@@ -19,7 +19,8 @@ enum OpenedFriend {
 
 /// The bell's list (`ActivityListContent`), from `ActivityStore`: a photo row opens the photo
 /// (on the comment it was about), a night of mine its recap, a friend's night that night while
-/// it is on, any other row the person, and a request is answered on its row. What came in
+/// it is on, a contact who joined the sheet to add them, any other row the person, and a
+/// request is answered on its row. What came in
 /// since the bell was last opened stays "New" until the list closes.
 struct ActivityScreen: View {
     /// A request push's sender: their request is brought into view and pulses once.
@@ -35,6 +36,8 @@ struct ActivityScreen: View {
     @State private var openedPhoto: ActivityPhotoTarget?
     /// The person, or their night, pushed from a row about them.
     @State private var openedFriend: OpenedFriend?
+    /// The username of a contact to add, from their row.
+    @State private var addingContact: String?
 
     init(highlightRequestFrom: String? = nil, photoFeed: FeedStore) {
         self.highlightRequestFrom = highlightRequestFrom
@@ -64,6 +67,7 @@ struct ActivityScreen: View {
         // It keeps clear of the tab bar itself.
         .navigationDestination(item: $openedPhoto) { ActivityPhotoScreen(target: $0, photoFeed: photoFeed) }
         .navigationDestination(isPresented: $openedFriend.isPresent()) { openedFriend?.screen }
+        .sheet(isPresented: $addingContact.isPresent()) { addingContact.map(AddFriendSheet.init(username:)) }
         .onAppear { activity.beginViewing() }
         .onDisappear {
             // Under a photo or profile pushed from here the list is still open, so "New"
@@ -87,6 +91,8 @@ struct ActivityScreen: View {
                     commentId: item.kind == .reaction ? nil : item.commentId,
                     itemId: item.id
                 )
+            } else if item.kind == .contact, !friends.friends.contains(where: { $0.uid == item.from }) {
+                addingContact = item.fromName
             } else if let from = item.from {
                 openedFriend = item.night.flatMap { OpenedFriend.night($0, in: friends.feed) } ?? .profile(
                     ActivityListContent.profile(uid: from, username: item.fromName ?? "", friends: friends.friends))

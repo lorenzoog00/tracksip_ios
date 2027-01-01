@@ -274,9 +274,9 @@ final class DataStore {
     func saveCeilingCrossedEventIds(_ ids: Set<String>) { save(ids, key: "siptrack_ceiling_crossed") }
 
     /// The bell's rows about nights of mine that were opened (`NightMoment.id`).
-    func loadOpenedMoments() -> Set<String> { load(Set<String>.self, key: "siptrack_opened_moments") ?? [] }
+    func loadOpenedMoments() -> OpenedMoments? { load(OpenedMoments.self, key: "siptrack_opened_moments") }
 
-    func saveOpenedMoments(_ ids: Set<String>) { save(ids, key: "siptrack_opened_moments") }
+    func saveOpenedMoments(_ opened: OpenedMoments) { save(opened, key: "siptrack_opened_moments") }
 
     // MARK: - Local night stories
 
@@ -385,4 +385,12 @@ private struct Lossy<Value: Decodable>: Decodable {
     init(from decoder: Decoder) throws {
         value = try? Value(from: decoder)
     }
+}
+
+/// What the bell remembers about its moments.
+nonisolated struct OpenedMoments: Codable, Equatable {
+    /// When this phone's bell first showed moments: earlier ones never count as new.
+    var since: Date
+    /// The ones whose recap was opened (`NightMoment.id`).
+    var ids: Set<String> = []
 }

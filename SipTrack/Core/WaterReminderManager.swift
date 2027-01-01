@@ -132,6 +132,7 @@ final class WaterReminderManager: NSObject, UNUserNotificationCenterDelegate {
         -> UNNotificationPresentationOptions {
         if isRemote { return [.banner, .list, .sound] }
         let banners = identifier == "siptrack.water-reminder" || identifier == IdleNight.notificationId
+            || identifier.hasPrefix(NightMoment.notificationPrefix)
         return banners ? [.banner, .list, .sound] : []
     }
 

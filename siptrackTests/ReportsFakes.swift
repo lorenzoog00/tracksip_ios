@@ -41,12 +41,13 @@ final class FakeReportsService: ReportsService {
 final class MemoryReportsStorage: ReportsStorage {
     var recoveries: [NightRecovery] = []
     var plans: [String: MorningRecord] = [:]
-    var openedMoments: Set<String> = []
+    /// Long before any night here, so none is seen from the start.
+    var openedMoments: OpenedMoments? = OpenedMoments(since: .distantPast)
 
     func loadNightRecoveries() -> [NightRecovery] { recoveries }
     func saveNightRecoveries(_ recoveries: [NightRecovery]) { self.recoveries = recoveries }
     func loadMorningPlans() -> [String: MorningRecord] { plans }
     func saveMorningPlans(_ plans: [String: MorningRecord]) { self.plans = plans }
-    func loadOpenedMoments() -> Set<String> { openedMoments }
-    func saveOpenedMoments(_ ids: Set<String>) { openedMoments = ids }
+    func loadOpenedMoments() -> OpenedMoments? { openedMoments }
+    func saveOpenedMoments(_ opened: OpenedMoments) { openedMoments = opened }
 }

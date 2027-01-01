@@ -6,9 +6,9 @@ import Foundation
 
 /// What a row is about. Reactions to my photo, a comment on it, a reply on a photo I
 /// commented on, a mention, someone who accepted my friend request, someone whose request I
-/// accepted, or a friend who started a night.
+/// accepted, a friend who started a night, or someone who has me in their contacts.
 nonisolated enum ActivityKind: String, Sendable {
-    case reaction, comment, reply, mention, accepted, friends, night
+    case reaction, comment, reply, mention, accepted, friends, night, contact
 
     var isAboutAPhoto: Bool { [.reaction, .comment, .reply, .mention].contains(self) }
 }
@@ -43,7 +43,7 @@ nonisolated struct ActivityPhoto: Equatable, Sendable {
 
 /// One row of `activity/{uid}/items`.
 nonisolated struct ActivityItem: Identifiable, Equatable, Sendable {
-    /// `r_{thread}`, `c_{commentId}`, `a_{uid}`, `f_{uid}` or `n_{night}`.
+    /// `r_{thread}`, `c_{commentId}`, `a_{uid}`, `f_{uid}`, `n_{night}` or `k_{uid}`.
     var id: String
     var kind: ActivityKind
     /// When the row's newest event happened.
@@ -172,6 +172,8 @@ nonisolated enum ActivityRow: Identifiable, Equatable, Sendable {
         case .moment(let moment): return moment.id
         }
     }
+
+    var isMoment: Bool { if case .moment = self { true } else { false } }
 
     /// The row's newest event, or when the request or the notification was sent.
     var at: Date {
@@ -411,6 +413,8 @@ nonisolated enum ActivityText {
             return friends(item.fromName ?? "")
         case .night:
             return [from, .text(String(localized: " started a night."))]
+        case .contact:
+            return [from, .text(String(localized: " is on Tracksip. Add them as a friend."))]
         }
     }
 
