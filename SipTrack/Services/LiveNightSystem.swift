@@ -34,6 +34,8 @@ protocol LiveNightSystem: AnyObject {
 
     func startLiveActivity(eventName: String, eventId: String, quickDrinks: [SipTrackActivityAttributes.QuickDrink])
     func updateLiveActivity(_ night: LockScreenNight)
+    /// Whether a card for the night could be on the lock screen and none is.
+    var liveActivityNeedsCard: Bool { get }
     func endLiveActivity()
 
     func scheduleWaterReminder(eventId: String, intervalMinutes: Int?, lastWaterEntryId: String?)
@@ -72,6 +74,7 @@ final class SystemLiveNight: LiveNightSystem {
     }
 
     func updateLiveActivity(_ night: LockScreenNight) { LiveActivityManager.shared.update(night) }
+    var liveActivityNeedsCard: Bool { LiveActivityManager.shared.needsCard }
 
     func endLiveActivity() { LiveActivityManager.shared.end() }
 

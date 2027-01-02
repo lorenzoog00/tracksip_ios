@@ -14,6 +14,8 @@ final class FakeLiveNightSystem: LiveNightSystem {
     var ceilingCrossedEventIds: Set<String> = []
     private(set) var started: [(eventId: String, quickDrinks: [SipTrackActivityAttributes.QuickDrink])] = []
     private(set) var updates: [LockScreenNight] = []
+    /// Set true to stand for iOS ending the card, or a person swiping it away.
+    var liveActivityNeedsCard = false
     private(set) var endedLiveActivities = 0
     private(set) var waterSchedules: [(eventId: String, intervalMinutes: Int?, lastWaterEntryId: String?)] = []
     private(set) var waterCancels = 0
@@ -442,5 +444,63 @@ struct LiveNightTests {
         state.nightOps.updateEventNotes(id: night.id, notes: "Great night")
         #expect(state.nightStore.events.first { $0.id == night.id }?.notes == "Great night")
         #expect(storage.loadEvents().first { $0.id == night.id }?.notes == "Great night")
+    }
+
+    /// iOS ends a Live Activity after eight hours, and a person can swipe it away. The
+    /// night carries on with nothing on the lock screen until the next thing they log.
+    @Test func aDrinkPutsBackTheCardIOSTookAway() async throws {
+        let state = app()
+        let night = await startNight(state)
+        #expect(system.started.count == 1)
+
+        system.liveActivityNeedsCard = true
+        _ = state.nightOps.addDrink(eventId: night.id, drinkTypeId: "beer")
+
+        #expect(system.started.count == 2)
+        #expect(system.started.last?.eventId == night.id)
+        // The card is new, so the server needs the curve again: its old one went with the
+        // token that died.
+        #expect(system.updates.last?.pushSamples != nil)
+        // The card is back up: the next drink leaves it alone.
+        system.liveActivityNeedsCard = false
+        _ = state.nightOps.addDrink(eventId: night.id, drinkTypeId: "beer")
+        #expect(system.started.count == 2)
+    }
+
+    /// Water is the thing the app nudges people to log: it brings the card back too.
+    @Test func waterPutsBackTheCardIOSTookAway() async throws {
+        let state = app()
+        let night = await startNight(state)
+        system.liveActivityNeedsCard = true
+
+        state.nightOps.addWater(eventId: night.id)
+
+        #expect(system.started.count == 2)
+    }
+
+    /// Opening the app is the one moment a card can always be put up again: iOS refuses to
+    /// start one from the background, where a drink logged on the watch arrives.
+    @Test func openingTheAppPutsBackTheCardIOSTookAway() async throws {
+        let state = app()
+        let night = await startNight(state)
+        system.liveActivityNeedsCard = true
+
+        state.liveNight.refreshLiveState()
+
+        #expect(system.started.count == 2)
+        #expect(system.started.last?.eventId == night.id)
+    }
+
+    @Test func aNightThatEndedGetsNoCardBack() async throws {
+        let state = app()
+        let night = await startNight(state)
+        state.nightOps.endEvent(night.id)
+        state.nightOps.nightEndingClosed()
+        let startsBefore = system.started.count
+
+        system.liveActivityNeedsCard = true
+        state.liveNight.nightChanged(night.id)
+
+        #expect(system.started.count == startsBefore)
     }
 }
