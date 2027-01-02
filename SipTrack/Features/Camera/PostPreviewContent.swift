@@ -31,7 +31,8 @@ struct PostPreviewContent: View {
     var body: some View {
         CameraColumn {
             // ✕ only before Post: once sent, the button says how it is going.
-            CameraTopBar(title: model.privateLine == nil ? String(localized: "Photo for your friends") : nil) {
+            CameraTopBar(title: model.privateLine == nil ? String(localized: "Photo for your friends")
+                                                         : String(localized: "Photo just for you")) {
                 if model.phase == .ready {
                     CameraGlyphButton(systemName: "xmark", label: String(localized: "Discard photo"), action: actions.discard)
                 }
@@ -39,19 +40,27 @@ struct PostPreviewContent: View {
         } photo: { size in
             photo(size: size)
         } stamp: {
-            // The stamp as it was at the shutter, which is what posts.
-            PhotoStampLine(stamp: model.shot.stamp, footnote: model.privateLine ?? postingLine, speaks: false)
+            // The stamp as it was at the shutter, which is what posts. The line under it
+            // stays the same from Post to Posted, so nothing moves under the thumb.
+            let line = String(localized: "Friends see it right after Post · gone in 24 h")
+            PhotoStampLine(stamp: model.shot.stamp, footnote: model.privateLine ?? line, speaks: false)
         } controls: {
             controls
         }
-        .background(DSColor.background.ignoresSafeArea())
+        .background(backdrop)
         .animation(DSMotion.fade, value: model.phase)
     }
 
-    /// The camera's own line, while the photo can still be posted: the screen keeps what it
-    /// said a moment ago instead of leaving a hole where the line was.
-    private var postingLine: String? {
-        model.phase == .ready ? String(localized: "Friends see it right after Post · gone in 24 h") : nil
+    /// The screen takes the colour of the photo on it: the shot itself, blurred past
+    /// recognition and darkened, so the black around the photo is lit by it instead of dead.
+    private var backdrop: some View {
+        Image(uiImage: model.shot.main)
+            .resizable()
+            .scaledToFill()
+            .blur(radius: DSSize.backdropBlur, opaque: true)
+            .overlay(DSColor.background.opacity(DSOpacity.scrim))
+            .ignoresSafeArea()
+            .accessibilityHidden(true)
     }
 
     private var buttonTitle: String { model.keepsOnPhone ? String(localized: "Save") : String(localized: "Post") }
@@ -127,7 +136,6 @@ struct PostPreviewContent: View {
                         in: RoundedRectangle(cornerRadius: DSRadius.control, style: .continuous))
         }
         .buttonStyle(DSPlainButtonStyle())
-        .opacity(model.phase == .posting ? DSOpacity.pressed : 1)
         .allowsHitTesting(isReady)
         .accessibilityHint(model.keepsOnPhone ? "Saves it to your night" : "Posts it to your friends", isEnabled: isReady)
         .accessibilityRemoveTraits(isReady ? [] : .isButton)

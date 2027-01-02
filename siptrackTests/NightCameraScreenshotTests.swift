@@ -77,8 +77,30 @@ struct NightCameraScreenshotTests {
             (name, AnyView(PostPreviewContent(model: .init(shot: shot, phase: phase, keepsOnPhone: keeps,
                                                            privateLine: keeps ? PhotoPosting.incognitoLine : nil))))
         }
+        // What a tap on the small photo does, which the still screens can't show.
+        pages.append(("preview-swapped", AnyView(SwappedPhotos(shot: shot))))
         pages.append(("night-gone", AnyView(NightGoneCover())))
         try await Self.shoot(pages, into: "camera/after")
+    }
+
+    /// The preview's two photos as a tap on the small one leaves them: they trade frames and
+    /// nothing else on the screen moves.
+    private struct SwappedPhotos: View {
+        let shot: TakenShot
+
+        var body: some View {
+            // The 3:4 frame the column gives the photo on a phone this wide.
+            let size = CGSize(width: ScreenshotRig.width, height: ScreenshotRig.width * 4 / 3)
+            DualPhoto(size: size, hasInset: true, swapped: .constant(true), whole: .constant(false),
+                      corner: .constant(.topLeading), movableInset: false) { main, _ in
+                Image(uiImage: main ? shot.main : shot.inset ?? shot.main)
+                    .resizable()
+                    .scaledToFill()
+            }
+            .clipShape(RoundedRectangle(cornerRadius: DSRadius.photo, style: .continuous))
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(DSColor.background)
+        }
     }
 
     /// Each page as the whole screen of a phone.

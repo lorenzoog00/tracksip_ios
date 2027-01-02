@@ -6196,7 +6196,7 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Tus amigos la ven en cuanto publicas · desaparece en 24 h"
+            "value" : "Tus amigos la ven al publicar · dura 24 h"
           }
         }
       }
@@ -10383,6 +10383,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Foto para tus amigos"
+          }
+        }
+      }
+    },
+    "Photo just for you" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Foto solo para ti"
           }
         }
       }

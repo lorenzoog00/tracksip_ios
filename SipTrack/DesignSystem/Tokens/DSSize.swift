@@ -26,6 +26,8 @@ nonisolated enum DSSize {
     static let row: CGFloat = 56
     static let rowCompact: CGFloat = 44
 
+    /// How far a photo is blurred when it is only the colour behind a screen.
+    static let backdropBlur: CGFloat = 44
     /// The ring round a screen's one number, and the width of its line.
     static let ring: CGFloat = 156
     static let ringLine: CGFloat = 10
