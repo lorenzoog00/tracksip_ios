@@ -102,7 +102,7 @@ extension NightStore {
     func nightReview(for event: NightEvent, now: Date = .now) -> NightReview {
         NightReview(event: event, entries: entries, waters: waterEntries, foods: foodEntries,
                     drinkTypes: sources.drinkTypes(), profile: sources.profile(),
-                    previousEvents: visibleEvents, now: now)
+                    previousEvents: visibleEvents, carryOver: log(for: event).carryOver, now: now)
     }
 
     /// The warning to show before adding this drink, or nil when it can be logged

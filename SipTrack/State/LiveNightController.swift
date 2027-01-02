@@ -65,9 +65,7 @@ final class LiveNightController {
     /// A night was just started: the tick, the Live Activity and the reminders begin.
     func nightStarted(_ event: NightEvent) {
         startTick(for: event.id)
-        lockScreenCurveKey = nil
-        system.startLiveActivity(eventName: event.displayName, eventId: event.id,
-                                 quickDrinks: lockScreenQuickDrinks(for: event.id))
+        showLockScreen(event)
         refreshWaterReminder()
     }
 
@@ -94,6 +92,7 @@ final class LiveNightController {
         bacTick = system.now
         if let active = nights.activeEvent {
             if tick == nil { startTick(for: active.id) }
+            restoreLockScreen(for: active.id)
             updateLiveActivity(for: active.id)
         }
     }
@@ -136,7 +135,22 @@ final class LiveNightController {
     /// shows the change.
     func nightChanged(_ eventId: String) {
         bacTick = system.now
+        restoreLockScreen(for: eventId)
         updateLiveActivity(for: eventId)
+    }
+
+    /// iOS ends a card after eight hours, and a person can swipe it away, while the night
+    /// carries on. Opening the app, or logging anything, brings it back with a new push token.
+    private func restoreLockScreen(for eventId: String) {
+        guard system.liveActivityNeedsCard, let event = nights.activeEvent, event.id == eventId else { return }
+        showLockScreen(event)
+    }
+
+    /// Puts the night's card on the lock screen, with a curve for the server to replay.
+    private func showLockScreen(_ event: NightEvent) {
+        lockScreenCurveKey = nil
+        system.startLiveActivity(eventName: event.displayName, eventId: event.id,
+                                 quickDrinks: lockScreenQuickDrinks(for: event.id))
     }
 
     /// Raises the warnings and the water nudge the drink just logged calls for.
@@ -238,8 +252,7 @@ final class LiveNightController {
     /// Pushes the lock-screen state, with `bac` when the caller has just computed it.
     func updateLiveActivity(for eventId: String, bac: Double? = nil) {
         guard let event = nights.events.first(where: { $0.id == eventId }) else { return }
-        let now = system.now
-        let profile = profile
+        let now = system.now, profile = profile
         let resolvedBAC = bac ?? nights.currentBAC(for: eventId)
 
         // Both from the night's projected curve, so a drink still being absorbed counts.
@@ -249,20 +262,16 @@ final class LiveNightController {
             let hours = nights.hoursToDrive(for: eventId, limit: limit, now: now)
             if hours > 0 { safeToDriveAt = now.addingTimeInterval(hours * 3600) }
         }
-        let hoursToSober = nights.hoursToSober(for: eventId, now: now)
-        let drinkCount = nights.totalDrinks(for: eventId)
+        let hoursToSober = nights.hoursToSober(for: eventId, now: now), drinkCount = nights.totalDrinks(for: eventId)
         system.updateLiveActivity(LockScreenNight(
-            bac: resolvedBAC,
-            drinkCount: drinkCount,
+            bac: resolvedBAC, drinkCount: drinkCount,
             stage: IntoxicationStage.stage(for: resolvedBAC),
             elapsedMinutes: Int(max(0, now.timeIntervalSince(event.startTime)) / 60),
             safeToDriveAt: safeToDriveAt,
-            soberAt: hoursToSober > 0 ? now.addingTimeInterval(hoursToSober * 3600) : nil,
-            startedAt: event.startTime,
+            soberAt: hoursToSober > 0 ? now.addingTimeInterval(hoursToSober * 3600) : nil, startedAt: event.startTime,
             hydrationBalance: nights.water(on: eventId).count - drinkCount,
             currentDrink: latestDrinkForLockScreen(eventId: eventId),
-            quickDrinks: lockScreenQuickDrinks(for: eventId),
-            photoNudgeUntil: photoNudgeUntil(event),
+            quickDrinks: lockScreenQuickDrinks(for: eventId), photoNudgeUntil: photoNudgeUntil(event),
             pushSamples: lockScreenPushSamples(for: event, currentBAC: resolvedBAC)
         ))
     }
@@ -283,9 +292,9 @@ final class LiveNightController {
         let profile = profile
         let key = [
             event.id,
-            "\(log.entries.count)",
-            "\(log.entries.reduce(0.0) { $0 + $1.timestamp.timeIntervalSince1970 + Double($1.quantity) + ($1.volumeOverrideMl ?? 0) })",
-            "\(log.food.count)",
+            "\(log.bacEntries.count)",
+            "\(log.bacEntries.reduce(0.0) { $0 + $1.timestamp.timeIntervalSince1970 + Double($1.quantity) + ($1.volumeOverrideMl ?? 0) })",
+            "\(log.bacFood.count)",
             String(describing: event.stomachState),
             "\(profile.weightKg)",
             "\(BACCalculator.profileR(profile: profile))",

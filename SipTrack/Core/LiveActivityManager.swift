@@ -20,6 +20,39 @@ nonisolated struct LockScreenMessage {
     }
 }
 
+/// The calls to the push server, one at a time. Each carries the whole state, so one that a
+/// newer one overtook while it waited is never sent: several taps with a bad signal leave one
+/// call waiting, not a line of them. A call says whether the server took it.
+@MainActor
+final class LatestCallQueue {
+    typealias Call = @MainActor () async -> Bool
+    private var last: Task<Void, Never>?
+    private var newest = 0
+    /// The newest call, when it failed: an older state is never sent again.
+    private var failed: Call?
+
+    func send(_ call: @escaping Call) {
+        newest += 1
+        failed = nil
+        let number = newest
+        let previous = last
+        last = Task {
+            await previous?.value
+            guard number == newest else { return }
+            let taken = await call()
+            if !taken, number == newest { failed = call }
+        }
+    }
+
+    /// Waits for the newest call, and makes it once more if it failed.
+    func finish() async {
+        await last?.value
+        guard let failed else { return }
+        send(failed)
+        await last?.value
+    }
+}
+
 @MainActor
 final class LiveActivityManager {
 
@@ -32,7 +65,12 @@ final class LiveActivityManager {
     // projected curve plus the activity's push token, and the server sends the
     // value for "now" every few minutes (functions/live-activity.js).
     private var pushToken: String?
+    /// How long a shown value is good for, after which iOS marks the card outdated: the
+    /// server's unhurried pushes arrive when the system sees fit, and a BAC moves about
+    /// 0.005 in twenty minutes.
+    private static let goodFor: TimeInterval = 1200
     private var observedTokenFor: String?
+    private var tokenWatch: Task<Void, Never>?
     private var lastTemplate: SipTrackActivityAttributes.ContentState?
     private var lastSamples: [[String: Any]] = []
     private var syncedToken: String?
@@ -53,7 +91,7 @@ final class LiveActivityManager {
         ].joined(separator: "|")
     }
     private var pendingUpdate: Task<Void, Never>?
-    private var pendingSync: Task<Void, Never>?
+    private let syncs = LatestCallQueue()
 
     /// Title for an alert on the next update, set by a lock-screen button.
     private var pendingAlert: String?
@@ -77,15 +115,9 @@ final class LiveActivityManager {
         // every later update's do, so the lock screen never shows a colour the app doesn't.
         let sober = IntoxicationStage.stage(for: 0)
         let state = SipTrackActivityAttributes.ContentState(
-            bac: 0,
-            drinkCount: 0,
-            stageName: sober.name,
-            stageColorHex: sober.colorHex,
-            elapsedMinutes: 0,
-            eventId: eventId,
-            quickDrinks: quickDrinks,
-            startedAt: Date(),
-            updatedAt: Date()
+            bac: 0, drinkCount: 0, stageName: sober.name, stageColorHex: sober.colorHex,
+            elapsedMinutes: 0, eventId: eventId, quickDrinks: quickDrinks,
+            startedAt: Date(), updatedAt: Date()
         )
         let content = ActivityContent(state: state, staleDate: Date().addingTimeInterval(300))
         do {
@@ -101,6 +133,9 @@ final class LiveActivityManager {
             NSLog("Could not start the Live Activity: %@", error.localizedDescription)
         }
     }
+
+    /// Whether a card could be up and none is: the app may show them and the lock screen has none.
+    var needsCard: Bool { ActivityAuthorizationInfo().areActivitiesEnabled && currentActivity() == nil }
 
     /// The running activity. After the app is killed and relaunched the stored
     /// reference is gone while the activity is still on the lock screen, so it is
@@ -122,37 +157,28 @@ final class LiveActivityManager {
     func update(_ night: LockScreenNight) {
         guard let activity = currentActivity() else { return }
         let state = SipTrackActivityAttributes.ContentState(
-            bac: night.bac,
-            drinkCount: night.drinkCount,
-            stageName: night.stage.name,
-            stageColorHex: night.stage.colorHex,
-            elapsedMinutes: night.elapsedMinutes,
-            eventId: activity.content.state.eventId,
-            quickDrinks: night.quickDrinks,
-            safeToDriveAt: night.safeToDriveAt,
-            soberAt: night.soberAt,
-            startedAt: night.startedAt,
-            updatedAt: Date(),
+            bac: night.bac, drinkCount: night.drinkCount, stageName: night.stage.name,
+            stageColorHex: night.stage.colorHex, elapsedMinutes: night.elapsedMinutes,
+            eventId: activity.content.state.eventId, quickDrinks: night.quickDrinks,
+            safeToDriveAt: night.safeToDriveAt, soberAt: night.soberAt,
+            startedAt: night.startedAt, updatedAt: Date(),
             hydrationBalance: night.hydrationBalance,
             currentDrinkName: night.currentDrink?.name,
             currentDrinkSymbol: night.currentDrink?.symbol,
             currentDrinkStartedAt: night.currentDrink?.startedAt,
             currentDrinkMinutes: night.currentDrink?.minutes,
-            actionText: action.text,
-            photoNudgeUntil: night.photoNudgeUntil
+            actionText: action.text, photoNudgeUntil: night.photoNudgeUntil
         )
-        let content = ActivityContent(state: state, staleDate: Date().addingTimeInterval(600))
+        let content = ActivityContent(state: state, staleDate: Date().addingTimeInterval(Self.goodFor))
         if let alert = pendingAlert {
             // An alert update lights the screen and plays the notification
             // feedback (a vibration in silent mode): the confirmation that a tap
             // on the lock screen logged something, since a background launch
             // cannot drive the haptic engine.
             pendingAlert = nil
-            let config = AlertConfiguration(
-                title: LocalizedStringResource(stringLiteral: alert),
-                body: LocalizedStringResource(stringLiteral: String(localized: "BAC \(BACFormat.percent(night.bac))")),
-                sound: .default
-            )
+            let body = String(localized: "BAC \(BACFormat.percent(night.bac))")
+            let config = AlertConfiguration(title: LocalizedStringResource(stringLiteral: alert),
+                                            body: LocalizedStringResource(stringLiteral: body), sound: .default)
             pendingUpdate = Task { await activity.update(content, alertConfiguration: config) }
         } else {
             pendingUpdate = Task { await activity.update(content) }
@@ -176,22 +202,22 @@ final class LiveActivityManager {
         var state = activity.content.state
         guard state.actionText != nil else { return }
         state.actionText = nil
-        await activity.update(ActivityContent(state: state, staleDate: Date().addingTimeInterval(600)))
+        await activity.update(ActivityContent(state: state, staleDate: Date().addingTimeInterval(Self.goodFor)))
     }
 
-    /// Waits for the last lock-screen update and server sync to finish. A
-    /// lock-screen button runs in a background launch that iOS ends as soon as
-    /// the intent returns, so the intent waits on this first.
-    func flush() async {
-        await pendingUpdate?.value
-        await pendingSync?.value
-    }
+    /// Waits until the last update is on the card. Never waits for the server.
+    func waitForCard() async { await pendingUpdate?.value }
+
+    /// Waits until the push server has the last state, asking twice: with the phone locked
+    /// nothing else tries again, and its next push would put the old count back on the card.
+    func finishSync() async { await syncs.finish() }
 
     private func observePushToken(_ activity: Activity<SipTrackActivityAttributes>) {
         guard observedTokenFor != activity.id else { return }
         observedTokenFor = activity.id
         if let data = activity.pushToken { pushToken = Self.hex(data) }
-        Task { [weak self] in
+        tokenWatch?.cancel()
+        tokenWatch = Task { [weak self] in
             for await data in activity.pushTokenUpdates {
                 guard let self else { return }
                 let token = Self.hex(data)
@@ -212,31 +238,26 @@ final class LiveActivityManager {
         // sync while this one is in flight; a failure clears it to retry.
         let key = Self.contentKey(template)
         syncedContentKey = key
-        let previous = pendingSync
-        pendingSync = Task { [weak self] in
-            await previous?.value
-            let ok = await FirebaseManager.shared.syncLiveActivity(
-                token: token, template: templateJSON, samples: samples
-            )
+        syncs.send { [weak self] in
+            let ok = await FirebaseManager.shared
+                .syncLiveActivity(token: token, template: templateJSON, samples: samples)
             if ok {
                 self?.syncedToken = token
+                // Cleared if this is the second try.
+                if self?.syncedContentKey == nil { self?.syncedContentKey = key }
             } else if self?.syncedContentKey == key {
                 self?.syncedContentKey = nil
             }
+            return ok
         }
     }
 
     private func stopPush() {
         let wasSynced = syncedToken != nil || !lastSamples.isEmpty
-        lastSamples = []
-        lastTemplate = nil
-        syncedToken = nil
-        syncedContentKey = nil
+        (lastSamples, lastTemplate, syncedToken, syncedContentKey) = ([], nil, nil, nil)
         guard wasSynced else { return }
-        let previous = pendingSync
-        pendingSync = Task {
-            await previous?.value
-            _ = await FirebaseManager.shared.syncLiveActivity(token: nil, template: nil, samples: [])
+        syncs.send {
+            await FirebaseManager.shared.syncLiveActivity(token: nil, template: nil, samples: [])
         }
     }
 
@@ -247,15 +268,13 @@ final class LiveActivityManager {
     func end() {
         // End every SipTrack activity, including one left over from before a
         // relaunch that this instance never held a reference to.
-        let all = Activity<SipTrackActivityAttributes>.activities
-        for a in all {
-            let content = ActivityContent(state: a.content.state, staleDate: nil)
-            Task { await a.end(content, dismissalPolicy: .immediate) }
+        for a in Activity<SipTrackActivityAttributes>.activities {
+            let gone = ActivityContent(state: a.content.state, staleDate: nil)
+            Task { await a.end(gone, dismissalPolicy: .immediate) }
         }
         self.activity = nil
-        pushToken = nil
-        observedTokenFor = nil
+        tokenWatch?.cancel()
+        (pushToken, observedTokenFor, tokenWatch) = (nil, nil, nil)
         stopPush()
     }
-
 }

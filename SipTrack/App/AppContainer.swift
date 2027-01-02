@@ -178,9 +178,8 @@ final class AppContainer {
         IdleNight.onAnswer = { [weak router] eventId, answer in
             router?.open(.idleNight(eventId: eventId, answer: answer))
         }
-        // Lock-screen buttons. iOS runs these in a background launch and ends it
-        // when the intent returns, so each one waits for the lock screen and the
-        // push server to hear about the change first.
+        // Lock-screen buttons. iOS runs these in a background launch and can suspend it once
+        // the intent returns: `finishTap` holds the app for what is left to do.
         LiveActivityActions.openCamera = { [weak router] eventId in
             router?.open(.camera(eventId: eventId))
         }
@@ -191,15 +190,13 @@ final class AppContainer {
             let name = state.drinkCatalog.allDrinkTypes.first { $0.id == drinkTypeId }?.name ?? String(localized: "Drink")
             LiveActivityManager.shared.alertOnNextUpdate(String(localized: "\(name) added"))
             state.nightOps.addDrink(eventId: eventId, drinkTypeId: drinkTypeId)
-            await LiveActivityManager.shared.flush()
-            await LiveActivityActions.showActionBriefly()
+            await LiveActivityActions.finishTap()
         }
         LiveActivityActions.addWater = { [weak state] eventId in
             guard let state, state.localDataReady else { return }
             LiveActivityManager.shared.alertOnNextUpdate(String(localized: "Water added"))
             state.nightOps.addWater(eventId: eventId)
-            await LiveActivityManager.shared.flush()
-            await LiveActivityActions.showActionBriefly()
+            await LiveActivityActions.finishTap()
         }
     }
 

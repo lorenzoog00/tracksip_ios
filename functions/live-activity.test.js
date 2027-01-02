@@ -22,7 +22,7 @@ test("a valid request becomes a document that expires after the curve", () => {
   const doc = la.parseSync(request());
   assert.equal(doc.token, TOKEN);
   assert.equal(doc.samples.length, 3);
-  assert.equal(doc.expiresAt, (1600 + 600) * 1000);
+  assert.equal(doc.expiresAt, (1600 + 1200) * 1000);
 });
 
 test("bad input is rejected", () => {
@@ -75,7 +75,7 @@ test("the APNs payload is a Live Activity update with a stale date", () => {
   const p = la.apnsPayload({bac: 0.01}, 5000);
   assert.equal(p.aps.event, "update");
   assert.equal(p.aps.timestamp, 5000);
-  assert.equal(p.aps["stale-date"], 5600);
+  assert.equal(p.aps["stale-date"], 6200);
   assert.deepEqual(p.aps["content-state"], {bac: 0.01});
 });
 
@@ -151,8 +151,8 @@ const OTHER_TOKEN = "cd".repeat(32);
 // What APNs was sent, by token.
 const recorder = (answer = () => ({status: 200, reason: ""})) => {
   const sent = [];
-  const send = async (environment, token, payload) => {
-    sent.push({environment, token, payload});
+  const send = async (environment, token, payload, priority) => {
+    sent.push({environment, token, payload, priority});
     return answer(token);
   };
   return {sent, send};
@@ -357,3 +357,53 @@ test("parseSync and validatePushToken share token rules", () => {
   assert.throws(() => la.validatePushToken("zz", "sandbox"), /token/i);
   assert.throws(() => la.validatePushToken(TOKEN, "staging"), /environment/i);
 });
+
+test("a night's curve goes out unhurried, so it is never throttled, and one " +
+    "run in three goes out urgently", async () => {
+  // Minute 22 of the hour, then minute 31: the job runs every five minutes.
+  const calm = recorder();
+  await la.pushDue({db: fakeDb({u: la.parseSync(request())}),
+    nowMs: 1320 * 1000, send: calm.send});
+  assert.equal(calm.sent.length, 1);
+  assert.equal(calm.sent[0].priority, "5");
+
+  const urgent = recorder();
+  await la.pushDue({db: fakeDb({u: la.parseSync(request())}),
+    nowMs: 1860 * 1000, send: urgent.send});
+  assert.equal(urgent.sent.length, 1);
+  assert.equal(urgent.sent[0].priority, "10");
+});
+
+test("the push that takes an ended night off the lock screen is urgent, " +
+    "whenever it falls", async () => {
+  // Minute 22: a run whose updates go out unhurried.
+  const db = fakeDb({u: {...la.parseSync(request()), endedAt: 1000}});
+  const r = recorder();
+  await la.pushDue({db, nowMs: 1320 * 1000, send: r.send});
+  const sent = r.sent;
+
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].payload.aps.event, "end");
+  assert.equal(sent[0].priority, "10");
+});
+
+test("exactly one run in three is urgent, whatever minute the job runs on",
+    async () => {
+      for (const offset of [0, 1, 2, 3, 4]) {
+        const urgent = [...Array(12).keys()]
+            .map((i) => la.isUrgentRun((offset + i * 5) * 60))
+            .filter(Boolean).length;
+        // Twelve runs is an hour: four urgent, one every fifteen minutes.
+        assert.equal(urgent, 4, `offset ${offset}`);
+      }
+      assert.equal(la.isUrgentRun(14 * 60), false);
+      assert.equal(la.isUrgentRun(15 * 60), true);
+      assert.equal(la.isUrgentRun(19 * 60), true);
+      assert.equal(la.isUrgentRun(20 * 60), false);
+    });
+
+test("a card is refreshed urgently within the time its value stays good for",
+    () => {
+      // Every unhurried push held by the system still leaves the card current.
+      assert.ok(15 * 60 < la.STALE_AFTER_SECONDS);
+    });

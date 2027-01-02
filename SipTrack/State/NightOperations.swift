@@ -260,10 +260,8 @@ final class NightOperations {
         let entry = nightStore.addWater(eventId: eventId, volumeMl: volumeMl ?? nightStore.usualWaterMl)
         nightStore.waterUndo.offer(entry)
         logsChanged(on: eventId)
-        if activeEvent?.id == eventId {
-            liveNight.refreshWaterReminder()
-            liveNight.updateLiveActivity(for: eventId)
-        }
+        liveNight.refreshWaterReminder()
+        if activeEvent?.id == eventId { liveNight.nightChanged(eventId) }
         WatchBridge.shared.pushState()
     }
 
@@ -279,14 +277,14 @@ final class NightOperations {
         nightStore.deleteWater(id)
         logsChanged(on: eventId)
         liveNight.refreshWaterReminder()
-        if let active = activeEvent { liveNight.updateLiveActivity(for: active.id) }
+        if let active = activeEvent { liveNight.nightChanged(active.id) }
     }
 
     func restoreWaterEntry(_ entry: WaterEntry) {
         guard hasNight(entry.eventId), nightStore.restoreWater(entry) else { return }
         logsChanged(on: entry.eventId)
         liveNight.refreshWaterReminder()
-        if activeEvent?.id == entry.eventId { liveNight.updateLiveActivity(for: entry.eventId) }
+        if activeEvent?.id == entry.eventId { liveNight.nightChanged(entry.eventId) }
     }
 
     // MARK: - Food
@@ -297,6 +295,8 @@ final class NightOperations {
         logsChanged(on: eventId)
         sharedNight.sync()
         liveNight.refreshIdleReminder()
+        // Food changes how fast the drinks are taken up: the card's curve is no longer right.
+        if activeEvent?.id == eventId { liveNight.nightChanged(eventId) }
     }
 
     func deleteFoodEntry(_ id: String) {
