@@ -82,12 +82,6 @@ struct PostPhoto: View {
                               })
     }
 
-    /// The big photo shrinks into the inset while the inset grows to fill the frame.
-    private func swap() {
-        services.haptic(.selection)
-        withAnimation(reduceMotion ? nil : DSMotion.travel) { swapped.toggle() }
-    }
-
     /// VoiceOver's move: the next corner round, said aloud, since nothing else tells where it went.
     private func moveForVoiceOver() {
         let next = corner.next
@@ -96,20 +90,15 @@ struct PostPhoto: View {
         UIAccessibility.post(notification: .announcement, argument: String(localized: "Small photo \(next.spokenName)"))
     }
 
-    /// The small photo fades out or back in.
-    private func fade(_ change: () -> Void) {
-        withAnimation(.easeOut(duration: PostWholePhoto.fade), change)
-    }
-
     /// React, swap, show it whole, move the small photo, and reload one that didn't load
     /// ("Tap to retry" is inside the one element, out of VoiceOver's reach).
     @ViewBuilder
     private var voiceOverActions: some View {
         Button(PhotoDoubleTap.actionName, action: onDoubleTap)
         if post.insetURL != nil {
-            Button("Swap photos", action: swap)
+            Button("Swap photos") { PhotoMove.swap($swapped, reduceMotion: reduceMotion) { services.haptic(.selection) } }
             Button(PostWholePhoto.actionName(showingWhole: wholeForVoiceOver)) {
-                fade { wholeForVoiceOver.toggle() }
+                PhotoMove.fade { wholeForVoiceOver.toggle() }
             }
             Button("Move small photo", action: moveForVoiceOver)
         }

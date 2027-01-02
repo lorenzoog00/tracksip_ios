@@ -27,6 +27,7 @@ struct PostPreviewContent: View {
     /// Which photo is big. The viewer's own: what posts is the photo as the shutter took it.
     @State private var swapped = false
     @Environment(\.playHaptic) private var playHaptic
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         CameraColumn {
@@ -57,6 +58,7 @@ struct PostPreviewContent: View {
         Image(uiImage: model.shot.main)
             .resizable()
             .scaledToFill()
+            .clipped()
             .blur(radius: DSSize.backdropBlur, opaque: true)
             .overlay(DSColor.background.opacity(DSOpacity.scrim))
             .ignoresSafeArea()
@@ -85,7 +87,9 @@ struct PostPreviewContent: View {
                 if model.phase == .ready {
                     Button(buttonTitle, action: actions.post)
                     if model.shot.inset != nil {
-                        Button("Swap photos") { withAnimation(DSMotion.travel) { swapped.toggle() } }
+                        Button("Swap photos") {
+                            PhotoMove.swap($swapped, reduceMotion: reduceMotion) { playHaptic(.selection) }
+                        }
                     }
                     Button("Discard photo", action: actions.discard)
                 }

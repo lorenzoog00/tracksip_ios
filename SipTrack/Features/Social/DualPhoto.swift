@@ -6,6 +6,21 @@ import SwiftUI
 /// its frame and carry it. A post in the feed (`PostPhoto`) and the photo just taken
 /// (`PostPreviewContent`) hand it their own photos, so the moves are the same in both. What
 /// the caller may want to keep or say aloud is its own: `swapped`, `whole` and `corner`.
+/// The two moves the small photo has, wherever they are asked for: a tap on it or VoiceOver's
+/// button swaps, and a press on the big photo or VoiceOver's fades it out.
+enum PhotoMove {
+    /// The big photo shrinks into the inset while the inset grows to fill the frame.
+    static func swap(_ swapped: Binding<Bool>, reduceMotion: Bool, haptic: () -> Void) {
+        haptic()
+        withAnimation(reduceMotion ? nil : DSMotion.travel) { swapped.wrappedValue.toggle() }
+    }
+
+    /// The small photo fades out or back in.
+    static func fade(_ change: () -> Void) {
+        withAnimation(.easeOut(duration: PostWholePhoto.fade), change)
+    }
+}
+
 struct DualPhoto<Photo: View>: View {
     let size: CGSize
     /// There is a second photo. Without one the big photo is alone and only the pinch works.
@@ -96,8 +111,6 @@ struct DualPhoto<Photo: View>: View {
                 if !small || !pressing { press(pressing) }
             })
             .opacity(small && insetHidden ? 0 : 1)
-            // On its own: fingers down start a hold first, whose fade waits.
-            .opacity(small && pinchHides ? 0 : 1)
             .scaleEffect(small ? 1 : zoom.scale, anchor: .topLeading)
             .offset(x: rect.minX, y: rect.minY)
             .offset(small ? .zero : zoom.offset)
@@ -115,13 +128,13 @@ struct DualPhoto<Photo: View>: View {
         } onMoved: { factor, from, to in
             zoom = zoom.moved(by: factor, from: from, to: to, in: size)
             // A pinch inward never makes it bigger, and hides nothing.
-            if zoom.scale > 1.01, !pinchHides { fade { pinchHides = true } }
+            if zoom.scale > 1.01, !pinchHides { PhotoMove.fade { pinchHides = true } }
         } onEnded: {
             guard pinching else { return }
             letGo = reduceMotion ? nil : (zoom, Date())
             dragEndedAt = Date()
             pinching = false
-            fade { pinchHides = false }
+            PhotoMove.fade { pinchHides = false }
             withAnimation(reduceMotion ? nil : PhotoZoom.back) { zoom = PhotoZoom() }
             onZoom(false)
         }
@@ -132,7 +145,7 @@ struct DualPhoto<Photo: View>: View {
     /// never shows it), and comes back at the lift.
     private func press(_ pressing: Bool) {
         guard pressing, hasInset else {
-            if holding { fade { holding = false } }
+            if holding { PhotoMove.fade { holding = false } }
             return
         }
         withAnimation(.easeOut(duration: PostWholePhoto.fade).delay(PostWholePhoto.minimumPressSeconds)) {
@@ -143,9 +156,7 @@ struct DualPhoto<Photo: View>: View {
     /// A tap on the inset swaps; the lift that ends a drag of it, or a pinch, doesn't.
     private func tapInset() {
         if pinching || dragEndedAt.map({ Date().timeIntervalSince($0) < 0.5 }) == true { return }
-        haptic()
-        // The big photo shrinks into the inset while the inset grows to fill the frame.
-        withAnimation(reduceMotion ? nil : DSMotion.travel) { swapped.toggle() }
+        PhotoMove.swap($swapped, reduceMotion: reduceMotion, haptic: haptic)
     }
 
     /// The inset follows the finger anywhere on the big photo and settles in the corner it is
@@ -175,8 +186,4 @@ struct DualPhoto<Photo: View>: View {
         withAnimation(reduceMotion ? nil : PostInsetDrag.settle) { self.corner = corner }
     }
 
-    /// The small photo fades out or back in.
-    private func fade(_ change: () -> Void) {
-        withAnimation(.easeOut(duration: PostWholePhoto.fade), change)
-    }
 }
