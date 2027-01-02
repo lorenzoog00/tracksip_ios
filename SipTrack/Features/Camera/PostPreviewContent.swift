@@ -26,6 +26,7 @@ struct PostPreviewContent: View {
 
     /// Which photo is big. The viewer's own: what posts is the photo as the shutter took it.
     @State private var swapped = false
+    @Environment(\.playHaptic) private var playHaptic
 
     var body: some View {
         CameraColumn {
@@ -55,10 +56,19 @@ struct PostPreviewContent: View {
 
     private var buttonTitle: String { model.keepsOnPhone ? String(localized: "Save") : String(localized: "Post") }
 
-    /// Placed by `DualCaptureLayout`, like the live preview just before and the post after,
-    /// with the moves a post's photo has: tap the small one to swap, pinch to grow either.
+    /// Placed like the live preview just before and the post after, with the moves a post's
+    /// photo has in the feed: tap the small one and the two trade places, pinch to grow
+    /// either in its frame and carry it. Looking is all it is: what posts is the photo as
+    /// the shutter took it.
     private func photo(size: CGSize) -> some View {
-        PreviewPhoto(shot: model.shot, size: size, swapped: $swapped, isInteractive: model.phase == .ready)
+        DualPhoto(size: size, hasInset: model.shot.inset != nil, swapped: $swapped,
+                  whole: .constant(false), corner: .constant(.topLeading), movableInset: false,
+                  haptic: { playHaptic(.selection) }) { main, _ in
+            Image(uiImage: main ? model.shot.main : model.shot.inset ?? model.shot.main)
+                .resizable()
+                .scaledToFill()
+        }
+            .clipShape(RoundedRectangle(cornerRadius: DSRadius.photo, style: .continuous))
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("Your photo, \(model.shot.stamp.spokenText)")
             .accessibilityAddTraits(.isImage)

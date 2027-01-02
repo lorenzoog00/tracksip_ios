@@ -22,42 +22,24 @@ struct PostPhoto: View {
     var initialCorner = PostInsetCorner.topLeading
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.scenePhase) private var scenePhase
     @Environment(\.displayScale) private var displayScale
     @Environment(\.socialServices) private var services
     @State private var swapped = false
-    /// The big photo is held: the small one fades out once the press has lasted.
-    @State private var holding = false
     @State private var wholeForVoiceOver = false
     @AccessibilityFocusState private var focused: Bool
+    /// Where the inset was carried, until then where the camera put it.
     @State private var movedCorner: PostInsetCorner?
     private var corner: PostInsetCorner { movedCorner ?? initialCorner }
-    @GestureState(reset: PostInsetDrag.reset) private var drag: PostInsetDrag? = nil
-    /// The lift that ends a drag of the inset, or a pinch, isn't a tap.
-    @State private var dragEndedAt: Date?
-    /// A pinch ran during this drag of the inset: its finger isn't moving the photo.
-    @State private var dragSawPinch = false
-    @State private var pinchHides = false
-    @State private var zoom = PhotoZoom()
-    @State private var pinching = false
-    @State private var letGo: (from: PhotoZoom, at: Date)?
     /// Reloads asked for per photo, and the photos that couldn't load.
     @State private var reloads: [URL: Int] = [:]
     @State private var failed: Set<URL> = []
-
-    private var insetHidden: Bool {
-        PostWholePhoto.hidesInset(hasInset: post.insetURL != nil, held: holding,
-                                  voiceOver: wholeForVoiceOver, pinching: pinchHides)
-    }
 
     var body: some View {
         let shape = PostStamp.photoShape
         Color.clear
             .aspectRatio(3 / 4, contentMode: .fit)
             .frame(maxWidth: .infinity)
-            .overlay {
-                GeometryReader { proxy in layers(in: proxy.size).gesture(pinchGesture(in: proxy.size)) }
-            }
+            .overlay { GeometryReader { proxy in photos(in: proxy.size) } }
             .overlay { ReactionPop(trigger: pop, reduceMotion: reduceMotion) }
             .clipShape(shape)
             .contentShape(shape)
@@ -73,59 +55,24 @@ struct PostPhoto: View {
             .onChange(of: focused) { _, focused in
                 if !focused, wholeForVoiceOver { wholeForVoiceOver = false }
             }
-            // Notification Center, a call or the app leaving takes the touch.
-            .onChange(of: scenePhase) { _, phase in
-                if phase != .active { (holding, dragSawPinch) = (false, false) }
-            }
-            .onDisappear {
-                holding = false
-                wholeForVoiceOver = false
-                if pinching { onZoom(false) }
-                (pinching, pinchHides, zoom) = (false, false, PhotoZoom())
-            }
+            .onDisappear { wholeForVoiceOver = false }
     }
 
-    // MARK: - Layers
-
-    /// Both photos stay loaded and trade frames on a swap, so neither reloads. Placed by
-    /// `DualCaptureLayout`, like the camera, or mirrored into another corner.
-    private func layers(in size: CGSize) -> some View {
-        let full = CGRect(origin: .zero, size: size)
-        let topLeft = DualCaptureLayout.insetRect(in: size)
-        let moved = drag?.offset ?? .zero
-        let inset = corner.rect(from: topLeft, in: size).offsetBy(dx: moved.width, dy: moved.height)
-        let scale = DualCaptureLayout.scale(for: size)
-        let edge = DualCaptureLayout.borderWidth * scale
-        let insetRadius = DualCaptureLayout.cornerRadius * scale
+    /// The two photos with their moves (`DualPhoto`), each loaded as the feed loads photos.
+    private func photos(in size: CGSize) -> some View {
         let pixels = FeedPhotoLoader.pixels(forWidth: size.width, scale: displayScale)
-        let small = post.feedInset
-        let mainIsSmall = small != nil && swapped
-        return ZStack(alignment: .topLeading) {
-            layer(post.feedMain, preview: post.preview, pixels: pixels, frame: mainIsSmall ? inset : full,
-                  small: mainIsSmall, radius: insetRadius, edge: edge)
-            if let small {
-                layer(small, preview: nil, pixels: pixels, frame: swapped ? full : inset,
-                      small: !swapped, radius: insetRadius, edge: edge)
-                // Over the inset, whichever photo it holds: a tap swaps, a drag moves it. A
-                // drag that starts here moves the photo, not the feed or the night's pages.
-                Color.clear
-                    .frame(width: inset.width, height: inset.height)
-                    .contentShape(Rectangle())
-                    .onTapGesture(perform: tapInset)
-                    .gesture(dragGesture(from: topLeft, in: size))
-                    .allowsHitTesting(!insetHidden)
-                .offset(x: inset.minX, y: inset.minY)
-                .zIndex(2)
-            }
+        let inset = post.feedInset
+        return DualPhoto(size: size, hasInset: inset != nil, swapped: $swapped,
+                         whole: $wholeForVoiceOver,
+                         corner: Binding { corner } set: { movedCorner = $0 },
+                         onZoom: onZoom, haptic: { services.haptic(.selection) }) { main, small in
+            image(main ? post.feedMain : inset ?? post.feedMain,
+                  preview: main ? post.preview : nil, pixels: pixels, small: small)
         }
-        .frame(width: size.width, height: size.height, alignment: .topLeading)
     }
 
-    /// One of the two photos. Pressing the big one holds it; any lift lets go.
-    private func layer(_ source: FeedPhotoSource, preview: Data?, pixels: CGSize, frame rect: CGRect,
-                       small: Bool, radius: CGFloat, edge: CGFloat) -> some View {
-        // The big one is cut by the post's own shape, square at the bottom where the stamp joins.
-        let shape = RoundedRectangle(cornerRadius: small ? radius : .zero, style: .continuous)
+    /// One of the two photos, loaded, retried and reported as failed on its own.
+    private func image(_ source: FeedPhotoSource, preview: Data?, pixels: CGSize, small: Bool) -> some View {
         let url = source.url
         return PostPhotoImage(source: source, preview: preview, pixels: pixels, small: small,
                               reload: reloads[url] ?? 0,
@@ -133,56 +80,6 @@ struct PostPhoto: View {
                               onFailedChange: { didFail in
                                   if didFail { _ = failed.insert(url) } else { _ = failed.remove(url) }
                               })
-            .frame(width: rect.width, height: rect.height)
-            .clipShape(shape)
-            .overlay { shape.strokeBorder(DSColor.textPrimary, lineWidth: small ? edge : 0) }
-            .contentShape(shape)
-            .onLongPressGesture(minimumDuration: .infinity, maximumDistance: 10, perform: {},
-                                onPressingChanged: { pressing in
-                if !small || !pressing { press(pressing) }
-            })
-            .opacity(small && insetHidden ? 0 : 1)
-            // On its own: fingers down start a hold first, whose fade waits.
-            .opacity(small && pinchHides ? 0 : 1)
-            .scaleEffect(small ? 1 : zoom.scale, anchor: .topLeading)
-            .offset(x: rect.minX, y: rect.minY)
-            .offset(small ? .zero : zoom.offset)
-            .zIndex(small ? 1 : 0)
-    }
-
-    // MARK: - Gestures
-
-    /// Two fingers grow the photo under them and carry it along; it goes back when they leave.
-    private func pinchGesture(in size: CGSize) -> PhotoPinchGesture {
-        PhotoPinchGesture {
-            if let letGo { zoom = letGo.from.back(after: Date().timeIntervalSince(letGo.at)) }
-            pinching = true
-            onZoom(true)
-        } onMoved: { factor, from, to in
-            zoom = zoom.moved(by: factor, from: from, to: to, in: size)
-            // A pinch inward never makes it bigger, and hides nothing.
-            if zoom.scale > 1.01, !pinchHides { fade { pinchHides = true } }
-        } onEnded: {
-            letGo = reduceMotion ? nil : (zoom, Date())
-            dragEndedAt = Date()
-            pinching = false
-            fade { pinchHides = false }
-            withAnimation(reduceMotion ? nil : PhotoZoom.back) { zoom = PhotoZoom() }
-            onZoom(false)
-        }
-    }
-
-    /// The finger down on the big photo: the small one fades out once the press has lasted
-    /// `PostWholePhoto.minimumPress` (the fade waits that long, so a tap that lifts sooner
-    /// never shows it), and comes back at the lift.
-    private func press(_ pressing: Bool) {
-        guard pressing, post.insetURL != nil else {
-            if holding { fade { holding = false } }
-            return
-        }
-        let wait = Animation.easeOut(duration: PostWholePhoto.fade)
-            .delay(PostWholePhoto.minimumPressSeconds)
-        withAnimation(wait) { holding = true }
     }
 
     /// The big photo shrinks into the inset while the inset grows to fill the frame.
@@ -191,44 +88,12 @@ struct PostPhoto: View {
         withAnimation(reduceMotion ? nil : DSMotion.travel) { swapped.toggle() }
     }
 
-    /// A tap on the inset swaps; the lift that ends a drag of it, or a pinch, doesn't.
-    private func tapInset() {
-        if pinching || dragEndedAt.map({ Date().timeIntervalSince($0) < 0.5 }) == true { return }
-        swap()
-    }
-
-    /// The inset follows the finger anywhere on the big photo and settles in the corner it is
-    /// heading for. Measured on the screen, since the inset moves under the finger.
-    private func dragGesture(from topLeft: CGRect, in size: CGSize) -> some Gesture {
-        DragGesture(minimumDistance: 8, coordinateSpace: .global)
-            .updating($drag) { value, drag, _ in
-                if drag == nil { drag = PostInsetDrag(reduceMotion: reduceMotion) }
-                // A pinch that began with a finger on the inset grows the photo; the inset stays.
-                guard !pinching else { return }
-                drag?.offset = corner.dragOffset(value.translation, from: topLeft, in: size)
-            }
-            .onChanged { _ in
-                if pinching, !dragSawPinch { dragSawPinch = true }
-            }
-            .onEnded { value in
-                dragEndedAt = Date()
-                defer { dragSawPinch = false }
-                guard !dragSawPinch, !pinching else { return }
-                settle(in: corner.settled(projected: value.predictedEndTranslation, from: topLeft, in: size))
-            }
-    }
-
-    /// The inset into `corner`, with a light tick when it changes corner.
-    private func settle(in corner: PostInsetCorner) {
-        if corner != self.corner { services.haptic(.selection) }
-        withAnimation(reduceMotion ? nil : PostInsetDrag.settle) { movedCorner = corner }
-    }
-
     /// VoiceOver's move: the next corner round, said aloud, since nothing else tells where it went.
     private func moveForVoiceOver() {
-        let corner = self.corner.next
-        settle(in: corner)
-        UIAccessibility.post(notification: .announcement, argument: String(localized: "Small photo \(corner.spokenName)"))
+        let next = corner.next
+        services.haptic(.selection)
+        withAnimation(reduceMotion ? nil : PostInsetDrag.settle) { movedCorner = next }
+        UIAccessibility.post(notification: .announcement, argument: String(localized: "Small photo \(next.spokenName)"))
     }
 
     /// The small photo fades out or back in.
