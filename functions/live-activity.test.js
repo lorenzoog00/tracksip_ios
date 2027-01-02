@@ -393,7 +393,7 @@ test("exactly one run in three is urgent, whatever minute the job runs on",
         const urgent = [...Array(12).keys()]
             .map((i) => la.isUrgentRun((offset + i * 5) * 60))
             .filter(Boolean).length;
-        // Twelve runs is an hour: four urgent pushes, one every fifteen minutes.
+        // Twelve runs is an hour: four urgent, one every fifteen minutes.
         assert.equal(urgent, 4, `offset ${offset}`);
       }
       assert.equal(la.isUrgentRun(14 * 60), false);
