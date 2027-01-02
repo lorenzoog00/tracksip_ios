@@ -24,10 +24,13 @@ struct PostPreviewContent: View {
     let model: Model
     var actions = Actions()
 
+    /// Which photo is big. The viewer's own: what posts is the photo as the shutter took it.
+    @State private var swapped = false
+
     var body: some View {
         CameraColumn {
             // ✕ only before Post: once sent, the button says how it is going.
-            CameraTopBar {
+            CameraTopBar(title: model.privateLine == nil ? String(localized: "Photo for your friends") : nil) {
                 if model.phase == .ready {
                     CameraGlyphButton(systemName: "xmark", label: String(localized: "Discard photo"), action: actions.discard)
                 }
@@ -36,7 +39,7 @@ struct PostPreviewContent: View {
             photo(size: size)
         } stamp: {
             // The stamp as it was at the shutter, which is what posts.
-            PhotoStampLine(stamp: model.shot.stamp, footnote: model.privateLine, speaks: false)
+            PhotoStampLine(stamp: model.shot.stamp, footnote: model.privateLine ?? postingLine, speaks: false)
         } controls: {
             controls
         }
@@ -44,41 +47,30 @@ struct PostPreviewContent: View {
         .animation(DSMotion.fade, value: model.phase)
     }
 
+    /// The camera's own line, while the photo can still be posted: the screen keeps what it
+    /// said a moment ago instead of leaving a hole where the line was.
+    private var postingLine: String? {
+        model.phase == .ready ? String(localized: "Friends see it right after Post · gone in 24 h") : nil
+    }
+
     private var buttonTitle: String { model.keepsOnPhone ? String(localized: "Save") : String(localized: "Post") }
 
-    /// Placed by `DualCaptureLayout`, like the live preview just before and the post after.
+    /// Placed by `DualCaptureLayout`, like the live preview just before and the post after,
+    /// with the moves a post's photo has: tap the small one to swap, pinch to grow either.
     private func photo(size: CGSize) -> some View {
-        let insetRect = DualCaptureLayout.insetRect(in: size)
-        let scale = DualCaptureLayout.scale(for: size)
-        let insetShape = RoundedRectangle(cornerRadius: DualCaptureLayout.cornerRadius * scale, style: .continuous)
-        return ZStack(alignment: .topLeading) {
-            Image(uiImage: model.shot.main)
-                .resizable()
-                .scaledToFill()
-                .frame(width: size.width, height: size.height)
-                .clipped()
-            if let small = model.shot.inset {
-                Image(uiImage: small)
-                    .resizable()
-                    .scaledToFill()
-                    .frame(width: insetRect.width, height: insetRect.height)
-                    .clipShape(insetShape)
-                    // White, like the edge the posted photo has.
-                    .overlay { insetShape.strokeBorder(DSColor.textPrimary, lineWidth: DualCaptureLayout.borderWidth * scale) }
-                    .offset(x: insetRect.minX, y: insetRect.minY)
+        PreviewPhoto(shot: model.shot, size: size, swapped: $swapped, isInteractive: model.phase == .ready)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Your photo, \(model.shot.stamp.spokenText)")
+            .accessibilityAddTraits(.isImage)
+            .accessibilityActions {
+                if model.phase == .ready {
+                    Button(buttonTitle, action: actions.post)
+                    if model.shot.inset != nil {
+                        Button("Swap photos") { withAnimation(DSMotion.travel) { swapped.toggle() } }
+                    }
+                    Button("Discard photo", action: actions.discard)
+                }
             }
-        }
-        .frame(width: size.width, height: size.height, alignment: .topLeading)
-        .clipShape(RoundedRectangle(cornerRadius: DSRadius.photo, style: .continuous))
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Your photo, \(model.shot.stamp.spokenText)")
-        .accessibilityAddTraits(.isImage)
-        .accessibilityActions {
-            if model.phase == .ready {
-                Button(buttonTitle, action: actions.post)
-                Button("Discard photo", action: actions.discard)
-            }
-        }
     }
 
     /// As tall as the camera's shutter row, so nothing jumps.
