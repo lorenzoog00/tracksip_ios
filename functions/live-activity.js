@@ -18,7 +18,23 @@ const COLLECTION = "live_activities";
 const MAX_SAMPLES = 300;
 const MAX_TEMPLATE_BYTES = 3000; // APNs caps a Live Activity payload at 4 KB.
 const APPLE_EPOCH_OFFSET = 978307200; // 2001-01-01 in Unix seconds.
-const STALE_AFTER_SECONDS = 600;
+// How long a pushed value is good for. Apple marks the card as outdated past
+// it, so it is the room the card has to miss a push: unhurried pushes arrive
+// when the system sees fit, and a BAC moves about 0.005 in twenty minutes.
+const STALE_AFTER_SECONDS = 1200;
+// Apple gives each app an hourly budget of ActivityKit pushes and only the
+// urgent ones count towards it: "If you exceed the budget, the system may
+// throttle your ActivityKit push notifications", and a throttled card stops
+// moving. Twelve urgent pushes an hour, all night, spends that budget on a
+// curve that is in no hurry, so most runs now go out unhurried and one in
+// three is urgent, the mix Apple asks for. Urgently often enough that the
+// card is refreshed inside STALE_AFTER_SECONDS even if iOS holds every
+// unhurried push. The push that ends an activity is always urgent.
+const URGENT_PRIORITY = "10";
+const UNHURRIED_PRIORITY = "5";
+// The job's own cadence, from its schedule in index.js.
+const RUN_EVERY_MINUTES = 5;
+const URGENT_EVERY_MINUTES = 15;
 // A doc the app hasn't synced for this long goes, whatever its state, so
 // docs never pile up. By then iOS has long ended the activity on its own (it
 // ends one after 8 h, and takes it off the lock screen within 4 more).
@@ -185,17 +201,19 @@ function apnsJwt({key, keyId, teamId, nowSeconds}) {
 
 /**
  * The HTTP/2 request headers for one APNs push.
- * @param {{jwt: string, topic: string, token: string, pushType: ?string}} o
+ * @param {{jwt: string, topic: string, token: string, pushType: ?string,
+ * priority: ?string}} o
  * @return {object}
  */
-function apnsHeaders({jwt, topic, token, pushType = "liveactivity"}) {
+function apnsHeaders({jwt, topic, token, pushType = "liveactivity",
+  priority = URGENT_PRIORITY}) {
   return {
     ":method": "POST",
     ":path": `/3/device/${token}`,
     "authorization": `bearer ${jwt}`,
     "apns-push-type": pushType,
     "apns-topic": topic,
-    "apns-priority": "10",
+    "apns-priority": priority,
     "content-type": "application/json",
   };
 }
@@ -217,9 +235,10 @@ function apnsClient({jwt, topic, pushType = "liveactivity"}) {
     }
     return sessions[environment];
   };
-  const send = (environment, token, payload) => new Promise((resolve) => {
+  const send = (environment, token, payload,
+      priority = URGENT_PRIORITY) => new Promise((resolve) => {
     const req = session(environment).request(
-        apnsHeaders({jwt, topic, token, pushType}),
+        apnsHeaders({jwt, topic, token, pushType, priority}),
     );
     let status = 0;
     let body = "";
@@ -335,6 +354,17 @@ async function syncLiveActivity({db, uid, data}) {
 }
 
 /**
+ * Whether this run's updates go out urgently. One run in three, so a card
+ * whose unhurried pushes the system held is refreshed within a quarter of an
+ * hour, before the value it shows goes stale.
+ * @param {number} nowSeconds Unix time
+ * @return {boolean}
+ */
+function isUrgentRun(nowSeconds) {
+  return Math.floor(nowSeconds / 60) % URGENT_EVERY_MINUTES < RUN_EVERY_MINUTES;
+}
+
+/**
  * One run of the scheduled job. A doc whose night has ended gets the push
  * that ends its activity, and goes once APNs has taken it (or won't, ever).
  * Every other doc with its curve still running gets the value for now; the
@@ -347,6 +377,8 @@ async function syncLiveActivity({db, uid, data}) {
  */
 async function pushDue({db, nowMs, send}) {
   const nowSeconds = Math.floor(nowMs / 1000);
+  const priority = isUrgentRun(nowSeconds) ?
+    URGENT_PRIORITY : UNHURRIED_PRIORITY;
   const all = await db.collection(COLLECTION).get();
   let sent = 0;
   let ended = 0;
@@ -362,7 +394,8 @@ async function pushDue({db, nowMs, send}) {
     if (isStale(doc, nowMs)) return remove();
     if (Number.isFinite(doc.endedAt)) {
       const result = await send(doc.environment, doc.token,
-          apnsEndPayload(stateAt(doc, nowSeconds).state, nowSeconds));
+          apnsEndPayload(stateAt(doc, nowSeconds).state, nowSeconds),
+          URGENT_PRIORITY);
       if (result.status === 200) ended++;
       if (!mayRetry(result)) await remove();
       return;
@@ -370,7 +403,7 @@ async function pushDue({db, nowMs, send}) {
     if (doc.final === true || !(doc.expiresAt > nowMs)) return;
     const {state, final} = stateAt(doc, nowSeconds);
     const result = await send(
-        doc.environment, doc.token, apnsPayload(state, nowSeconds));
+        doc.environment, doc.token, apnsPayload(state, nowSeconds), priority);
     if (result.status === 200) sent++;
     if (tokenIsDead(result)) return remove();
     if (final) {
@@ -391,6 +424,8 @@ module.exports = {
   apnsPayload,
   apnsEndPayload,
   apnsJwt,
+  isUrgentRun,
+  STALE_AFTER_SECONDS,
   apnsClient,
   tokenIsDead,
   mayRetry,

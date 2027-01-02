@@ -65,7 +65,12 @@ final class LiveActivityManager {
     // projected curve plus the activity's push token, and the server sends the
     // value for "now" every few minutes (functions/live-activity.js).
     private var pushToken: String?
+    /// How long a shown value is good for, after which iOS marks the card outdated: the
+    /// server's unhurried pushes arrive when the system sees fit, and a BAC moves about
+    /// 0.005 in twenty minutes.
+    private static let goodFor: TimeInterval = 1200
     private var observedTokenFor: String?
+    private var tokenWatch: Task<Void, Never>?
     private var lastTemplate: SipTrackActivityAttributes.ContentState?
     private var lastSamples: [[String: Any]] = []
     private var syncedToken: String?
@@ -110,15 +115,9 @@ final class LiveActivityManager {
         // every later update's do, so the lock screen never shows a colour the app doesn't.
         let sober = IntoxicationStage.stage(for: 0)
         let state = SipTrackActivityAttributes.ContentState(
-            bac: 0,
-            drinkCount: 0,
-            stageName: sober.name,
-            stageColorHex: sober.colorHex,
-            elapsedMinutes: 0,
-            eventId: eventId,
-            quickDrinks: quickDrinks,
-            startedAt: Date(),
-            updatedAt: Date()
+            bac: 0, drinkCount: 0, stageName: sober.name, stageColorHex: sober.colorHex,
+            elapsedMinutes: 0, eventId: eventId, quickDrinks: quickDrinks,
+            startedAt: Date(), updatedAt: Date()
         )
         let content = ActivityContent(state: state, staleDate: Date().addingTimeInterval(300))
         do {
@@ -134,6 +133,9 @@ final class LiveActivityManager {
             NSLog("Could not start the Live Activity: %@", error.localizedDescription)
         }
     }
+
+    /// Whether a card could be up and none is: the app may show them and the lock screen has none.
+    var needsCard: Bool { ActivityAuthorizationInfo().areActivitiesEnabled && currentActivity() == nil }
 
     /// The running activity. After the app is killed and relaunched the stored
     /// reference is gone while the activity is still on the lock screen, so it is
@@ -155,37 +157,28 @@ final class LiveActivityManager {
     func update(_ night: LockScreenNight) {
         guard let activity = currentActivity() else { return }
         let state = SipTrackActivityAttributes.ContentState(
-            bac: night.bac,
-            drinkCount: night.drinkCount,
-            stageName: night.stage.name,
-            stageColorHex: night.stage.colorHex,
-            elapsedMinutes: night.elapsedMinutes,
-            eventId: activity.content.state.eventId,
-            quickDrinks: night.quickDrinks,
-            safeToDriveAt: night.safeToDriveAt,
-            soberAt: night.soberAt,
-            startedAt: night.startedAt,
-            updatedAt: Date(),
+            bac: night.bac, drinkCount: night.drinkCount, stageName: night.stage.name,
+            stageColorHex: night.stage.colorHex, elapsedMinutes: night.elapsedMinutes,
+            eventId: activity.content.state.eventId, quickDrinks: night.quickDrinks,
+            safeToDriveAt: night.safeToDriveAt, soberAt: night.soberAt,
+            startedAt: night.startedAt, updatedAt: Date(),
             hydrationBalance: night.hydrationBalance,
             currentDrinkName: night.currentDrink?.name,
             currentDrinkSymbol: night.currentDrink?.symbol,
             currentDrinkStartedAt: night.currentDrink?.startedAt,
             currentDrinkMinutes: night.currentDrink?.minutes,
-            actionText: action.text,
-            photoNudgeUntil: night.photoNudgeUntil
+            actionText: action.text, photoNudgeUntil: night.photoNudgeUntil
         )
-        let content = ActivityContent(state: state, staleDate: Date().addingTimeInterval(600))
+        let content = ActivityContent(state: state, staleDate: Date().addingTimeInterval(Self.goodFor))
         if let alert = pendingAlert {
             // An alert update lights the screen and plays the notification
             // feedback (a vibration in silent mode): the confirmation that a tap
             // on the lock screen logged something, since a background launch
             // cannot drive the haptic engine.
             pendingAlert = nil
-            let config = AlertConfiguration(
-                title: LocalizedStringResource(stringLiteral: alert),
-                body: LocalizedStringResource(stringLiteral: String(localized: "BAC \(BACFormat.percent(night.bac))")),
-                sound: .default
-            )
+            let body = String(localized: "BAC \(BACFormat.percent(night.bac))")
+            let config = AlertConfiguration(title: LocalizedStringResource(stringLiteral: alert),
+                                            body: LocalizedStringResource(stringLiteral: body), sound: .default)
             pendingUpdate = Task { await activity.update(content, alertConfiguration: config) }
         } else {
             pendingUpdate = Task { await activity.update(content) }
@@ -209,7 +202,7 @@ final class LiveActivityManager {
         var state = activity.content.state
         guard state.actionText != nil else { return }
         state.actionText = nil
-        await activity.update(ActivityContent(state: state, staleDate: Date().addingTimeInterval(600)))
+        await activity.update(ActivityContent(state: state, staleDate: Date().addingTimeInterval(Self.goodFor)))
     }
 
     /// Waits until the last update is on the card. Never waits for the server.
@@ -223,7 +216,8 @@ final class LiveActivityManager {
         guard observedTokenFor != activity.id else { return }
         observedTokenFor = activity.id
         if let data = activity.pushToken { pushToken = Self.hex(data) }
-        Task { [weak self] in
+        tokenWatch?.cancel()
+        tokenWatch = Task { [weak self] in
             for await data in activity.pushTokenUpdates {
                 guard let self else { return }
                 let token = Self.hex(data)
@@ -245,9 +239,8 @@ final class LiveActivityManager {
         let key = Self.contentKey(template)
         syncedContentKey = key
         syncs.send { [weak self] in
-            let ok = await FirebaseManager.shared.syncLiveActivity(
-                token: token, template: templateJSON, samples: samples
-            )
+            let ok = await FirebaseManager.shared
+                .syncLiveActivity(token: token, template: templateJSON, samples: samples)
             if ok {
                 self?.syncedToken = token
                 // Cleared if this is the second try.
@@ -261,10 +254,7 @@ final class LiveActivityManager {
 
     private func stopPush() {
         let wasSynced = syncedToken != nil || !lastSamples.isEmpty
-        lastSamples = []
-        lastTemplate = nil
-        syncedToken = nil
-        syncedContentKey = nil
+        (lastSamples, lastTemplate, syncedToken, syncedContentKey) = ([], nil, nil, nil)
         guard wasSynced else { return }
         syncs.send {
             await FirebaseManager.shared.syncLiveActivity(token: nil, template: nil, samples: [])
@@ -278,15 +268,13 @@ final class LiveActivityManager {
     func end() {
         // End every SipTrack activity, including one left over from before a
         // relaunch that this instance never held a reference to.
-        let all = Activity<SipTrackActivityAttributes>.activities
-        for a in all {
-            let content = ActivityContent(state: a.content.state, staleDate: nil)
-            Task { await a.end(content, dismissalPolicy: .immediate) }
+        for a in Activity<SipTrackActivityAttributes>.activities {
+            let gone = ActivityContent(state: a.content.state, staleDate: nil)
+            Task { await a.end(gone, dismissalPolicy: .immediate) }
         }
         self.activity = nil
-        pushToken = nil
-        observedTokenFor = nil
+        tokenWatch?.cancel()
+        (pushToken, observedTokenFor, tokenWatch) = (nil, nil, nil)
         stopPush()
     }
-
 }
